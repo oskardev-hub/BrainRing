@@ -1,0 +1,41 @@
+name: Publish development build assets
+on:
+  push:
+    branches:
+      - 'builds/**'
+    paths:
+      - 'artifacts/**'
+      - '.github/workflows/publish-build.yml'
+permissions:
+  contents: write
+concurrency:
+  group: publish-build-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify and publish assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="${GITHUB_REF_NAME#builds/}"
+          [[ "$stage" =~ ^stage-[0-9]+([.-][a-zA-Z0-9]+)*$ ]]
+          cd artifacts
+          sha256sum --strict --check SHA256SUMS.txt
+          shopt -s nullglob
+          assets=( *.bin *.apk *.exe *.brota *.zip )
+          (( ${#assets[@]} > 0 ))
+          for f in "${assets[@]}"; do
+            [[ -f "$f" && ! -L "$f" && "$f" =~ ^[a-zA-Z0-9._-]+$ ]]
+            grep -Fqx "$(sha256sum "$f")" SHA256SUMS.txt
+          done
+          tag="dev-$stage"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace immutable assets."
+            exit 1
+          fi
+          gh release create "$tag" "${assets[@]}" SHA256SUMS.txt README.md --target "$GITHUB_SHA" --prerelease --latest=false --title "BrainRing $stage — development build" --notes-file README.md
