@@ -29,7 +29,7 @@ std::atomic<uint8_t> state{MU_DISABLED},wanted{0};
 std::atomic<bool> worker{false},cancelDownload{false},verifiedCache{false},manifestNewer{false};
 std::atomic<uint32_t> progress{0},expectedSession{0};
 bool initialized=false,activationPending=false,desktopCaller=false,stageStorageHealthy=false;uint32_t requestedAt=0;
-uint32_t rebootAt=0,nextCheck=0,nextDiscovery=0;bool wasOnline=false,emptyCatalogue=false;
+uint32_t rebootAt=0,nextCheck=0,nextDiscovery=0,nextActivationCheck=0;bool wasOnline=false,emptyCatalogue=false;
 std::atomic<uint8_t> lastError{0};
 bool uploading=false,uploadStarted=false,localRequested=false;
 std::atomic<bool> localActive{false};
@@ -555,6 +555,7 @@ void managedLoop(uint32_t now){
     loadNodes();clearManual();
     replies=xQueueCreate(8,sizeof(Reply));initialized=true;
     ManagedCheckpoint::recover();
+    fastDiagnostic(ManagedCheckpoint::held?(ManagedCheckpoint::restored?"checkpoint_restored":"checkpoint_invalid"):"checkpoint_none");
     if(ManagedCheckpoint::held)state=cache.status().state==1&&cache.status().role==1?MU_CHECKPOINTED:MU_PAUSED;
     else if(cache.status().state&&cache.verify()){release=cache.status().approval;verifiedCache=cache.status().role==1|| (release.manifest.release>=BRAINRING_RELEASE_SEQUENCE&&release.manifest.release>=rosterRelease&&hashPartition(esp_ota_get_running_partition(),release.manifest.lampSize,release.manifest.lampHash));state=verifiedCache?MU_READY:MU_AVAILABLE;}
     else state=strlen(BRAINRING_UPDATE_ORIGIN)?MU_AVAILABLE:MU_DISABLED;
@@ -573,7 +574,18 @@ void managedLoop(uint32_t now){
   if(localActive)return;
 
   if(rebootAt&&int32_t(now-rebootAt)>=0){ESP.restart();return;}
-  if(!worker&&cache.status().state==2)cache.acceptRunning(managedBootHealthy()&&managedBootPrerequisites());
+  if(!worker&&cache.status().state==2&&managedBootHealthy()&&managedBootPrerequisites()
+      &&(!nextActivationCheck||int32_t(now-nextActivationCheck)>=0)){
+    nextActivationCheck=now+5000;
+    const auto outcome=cache.reconcileActivation(true,1);
+    if(outcome==StagedOta::ActivationOutcome::Accepted||outcome==StagedOta::ActivationOutcome::Abandoned){
+      verifiedCache=false;state=ManagedCheckpoint::held?MU_PAUSED:MU_AVAILABLE;
+      lastError=0;nextActivationCheck=0;
+      fastDiagnostic(outcome==StagedOta::ActivationOutcome::Accepted?"activation_accepted":"activation_abandoned");
+    }else if(outcome==StagedOta::ActivationOutcome::StorageError){
+      lastError=6;fastDiagnostic("activation_storage_error");
+    }
+  }
   // A healthy reboot must not keep the game and LEDs dependent on a phone
   // reconnecting. Never auto-commit an image or discard unreadable state.
   // Local game restoration is not a radio-health or heap-budget test.
@@ -581,10 +593,10 @@ void managedLoop(uint32_t now){
   // remains checkpointed and cannot accidentally activate itself.
   if(state==MU_PAUSED&&ManagedCheckpoint::held&&ManagedCheckpoint::restored&&!desktopActive()
       &&!worker&&!rebootAt&&stageStorageHealthy&&cache.status().state==0){
-    if(ManagedCheckpoint::resume(now)){state=MU_AVAILABLE;lastError=0;}
+    if(ManagedCheckpoint::resume(now)){state=MU_AVAILABLE;lastError=0;fastDiagnostic("checkpoint_resumed");}
     else lastError=5;
   }
-  if(ManagedCheckpoint::held||worker||activationPending||rebootAt||!nodeStorageHealthy)return;
+  if(ManagedCheckpoint::held||worker||activationPending||rebootAt||!nodeStorageHealthy||!stageStorageHealthy)return;
   xSemaphoreTake(lock,portMAX_DELAY);const bool admit=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;xSemaphoreGive(lock);
   if(admit)for(auto&n:pendingNodes)if(n.pending==2){n.pending=0;if(!storeNodes())n.pending=2;}
 

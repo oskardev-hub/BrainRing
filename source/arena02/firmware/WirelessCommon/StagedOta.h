@@ -85,6 +85,25 @@ public:
     // A power-on after this point also boots the selected, verified image.
     return true;
   }
+  enum class ActivationOutcome { Waiting, Accepted, Abandoned, StorageError };
+  ActivationOutcome reconcileActivation(bool healthy,uint8_t expectedRole){
+    if(!healthy||record.state!=2)return ActivationOutcome::Waiting;
+    const auto*p=esp_ota_get_running_partition();
+    if(!p||record.role!=expectedRole||!valid(record))return ActivationOutcome::StorageError;
+    // Distinguish a confirmed mismatch from an unreadable flash block.
+    const auto match=p->address!=record.address?PartitionDigest::Different:comparePartitionDigest(p,record.size,digest());
+    if(match==PartitionDigest::Unreadable)return ActivationOutcome::StorageError;
+    if(match==PartitionDigest::Match){
+      const auto release=record.approval.manifest.release;
+      const auto floor=prefs.getUInt("floor",0);
+      if(release>floor&&(prefs.putUInt("floor",release)!=sizeof(uint32_t)||prefs.getUInt("floor",0)!=release))return ActivationOutcome::StorageError;
+      return discard()?ActivationOutcome::Accepted:ActivationOutcome::StorageError;
+    }
+    // USB replacement, rollback, or interrupted boot selection. Retire only
+    // the obsolete transaction, never advance the anti-rollback floor or
+    // authorize the mismatched image as the signed release.
+    return discard()?ActivationOutcome::Abandoned:ActivationOutcome::StorageError;
+  }
   bool acceptRunning(bool healthy){
     const auto*p=esp_ota_get_running_partition();
     if(!healthy||!record.state||!p||p->address!=record.address||!valid(record)||!hashPartition(p,record.size,digest()))return false;

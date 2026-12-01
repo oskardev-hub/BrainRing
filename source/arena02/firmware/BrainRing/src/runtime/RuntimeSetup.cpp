@@ -8,6 +8,7 @@ void setup() {
   Serial.println("BRAINRING_ROLE_LAMP_S3_V1");
   Serial.println("BR_FIRMWARE_ROLE_V2:LAMP");
   Serial.println("BrainRing Arena 0.2.16 OTA2 LOCAL WIFI 4 CANDIDATE · BR_LAMP_BOOT_ID_V1");
+  Serial.println("BR DEV STAGE 29: activation reconciliation");
   for (int i = 0; i < 4; i++)
     pinMode(BUTTON_PINS[i], INPUT);
   pinMode(RESET_PIN, INPUT);

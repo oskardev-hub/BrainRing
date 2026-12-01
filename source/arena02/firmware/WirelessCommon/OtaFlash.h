@@ -4,11 +4,13 @@
 #include <mbedtls/sha256.h>
 namespace BrainOta {
 inline void hashBytes(const void*p,size_t n,uint8_t*out){mbedtls_sha256_ret((const unsigned char*)p,n,out,0);}
-inline bool hashPartition(const esp_partition_t*p,uint32_t n,const uint8_t*expected){
- if(!p||n>p->size)return false;mbedtls_sha256_context ctx;mbedtls_sha256_init(&ctx);mbedtls_sha256_starts_ret(&ctx,0);uint8_t block[1024],digest[32];bool ok=true;
+enum class PartitionDigest { Unreadable, Different, Match };
+inline PartitionDigest comparePartitionDigest(const esp_partition_t*p,uint32_t n,const uint8_t*expected){
+ if(!p||!n||n>p->size)return PartitionDigest::Unreadable;mbedtls_sha256_context ctx;mbedtls_sha256_init(&ctx);mbedtls_sha256_starts_ret(&ctx,0);uint8_t block[1024],digest[32];bool ok=true;
  for(uint32_t at=0;at<n;){size_t len=n-at<sizeof(block)?n-at:sizeof(block);if(esp_partition_read(p,at,block,len)!=ESP_OK){ok=false;break;}mbedtls_sha256_update_ret(&ctx,block,len);at+=len;delay(0);}
- mbedtls_sha256_finish_ret(&ctx,digest);mbedtls_sha256_free(&ctx);return ok&&!memcmp(digest,expected,32);
+ mbedtls_sha256_finish_ret(&ctx,digest);mbedtls_sha256_free(&ctx);return !ok?PartitionDigest::Unreadable:memcmp(digest,expected,32)?PartitionDigest::Different:PartitionDigest::Match;
 }
+inline bool hashPartition(const esp_partition_t*p,uint32_t n,const uint8_t*expected){return comparePartitionDigest(p,n,expected)==PartitionDigest::Match;}
 inline bool validHeader(const Header&h){uint8_t digest[32];hashBytes(&h,128,digest);return headerShape(h)&&!memcmp(digest,h.headerHash,32);}
 class Writer {
  esp_ota_handle_t handle=0;bool open=false,verified=false;

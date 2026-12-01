@@ -106,3 +106,6 @@ OTA transport recovery passes through the session owner with exact ticket, targe
 
 ## Manual V2 run 28
 Boot verification, game restoration and resource budgets are distinct concerns. A fixed heap-size test no longer holds local game state hostage. Pending activation must be accepted and an imported checkpoint must be valid before automatic local resume. Current on-disk layout is preserved; migration to an explicit logical checkpoint schema remains open.
+
+## Manual V2 run 29
+Boot verification reconciles the OTA transaction with the running image. A verified mismatch retires the obsolete transaction without raising the anti-rollback floor. Valid local checkpoint restoration is separate from signed release acceptance. An unreadable partition is not a mismatch.
