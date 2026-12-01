@@ -180,7 +180,8 @@ public class MainActivity extends Activity {
         wifiScreen.transportStatus(value);
         if (mini != null && mini.connected() && !shownConnection) {
           if(foreground && mini.gatt!=null)handler.post(new Runnable(){public void run(){if(foreground&&mini.connected()&&!ProductDialog.hasOpen(MainActivity.this))weather.ask();}});
-          getSharedPreferences("demo", 0).edit().putString("ledSettings", led.encode()).putString("lampSettings", lamp.encode()).putString("controllerAddress", mini.reconnectAddress()).putBoolean("rememberController", true).apply();
+          getSharedPreferences("demo", 0).edit().putString("ledSettings", led.encode()).putString("lampSettings", lamp.encode()).apply();
+          sessionLease.repository.rememberConnected(sessionLease);
           save(false);
         }
         if (mini != null && !mini.linkEstablished()) {
@@ -214,7 +215,7 @@ public class MainActivity extends Activity {
       }
 
       public void devices(final java.util.List<android.bluetooth.BluetoothDevice> list) {
-        if (!foreground || destroyed)
+        if (!foreground || destroyed || !ownsSession())
           return;
         String[] names = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
@@ -224,13 +225,15 @@ public class MainActivity extends Activity {
         new ProductDialog.Builder(MainActivity.this, R.style.ProductDialog).setTitle("Оберіть контролер").setItems(names, new DialogInterface.OnClickListener() {
 
           public void onClick(DialogInterface d, int which) {
+            if(!foreground||destroyed||!ownsSession()||which<0||which>=list.size())return;
+            if(!sessionLease.repository.normalConnectionAllowed(sessionLease))return;
             if (mini.deviceName(list.get(which)).startsWith("QuizGPIO10-S3")) {
               led.pin = 10;
               if (led.count < 2)
                 led.count = 40;
               getSharedPreferences("demo", 0).edit().putString("ledSettings", led.encode()).apply();
             }
-            mini.connect(list.get(which));
+            sessionLease.repository.connect(sessionLease,list.get(which));
           }
         }).setNegativeButton("Скасувати", null).show();
       }
@@ -1117,12 +1120,12 @@ public class MainActivity extends Activity {
     AppInstaller.resume(this);
     pendingFirmwareInstall=0; // No automatic activation on returning to the app.
     boolean reused=!sessionResumed&&sessionLease.reused&&mini.linkEstablished();
-    if(!sessionResumed){sessionLease.repository.resume(sessionLease);sessionResumed=true;}else mini.resumeDiscovery();
+    sessionLease.repository.resume(sessionLease,!sessionResumed);sessionResumed=true;
     if(reused||LocalWifiUpdater.retained(this)||ManagedUpdateScreen.retained(this)||SignedFirmwareUploader.retained(this))resumeAddress=null;
     if (resumeAddress != null) {
       String address = resumeAddress;
       resumeAddress = null;
-      mini.reconnect(address);
+      sessionLease.repository.reconnectSaved(sessionLease,address);
     }
     handler.removeCallbacks(ticker);
     handler.post(ticker);
@@ -1158,7 +1161,7 @@ public class MainActivity extends Activity {
     boolean ownsSession=sessionLease.repository.owns(sessionLease);
     if(ownsSession&&(mini.connected()||AppInstaller.needsService()||otaTransferActive()))ConnectionService.start(this);
     foreground = false;
-    if(ownsSession)sessionLease.repository.setRecoveryPermitted(sessionLease,false);
+
     weather.pause();
     otaNotice.stop();
     LocalWifiUpdater.pause(this);
@@ -1169,9 +1172,7 @@ public class MainActivity extends Activity {
       game.pause(now());
     if(!game.externalControl)game.releaseAll(now());
     if(ownsSession||localMode)save(true);
-    if (mini != null && ownsSession && !otaTransferActive()) {
-      mini.pauseDiscovery();
-    }
+    if(ownsSession)sessionLease.repository.pause(sessionLease,otaTransferActive());
     super.onPause();
   }
 

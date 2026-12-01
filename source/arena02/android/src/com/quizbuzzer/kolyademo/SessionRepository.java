@@ -77,7 +77,37 @@ final class SessionRepository {
    if(service==null)main.postDelayed(expire,HANDOFF_MS);
   }
  }
- boolean owns(Lease lease){return owner==lease;}
+ boolean owns(Lease lease){return lease!=null&&owner==lease&&transport==lease.transport;}
+ boolean normalConnectionAllowed(Lease lease){return owns(lease)&&!stagePinned()&&!UpdateCoordinator.firmwareBusy(context);}
+ boolean scan(Lease lease){
+  if(!normalConnectionAllowed(lease))return false;
+  transport.scan();return true;
+ }
+ boolean connect(Lease lease,android.bluetooth.BluetoothDevice device){
+  if(!normalConnectionAllowed(lease)||device==null)return false;
+  transport.connect(device);return true;
+ }
+ boolean reconnectSaved(Lease lease,String address){
+  if(!normalConnectionAllowed(lease)||transport.userDetached||transport.active()||transport.connected()||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address))return false;
+  transport.reconnect(address);return true;
+ }
+ boolean disconnectByUser(Lease lease){
+  if(!owns(lease))return false;
+  stopRecovery();resetRemoval();
+  context.getSharedPreferences("demo",0).edit().putBoolean("rememberController",false).remove("controllerAddress").apply();
+  transport.detachByUser();return true;
+ }
+ void rememberConnected(Lease lease){
+  if(!owns(lease)||!transport.connected()||transport.userDetached)return;
+  String address=transport.reconnectAddress();
+  if(!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address))return;
+  context.getSharedPreferences("demo",0).edit().putString("controllerAddress",address).putBoolean("rememberController",true).apply();
+ }
+ void pause(Lease lease,boolean retainUpdate){
+  if(!owns(lease))return;
+  stopRecovery();
+  if(!retainUpdate&&!stagePinned())transport.pauseDiscovery();
+ }
  ControllerSnapshot snapshot(Lease lease){return owns(lease)&&events!=null?events.latest():null;}
  enum CommandResult { ACCEPTED, NOT_GAME, BUSY, INVALID, RETIRED }
  CommandResult gameCommand(Lease lease,int kind,int team,boolean legacyGameMode){
@@ -139,11 +169,12 @@ final class SessionRepository {
   SessionRepository r=instance;if(r==null||r.service!=s)return;
   r.service=null;if(r.owner==null&&!r.stagePinned())r.main.postDelayed(r.expire,HANDOFF_MS);
  }
- void resume(Lease lease){
+ void resume(Lease lease){resume(lease,true);}
+ void resume(Lease lease,boolean rehydrate){
   if(!owns(lease))return;
   if(stagePinned())return;
   transport.resumeDiscovery();
-  if(lease.reused){if(retainable())transport.refreshSettings();else if(transport.connected()){String address=transport.reconnectAddress();transport.disconnect();if(address!=null&&!transport.userDetached)transport.reconnect(address);}}
+  if(rehydrate&&lease.reused){if(retainable())transport.refreshSettings();else if(transport.connected()){String address=transport.reconnectAddress();transport.disconnect();if(address!=null&&!transport.userDetached)transport.reconnect(address);}}
  }
  void setRecoveryPermitted(Lease lease,boolean permitted){
   if(!owns(lease)||stagePinned()||permitted==recoveryPermitted)return;
@@ -154,7 +185,7 @@ final class SessionRepository {
  }
  private void stopRecovery(){recoveryPermitted=false;main.removeCallbacks(recoveryClock);}
  private void recoverKnown(){
-  if(owner==null||!recoveryPermitted||transport==null||transport.userDetached)return;
+  if(owner==null||!recoveryPermitted||transport==null||transport.userDetached||stagePinned()||UpdateCoordinator.firmwareBusy(context))return;
   long now=SystemClock.elapsedRealtime();
   if(transport.connected()){nextReconnect=now+RECOVERY_MS;return;}
   if(transport.active()||transport.radioRestoreDevice!=null||now<nextReconnect||transport.ota!=null)return;

@@ -49,4 +49,29 @@ public class SessionRepositoryTest {
   assertTrue(one.repository.release(one,true));Shadows.shadowOf(Looper.getMainLooper()).idleFor(16,TimeUnit.SECONDS);assertNotNull(one.transport.gatt);
   SessionRepository.serviceStopped(svc);Shadows.shadowOf(Looper.getMainLooper()).idleFor(16,TimeUnit.SECONDS);assertNull(one.transport.gatt);
  }
+
+ @Test public void retiredUiCannotControlOrForgetNewSession(){
+  SessionRepository.Lease first=open(new Observer()),next=open(new Observer());
+  link(next);Context c=context;
+  android.content.SharedPreferences prefs=c.getSharedPreferences("demo",0);
+  prefs.edit().putBoolean("rememberController",true).putString("controllerAddress","AA:BB:CC:DD:EE:FF").commit();
+  assertFalse(first.repository.owns(null));
+  assertFalse(first.repository.scan(first));
+  assertFalse(first.repository.connect(first,BluetoothAdapter.getDefaultAdapter().getRemoteDevice("AA:BB:CC:DD:EE:FF")));
+  assertFalse(first.repository.reconnectSaved(first,"AA:BB:CC:DD:EE:FF"));
+  assertFalse(first.repository.disconnectByUser(first));
+  first.repository.pause(first,false);
+  assertTrue(next.transport.connected());assertTrue(prefs.getBoolean("rememberController",false));
+  assertTrue(next.repository.disconnectByUser(next));
+  assertTrue(next.transport.userDetached);assertFalse(prefs.getBoolean("rememberController",true));
+ }
+ @Test public void normalConnectionCommandsCannotInterruptPinnedUpdate(){
+  SessionRepository.Lease l=open(new Observer());link(l);
+  UpdateCoordinator.Ticket ticket=UpdateCoordinator.claim(context,UpdateCoordinator.Kind.LAMP_STAGE,new Object(),null,"AA:BB:CC:DD:EE:FF",2160037);
+  try{assertNotNull(ticket);assertTrue(l.repository.pinStage(l,ticket));
+   assertFalse(l.repository.scan(l));assertFalse(l.repository.connect(l,BluetoothAdapter.getDefaultAdapter().getRemoteDevice("AA:BB:CC:DD:EE:01")));
+   assertFalse(l.repository.reconnectSaved(l,"AA:BB:CC:DD:EE:01"));
+   l.repository.pause(l,false);assertTrue(l.transport.connected());
+  }finally{l.repository.unpinStage(ticket);UpdateCoordinator.release(ticket);}
+ }
 }

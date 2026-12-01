@@ -142,13 +142,13 @@ final class DeviceScreen {
   }
 
   void disconnectController() {
+    if(!host.ownsSession())return;
     host.resumeAddress = null;
     host.pendingMiniScan=false;
     LocalWifiUpdater.disconnect(host);
     ManagedUpdateScreen.cancelForDetach(host);
     SignedFirmwareUploader.disconnect(host);
-    host.getSharedPreferences("demo", 0).edit().putBoolean("rememberController", false).remove("controllerAddress").apply();
-    host.mini.detachByUser();
+    SessionRepository.Lease lease=host.updateSessionLease();lease.repository.disconnectByUser(lease);
   }
 
   boolean requireEsp() {
@@ -159,6 +159,7 @@ final class DeviceScreen {
   }
 
   void startMiniScan() {
+    if(!host.ownsSession())return;
     String[] permissions = Build.VERSION.SDK_INT >= 31 ? new String[] { "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT" } : new String[] { "android.permission.ACCESS_FINE_LOCATION" };
     java.util.ArrayList<String> missing = new java.util.ArrayList<String>();
     for (String p : permissions) if (host.checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -179,7 +180,8 @@ final class DeviceScreen {
         host.startActivityForResult(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE), 82);
         return;
       }
-      host.mini.scan();
+      SessionRepository.Lease lease=host.updateSessionLease();
+      if(!lease.repository.scan(lease))host.toast("Інше оновлення триває. Повторіть після завершення.");
     } catch (Exception e) {
       host.toast("Не вдалося запустити Bluetooth. Перевірте дозволи");
     }

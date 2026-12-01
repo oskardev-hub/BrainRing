@@ -97,3 +97,6 @@ SignedFirmwareUploader has process-pinned confirmed transfer lifetime, acknowled
 
 ## Manual V2 run 24
 ManualUpdatePlan is process-owned with attach/detach lifecycle, stable UUID and bounded persisted phase deadlines. Stale UI callbacks cannot initiate successor commands. Detached staging completion is a diagnostic outcome requiring fresh verification, not automatic installation. Android regression 157/157 plus repository 6/6 passed. See V2-MIGRATION.md.
+
+## Manual V2 run 26
+Normal UI connection lifecycle and remembered-device persistence are admitted by the session lease owner. Pinned firmware operations cannot be interrupted by ordinary UI connection requests. Dedicated OTA recovery remains separate pending migration. Owner prioritizes runtime refactoring over expansion of the virtual lab.
