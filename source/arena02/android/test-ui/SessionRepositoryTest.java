@@ -74,4 +74,32 @@ public class SessionRepositoryTest {
    l.repository.pause(l,false);assertTrue(l.transport.connected());
   }finally{l.repository.unpinStage(ticket);UpdateCoordinator.release(ticket);}
  }
+
+ @Test public void otaRecoveryRequiresExactPeerTicketAndTransport(){
+  SessionRepository.Lease first=open(new Observer()),next=open(new Observer());
+  String address="AA:BB:CC:DD:EE:FF",other="AA:BB:CC:DD:EE:01";
+  UpdateCoordinator.Ticket ticket=UpdateCoordinator.claim(context,UpdateCoordinator.Kind.LAMP_STAGE,new Object(),null,address,2160037);
+  try{
+   assertNotNull(ticket);
+   assertFalse(next.repository.updateRecoveryAllowed(first,ticket,next.transport,address));
+   assertFalse(next.repository.updateRecoveryAllowed(next,ticket,first.transport,address));
+   assertFalse(next.repository.updateRecoveryAllowed(next,ticket,next.transport,other));
+   assertTrue(next.repository.updateRecoveryAllowed(next,ticket,next.transport,address));
+   assertTrue(next.repository.pinStage(next,ticket));
+   assertTrue(next.repository.updateRecoveryAllowed(null,ticket,next.transport,address));
+   next.transport.userDetached=true;assertFalse(next.repository.updateRecoveryAllowed(null,ticket,next.transport,address));
+   next.transport.userDetached=false;
+  }finally{next.repository.unpinStage(ticket);UpdateCoordinator.release(ticket);}
+  assertFalse(next.repository.updateRecoveryAllowed(next,ticket,next.transport,address));
+ }
+ @Test public void expiredCleanupCannotRetireSuccessorTransport(){
+  SessionRepository.Lease first=open(new Observer()),next=open(new Observer());
+  link(next);BluetoothGatt g=next.transport.gatt;int gen=next.transport.connectionGeneration;
+  next.repository.retireUncertainExchange(first.transport,g,gen);
+  next.repository.retireUncertainExchange(next.transport,g,gen+1);
+  assertSame(g,next.transport.gatt);
+  UpdateCoordinator.Ticket ticket=UpdateCoordinator.claim(context,UpdateCoordinator.Kind.LAMP_STAGE,new Object(),null,"AA:BB:CC:DD:EE:FF",2160037);
+  try{next.repository.retireUncertainExchange(next.transport,g,gen);assertSame(g,next.transport.gatt);}
+  finally{UpdateCoordinator.release(ticket);}
+ }
 }

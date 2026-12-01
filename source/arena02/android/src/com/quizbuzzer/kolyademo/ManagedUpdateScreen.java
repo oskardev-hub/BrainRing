@@ -132,7 +132,7 @@ final class ManagedUpdateScreen {
     dialog.getButton(-1).setText("Повторити підключення");dialog.getButton(-2).setText("Закрити");buttons(true,true);return;
    }
    label.setText(expectedRelease>0&&installing?progressText(96,"Контролер перезапускається. Очікуємо підключення…"):installing||recoveryOnly?"Відновлюємо підключення після перезапуску…":"Підключаємося до контролера…");dialog.getButton(-2).setText("Закрити");buttons(false,true);
-   if(address!=null&&!host.mini.active()&&host.foreground&&host.now()>=nextReconnect){nextReconnect=host.now()+12000;host.mini.reconnect(address);}
+   if(address!=null&&!host.mini.active()&&host.foreground&&host.now()>=nextReconnect){nextReconnect=host.now()+12000;repository.reconnectUpdate(host.updateSessionLease(),ticket,mini,address);}
    schedule();return;
   }
   if(address!=null&&!address.equals(host.mini.reconnectAddress())){label.setText("Підключено інший контролер");buttons(false,true);return;}

@@ -108,7 +108,7 @@ final class SuiteUpdater {
   }
   int n=Math.min(link.chunk(),data.length-at);final int next=at+n;
   label.setText((data==file.lamp?"Передавання лампи":"Передавання образу кнопки")+" · "+(at*100L/data.length)+"%\n"+at+" / "+data.length+" байт\nМинуло: "+((SystemClock.elapsedRealtime()-began)/1000)+" с"+transferRate(data.length));
-  send(4,Arrays.copyOfRange(data,at,next),new FirmwareBleLink.Reply(){public void received(byte[]s){if(FirmwareFile.word(s,9)!=next){error("Зміщення запису не збігається. Передавання зупинено");host.mini.disconnect();return;}at=next;image(data);}});
+  send(4,Arrays.copyOfRange(data,at,next),new FirmwareBleLink.Reply(){public void received(byte[]s){if(FirmwareFile.word(s,9)!=next){if(!current())return;SessionRepository repository=host.updateSessionLease().repository;BluetoothGatt session=link==null?null:link.session;int generation=host.mini.connectionGeneration;error("Зміщення запису не збігається. Передавання зупинено");repository.retireUncertainExchange(host.mini,session,generation);return;}at=next;image(data);}});
  }
  String transferRate(int total){
   long elapsed=SystemClock.elapsedRealtime()-began;

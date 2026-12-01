@@ -17,7 +17,7 @@ final class SessionRepository {
  private Lease owner;
  private ConnectionService service;
  private UpdateCoordinator.Ticket stagePin;
- private long transportId,nextReconnect;
+ private long transportId,nextReconnect,nextUpdateReconnect;
  private boolean recoveryPermitted;
  private final Runnable recoveryClock=new Runnable(){public void run(){
   if(owner==null||!recoveryPermitted)return;
@@ -78,7 +78,35 @@ final class SessionRepository {
   }
  }
  boolean owns(Lease lease){return lease!=null&&owner==lease&&transport==lease.transport;}
- boolean normalConnectionAllowed(Lease lease){return owns(lease)&&!stagePinned()&&!UpdateCoordinator.firmwareBusy(context);}
+ boolean normalConnectionAllowed(Lease lease){return owns(lease)&&!stagePinned()&&!UpdateCoordinator.firmwareBusy(context)&&transport.ota==null;}
+ // An OTA runner may recover only the transport and peer covered by its
+ // current capability. Before pinning it also needs the current UI lease.
+ boolean updateRecoveryAllowed(Lease lease,UpdateCoordinator.Ticket ticket,MiniBle expected,String address){
+  if(transport==null||transport!=expected||!UpdateCoordinator.owns(ticket)
+      ||ticket.kind==UpdateCoordinator.Kind.APK||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)
+      ||!address.equals(ticket.address)||transport.userDetached)return false;
+  if(!ownsStage(ticket)&&(!owns(lease)||stagePinned()))return false;
+  String peer=transport.reconnectAddress();
+  return peer==null||address.equals(peer);
+ }
+ boolean reconnectUpdate(Lease lease,UpdateCoordinator.Ticket ticket,MiniBle expected,String address){
+  if(!updateRecoveryAllowed(lease,ticket,expected,address)||transport.active()||transport.connected()||transport.ota!=null)return false;
+  long now=SystemClock.elapsedRealtime();
+  if(now<nextUpdateReconnect)return false;
+  nextUpdateReconnect=now+1000;
+  transport.reconnect(address);return true;
+ }
+ // Cleanup after retirement must not affect a replacement GATT or a successor job.
+ void retireUncertainExchange(MiniBle expected,android.bluetooth.BluetoothGatt session,int generation){
+  if(transport!=expected||session==null||transport.gatt!=session||transport.connectionGeneration!=generation
+      ||transport.userDetached||UpdateCoordinator.busy(context)||stagePinned()||transport.ota!=null)return;
+  transport.connectionFailure(257);
+ }
+ void pauseAfterUpdate(Lease lease,MiniBle expected){
+  if(transport!=expected||stagePinned()||UpdateCoordinator.busy(context)
+      ||(lease==null?owner!=null:!owns(lease)))return;
+  if(transport.connected())transport.pauseDiscovery();
+ }
  boolean scan(Lease lease){
   if(!normalConnectionAllowed(lease))return false;
   transport.scan();return true;
@@ -159,7 +187,7 @@ final class SessionRepository {
  }
  void finishDetachedUpdate(){if(owner==null&&!stagePinned())retireOrphan();}
  private void retireOrphan(){if(owner!=null||stagePinned())return;retire();if(!AppInstaller.needsService())context.stopService(new Intent(context,ConnectionService.class));}
- private void retire(){stagePin=null;stopRecovery();main.removeCallbacks(expire);owner=null;service=null;resetRemoval();if(events!=null){events.retire();events=null;}if(transport!=null){MiniBle old=transport;transport=null;old.close();}}
+ private void retire(){stagePin=null;nextUpdateReconnect=0;stopRecovery();main.removeCallbacks(expire);owner=null;service=null;resetRemoval();if(events!=null){events.retire();events=null;}if(transport!=null){MiniBle old=transport;transport=null;old.close();}}
  static boolean hasLiveTransport(){SessionRepository r=instance;return r!=null&&r.transport!=null&&(r.stagePinned()||r.transport.connected()||r.transport.ota!=null);}
  static boolean serviceStarted(ConnectionService s,long id){
   SessionRepository r=instance;if(r==null||r.transport==null)return false;if(id!=r.transportId)return r.service==s;
@@ -193,6 +221,6 @@ final class SessionRepository {
   if(!prefs.getBoolean("rememberController",false))return;
   String address=prefs.getString("controllerAddress","");
   if(!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address))return;
-  nextReconnect=now+RECOVERY_MS;transport.reconnect(address);
+  nextReconnect=now+RECOVERY_MS;reconnectSaved(owner,address);
  }
 }

@@ -165,7 +165,7 @@ final class ManualUpdatePlan {
   if(!sameController()){
    if(h.mini.connected()&&!address.equals(h.mini.reconnectAddress())){finish("Підключено інший контролер. План скасовано.");return;}
    message="Очікуємо підключення контролера";render();
-   if(!address.isEmpty()&&!h.mini.active()&&h.now()>=nextReconnect){nextReconnect=h.now()+12000;h.mini.reconnect(address);}
+   if(!address.isEmpty()&&!h.mini.active()&&h.now()>=nextReconnect){nextReconnect=h.now()+12000;h.updateSessionLease().repository.reconnectSaved(h.updateSessionLease(),address);}
    return;
   }
   int installed=PhoneOtaCatalog.installed(h.mini.firmwareVersion);

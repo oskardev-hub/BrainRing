@@ -100,3 +100,6 @@ ManualUpdatePlan is process-owned with attach/detach lifecycle, stable UUID and 
 
 ## Manual V2 run 26
 Normal UI connection lifecycle and remembered-device persistence are admitted by the session lease owner. Pinned firmware operations cannot be interrupted by ordinary UI connection requests. Dedicated OTA recovery remains separate pending migration. Owner prioritizes runtime refactoring over expansion of the virtual lab.
+
+## Manual V2 run 27
+OTA transport recovery passes through the session owner with exact ticket, target and transport identity. Normal and update recovery have separate admission rules; stale ATT cleanup cannot retire a successor operation. Service lifecycle remains partly distributed.

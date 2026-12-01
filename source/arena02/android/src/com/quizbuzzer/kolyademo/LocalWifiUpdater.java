@@ -48,7 +48,7 @@ final class LocalWifiUpdater {
  }
  boolean register(){
   MainActivity h=ui();if(ticket!=null||h==null)return false;
-  ticket=UpdateCoordinator.claim(app,role==1?UpdateCoordinator.Kind.LAMP_STAGE:UpdateCoordinator.Kind.BUTTON_STAGE,this,null,address,recoveryRelease);
+  ticket=UpdateCoordinator.claim(app,role==1?UpdateCoordinator.Kind.LAMP_STAGE:UpdateCoordinator.Kind.BUTTON_STAGE,this,null,address,role==1?recoveryRelease:requestedButtonRelease);
   if(ticket!=null)app.getSharedPreferences("demo",0).edit().remove("otaStageReceipt:"+connectionKey).apply();
   return ticket!=null;
  }
@@ -239,6 +239,10 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   }},"br-local-download");network.start();
  }
  final Runnable deadline=new Runnable(){public void run(){if(current())stopPreparation(tcpVerified?"BIN перевірено лампою. Підключіться для перевірки стану та встановлення.":"Час очікування вичерпано · "+stageText);}};
+ boolean reconnectController(){
+  MainActivity h=ui();
+  return repository.reconnectUpdate(h==null?null:h.updateSessionLease(),ticket,mini,address);
+ }
  void stopPreparation(String why){
   MainActivity host=ui();if(host!=null)host.otaNotice.suspendPreparation(connectionKey);
   defer();
@@ -246,8 +250,9 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   // second command on the same lane. Reconnect only to clear the ATT owner.
   FirmwareBleLink active=link;boolean uncertain=active!=null&&(commandBusy||active.awaitRead||active.awaitWrite);
   if(uncertain)ownsMetadata=false;
+  int generation=mini.connectionGeneration;
   finish(why);
-  if(uncertain&&mini.gatt==active.session&&!mini.userDetached)mini.connectionFailure(257);
+  if(uncertain)repository.retireUncertainExchange(mini,active.session,generation);
  }
  void cancelByUser(){stopPreparation("Підготовку скасовано. Можна повторити вручну.");}
 
@@ -283,7 +288,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   if(!current())return;
   if(address==null){finish("Адреса контролера невідома");return;}
   stage(24,"Очікуємо стабільне з’єднання Bluetooth…");
-  if(!mini.connected()&&!mini.active())mini.reconnect(address);
+  if(!mini.connected()&&!mini.active())reconnectController();
   bleReadyUntil=android.os.SystemClock.elapsedRealtime()+45000;
   work.removeCallbacks(bleReady);
   work.postDelayed(bleReady,1800);
@@ -298,7 +303,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
    finish(reason);return;
   }
   if(!foreground()&&!confirmed&&!mini.connected()){finish("Зв’язок перервано. Підключіться вручну.");return;}
-  if(!mini.connected()&&!mini.active())mini.reconnect(address);
+  if(!mini.connected()&&!mini.active())reconnectController();
   if(mini.connected()&&!sameController()){
    // During reconnection the version may not yet be hydrated.
    if(mini.reconnectAddress()!=null&&!address.equals(mini.reconnectAddress())){finish("Підключено інший контролер");return;}
@@ -335,7 +340,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   work.postDelayed(new Runnable(){public void run(){
    if(!current())return;
    if((!foreground()&&!confirmed)||!idleNow()){finish("Оновлення зупинено");return;}
-   mini.reconnect(address);waitForBle();
+   reconnectController();waitForBle();
   }},1200);
  }
  final Runnable resumeStatus=new Runnable(){public void run(){
@@ -345,7 +350,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   if(!sameController()){
    if(mini.connected()&&mini.reconnectAddress()!=null&&!address.equals(mini.reconnectAddress())){stopPreparation("Підключено інший контролер");return;}
    if(mini.connected()&&address.equals(mini.reconnectAddress())&&!mini.firmwareVersion.isEmpty()){stopPreparation("Версія контролера змінилася");return;}
-   if(!mini.active()&&address!=null&&now()>=resumeNextConnect){resumeNextConnect=now()+5000;mini.reconnect(address);}
+   if(!mini.active()&&address!=null&&now()>=resumeNextConnect){resumeNextConnect=now()+5000;reconnectController();}
    work.postDelayed(this,500);return;
   }
   link=FirmwareBleLink.acquire(mini,new FirmwareBleLink.Failure(){public void failed(String why){recoverBle(why);}},false);
@@ -536,7 +541,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
       (why==null?"Підготовку завершено. Перевірте стан контролера перед встановленням.":why)).apply();
   }
   if(host==null&&pinned){ManualUpdatePlan.detachedStageResult(app,planId,address,role,role==1?recoveryRelease:requestedButtonRelease);repository.finishDetachedUpdate();}
-  if(host==null||!host.foreground){if(mini.connected())mini.pauseDiscovery();if((host==null||!mini.connected())&&!AppInstaller.needsService())app.stopService(new Intent(app,ConnectionService.class));}
+  if(host==null||!host.foreground){repository.pauseAfterUpdate(host==null?null:host.updateSessionLease(),mini);if((host==null||!mini.connected())&&!AppInstaller.needsService())app.stopService(new Intent(app,ConnectionService.class));}
   else if(pinned)repository.refreshAfterStage();
  }
 }
