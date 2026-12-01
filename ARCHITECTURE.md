@@ -1,0 +1,99 @@
+# BrainRing architecture v1 — proposed decision baseline, 2026-12-01
+Baselines: Android 498, controller/button 2160036. This is a migration candidate, not an approved OTA release. Preserve wire compatibility and persistent formats until a separately reviewed migration. No published files changed.
+
+## ADR-01: One authority per state domain
+Accepted in design: controller owns connected-match rules, ordering, score, phase, deadlines and device configuration; phone owns presentation, preferences and explicit local rehearsal. Server owns immutable release artifacts, not live games. Buttons own physical input and local power; controller owns team binding and authoritative feedback. No shared mutable state across module boundaries. Commands carry session/sequence and receive explicit outcome; snapshots carry generation and round, ordered by controller revision. Duplicate commands must not mutate twice; unknown outcomes trigger query/reconciliation rather than replay. Local rehearsal and remote match are disjoint. Keep ControllerCore and Game implementations initially, with shared conformance vectors, not a risky JNI rewrite.
+
+## ADR-02: Controller realtime and IO
+Use a single writer for game state, eventually a controller event loop with bounded ingress from BLE, radio and GPIO. Record clock domain and event timestamp; never compare remote clocks without synchronization. On queue saturation expose telemetry and deterministic handling; never silently award a different team. All slow I/O (flash, network, audio decoding) must have bounded work outside game-critical sections. Separate rendering, audio and notification consumers from rules. ESP32 memory stays bounded; no unnecessary task proliferation. Retain existing wire protocol and storage while extracting boundaries. Milestone: game remains autonomous under UI loss, internet loss and slow consumers.
+
+## ADR-03: Radio and network ownership
+ESP-NOW needs Wi-Fi RF; infrastructure STA association and radio availability are distinct. NetworkControl owns persistent router settings and published configuration snapshot; other modules cannot write it. Future RadioCoordinator arbitrates shared channel and exclusive maintenance leases: idle, gameplay, scan, infrastructure, OTA transition. BLE session lifecycle independent from game phase. Avoid implicit transport switching during active question. Maintain router association behavior of baseline in first change; later energy policy is explicit and measured. Wired/wireless selection explicit. Test radio collisions, reconnect, packet loss, wrong/stale epoch, channel change and load. Security migration: authenticated device pairing and messages, versioned capability negotiation and replay protection; old devices must not silently downgrade protected sessions.
+
+## ADR-04: Android session and presentation
+A process-scoped session repository/service owns BLE connection, command queue and lifecycle, not Activity. Immutable view state via a unidirectional flow; Activity and screens only render and dispatch intents. Transport operations and OTA use explicit executors; no UI thread network/disk. Use existing Java and native widgets first; avoid a UI framework rewrite. Keep geometry stable during status change; measure actual frame timing on target phone. Local rehearsal uses isolated repository and shared vectors. First migrate one screen, then connection ownership, then other screens; no parallel competing owners.
+
+## ADR-05: OTA transaction
+One orchestrator with operation ID, target role, compatibility, progress, explicit owner, cancellation and deadline. States: IDLE, PREFLIGHT, DOWNLOAD, VERIFY, STAGE, CHECKPOINT, ACTIVATE, BOOT_VERIFY, RESUME, COMPLETE; FAILURE, CANCELLED and RECOVERY are explicit outcomes. Preserve signed manifests, target identity, anti-rollback and staged activation. Retry transport only within same authorized transaction; verify outcome before retrying activation. Controller owns flash/checkpoint truth; UI reflects truth. Do not reboot controller in active scoring transition; keep other buttons playable only when radio/channel guarantees allow it. Persist resume state and verify boot before claiming success. Approved rollback requires explicit authorized compatible image; never bypass signature/anti-rollback. Existing automatic button updates remain subject to power/availability/round guards.
+
+## ADR-06: Button firmware
+Extract pure contact, debounce, power, indicator and radio session state machines from main.cpp; retain platform adapters for GPIO/ADC/RMT/ESP-NOW/NVS. Sleep/wake state and charging state are independent, with explicit arbitration with OTA. No sleeping with unsent accepted input. Do not claim exact current or SoC without hardware measurement. Verify wake latency and charger states on actual board.
+
+## ADR-07: Release engineering
+Canonical workspace with source revision, pinned toolchains, protocol fixtures and reproducible build manifests. Role-tagged signed artifacts, atomic catalog update and retention (current + 3 previous firmware releases unless owner changes policy). Telegram archive for source/artifacts per owner workflow; no unnecessary local historical copies. No production OTA publication from architecture branch. Gate on complete required test suites, build/signature checks, evidence labeled by environment; hardware-unverified releases remain candidates unless explicitly authorized and labeled. Audit rollback/restore before activation.
+
+## ADR-08: Test and observability
+Unit tests (pure algorithms), cross-language conformance, integration (actual runtime with simulated peripherals), full binary/Android integration when feasible, then physical tests. Deterministic event logs keyed by operation, device, session, generation and round, monotonic timestamps; redact credentials. Fault injection: BLE disconnect during each OTA phase, duplicate/late radio, lost ACK, NVS/flash failure, power interruption, pressure, low heap, channel change, app background/destruction. Keep recorded seeds and exact failing traces. Report per-layer coverage rather than inflated scenario counts. Hardware gates: latency distribution, fairness under simultaneous presses, RF range, power, frame timing, OTA recovery; no synthetic pass substitutes for physical evidence.
+
+## Migration gates and status
+P0 (started): network single owner; build native test baseline; no wire/persistent schema changes. P1: canonical state/event contracts and game conformance; extract one Android screen and service ownership with lifecycle tests. P2: unified OTA orchestrator over existing verified protocol; exhaustive transition and restart tests. P3: controller ingress/IO ownership and button state extraction; compatible authenticated radio migration. P4: real Android/ESP32 integration and hardware benchmarks before release. Each step uses a small reversible patch, baseline comparison, test evidence and no unrelated cosmetic churn.
+
+Initial candidate deliberately preserves router setting behavior. Actual Wi-Fi energy policy, protocol security, service lifetime and OTA redesign remain unimplemented until validated in their own stages.
+
+## Implementation evidence: Android foundation
+- Extracted UpdatePhase transition/restore/timeout policy; existing plan uses it.
+- Shared UpdateLane predicates across legacy updater, notice, activity and manual plan. This is not yet exclusive transactional ownership.
+- Immutable ControllerSnapshot adapter at the UI boundary; full state repository and service ownership not yet migrated.
+- Android source compilation passed; 169 transition combinations and snapshot test passed. No APK assembled, signed or published.
+
+## Implementation evidence: OTA operation lifetime and transport UI boundary
+- OperationEpoch invalidates retired manual OTA callbacks; checks expected phase and Activity destruction. Applied to APK progress/completion and lamp/button asynchronous exchanges. Reject button start when OTA HELLO is not accepted, and distinguish an unconfirmed start from a known rejection. Manual plan admission includes busy BLE OTA lane.
+- TransportEvents detaches all five UI callback types at Activity destruction; MiniBle uses application context. This prevents late transport callbacks to the destroyed UI, but does not yet move persistent connection ownership to a service or support Activity destruction mid-transfer.
+- Architecture smoke and new operation lifecycle tests passed. Not full release gate, APK packaging or physical tests. No publication.
+
+## Manual V2 run: process ownership migration
+See V2-MIGRATION.md for reopened acceptance matrix and reproducible test evidence. The real MainActivity path now acquires/releases a SessionRepository lease. A2 is not the end of the Android migration.
+
+## Manual V2 run 02: transport-specific foreground lease and history
+See V2-MIGRATION.md for evidence and remaining gaps. The active UI path uses session-specific listeners and historical events drain only on real GATT hydration. Service lease is now connected to repository ownership, not just a notification, but continuous background operations and OTA/state ownership remain unfinished.
+
+## Manual V2 run 03: domain and persistence separation
+ControllerSettingsReducer handles actual domain frames; current transport snapshot and game command admission belong to SessionRepository; GamePersistence serializes both recovery domains across UI lifetimes. UI still holds mutable Game/settings and several transport/configuration paths, so Android gate is not complete. See V2-MIGRATION.md and reports for evidence.
+
+## Manual V2 run 04: roster and session command path
+TransportEvents owns TeamRosterState, including bounded gap telemetry and name assembly. SessionRepository admits team and configuration commands and owns removal confirmation and reconnect scheduling. MainActivity/TeamScreen still hold mutable display/draft state and UI-derived permission policy. See V2-MIGRATION.md for passing regression evidence and unfinished work.
+
+## Manual V2 run 05: APK transaction
+ApkUpdateJob and AppInstaller now own the actual APK download/verification/handoff independent of Activity; UpdateLane, MainActivity, ManualUpdatePlan, SoftwareUpdateScreen, OtaNotice and ConnectionService consume that state. Firmware OTA still uses legacy Activity-owned jobs, so this is not a unified OTA engine. See V2-MIGRATION.md for test evidence and remaining limits.
+
+## Manual V2 run 06: one update admission owner
+UpdateCoordinator replaces per-screen registries for six categories of update jobs. It grants/revokes exact operation tickets. Existing firmware runners are still bound to Activity, and durable journal/verification are unfinished; see V2-MIGRATION.md.
+
+## Manual V2 run 07: durable critical commands
+OtaCommandJournal is integrated into actual activation and manual button-start paths. BUTTON_WAIT persists before sending and restores as read-only reconciliation, without replaying commands. Aggregate controller telemetry is not per-button installed-version proof. See V2-MIGRATION.md for evidence and limitations.
+
+## Manual V2 run 08: read-only per-button OTA evidence
+New controller capability and operation 41 expose captured bound roster and fresh version/boot telemetry by MAC. Android persists requested identities with operation UUID and reports exact/newer/older/unknown. Existing signed transfer/boot gates unchanged. Full controller build passed; evidence is not operation-specific attestation. See V2-MIGRATION.md.
+
+## Manual V2 runs 09–10: loop-owned commands, asynchronous settings work
+BLE command and lifecycle state mutations move into loop-owned dispatch, with bounded epoch-tagged ingress. Settings journal and team store save run on the existing shared OTA worker; loop owns snapshot/result/ACK. Full ESP32-S3 build passed. Not all I/O is isolated and actual real-time latency is unverified. See V2-MIGRATION.md.
+
+## Manual V2 runs 13–14
+Controller custom PCM read now uses the shared worker, LED projections avoid copying full game state. ButtonContact and ButtonDelivery replace loose contact and edge queue state in actual button firmware. OTA entry/exit clears old game input and exit establishes a new radio session. See V2-MIGRATION.md for verified build/test evidence and remaining work.
+
+## Manual V2 run 15
+ButtonRadioLane centralizes button TX admission, driver lifecycle, destination check, restart cooldown and RX epoch; ButtonChargeRuntime owns charge-only activation and critical-cell observation window. Current SDK callback correlation is not a unique wire-level TX ID. See V2-MIGRATION.md.
+
+## Manual V2 run 16
+RadioCoordinator gates controller Wi-Fi mutations across router maintenance, phone OTA, button AP OTA and channel restoration. Existing async scan/association gates remain; BLE and ESP-NOW traffic still share physical RF. Normal LAN output excludes temporary OTA interfaces. See V2-MIGRATION.md.
+
+## Manual V2 run 17
+Radio Slot tracks accepted contact separately from live hold. Button OTA authorization binds fragments to one session and image, queued packets to binding epoch. Signed native fixture executes current production staging and button queue/loop with actual baseline signature, simulated hardware. This is not full authentication of radio input or hardware proof. See V2-MIGRATION.md.
+
+## Manual V2 run 18
+Receiver neutral cancellation is scoped to suppressed contact; conflicting repeated DOWN remains invalid. Queue overload cancels ambiguous input batch and host hold, requires neutral contact before resuming. Current native receiver fixture and refreshed 148 Android tests passed; full-device integration still outstanding. Owner goal is all eight gates VERIFIED with reproducible evidence, not merely a percentage. See V2-MIGRATION.md.
+
+## Manual V2 run 19
+Native linked test exercises actual button loop and controller wireless receiver via a simulated bidirectional radio and peripheral SDK. Button RMT output no longer waits for driver readiness in a contact loop; pending frame service and rail timeout/recovery operate incrementally. Physical LED/RF/power behavior and full game/OTA/Android integration remain unverified. See V2-MIGRATION.md.
+
+## Manual V2 run 20
+Confirmed Wi-Fi staging uses a process-owned update runner, exact ticket-pinned transport, independent Handler and weak UI attachment. Explicit disconnect cancels; Activity replacement retains progress. Detached completion records diagnostic result, not install proof. Activation/manual plan and real network/device validation remain open. See V2-MIGRATION.md.
+
+## Manual V2 runs 21–22
+ACTIVATE holds a process update ticket and transport pin only after durable submission, survives Activity replacement, records response/timeout independently, and retires unowned transport on detached terminal outcome. Manual preparation plan may reattach only to matching live staging runner; no automatic restart of missing runner. Full Android 148 + repository 6 tests passed after fixture and lifecycle corrections. See V2-MIGRATION.md.
+
+## Manual V2 run 23
+SignedFirmwareUploader has process-pinned confirmed transfer lifetime, acknowledged cursor, verified local envelope and weak UI adapter. Current controller deliberately refuses old direct BLE BIN commands; current UI does not expose the legacy uploader. Its tests cover compatibility response handling, not a deployed BLE image path. Prioritize active Wi-Fi OTA and ManualUpdatePlan; see V2-MIGRATION.md.
+
+## Manual V2 run 24
+ManualUpdatePlan is process-owned with attach/detach lifecycle, stable UUID and bounded persisted phase deadlines. Stale UI callbacks cannot initiate successor commands. Detached staging completion is a diagnostic outcome requiring fresh verification, not automatic installation. Android regression 157/157 plus repository 6/6 passed. See V2-MIGRATION.md.

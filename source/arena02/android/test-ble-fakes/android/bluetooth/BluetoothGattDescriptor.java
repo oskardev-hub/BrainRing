@@ -1,0 +1,1 @@
+package android.bluetooth;import java.util.UUID;public class BluetoothGattDescriptor{public static final byte[] ENABLE_NOTIFICATION_VALUE={1,0};UUID id;public BluetoothGattDescriptor(UUID id){this.id=id;}public UUID getUuid(){return id;}public boolean setValue(byte[] v){return true;}}

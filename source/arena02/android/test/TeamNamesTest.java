@@ -1,0 +1,6 @@
+import com.quizbuzzer.kolyademo.TeamNames;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+public class TeamNamesTest {
+ public static void main(String[] args){String name="Сині блискавки 💡";byte[] value=name.getBytes(StandardCharsets.UTF_8);List<byte[]> packets=TeamNames.packets(2,name);byte[] joined=new byte[value.length];for(byte[] p:packets){if(p.length!=20||p[0]!=0x4e||p[1]!=4||p[2]!=2||(p[4]&255)!=value.length)throw new AssertionError();int offset=p[3]&255;System.arraycopy(p,5,joined,offset,Math.min(12,value.length-offset));int check=0;for(byte b:p)check^=b;if(check!=0)throw new AssertionError();}if(!Arrays.equals(joined,value)||!name.equals(TeamNames.decode(joined)))throw new AssertionError();for(byte[] invalid:new byte[][]{new byte[0],"  ".getBytes(StandardCharsets.UTF_8),{(byte)0xc0,(byte)0xaf},{(byte)0xed,(byte)0xa0,(byte)0x80},"bad\nname".getBytes(StandardCharsets.UTF_8),"1234567890123456789012345".getBytes(StandardCharsets.UTF_8)})if(TeamNames.decode(invalid)!=null)throw new AssertionError();try{TeamNames.packets(com.quizbuzzer.kolyademo.Game.MAX_TEAMS,"Team");throw new AssertionError();}catch(IllegalArgumentException expected){}System.out.println("PASS name frame roundtrip, UTF-8 and bounds regressions");}
+}

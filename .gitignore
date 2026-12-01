@@ -1,0 +1,16 @@
+.pio/
+build/
+build_output/
+__pycache__/
+node_modules/
+/release/
+/reports/
+/.development.lock
+*.apk
+*.bin
+*.brota
+*.pem
+*.key
+*.jks
+*.keystore
+.env*

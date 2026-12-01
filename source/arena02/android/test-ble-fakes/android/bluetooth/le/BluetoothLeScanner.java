@@ -1,0 +1,1 @@
+package android.bluetooth.le;import java.util.*;public class BluetoothLeScanner {public ScanCallback callback;public int starts,stops;public void startScan(List<ScanFilter> f,ScanSettings s,ScanCallback c){callback=c;starts++;}public void stopScan(ScanCallback c){stops++;}}

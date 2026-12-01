@@ -1,0 +1,136 @@
+from pathlib import Path
+import subprocess,tempfile
+root=Path(__file__).resolve().parents[1]/'src/runtime'
+source=(root/'NetworkControl.cpp').read_text();source='\n'.join(l for l in source.splitlines() if not l.startswith('#include'))
+stub=r'''
+#include "ControllerCore.h"
+#include "BlePeer.h"
+#include "WifiConfig.h"
+#include "SettingsWork.h"
+#include "RadioCoordinator.h"
+#include <cassert>
+#include <cstdio>
+#include <map>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <atomic>
+using String=std::string;using std::min;
+#define portMAX_DELAY 0
+#define WIFI_OFF 0
+#define WIFI_STA 1
+#define WL_CONNECTED 3
+#define WL_CONNECT_FAILED 4
+#define WIFI_SCAN_RUNNING -1
+#define WIFI_SCAN_FAILED -2
+#define WIFI_AUTH_OPEN 0
+void xSemaphoreTake(int,int){}void xSemaphoreGive(int){}int lock=0;
+int constrain(int n,int low,int high){return std::max(low,std::min(n,high));}
+struct IPAddress{uint8_t bytes[4]={};IPAddress(unsigned n=0){bytes[0]=n;}uint8_t operator[](int i)const{return bytes[i];}};
+struct WifiMock{int modeValue=0,statusValue=0,scanResult=-1,joins=0,scanCalls=0,disconnects=0;String savedName,savedPass;
+ void persistent(bool){}void setAutoReconnect(bool){}void mode(int m){assert(m==WIFI_STA||m==WIFI_OFF);modeValue=m;}
+ void setSleep(bool enabled){assert(enabled);}void disconnect(bool,bool){disconnects++;statusValue=0;}
+ void begin(const char*s,const char*p){assert(modeValue==WIFI_STA);savedName=s;savedPass=p?p:"";joins++;}
+ int status(){return statusValue;}int scanNetworks(bool,bool,bool,int){scanCalls++;return -1;}void scanDelete(){}
+ int scanComplete(){return scanResult;}String SSID(int i){return i==0?"Weak":"Strong";}int RSSI(int i=0){return i==0?-80:-40;}int encryptionType(int){return 1;}
+ IPAddress localIP(){IPAddress ip;ip.bytes[0]=192;ip.bytes[1]=168;ip.bytes[2]=1;ip.bytes[3]=20;return ip;}
+}WiFi;
+int scanStops=0;void esp_wifi_scan_stop(){scanStops++;}
+#define WIFI_SECOND_CHAN_NONE 0
+#define ESP_OK 0
+int channelNow=6;bool channelFail=false;int esp_wifi_set_channel(uint8_t n,int){if(channelFail)return -1;channelNow=n;return ESP_OK;}
+struct Preferences{static std::vector<uint8_t> bytes;static bool fail;bool begin(const char*,bool){return true;}size_t getBytes(const char*,uint8_t*p,size_t n){if(n!=bytes.size())return 0;memcpy(p,bytes.data(),n);return n;}size_t putBytes(const char*,const uint8_t*p,size_t n){if(fail)return 0;bytes.assign(p,p+n);return n;}void end(){}};
+std::vector<uint8_t> Preferences::bytes;bool Preferences::fail=false;
+namespace BrainRingRuntime{
+struct AudioRequest{uint8_t packet[20];uint32_t epoch;};
+ControllerCore core;BlePeer blePeer;bool connected=true,pendingAck=false,pendingReject=false;
+uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;
+struct TX{std::vector<uint8_t>last;void notify(const uint8_t*p,size_t n){last.assign(p,p+n);}}mockTX,*tx=&mockTX;
+bool workerAvailable=true,scheduleOkay=true;bool settingsWorkBusy(){return false;}bool audioReadBusy(){return false;}bool settingsWorkerAvailable(){return workerAvailable;}bool scheduleWifiSettingsWork(){return scheduleOkay;}
+bool notifyOkay=true;bool suiteActive(){return false;}
+bool managedLocalWifi(){return false;}bool managedButtonWifi(){return false;}
+bool notifyFrame(const uint8_t*p,size_t n,uint32_t epoch){if(!notifyOkay||!blePeer.current(epoch))return false;tx->last.assign(p,p+n);return true;}
+}
+'''
+main=r'''
+using namespace BrainRingRuntime;
+static int seq=0;static unsigned now=100;
+AudioRequest request(int op){AudioRequest r={};r.packet[0]=0x66;r.packet[1]=4;r.packet[2]=op;r.packet[17]=++seq;r.packet[18]=seq>>8;r.epoch=blePeer.epoch;return r;}
+bool run(AudioRequest r){ControllerCore::checksum(r.packet);pendingAck=pendingReject=false;processWifiRequest(r,++now);if(wifiSettingsWorkBusy()){if(wifiWork.phase.load()==SettingsWork::Writing)runWifiSettingsWork();serviceWifiSettings();}bool ok=pendingAck&&!pendingReject;if(ok&&(r.packet[2]==3||r.packet[2]==4||r.packet[2]==8))assert(wifiConfigured()==(wifi.enabled&&wifi.ssidLen>0));pendingAck=pendingReject=false;updateWifi(now);return ok;}
+void credentials(const char*name,const char*pass){auto r=request(1);r.packet[3]=1;r.packet[4]=strlen(name);r.packet[5]=strlen(pass);assert(run(r));String data=String(name)+pass;for(size_t off=0;off<data.length();off+=12){r=request(2);r.packet[3]=off;r.packet[4]=std::min(size_t(12),data.length()-off);memcpy(r.packet+5,data.data()+off,r.packet[4]);assert(run(r));}}
+int main(){blePeer.connect(1);initializeWifi();updateWifi(now);assert(WiFi.modeValue==WIFI_STA&&!wifiConfigured());
+ credentials("QuizWiFi","test1234");auto commit=request(3);assert(run(commit));assert(wifiConfigured()&&WiFi.modeValue==WIFI_STA&&WiFi.joins==1&&WiFi.savedName=="QuizWiFi"&&WiFi.savedPass=="test1234");
+ for(int i=0;i<100;i++){core.lamp.mode=i%2;updateWifi(++now);assert(wifiConfigured()&&WiFi.modeValue==WIFI_STA);}
+ assert(run(commit)&&WiFi.joins==1); // Same sequence must not recommit/restart.
+ WiFi.statusValue=WL_CONNECTED;updateWifi(++now);assert(run(request(0)));assert(tx->last.size()==20&&tx->last[3]==3&&tx->last[9]==20);
+ WiFi.statusValue=0;updateWifi(++now);int joins=WiFi.joins;now+=20001;updateWifi(now);assert(WiFi.joins==joins+1);
+ credentials("Changed","newpass1");Preferences::fail=true;assert(!run(request(3)));assert(WiFi.savedName=="QuizWiFi");Preferences::fail=false;
+ // Active question rejects scan and credential mutation, including forget.
+ core.lamp.mode=false;core.live.phase=2;assert(!run(request(4)));assert(!run(request(5)));core.live.phase=0;
+ auto stale=request(1);stale.packet[3]=1;stale.packet[4]=4;blePeer.disconnect(1);blePeer.connect(2);assert(!run(stale));
+ assert(run(request(5)));assert(scanning&&scanLaunching);now+=400;updateWifi(now);WiFi.scanResult=2;updateWifi(++now);assert(!scanning&&count==2&&String(networks[0].name)=="Strong"&&WiFi.modeValue==WIFI_STA);
+ auto read=request(6);read.packet[3]=0;read.packet[4]=0;assert(run(read));assert(tx->last[2]==1&&tx->last[5]==6&&!memcmp(tx->last.data()+8,"Strong",6));
+ auto toggle=request(8);toggle.packet[3]=0;assert(run(toggle)&&!wifiConfigured()&&wifi.ssidLen&&wifi.passLen);toggle=request(8);toggle.packet[3]=1;assert(run(toggle)&&wifiConfigured()&&WiFi.savedPass=="test1234");
+ assert(run(request(4)));assert(!wifiConfigured()&&WiFi.modeValue==WIFI_STA&&Preferences::bytes.size()==104);
+ // Worker completion is independent of the original BLE peer, but ACK is not.
+ credentials("Deferred","test5678");auto defer=request(3);ControllerCore::checksum(defer.packet);
+ pendingAck=pendingReject=false;processWifiRequest(defer,++now);
+ assert(wifiSettingsWorkBusy()&&!pendingAck&&!pendingReject&&!wifiConfigured()&&!localWifiCanStart());
+ auto competing=request(4);ControllerCore::checksum(competing.packet);processWifiRequest(competing,++now);assert(wifiSettingsWorkBusy()&&!pendingAck&&!pendingReject);
+ runWifiSettingsWork();assert(!wifiConfigured()&&!pendingAck);
+ blePeer.disconnect(2);blePeer.connect(2);serviceWifiSettings();
+ assert(wifiConfigured()&&!pendingAck&&!pendingReject&&!wifiSettingsWorkBusy());updateWifi(now);assert(WiFi.savedName=="Deferred");
+ // A pending restart after a durable save is deferred until the question ends.
+ WiFi.statusValue=WL_CONNECTED;updateWifi(++now);credentials("AfterRound","test5678");
+ auto during=request(3);ControllerCore::checksum(during.packet);pendingAck=pendingReject=false;
+ processWifiRequest(during,++now);assert(wifiSettingsWorkBusy());runWifiSettingsWork();
+ core.lamp.mode=false;core.live.phase=2;serviceWifiSettings();assert(pendingAck&&restart);
+ pendingAck=pendingReject=false;int beforeJoin=WiFi.joins,beforeDisconnect=WiFi.disconnects;
+ updateWifi(++now);assert(restart&&WiFi.joins==beforeJoin&&WiFi.disconnects==beforeDisconnect);
+ assert(run(request(0)));assert(tx->last[3]==2&&tx->last[6]==0);
+ core.live.phase=4;updateWifi(++now);assert(!restart&&WiFi.joins==beforeJoin+1&&WiFi.savedName=="AfterRound");
+ // A complete phone OTA can run between loop ticks: restore must not be lost.
+ WiFi.statusValue=WL_CONNECTED;updateWifi(++now);
+ auto ota=radioCoordinator().acquire(RadioCoordinator::PhoneOta);assert(ota);
+ assert(!localWifiCanStart()&&!routerTrafficAllowed());
+ beforeJoin=WiFi.joins;beforeDisconnect=WiFi.disconnects;
+ updateWifi(++now);assert(WiFi.joins==beforeJoin&&WiFi.disconnects==beforeDisconnect);
+ assert(!run(request(5)));assert(!radioCoordinator().acquire(RadioCoordinator::ButtonOta));
+ radioCoordinator().rememberChannel(11);channelNow=3;
+ assert(radioCoordinator().finish(ota,true));assert(!routerTrafficAllowed());
+ channelFail=true;updateWifi(++now);assert(radioCoordinator().mode()==RadioCoordinator::Restore&&WiFi.joins==beforeJoin);
+ channelFail=false;core.live.phase=2;core.lamp.mode=false;updateWifi(++now);
+ assert(channelNow==11&&radioCoordinator().mode()==RadioCoordinator::Normal&&WiFi.joins==beforeJoin&&!routerTrafficAllowed());
+ core.live.phase=4;updateWifi(++now);assert(WiFi.joins==beforeJoin+1);
+ WiFi.statusValue=WL_CONNECTED;updateWifi(++now);assert(routerTrafficAllowed());
+ auto ap=radioCoordinator().acquire(RadioCoordinator::ButtonOta);assert(ap);beforeJoin=WiFi.joins;
+ updateWifi(++now);assert(!routerTrafficAllowed()&&WiFi.joins==beforeJoin);
+ assert(!radioCoordinator().finish(ota));assert(radioCoordinator().finish(ap));updateWifi(++now);
+ assert(routerTrafficAllowed()&&WiFi.joins==beforeJoin);
+ // Router loss during play must not start another association.
+ WiFi.statusValue=WL_CONNECTED;updateWifi(++now);WiFi.statusValue=0;core.live.phase=2;updateWifi(++now);
+ beforeJoin=WiFi.joins;now+=25000;updateWifi(now);assert(WiFi.joins==beforeJoin);
+ core.live.phase=4;updateWifi(++now);assert(WiFi.joins==beforeJoin+1);
+ // A queued scan that has not started is canceled rather than launching in a round.
+ WiFi.scanResult=-1;assert(run(request(5)));int beforeScan=WiFi.scanCalls;core.live.phase=2;now+=500;updateWifi(now);
+ assert(!scanning&&scanError==3&&WiFi.scanCalls==beforeScan);
+ core.live.phase=4;updateWifi(++now);assert(run(request(5)));now+=400;updateWifi(now);
+ assert(WiFi.scanCalls==beforeScan+1&&scanning);
+ int beforeStop=scanStops;core.live.phase=2;updateWifi(++now);assert(!scanning&&scanError==3&&scanStops==beforeStop+1);
+ core.live.phase=0;updateWifi(++now);
+ scheduleOkay=false;assert(!run(request(4)));assert(wifiConfigured());scheduleOkay=true;
+ workerAvailable=false;assert(!run(request(4)));assert(wifiConfigured());workerAvailable=true;
+ assert(run(request(4)));assert(!wifiConfigured());
+ // Disabled router stays disconnected even in lamp mode or repeated mode changes.
+ for(int i=0;i<100;i++){core.lamp.mode=i%2;updateWifi(++now);assert(WiFi.modeValue==WIFI_STA&&!wifiConfigured());}
+ WiFi.scanResult=-1;assert(run(request(5)));now+=400;updateWifi(now);now+=21000;updateWifi(now);assert(!scanning&&scanError==3&&WiFi.modeValue==WIFI_STA);
+ // Queue refusal retains the response and retries in the same session.
+ notifyOkay=false;auto pressure=request(0);assert(run(pressure));assert(replyPending);
+ notifyOkay=true;updateWifi(++now);assert(!replyPending&&tx->last[0]==0x67);
+ // A disconnected session must never replay the pending response to a new owner.
+ notifyOkay=false;assert(run(request(0)));assert(replyPending);auto old=tx->last;
+ blePeer.disconnect(2);blePeer.connect(3);notifyOkay=true;updateWifi(++now);assert(tx->last==old&&!replyPending);
+ puts("PASS production STA-only runtime: boot STA for ESP-NOW, staged save/readback, duplicate commit, DHCP IP status, reconnect, failed NVS, active-game guards, stale peer, async scan/sort, forget, scan timeout, deferred NVS ACK and radio maintenance during active question");}
+'''
+with tempfile.TemporaryDirectory() as tmp:
+ p=Path(tmp)/'test.cpp';p.write_text(stub+source+main);b=Path(tmp)/'test';subprocess.run(['g++','-std=c++11','-O2','-I',str(root),str(p),'-o',str(b)],check=True);subprocess.run([str(b)],check=True)

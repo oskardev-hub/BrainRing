@@ -1,3 +1,3 @@
-# BrainRing
+# BrainRing Arena V2
 
-Private source repository for BrainRing Arena V2. The controller owns live game state; Android and wireless buttons use explicit protocol boundaries. Source import is in progress. Production OTA is separate from source commits.
+Controller (ESP32-S3), wireless buttons and Android source. See ARCHITECTURE.md and V2-MIGRATION.md. Production OTA is separate from source commits. Build dependencies and historical server-local fixtures are not fully portable yet.

@@ -1,0 +1,69 @@
+package com.quizbuzzer.kolyademo;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Controller-session domain state. No Activity or view references.
+ * The controller still owns roster order, counts, scores and names. */
+final class TeamRosterState {
+ static final int LIMIT=Game.MAX_TEAMS;
+ private final byte[][] fragments=new byte[LIMIT][96];
+ private final int[] received=new int[LIMIT], lengths=new int[LIMIT], queue=new int[LIMIT];
+ private final LinkedHashMap<Integer,Update> deferred=new LinkedHashMap<>();
+ private int count=-1,token=-1;
+ TeamRosterState(){reset();}
+ static final class Update {
+  final int team,count,token,bits,attempts,position,score,color;
+  final String name;
+  private Update(int team,int count,int token,int bits,int attempts,int position,int score,int color,String name){
+   this.team=team;this.count=count;this.token=token;this.bits=bits;this.attempts=attempts;this.position=position;this.score=score;this.color=color;this.name=name;
+  }
+  boolean isName(){return name!=null;}
+ }
+ static boolean response(byte[] p){
+  if(p==null||p.length!=20||p[1]!=4||((p[0]&255)!=0x70&&(p[0]&255)!=0x71))return false;
+  int sum=0;for(byte b:p)sum^=b&255;
+  return sum==0&&(p[2]&255)<LIMIT;
+ }
+ Update receive(byte[] p){
+  if(!response(p))return null;
+  int team=p[2]&255;
+  if((p[0]&255)==0x71){
+   int at=p[3]&255,n=p[4]&255;
+   if(count>=0&&team>=count||n<1||n>96||at>=n)return null;
+   if(at==0){received[team]=0;lengths[team]=n;}
+   if(lengths[team]!=n||received[team]!=at)return null;
+   int take=Math.min(12,n-at);System.arraycopy(p,5,fragments[team],at,take);received[team]+=take;
+   if(received[team]!=n)return null;
+   String name=TeamNames.decode(Arrays.copyOf(fragments[team],n));
+   received[team]=0;lengths[team]=0;
+   return name==null?null:new Update(team,count,token,0,0,255,0,0,name);
+  }
+  int size=p[3]&255,position=p[6]&255,nextToken=p[12]&255;
+  if(size<1||size>LIMIT||team>=size||position!=255&&position>=LIMIT)return null;
+  if(count!=size){
+   count=size;token=-1;Arrays.fill(queue,255);
+   // Initial count discovery must not destroy a name already being assembled.
+   if(knownCount){Arrays.fill(received,0);Arrays.fill(lengths,0);deferred.clear();}
+   knownCount=true;
+  }
+  if(token!=nextToken){token=nextToken;Arrays.fill(queue,255);for(java.util.Iterator<Update> it=deferred.values().iterator();it.hasNext();)if(!it.next().isName())it.remove();}
+  queue[team]=position;
+  return new Update(team,count,token,p[4]&255,p[5]&255,position,(short)((p[7]&255)|((p[8]&255)<<8)),0xff000000|((p[9]&255)<<16)|((p[10]&255)<<8)|(p[11]&255),null);
+ }
+ private boolean knownCount;
+ void defer(Update u){if(u==null)return;int key=u.team+(u.isName()?LIMIT:0);deferred.remove(key);deferred.put(key,u);}
+ List<Update> drain(){List<Update> copy=new ArrayList<>();for(Update u:deferred.values())if(!u.isName())copy.add(u);for(Update u:deferred.values())if(u.isName())copy.add(u);deferred.clear();return copy;}
+ void reset(){count=-1;token=-1;knownCount=false;Arrays.fill(received,0);Arrays.fill(lengths,0);Arrays.fill(queue,255);deferred.clear();}
+ int token(){return token;}
+ int position(int team){return queue[team];}
+ int received(int team){return received[team];}
+ void rebuildQueue(Game game){
+  if(token!=(game.round&255))return;
+  game.order.clear();
+  if(game.winner>=0&&(game.phase==Game.WON||game.phase==Game.EXPIRED))game.order.add(game.winner);
+  for(int pos=0;pos<LIMIT;pos++)for(int team=0;team<game.teamCount;team++)
+   if(queue[team]==pos&&!game.order.contains(team))game.order.add(team);
+ }
+}

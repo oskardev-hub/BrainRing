@@ -1,0 +1,680 @@
+package com.quizbuzzer.kolyademo;
+
+import android.bluetooth.*;
+import android.bluetooth.le.*;
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelUuid;
+import java.util.*;
+
+/**
+ * One GATT operation at a time; only latest state is queued. Call public methods on main.
+ */
+public final class MiniBle {
+
+  public static final UUID SERVICE = UUID.fromString("91510001-19aa-4410-b503-74da6065c010"), RX = UUID.fromString("91510002-19aa-4410-b503-74da6065c010"), TX = UUID.fromString("91510003-19aa-4410-b503-74da6065c010"), CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+
+  public interface Listener {
+
+    void status(String s);
+
+    void snapshot(int[] values);
+
+    void settings(byte[] frame);
+
+    void devices(List<BluetoothDevice> devices);
+
+    void hardware(int team, boolean down, int token, int action);
+
+    default void historicalHardware(ControllerHardwareEvent event){}
+    default void historyGap(int dropped){}
+    default void hydrationComplete(){}
+    default void sessionReset(){}
+    default void roster(TeamRosterState.Update update,boolean historical){}
+  }
+
+  final Context context;
+
+  final Listener listener;
+
+  final Handler h = new Handler(Looper.getMainLooper());
+
+  final BleScanBudget scanBudget = new BleScanBudget();
+
+  boolean handshakeMtuPending, handshakeMtuAttempted, metadataUnavailable;
+  int negotiatedMtu=23, resourceReadRetries;
+  long metadataRetryAt;
+
+  boolean adaptiveConnection=true;
+  public boolean adaptiveConnection(){return adaptiveConnection;}
+  public boolean setAdaptiveConnection(boolean enabled){
+    if(active()||ota!=null)return false;
+    adaptiveConnection=enabled;return true;
+  }
+
+  boolean compatibilityMode;
+
+  public boolean compatibilityMode() { return compatibilityMode; }
+
+  public boolean setCompatibilityMode(boolean enabled) {
+    if (active() || ota != null) return false;
+    compatibilityMode = enabled;
+    record("Bluetooth connection policy configured");
+    return true;
+  }
+
+  boolean serviceRefresh;
+
+  boolean nativeDisconnected;
+  boolean userDetached=false;
+
+  long attemptAt, retireUntil;
+
+  long recoveryDeadline;
+
+  void recoveryWindow(long deadline) {
+    recoveryDeadline = deadline;
+    h.removeCallbacks(recoveryTimeout);
+    h.postDelayed(recoveryTimeout, Math.max(1, deadline - android.os.SystemClock.elapsedRealtime()));
+  }
+
+  void recoveryFinished() {
+    recoveryDeadline = 0;
+    h.removeCallbacks(recoveryTimeout);
+  }
+
+  final Runnable recoveryTimeout = new Runnable() {
+    public void run() {
+      if (!ready && active()) {
+        record("APP recovery deadline reached; return to idle");
+        disconnect();
+        status("Не вдалося відновити зв’язок. Перевірте, чи контролер увімкнений, і спробуйте знову");
+      }
+    }
+  };
+
+  public void restartConnection() {
+    userDetached=false;
+    BluetoothDevice target = retryDevice != null ? retryDevice : radioRestoreDevice;
+    disconnect();
+    if (target != null) bleRecovery.connect(target, true);
+    else scan();
+  }
+
+  boolean physicalConnected;
+
+  boolean discoveryStarted, subscriptionWritePending;
+
+  int discoveryStartFailures, subscriptionStartFailures;
+
+  boolean hydrating, servicesRequested, subscribing, writePending;
+
+  final byte[][] initialSettings = new byte[12][];
+
+  BluetoothDevice radioRestoreDevice;
+
+  boolean receiverRegistered;
+
+  boolean foregroundAllowed = true;
+
+  int scanEpoch;
+
+  ScanCallback activeScan;
+
+  int connectionGeneration;
+
+  final ArrayList<BluetoothGatt> retiring = new ArrayList<BluetoothGatt>();
+
+  final BleReadGate readGate = new BleReadGate();
+
+  boolean reconnectScan, seekFreshAdvertisement;
+
+  int[] boardSnapshot;
+
+  BluetoothDevice retryDevice;
+
+  int connectRetries;
+
+  boolean namesAvailable, deviceMetadata, profilesAvailable;
+
+  String stage = "очікування";
+
+  final ArrayDeque<String> trace = new ArrayDeque<String>();
+  final ArrayDeque<String> connectionTrace = new ArrayDeque<String>();
+
+  public String reconnectAddress() {
+    try {
+      return (retryDevice != null ? retryDevice : radioRestoreDevice) == null ? null : (retryDevice != null ? retryDevice : radioRestoreDevice).getAddress();
+    } catch (SecurityException e) {
+      return null;
+    }
+  }
+
+  public void reconnect(String address) {
+    if(userDetached)return;
+    try {
+      BluetoothAdapter a = adapter();
+      if (a != null && a.isEnabled()) {
+        bleRecovery.connect(a.getRemoteDevice(address), true);
+        // This address was saved after a healthy session. Keep recovering if the
+        // board is temporarily powered off when the app starts.
+        hadReadySession = retryDevice != null;
+      }
+    } catch (SecurityException e) {
+      status("Потрібен дозвіл Bluetooth");
+    } catch (IllegalArgumentException e) {
+      status("Повторіть пошук пристрою");
+    }
+  }
+
+  public boolean namesSupported() {
+    return ready && namesAvailable;
+  }
+
+  public String diagnostics() {
+    StringBuilder b = new StringBuilder(android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " · BrainRing " + BuildInfo.VERSION + " · Android " + android.os.Build.VERSION.RELEASE + " · SDK " + android.os.Build.VERSION.SDK_INT + " · build=" + android.os.Build.DISPLAY + " · patch=" + android.os.Build.VERSION.SECURITY_PATCH + " · profile=" + (compatibilityMode ? (adaptiveConnection ? "compatible" : "legacy-compatible") : "standard") + "\n");
+    b.append("\n=== CONNECTION HISTORY (preserved separately) ===\n");
+    for (String line : connectionTrace) b.append(line).append('\n');
+    b.append("\n=== RECENT OPERATIONS ===\n");
+    for (String line : trace) b.append(line).append('\n');
+    return b.toString();
+  }
+
+  void step(String value) {
+    stage = value;
+    record(value);
+  }
+
+  void record(String value) {
+    if (trace.size() >= 400)
+      trace.removeFirst();
+    String line=android.os.SystemClock.elapsedRealtime() + " · session=" + connectionGeneration + " · " + value;
+    trace.addLast(line);
+    if(value.startsWith("OTA retry ")||value.startsWith("OTA FAIL ")||value.startsWith("TEST profile=")||value.startsWith("DEVICE ")||value.startsWith("PROFILE ")||
+       value.startsWith("ADV ")||value.startsWith("GATT ")||value.startsWith("ANDROID GATT=")||
+       value.startsWith("FAIL ")||value.startsWith("APP deadline")||value.startsWith("APP recovery")||
+       value.startsWith("ANDROID MTU=")||value.startsWith("MTU completed")||value.startsWith("RECOVERY ")||
+       value.startsWith("ATT insufficient")||value.startsWith("OPTIONAL metadata")||value.equals("готово")){
+      if(connectionTrace.size()>=160)connectionTrace.removeFirst();
+      connectionTrace.addLast(line);
+    }
+  }
+
+  final Runnable retryConnect = new Runnable() {
+
+    public void run() {
+      if (foregroundAllowed && retryDevice != null && gatt == null && !scanning) {
+        if (connectRetries <= 1 && !seekFreshAdvertisement)
+          beginConnect(retryDevice);
+        else
+          rediscover();
+      }
+    }
+  };
+
+  SoundTransfer soundTransfer;
+
+  boolean audioAvailable;
+
+  String audioError = "";
+
+  int snapshotReadRetries, readStartFailures, writeStartFailures;
+
+  long lastMetadataPoll;
+
+  boolean refreshAfterWrite;
+
+  BluetoothLeScanner scanner;
+
+  BluetoothGatt gatt;
+
+  BluetoothGattCharacteristic rx;
+
+  String firmwareVersion = "";
+
+  final ArrayDeque<byte[]> commands = new ArrayDeque<byte[]>();
+
+  long lastHostCommand = -800;
+
+  int readStage;
+
+  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010") };
+
+  boolean ready, busy, scanning, awaitingAck;
+
+  byte[] newLamp, lastLamp;
+
+  byte[] newest, newColors, newEffects, newRules, lastColors, lastEffects, lastRules, inFlight;
+
+  byte[][] newProfiles=new byte[22][], lastProfiles=new byte[22][];
+  boolean profilesPending(){for(int i=0;i<22;i++)if(newProfiles[i]!=null&&!Arrays.equals(newProfiles[i],lastProfiles[i]))return true;return false;}
+  int nextProfile(){for(int i=0;i<22;i++)if(newProfiles[i]!=null&&!Arrays.equals(newProfiles[i],lastProfiles[i]))return i;return -1;}
+  int inFlightKind;
+
+  int lastEvent = -1;
+
+  int serial, lastSent = -1;
+
+  long ackTime, lastWrite, operationAt;
+
+  byte[] sentPayload;
+
+  byte[] lastRejectedBody;
+
+  int lastRejectedKind = -1;
+
+  int retries;
+
+  long ackDeadline;
+
+  String label = "Контролер не підключено";
+
+  boolean hadReadySession;
+
+  int recoveryRounds;
+
+  boolean sawNonConnectable;
+
+  final HashMap<String, String> names = new HashMap<String, String>();
+
+  boolean resultsScheduled;
+
+  public String deviceName(BluetoothDevice d) {
+    return bleDiscovery.deviceName(d);
+  }
+
+  final LinkedHashMap<String, BluetoothDevice> found = new LinkedHashMap<String, BluetoothDevice>();
+
+  final android.content.BroadcastReceiver radioReceiver = new android.content.BroadcastReceiver() {
+
+    public void onReceive(Context c, android.content.Intent i) {
+      final int state = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
+      h.post(new Runnable() {
+
+        public void run() {
+          if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) {
+            BluetoothDevice device = retryDevice != null ? retryDevice : radioRestoreDevice;
+            disconnect();
+            radioRestoreDevice = userDetached?null:device;
+            status("Bluetooth вимкнений на телефоні");
+          } else if (state == BluetoothAdapter.STATE_ON && foregroundAllowed && radioRestoreDevice != null) {
+            BluetoothDevice device = radioRestoreDevice;
+            radioRestoreDevice = null;
+            bleRecovery.connect(device,true);
+          }
+        }
+      });
+    }
+  };
+
+  public MiniBle(Context c, Listener l) {
+    context = c;
+    listener = l;
+    try {
+      android.content.IntentFilter filter = new android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
+      if (android.os.Build.VERSION.SDK_INT >= 33)
+        context.registerReceiver(radioReceiver, filter, Context.RECEIVER_EXPORTED);
+      else
+        context.registerReceiver(radioReceiver, filter);
+      receiverRegistered = true;
+    } catch (SecurityException e) {
+      record("Radio receiver unavailable");
+    }
+    h.postDelayed(heartbeat, 1000);
+  }
+
+  public String label() {
+    return label;
+  }
+
+  public boolean connected() {
+    return ready;
+  }
+
+  public boolean linkEstablished() {
+    return physicalConnected;
+  }
+
+  public boolean receivingSettings() {
+    return hydrating;
+  }
+
+  public boolean active() {
+    return scanning || gatt != null || retryDevice != null;
+  }
+
+  public boolean pendingChanges() {
+    return profilesPending() || soundTransfer != null || !commands.isEmpty() || awaitingAck || newLamp != null && !Arrays.equals(newLamp, lastLamp) || newColors != null && !Arrays.equals(newColors, lastColors) || newEffects != null && !Arrays.equals(newEffects, lastEffects) || newRules != null && !Arrays.equals(newRules, lastRules) || newest != null && !Arrays.equals(newest, lastBody);
+  }
+
+  public boolean syncing() {
+    return ready && pendingChanges();
+  }
+
+  void status(String value) {
+    if (label.equals(value))
+      return;
+    label = value;
+    record(value);
+    listener.status(value);
+  }
+
+  BluetoothAdapter adapter() {
+    BluetoothManager m = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
+    return m == null ? null : m.getAdapter();
+  }
+
+  public void scan() {
+    bleDiscovery.scan();
+  }
+
+  void launchScan(final List<ScanFilter> filters, final long timeout) {
+    bleDiscovery.launchScan(filters, timeout);
+  }
+
+  ScanCallback makeScanCallback(final int epoch) {
+    return bleDiscovery.makeScanCallback(epoch);
+  }
+
+  final Runnable showResults = new Runnable() {
+
+    public void run() {
+      if (!scanning || found.isEmpty())
+        return;
+      stopScan();
+      status("Оберіть контролер зі списку");
+      listener.devices(new ArrayList<BluetoothDevice>(found.values()));
+    }
+  };
+
+  final Runnable scanEnd = new Runnable() {
+
+    public void run() {
+      if (!scanning)
+        return;
+      if (reconnectScan) {
+        record("APP deadline · selected advertisement 10000ms");
+        stopScan();
+        reconnectScan = false;
+        connectionFailure(147);
+        return;
+      }
+      if (!found.isEmpty()) {
+        showResults.run();
+        return;
+      }
+      stopScan();
+      if (sawNonConnectable) {
+        status("Контролер поки не приймає підключення. Перевірте, чи він вільний");
+        return;
+      }
+      status("Контролер не знайдено. Перевірте, чи він увімкнений і знаходиться поруч, та повторіть пошук");
+    }
+  };
+
+  void stopScan() {
+    bleDiscovery.stopScan();
+  }
+
+  public void connect(BluetoothDevice d) {
+    userDetached=false;
+    bleRecovery.connect(d);
+  }
+
+  void rediscover() {
+    bleRecovery.rediscover();
+  }
+
+  void beginConnect(BluetoothDevice d) {
+    bleRecovery.beginConnect(d);
+  }
+
+  void connectionFailure(int code) {
+    bleRecovery.connectionFailure(code);
+  }
+
+  final Runnable connectTimeout = new Runnable() {
+
+    public void run() {
+      if (!ready) {
+        record("APP deadline · connection/handshake · stage=" + stage + "");
+        connectionFailure(147);
+      }
+    }
+  };
+
+  void notifyAck(byte[] value) {
+    bleTransactions.notifyAck(value);
+  }
+
+  void refreshSettings() {
+    bleTransactions.refreshSettings();
+  }
+
+  void requestRead(BluetoothGatt source) {
+    bleHandshake.requestRead(source);
+  }
+
+  final Runnable readRetry = new Runnable() {
+
+    public void run() {
+      if (gatt != null && busy && !writePending && !awaitingAck && !subscribing)
+        requestRead(gatt);
+    }
+  };
+
+  // Allow the controller/Android link setup to settle before starting ATT discovery.
+  final Runnable discoveryLater = new Runnable() {
+
+    public void run() {
+      if (gatt != null && physicalConnected && servicesRequested && !discoveryStarted)
+        startDiscovery(gatt);
+    }
+  };
+
+  void startDiscovery(BluetoothGatt source) {
+    bleHandshake.startDiscovery(source);
+  }
+
+  final Runnable subscribeRetry = new Runnable() {
+
+    public void run() {
+      if (gatt != null && subscribing && !subscriptionWritePending)
+        startSubscription(gatt);
+    }
+  };
+
+  void prepareSubscription(BluetoothGatt source) { bleHandshake.prepareSubscription(source); }
+
+  void startSubscription(BluetoothGatt source) {
+    bleHandshake.startSubscription(source);
+  }
+
+  void rediscoverServices(BluetoothGatt source) {
+    bleHandshake.rediscoverServices(source);
+  }
+
+  final BluetoothGattCallback callbacks = new BleGattCallbacks(this);
+
+  public boolean command(int kind, int team) {
+    return bleTransactions.command(kind, team);
+  }
+
+  public boolean lampCommand(LightSettings lamp) {if(ota!=null)return false;
+    if(!ready || soundTransfer!=null || lamp==null || !lamp.valid()) return false;
+    newLamp=lamp.packet(); flush(); return true;
+  }
+
+  FirmwareBleLink ota;
+  boolean suiteAvailable, fastWrites, checkpointProbeRequested;
+  public boolean suiteSupported(){return ready&&suiteAvailable;}
+  public boolean teamCommand(int kind,int index,int color,int enabled){if(ota!=null)return false;byte[]p=MiniPacket.packet(0x6e,0);p[2]=(byte)kind;p[3]=(byte)index;p[4]=(byte)(color>>16);p[5]=(byte)(color>>8);p[6]=(byte)color;p[7]=(byte)(kind==3?color>>>24:enabled);if(kind==3){p[4]=(byte)color;p[5]=(byte)(color>>>8);p[6]=(byte)(color>>>16);}MiniPacket.checksum(p);if(!ready||commands.size()>=32)return false;commands.addLast(p);flush();return true;}
+  public boolean wirelessCommand(byte[]p) {if(ota!=null)return false;
+    if(!ready||soundTransfer!=null||p==null||p.length!=20||p[0]!=0x6a||commands.size()>=31)return false;
+    commands.addLast(p.clone());flush();return true;
+  }
+
+  public boolean wifiCommands(byte[][] packets) {if(ota!=null)return false;
+    if(!ready || soundTransfer!=null || packets==null || commands.size()+packets.length>32) return false;
+    for(byte[] p:packets) if(p==null || p.length!=20 || p[0]!=0x66) return false;
+    for(byte[] p:packets) commands.addLast(p.clone()); flush(); return true;
+  }
+
+  public boolean artNetCommand(byte[] p) {if(ota!=null)return false;
+    if (!ready || soundTransfer != null || p == null || p.length != 20 || p[0] != 0x64 || commands.size() >= 31) return false;
+    commands.addLast(p.clone());
+    if(p[2]==1) commands.addLast(ArtNetSettings.packet(0,254));
+    flush(); return true;
+  }
+  public boolean readWifiStatus() {
+    if(!ready || !foregroundAllowed || busy || pendingChanges()) return false;
+    return wifiCommands(new byte[][]{WifiSettings.packet(0,0,0)});
+  }
+  public boolean readArtNetStatus() {
+    if(!ready || !foregroundAllowed || busy || pendingChanges()) return false;
+    return artNetCommand(ArtNetSettings.packet(0,255));
+  }
+  public boolean readArtNet() {
+    if (!ready || soundTransfer != null || commands.size() > 14) return false;
+    commands.addLast(ArtNetSettings.packet(0,255));
+    commands.addLast(ArtNetSettings.packet(0,254));
+    for(int i=0;i<16;i++) commands.addLast(ArtNetSettings.packet(0,i));
+    flush(); return true;
+  }
+
+  public boolean audioSupported() {
+    return ready && audioAvailable;
+  }
+
+  public boolean audioBusy() {
+    return soundTransfer != null;
+  }
+
+  public int audioProgress() {
+    return soundTransfer == null ? 100 : soundTransfer.progress();
+  }
+
+  public String audioError() {
+    return audioError;
+  }
+
+  public void cancelAudio() {
+    if (soundTransfer != null)
+      soundTransfer.cancel = true;
+    flush();
+  }
+
+  public boolean audioCommand(byte[] p) {
+    return bleTransactions.audioCommand(p);
+  }
+
+  public boolean uploadAudio(int event, byte[] pcm) {
+    return bleTransactions.uploadAudio(event, pcm);
+  }
+
+  public boolean canSaveName(int team, String name) {
+    return bleTransactions.canSaveName(team, name);
+  }
+
+  public boolean teamName(int team, String name) {
+    return bleTransactions.teamName(team, name);
+  }
+
+  public void state(Game g, LedSettings settings, LightSettings lamp) {
+    bleTransactions.state(g, settings, lamp);
+  }
+
+  boolean flush() {
+    return bleTransactions.flush();
+  }
+
+  // A false initiation means Android queued no ATT operation. Retry locally before replacing the GATT session.
+  void startWrite() {
+    bleTransactions.startWrite();
+  }
+
+  final Runnable writeRetry = new Runnable() {
+
+    public void run() {
+      if (busy && !writePending && awaitingAck)
+        startWrite();
+    }
+  };
+
+  byte[] lastBody;
+
+  final Runnable flushLater = new Runnable() {
+
+    public void run() {
+      flush();
+    }
+  };
+
+  final Runnable heartbeat = new Runnable() {
+
+    public void run() {
+      if (ota!=null){h.postDelayed(this,1000);return;}
+      if (gatt != null && (ready || physicalConnected)) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        // Android can delay callbacks while the UI is hidden. Keep the existing
+        // link and resume the local deadlines when the activity returns.
+        if (foregroundAllowed && (busy || servicesRequested) && now - operationAt > 10000) {
+          record("APP deadline · GATT operation 10000ms · " + stage);
+          connectionFailure(147);
+        } else if (ready && foregroundAllowed && awaitingAck && now >= ackDeadline) {
+          if (!busy && retries < 2) {
+            retries++;
+            startWrite();
+          } else if (!busy) {
+            record("APP ACK timeout · seq=" + lastSent + " · opcode=" + (sentPayload == null ? -1 : sentPayload[0] & 255) + " · command=" + (sentPayload == null ? -1 : sentPayload[2] & 255));
+            connectionFailure(147);
+          }
+        } else if (ready && foregroundAllowed && !busy && !awaitingAck && now - ackTime > 15000) {
+          record("APP live-state timeout · 15000ms");
+          connectionFailure(147);
+        } else if (ready && foregroundAllowed) {
+          boolean writeQueued = flush();
+          if (!writeQueued && !busy && !awaitingAck) {
+            if (readStage == 4)
+              readStage = 5;
+            else if (deviceMetadata && now >= metadataRetryAt && now - lastMetadataPoll >= 15000) {
+              readStage = 10;
+              lastMetadataPoll = now;
+            } else
+              readStage = 4;
+            requestRead(gatt);
+          }
+        }
+      }
+      h.postDelayed(this, 1000);
+    }
+  };
+
+  public void pauseDiscovery() {
+    bleRecovery.pauseDiscovery();
+  }
+
+  public void resumeDiscovery() {
+    bleRecovery.resumeDiscovery();
+  }
+
+
+  public void detachByUser(){userDetached=true;disconnect();}
+
+  public void disconnect() {
+    bleRecovery.disconnect();
+  }
+
+  public void close() {
+    bleRecovery.close();
+  }
+
+  private final BleDiscovery bleDiscovery = new BleDiscovery(this);
+
+  private final BleHandshake bleHandshake = new BleHandshake(this);
+
+  private final BleTransactions bleTransactions = new BleTransactions(this);
+
+  private final BleRecovery bleRecovery = new BleRecovery(this);
+}

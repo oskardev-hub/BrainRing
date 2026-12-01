@@ -1,0 +1,84 @@
+package com.quizbuzzer.kolyademo;
+import android.content.SharedPreferences;
+/** Receives device settings; the controller remains authoritative during hydration. */
+final class ControllerEvents {
+ private final MainActivity host;
+ ControllerEvents(MainActivity host){this.host=host;}
+ void settings(byte[] p){
+        if (host.destroyed || p == null || p.length < 2) return;
+        int frameKind=p[0]&255;
+        if (frameKind != 0x4e && frameKind != 0x4b && p.length != 20) return;
+        if(WirelessScreen.response(p)){host.wirelessScreen.receive(p);return;}
+        if (WifiSettings.response(p)) { host.wifiScreen.receive(p); return; }
+        if (ArtNetSettings.response(p)) { host.artNetScreen.receive(p); return; }
+        if (p != null && p.length == 20 && p[0] == 0x61) {
+          boolean was = host.startupUnlocked;
+          SoundSettings audio = SoundSettings.read(p);
+          if (audio != null) {
+            host.startupUnlocked = audio.unlocked;
+          }
+          if (host.soundUi != null)
+            host.soundUi.settings(p);
+          if (was != host.startupUnlocked && host.root != null)
+            host.build();
+          return;
+        }
+        if(frameKind==0x43||frameKind==0x46||frameKind==0x47||frameKind==0x53||frameKind==0x48){
+          if(!MiniPacket.configValid(p,frameKind))return;
+        }else if(frameKind!=0x4e&&frameKind!=0x4b&&frameKind!=0x57)return;
+        // ESP hydration is authoritative; an old phone draft must not shadow it.
+        if (host.mini != null && host.mini.receivingSettings()) {
+          host.draftLoaded = false;
+          host.getSharedPreferences("demo", host.MODE_PRIVATE).edit().remove("userRulesPending").remove("userRules").apply();
+        }
+        boolean keepDraft = host.page == 2 && host.draftDirty();
+        int kind = p[0] & 255;
+        ControllerSettingsReducer.Result result=ControllerSettingsReducer.apply(host.game,host.led,host.lamp,p);
+        if(!result.accepted)return;
+        if(kind==0x57)return;
+        if(kind==0x4b){
+          host.getSharedPreferences("demo",0).edit().putString("ledSettings",host.led.encode()).putString("lampSettings",host.lamp.encode()).apply();
+          return;
+        }
+        if(kind==0x4e){
+          host.save(false);
+          if(host.root!=null)host.refreshTeamIdentity(result.team);
+          return;
+        }
+        if(kind==0x48){
+          if(result.changed){
+            host.lamp=result.lamp;
+            host.lampScreen.receive();
+            host.getSharedPreferences("demo",0).edit().putString("lampSettings",host.lamp.encode()).apply();
+            if(host.page==0&&host.controllerLampMode&&!host.lampDragging&&host.root!=null)host.build();
+          }
+          return;
+        }
+        if(kind==0x53){
+          for(int i=0;i<4;i++)if(host.page==1&&host.liveScores[i]!=null)host.put(host.liveScores[i],String.valueOf(host.game.scores[i]));
+          if(result.changed)host.save(false);
+          return;
+        }
+        host.getSharedPreferences("demo", 0).edit().putString("ledSettings", host.led.encode()).apply();
+        if (kind == 0x46)
+          host.ruleFieldsSeen |= 1;
+        if (kind == 0x47)
+          host.ruleFieldsSeen |= 2;
+        if (host.ruleFieldsSeen == 3) {
+          SharedPreferences preferences = host.getSharedPreferences("demo", host.MODE_PRIVATE);
+          if (preferences.getBoolean("userRulesPending", false) && GameStateJournal.matchesRules(host.game, preferences.getString("userRules", ""))) {
+            preferences.edit().putBoolean("userRulesPending", false).commit();
+            if (host.page == 2 && !host.draftDirty())
+              host.draftLoaded = false;
+          }
+          host.ruleFieldsSeen = 0;
+        }
+        if (!keepDraft) {
+          host.loadDraft();
+          if (host.page == 2)
+            host.build();
+        }
+        host.save(false);
+      
+ }
+}

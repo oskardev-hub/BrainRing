@@ -1,0 +1,167 @@
+package com.quizbuzzer.kolyademo;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+
+/** Process-scoped transport owner. UI and foreground service hold distinct leases. */
+final class SessionRepository {
+ private static final long HANDOFF_MS=15000, RECOVERY_MS=30000;
+ private static SessionRepository instance;
+ private static long nextId;
+ final Context context;
+ final Handler main=new Handler(Looper.getMainLooper());
+ private TransportEvents events;
+ private MiniBle transport;
+ private Lease owner;
+ private ConnectionService service;
+ private UpdateCoordinator.Ticket stagePin;
+ private long transportId,nextReconnect;
+ private boolean recoveryPermitted;
+ private final Runnable recoveryClock=new Runnable(){public void run(){
+  if(owner==null||!recoveryPermitted)return;
+  recoverKnown();
+  if(owner!=null&&recoveryPermitted)main.postDelayed(this,1000);
+ }};
+
+ private int removalCount=-1,removalIndex=-1,removalGeneration;
+ private long removalAt;
+ private static final long REMOVAL_MS=20000;
+
+ private final Runnable expire=new Runnable(){public void run(){if(owner==null&&service==null)retireOrphan();}};
+ static final class Lease {
+  final SessionRepository repository; final MiniBle transport; final boolean reused;
+  final long transportId;
+  private Lease(SessionRepository r,MiniBle t,boolean reused){repository=r;transport=t;this.reused=reused;transportId=r.transportId;}
+ }
+ private SessionRepository(Context context){this.context=context.getApplicationContext();}
+ static Lease acquire(Context context,MiniBle.Listener listener){
+  Context app=context.getApplicationContext();
+  if(instance==null||instance.context!=app){if(instance!=null)instance.retire();instance=new SessionRepository(app);}
+  return instance.attach(listener);
+ }
+ private Lease attach(MiniBle.Listener listener){
+  main.removeCallbacks(expire);
+  boolean reuse=stagePinned()||owner==null&&retainable();
+  if(reuse&&owner!=null)events.beginGap();
+  if(!reuse){retire();transportId=++nextId;events=new TransportEvents(null,new Runnable(){public void run(){if(owner==null&&!stagePinned()&&!retainable())retireOrphan();}});transport=new MiniBle(context,events);transport.setAdaptiveConnection(true);transport.setCompatibilityMode(true);}
+  owner=new Lease(this,transport,reuse);events.attach(listener);nextReconnect=SystemClock.elapsedRealtime()+RECOVERY_MS;return owner;
+ }
+ private boolean retainable(){return transport!=null&&transport.connected()&&transport.linkEstablished()&&transport.gatt!=null&&!transport.userDetached&&!transport.busy&&!transport.awaitingAck&&!transport.pendingChanges()&&transport.ota==null;}
+ boolean stagePinned(){return stagePin!=null&&UpdateCoordinator.owns(stagePin)&&transport!=null;}
+ boolean pinStage(Lease lease,UpdateCoordinator.Ticket ticket){
+  if(!owns(lease)||!UpdateCoordinator.owns(ticket)||stagePinned())return false;
+  stagePin=ticket;main.removeCallbacks(expire);stopRecovery();return true;
+ }
+ boolean ownsStage(UpdateCoordinator.Ticket ticket){return stagePinned()&&stagePin==ticket;}
+ ControllerSnapshot stageSnapshot(UpdateCoordinator.Ticket ticket){return ownsStage(ticket)&&events!=null?events.latest():null;}
+ void refreshAfterStage(){
+  final MiniBle target=transport;
+  if(owner==null||target==null)return;
+  // Do not invalidate a still-outstanding cancellation exchange.
+  final long until=SystemClock.elapsedRealtime()+10000;
+  main.post(new Runnable(){public void run(){
+   if(owner==null||target!=transport||stagePinned()||UpdateCoordinator.busy(context)||!target.connected())return;
+   if(target.busy||target.ota!=null||target.awaitingAck||target.pendingChanges()){
+    if(SystemClock.elapsedRealtime()<until)main.postDelayed(this,200);return;
+   }
+   target.refreshSettings();
+  }});
+ }
+ void unpinStage(UpdateCoordinator.Ticket ticket){
+  if(stagePin!=ticket)return;
+  stagePin=null;
+  if(owner==null){
+   if(!retainable()){retireOrphan();return;}
+   if(service==null)main.postDelayed(expire,HANDOFF_MS);
+  }
+ }
+ boolean owns(Lease lease){return owner==lease;}
+ ControllerSnapshot snapshot(Lease lease){return owns(lease)&&events!=null?events.latest():null;}
+ enum CommandResult { ACCEPTED, NOT_GAME, BUSY, INVALID, RETIRED }
+ CommandResult gameCommand(Lease lease,int kind,int team,boolean legacyGameMode){
+  if(!owns(lease))return CommandResult.RETIRED;
+  if(kind<0||kind>6||team<0||team>255||kind==2&&team>=Game.MAX_TEAMS)return CommandResult.INVALID;
+  ControllerSnapshot current=events.latest();
+  if(!transport.connected()||!legacyGameMode||current!=null&&current.lampMode())return CommandResult.NOT_GAME;
+  return transport.command(kind,team)?CommandResult.ACCEPTED:CommandResult.BUSY;
+ }
+ TeamRosterState roster(Lease lease){return owns(lease)&&events!=null?events.roster:null;}
+ boolean teamCommand(Lease lease,int kind,int index,int color,int enabled){
+  if(!owns(lease)||!transport.connected()||!transport.suiteSupported()||transport.ota!=null)return false;
+  if(kind==4)return false; // Deletion must pass the transaction-specific path below.
+  return transport.teamCommand(kind,index,color,enabled);
+ }
+ boolean teamName(Lease lease,int index,String name){return owns(lease)&&transport.teamName(index,name);}
+ boolean canSaveName(Lease lease,int index,String name){return owns(lease)&&transport.canSaveName(index,name);}
+ void sendSettings(Lease lease,Game game,LedSettings led,LightSettings lamp){
+  if(owns(lease))transport.state(game,led,lamp);
+ }
+ private void resetRemoval(){removalCount=-1;removalIndex=-1;}
+ private boolean sameRemovalSession(){return transport!=null&&removalGeneration==transport.connectionGeneration;}
+ boolean removalPending(Lease lease,long now){
+  if(!owns(lease))return false;
+  if(!sameRemovalSession()||now-removalAt>=REMOVAL_MS){resetRemoval();return false;}
+  return removalCount>=0;
+ }
+ boolean removeTeam(Lease lease,int index,int count,boolean arbitrary,long now){
+  if(!owns(lease)||!transport.connected()||!transport.suiteSupported()||transport.ota!=null||count<=1||count>Game.MAX_TEAMS||index<0||index>=count||!arbitrary&&index!=count-1||removalPending(lease,now))return false;
+  boolean sent=arbitrary?transport.teamCommand(4,index,count<<16,0):transport.teamCommand(2,count-1,0,0);
+  if(sent){removalCount=count-1;removalIndex=index;removalGeneration=transport.connectionGeneration;removalAt=now;}
+  return sent;
+ }
+ boolean applyRemoval(Lease lease,Game game,int count,long now){
+  if(!removalPending(lease,now)||removalCount!=count||game.teamCount!=count+1)return false;
+  int index=removalIndex;resetRemoval();return game.removeTeam(index,true);
+ }
+ void rosterConfirmed(Lease lease,int count){if(owns(lease)&&sameRemovalSession()&&removalCount==count)resetRemoval();}
+ void clearRemoval(Lease lease){if(owns(lease))resetRemoval();}
+ void detachUi(Lease lease){if(owns(lease))events.beginGap();}
+ boolean release(Lease lease,boolean allowHandoff){
+  if(!owns(lease))return false;
+  stopRecovery();events.beginGap();owner=null;
+  if(stagePinned())return true;
+  if(allowHandoff&&retainable()){
+   transport.pauseDiscovery();if(service==null)main.postDelayed(expire,HANDOFF_MS);return true;
+  }
+  retire();return false;
+ }
+ void finishDetachedUpdate(){if(owner==null&&!stagePinned())retireOrphan();}
+ private void retireOrphan(){if(owner!=null||stagePinned())return;retire();if(!AppInstaller.needsService())context.stopService(new Intent(context,ConnectionService.class));}
+ private void retire(){stagePin=null;stopRecovery();main.removeCallbacks(expire);owner=null;service=null;resetRemoval();if(events!=null){events.retire();events=null;}if(transport!=null){MiniBle old=transport;transport=null;old.close();}}
+ static boolean hasLiveTransport(){SessionRepository r=instance;return r!=null&&r.transport!=null&&(r.stagePinned()||r.transport.connected()||r.transport.ota!=null);}
+ static boolean serviceStarted(ConnectionService s,long id){
+  SessionRepository r=instance;if(r==null||r.transport==null)return false;if(id!=r.transportId)return r.service==s;
+  r.service=s;r.main.removeCallbacks(r.expire);return true;
+ }
+ static void serviceStopped(ConnectionService s){
+  SessionRepository r=instance;if(r==null||r.service!=s)return;
+  r.service=null;if(r.owner==null&&!r.stagePinned())r.main.postDelayed(r.expire,HANDOFF_MS);
+ }
+ void resume(Lease lease){
+  if(!owns(lease))return;
+  if(stagePinned())return;
+  transport.resumeDiscovery();
+  if(lease.reused){if(retainable())transport.refreshSettings();else if(transport.connected()){String address=transport.reconnectAddress();transport.disconnect();if(address!=null&&!transport.userDetached)transport.reconnect(address);}}
+ }
+ void setRecoveryPermitted(Lease lease,boolean permitted){
+  if(!owns(lease)||stagePinned()||permitted==recoveryPermitted)return;
+  if(!permitted){stopRecovery();return;}
+  recoveryPermitted=true;
+  main.removeCallbacks(recoveryClock);
+  main.post(recoveryClock);
+ }
+ private void stopRecovery(){recoveryPermitted=false;main.removeCallbacks(recoveryClock);}
+ private void recoverKnown(){
+  if(owner==null||!recoveryPermitted||transport==null||transport.userDetached)return;
+  long now=SystemClock.elapsedRealtime();
+  if(transport.connected()){nextReconnect=now+RECOVERY_MS;return;}
+  if(transport.active()||transport.radioRestoreDevice!=null||now<nextReconnect||transport.ota!=null)return;
+  android.content.SharedPreferences prefs=context.getSharedPreferences("demo",0);
+  if(!prefs.getBoolean("rememberController",false))return;
+  String address=prefs.getString("controllerAddress","");
+  if(!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address))return;
+  nextReconnect=now+RECOVERY_MS;transport.reconnect(address);
+ }
+}

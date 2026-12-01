@@ -1,0 +1,380 @@
+package com.quizbuzzer.kolyademo;
+
+import android.bluetooth.*;
+import android.bluetooth.le.*;
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelUuid;
+import java.util.*;
+
+/**
+ * Internal BleTransactions module. Session/activity state is owned by MiniBle.
+ */
+final class BleTransactions {
+
+  private final MiniBle host;
+
+  BleTransactions(MiniBle host) {
+    this.host = host;
+  }
+
+  void notifyAck(byte[] value) {
+    if(TeamRosterState.response(value)){host.listener.settings(value.clone());return;}
+    if (WirelessScreen.response(value)) { host.listener.settings(value.clone()); return; }
+    if (WifiSettings.response(value)) { host.listener.settings(value.clone()); return; }
+    if (ArtNetSettings.response(value)) { host.listener.settings(value.clone()); return; }
+    if (SoundSettings.read(value) != null) {
+      host.listener.settings(value.clone());
+      return;
+    }
+    int rejected = MiniPacket.nack(value);
+    if (rejected >= 0) {
+      if(host.awaitingAck&&rejected==host.lastSent)host.checkpointProbeRequested=true;
+      if (value[4] == 2 && host.awaitingAck && rejected == host.lastSent) {
+        host.record("ESP storage failure · seq=" + rejected + " · BLE remains connected");
+        host.awaitingAck = false;
+        if (!host.writePending)
+          host.busy = false;
+        host.ackDeadline = 0;
+        host.h.removeCallbacks(host.writeRetry);
+        host.h.removeCallbacks(host.flushLater);
+        host.commands.clear();
+        if(host.soundTransfer!=null){host.soundTransfer=null;host.audioError="Не вдалося зберегти звук. Повторіть завантаження";}
+        Arrays.fill(host.newProfiles,null);
+        host.newest = host.newColors = host.newEffects = host.newRules = host.newLamp = null;
+        host.lastBody = host.lastRejectedBody = null;
+        host.lastRejectedKind = -1;
+        host.status("Не вдалося зберегти налаштування. Зв’язок працює — повторіть збереження");
+        return;
+      }
+
+      if (host.awaitingAck && rejected == host.lastSent && host.inFlightKind == 4 &&
+          host.inFlight != null && host.inFlight[0] == 0x55 && host.inFlight[2] != 4) {
+        if (!host.commands.isEmpty())
+          host.commands.removeFirst();
+        host.awaitingAck = false;
+        host.ackDeadline = 0;
+        if (!host.writePending) {
+          host.busy = false;
+          host.h.removeCallbacks(host.writeRetry);
+        }
+        host.status("Контролер не прийняв команду. Перевірте стан гри й повторіть дію");
+        host.flush();
+        return;
+      }
+      if (host.awaitingAck && rejected == host.lastSent && host.inFlightKind == 4 && host.inFlight != null && host.inFlight[0] == 0x60) {
+        if (host.busy && !host.writePending) {
+          host.busy = false;
+          host.h.removeCallbacks(host.writeRetry);
+        }
+        host.awaitingAck = false;
+        host.ackDeadline = 0;
+        for (java.util.Iterator<byte[]> it = host.commands.iterator(); it.hasNext(); ) if (it.next()[0] == 0x60)
+          it.remove();
+        host.soundTransfer = null;
+        host.audioError = "Не вдалося зберегти звук. Завершіть питання та повторіть завантаження";
+        host.status(host.audioError);
+        host.flush();
+        return;
+      }
+      if (host.awaitingAck && rejected == host.lastSent) {
+        host.record("ESP rejected sequence " + rejected + " kind " + host.inFlightKind);
+        host.lastRejectedBody = host.inFlight == null ? null : host.inFlight.clone();
+        host.lastRejectedKind = host.inFlightKind;
+        host.awaitingAck = false;
+        host.ackDeadline = 0;
+        host.commands.clear();
+        host.lastBody = null;
+        Arrays.fill(host.newProfiles,null);
+        host.newest = host.newColors = host.newEffects = host.newRules = host.newLamp = null;
+        host.status("Контролер не прийняв зміну: " + host.inFlightKind + " · перевірте налаштування та повторіть дію");
+        host.refreshAfterWrite = true;
+        if (!host.busy)
+          host.refreshSettings();
+      }
+      return;
+    }
+    int[] board = MiniPacket.snapshot(value);
+    if (board != null) {
+      host.boardSnapshot = board.clone();
+      host.ackTime = android.os.SystemClock.elapsedRealtime();
+      if (host.ready)
+        host.listener.snapshot(board);
+      return;
+    }
+    int[] event = MiniPacket.hardware(value);
+    if (event != null) {
+      int id = event[0];
+      if (host.lastEvent >= 0 && (short) (id - host.lastEvent) <= 0)
+        return;
+      host.lastEvent = id;
+      host.listener.hardware(event[1], event[2] != 0, event[3], event[4]);
+      return;
+    }
+    int seq = MiniPacket.ack(value);
+    if (seq < 0) {
+      host.record("Ignored unknown TX frame · bytes=" + (value == null ? 0 : value.length));
+      return;
+    }
+    if (host.awaitingAck && seq == host.lastSent) {
+      if (host.inFlightKind == host.lastRejectedKind && (host.inFlightKind != 4 || host.lastRejectedBody == null || host.inFlight[0] == host.lastRejectedBody[0] && host.inFlight[2] == host.lastRejectedBody[2])) {
+        host.lastRejectedBody = null;
+        host.lastRejectedKind = -1;
+      }
+      if (host.busy && !host.writePending) {
+        host.busy = false;
+        host.h.removeCallbacks(host.writeRetry);
+        host.writeStartFailures = 0;
+      }
+      if (host.inFlightKind >= 6){
+        int i=host.inFlightKind-6;host.lastProfiles[i]=host.inFlight;
+        if(i%2==0)host.lastProfiles[i+1]=null;
+      }
+      else if (host.inFlightKind == 5)
+        host.lastLamp = host.inFlight;
+      else if (host.inFlightKind == 1)
+        host.lastColors = host.inFlight;
+      else if (host.inFlightKind == 2)
+        host.lastEffects = host.inFlight;
+      else if (host.inFlightKind == 3)
+        host.lastRules = host.inFlight;
+      else if (host.inFlightKind == 4 && !host.commands.isEmpty()) {
+        byte[] sent = host.commands.removeFirst();
+        if (sent[0] == 0x60 && host.soundTransfer != null) {
+          host.soundTransfer.acknowledged(sent);
+          if (host.soundTransfer.done) {
+            boolean cancelled = host.soundTransfer.cancel;
+            host.soundTransfer = null;
+            host.audioError = cancelled ? "Завантаження скасовано" : "";
+          }
+        }
+      }
+      host.record("ESP ACK · seq=" + seq + " latency=" + (android.os.SystemClock.elapsedRealtime() - host.lastWrite) + "ms");
+      host.awaitingAck = false;
+      host.retries = 0;
+      host.ackDeadline = 0;
+      host.ackTime = android.os.SystemClock.elapsedRealtime();
+      host.status(host.soundTransfer != null ? "Завантаження звуку · " + host.soundTransfer.progress() + "%" : host.pendingChanges() ? "Зберігаємо зміни…" : host.inFlightKind == 4 && host.inFlight != null && host.inFlight[0] != 0x4e && host.inFlight[0] != 0x60 ? "Команду виконано" : "Збережено");
+      host.flush();
+    }
+  }
+
+  void refreshSettings() {
+    if(host.ota!=null)return;
+    if (host.gatt == null || host.busy)
+      return;
+    host.refreshAfterWrite = false;
+    host.ready = false;
+    java.util.Arrays.fill(host.initialSettings, null);
+    host.status("Перечитуємо налаштування пристрою…");
+    host.readStage = 0;
+    host.h.removeCallbacks(host.connectTimeout);
+    host.h.postDelayed(host.connectTimeout, 30000);
+    host.requestRead(host.gatt);
+  }
+
+  boolean command(int kind, int team) {
+    if(host.ota!=null)return false;
+    if (!host.ready)
+      return false;
+    if (kind != 2 && kind != 4) {
+      long now = android.os.SystemClock.elapsedRealtime();
+      if (now - host.lastHostCommand < 800 || !host.commands.isEmpty() || host.awaitingAck && host.inFlightKind == 4)
+        return false;
+      host.lastHostCommand = now;
+    }
+    if (host.commands.size() >= 32)
+      return false;
+    byte[] command = MiniPacket.command(kind, team);
+    if (host.boardSnapshot != null) {
+      command[4] = (byte) host.boardSnapshot[2];
+      command[5] = (byte) host.boardSnapshot[0];
+      command[6] = (byte) host.boardSnapshot[1];
+      MiniPacket.checksum(command);
+    }
+    host.commands.addLast(command);
+    host.flush();
+    return true;
+  }
+
+  boolean audioCommand(byte[] p) {
+    if(host.ota!=null)return false;
+    if (!host.audioSupported() || host.soundTransfer != null || p == null || p.length != 20 || host.commands.size() >= 32)
+      return false;
+    host.commands.addLast(p.clone());
+    if(p[0]==0x60&&p[2]!=5)host.audioError = "";
+    host.flush();
+    return true;
+  }
+
+  boolean uploadAudio(int event, byte[] pcm) {
+    if(host.ota!=null)return false;
+    if (!host.audioSupported() || host.soundTransfer != null || !host.commands.isEmpty())
+      return false;
+    host.soundTransfer = new SoundTransfer(event, pcm);
+    host.audioError = "";
+    host.flush();
+    return true;
+  }
+
+  boolean canSaveName(int team, String name) {
+    if(host.ota!=null)return false;
+    return host.namesSupported() && host.commands.size() + TeamNames.packets(team, name).size() <= 32;
+  }
+
+  boolean teamName(int team, String name) {
+    if(host.ota!=null)return false;
+    if (!host.namesSupported())
+      return false;
+    java.util.List<byte[]> packets = TeamNames.packets(team, name);
+    if (host.commands.size() + packets.size() > 32)
+      return false;
+    host.commands.addAll(packets);
+    host.flush();
+    return true;
+  }
+
+  void state(Game g, LedSettings settings, LightSettings lamp) {
+    if(host.ota!=null)return;
+    if (!host.ready || host.hydrating)
+      return;
+    host.newLamp = lamp.packet();
+    host.newColors = MiniPacket.colors(g);
+    host.newEffects = MiniPacket.effects(g, settings);
+    host.newRules = MiniPacket.rules(g, settings);
+    host.newest = MiniPacket.output(g, settings);
+    if(host.profilesAvailable)for(int i=0;i<11;i++){EffectProfile p=i==10?lamp.profiles[lamp.effect]:settings.profile(i);int fx=i==10?lamp.effect:settings.effects[i];host.newProfiles[i*2]=p.packet(i,fx);host.newProfiles[i*2+1]=p.extraPacket(i,fx);}
+    host.flush();
+  }
+
+  boolean flush() {
+    if (host.ota != null || !host.foregroundAllowed || !host.ready
+        || host.busy || host.awaitingAck || host.gatt == null || host.rx == null)
+      return false;
+    if (host.soundTransfer != null && host.commands.isEmpty()) {
+      byte[] next = host.soundTransfer.packet();
+      if (next != null)
+        host.commands.addLast(next);
+    }
+
+    byte[] body;
+    int kind;
+    if (host.newLamp != null && !Arrays.equals(host.newLamp, host.lastLamp)) {
+      body = host.newLamp;
+      kind = 5;
+    } else if (host.newColors != null && !Arrays.equals(host.newColors, host.lastColors)) {
+      body = host.newColors;
+      kind = 1;
+    } else if (host.newEffects != null && !Arrays.equals(host.newEffects, host.lastEffects)) {
+      body = host.newEffects;
+      kind = 2;
+    } else if (host.newRules != null && !Arrays.equals(host.newRules, host.lastRules)) {
+      body = host.newRules;
+      kind = 3;
+    } else if (host.profilesPending()) {
+      int index=host.nextProfile();body=host.newProfiles[index];kind=6+index;
+    } else if (!host.commands.isEmpty()) {
+      body = host.commands.peekFirst();
+      kind = 4;
+    } else {
+      body = host.newest;
+      kind = 0;
+      if (body == null || Arrays.equals(body, host.lastBody))
+        return false;
+    }
+    // A changed user payload or a new BLE session is allowed.
+    if (kind == host.lastRejectedKind && host.lastRejectedBody != null && Arrays.equals(body, host.lastRejectedBody) && !(kind == 4 && body[0] == 0x66)) {
+      host.record("Skip unchanged rejected packet kind=" + kind);
+      // Drop this lane so a rejected frame cannot block later host actions.
+      if(kind>=6)host.newProfiles[kind-6]=null;
+      else if (kind == 5)
+        host.newLamp = null;
+      else if (kind == 1)
+        host.newColors = null;
+      else if (kind == 2)
+        host.newEffects = null;
+      else if (kind == 3)
+        host.newRules = null;
+      else if (kind == 4 && !host.commands.isEmpty())
+        host.commands.removeFirst();
+      else if (kind == 0)
+        host.newest = null;
+      return flush();
+    }
+    // The current lamp acknowledges one transaction at a time. Keep legacy
+    // pacing for older boards and leave PCM timing on its existing path.
+    long gap = writeGap(body, kind);
+    long now = android.os.SystemClock.elapsedRealtime();
+    if (host.lastWrite > 0 && now - host.lastWrite < gap) {
+      host.h.removeCallbacks(host.flushLater);
+      host.h.postDelayed(host.flushLater, gap - (now - host.lastWrite));
+      return true;
+    }
+    host.h.removeCallbacks(host.flushLater);
+    byte[] payload = body.clone();
+    host.inFlight = body.clone();
+    host.inFlightKind = kind;
+    host.serial = (host.serial + 1) & 65535;
+    host.lastSent = host.serial;
+    payload[17] = (byte) host.serial;
+    payload[18] = (byte) (host.serial >> 8);
+    MiniPacket.checksum(payload);
+    if (kind == 0)
+      host.lastBody = body.clone();
+    host.sentPayload = payload.clone();
+    host.retries = 0;
+    host.startWrite();
+    return true;
+  }
+
+  private long writeGap(byte[] body, int kind) {
+    if (kind == 4 && body[0] == 0x60 && body[2] == 2)
+      return 5;
+    return host.fastWrites ? 30 : 80;
+  }
+
+  // A false initiation means Android queued no ATT operation. Retry locally before replacing the GATT session.
+  void startWrite() {
+    if (!host.ready || host.gatt == null || host.rx == null || host.sentPayload == null)
+      return;
+    host.step("запис пакета " + host.inFlightKind + " · seq=" + host.lastSent);
+    host.writePending = true;
+    host.busy = true;
+    host.awaitingAck = true;
+    host.operationAt = android.os.SystemClock.elapsedRealtime();
+    try {
+      boolean initiated;
+      if (android.os.Build.VERSION.SDK_INT >= 33) {
+        int result = host.gatt.writeCharacteristic(host.rx, host.sentPayload.clone(), BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+        initiated = result == BluetoothStatusCodes.SUCCESS;
+        if (!initiated)
+          host.record("ANDROID packet start status=" + result);
+      } else {
+        host.rx.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+        host.rx.setValue(host.sentPayload);
+        initiated = host.gatt.writeCharacteristic(host.rx);
+      }
+      if (initiated) {
+        host.writeStartFailures = 0;
+        host.lastWrite = host.operationAt;
+        host.ackDeadline = host.operationAt + 4000;
+        return;
+      }
+      host.writePending = false;
+      host.record("ANDROID rejected write start · seq=" + host.lastSent);
+      if (++host.writeStartFailures > 2) {
+        host.connectionFailure(257);
+        return;
+      }
+      host.h.removeCallbacks(host.writeRetry);
+      host.h.postDelayed(host.writeRetry, 150L * host.writeStartFailures);
+    } catch (SecurityException e) {
+      host.disconnect();
+      host.status("Надайте дозвіл Bluetooth");
+    } catch (IllegalStateException e) {
+      host.record("Write unavailable: " + e.getClass().getSimpleName());
+      host.connectionFailure(257);
+    }
+  }
+}

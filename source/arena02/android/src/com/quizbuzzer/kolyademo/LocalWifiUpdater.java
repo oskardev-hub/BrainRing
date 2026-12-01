@@ -1,0 +1,542 @@
+package com.quizbuzzer.kolyademo;
+import android.Manifest;
+import android.app.AlertDialog;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.net.wifi.*;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import java.lang.ref.WeakReference;
+import android.widget.TextView;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.*;
+
+final class LocalWifiUpdater {
+ static final int PERMISSION=96;
+ UpdateCoordinator.Ticket ticket;
+ static LocalWifiUpdater get(MainActivity h){
+  LocalWifiUpdater u=UpdateCoordinator.processOwner(h,LocalWifiUpdater.class);
+  return u!=null&&u.mini==h.mini&&h.ownsSession()&&!h.destroyed?u:null;
+ }
+ static boolean retained(MainActivity h){
+  LocalWifiUpdater u=UpdateCoordinator.processOwner(h,LocalWifiUpdater.class);
+  return u!=null&&u.mini==h.mini&&u.retained();
+ }
+ static void attach(MainActivity h){
+  LocalWifiUpdater u=get(h);if(u!=null&&u.retained()){
+   if(u.screen.get()!=h){u.detachUi();u.screen=new WeakReference<>(h);}
+   u.stage(u.percent,u.stageText);
+  }
+ }
+ static boolean matchesPlan(MainActivity h,String id,int phase,String address,int lamp,int button){
+  LocalWifiUpdater u=get(h);
+  if(u==null||!u.retained()||!u.confirmed||id==null||id.isEmpty()||!id.equals(u.planId)||!address.equals(u.address))return false;
+  return phase==ManualUpdatePlan.LAMP_DOWNLOAD&&u.role==1&&lamp>0&&lamp==u.recoveryRelease
+      ||phase==ManualUpdatePlan.BUTTON_DOWNLOAD&&u.role==2&&button>0&&button==u.requestedButtonRelease;
+ }
+ static void observeReceipt(MainActivity h){
+  if(h.destroyed||!h.ownsSession()||!h.mini.connected()||h.mini.reconnectAddress()==null||get(h)!=null)return;
+  String key="otaStageReceipt:"+h.mini.reconnectAddress()+"|"+h.mini.firmwareVersion;
+  android.content.SharedPreferences prefs=h.getSharedPreferences("demo",0);
+  String message=prefs.getString(key,"");
+  if(!message.isEmpty()&&prefs.edit().remove(key).commit())h.otaNotice.preparationProblem(message);
+ }
+ boolean register(){
+  MainActivity h=ui();if(ticket!=null||h==null)return false;
+  ticket=UpdateCoordinator.claim(app,role==1?UpdateCoordinator.Kind.LAMP_STAGE:UpdateCoordinator.Kind.BUTTON_STAGE,this,null,address,recoveryRelease);
+  if(ticket!=null)app.getSharedPreferences("demo",0).edit().remove("otaStageReceipt:"+connectionKey).apply();
+  return ticket!=null;
+ }
+ private WeakReference<MainActivity> screen;
+ final Context app;
+ final MiniBle mini;
+ final SessionRepository repository;
+ final Handler work=new Handler(Looper.getMainLooper());
+ final int role;final String connectionKey,address;
+ boolean retained(){return repository.ownsStage(ticket);}
+ MainActivity ui(){MainActivity h=screen.get();return h!=null&&!h.destroyed&&h.ownsSession()?h:null;}
+ boolean foreground(){MainActivity h=ui();return h!=null&&h.foreground;}
+ long now(){return SystemClock.elapsedRealtime();}
+ boolean idleNow(){
+  ControllerSnapshot snapshot=repository.stageSnapshot(ticket);
+  if(snapshot!=null)return snapshot.idleForUpdate();
+  MainActivity h=ui();return h!=null&&idle(h);
+ }
+ boolean promote(){
+  if(retained())return true;
+  MainActivity h=ui();
+  if(h==null||!confirmed||permissionPending||!hasPermission()||!repository.pinStage(h.updateSessionLease(),ticket))return false;
+  ConnectionService.start(h);work.postDelayed(lifecycleCheck,1000);return true;
+ }
+ final Runnable lifecycleCheck=new Runnable(){public void run(){
+  if(!current())return;
+  if(mini.userDetached){stopPreparation("Підключення припинено користувачем");return;}
+  if(now()>=operationUntil){stopPreparation("Час підготовки вичерпано. Перевірте стан контролера.");return;}
+  work.postDelayed(this,1000);
+ }};
+ final long operationUntil=SystemClock.elapsedRealtime()+10*60*1000L;
+ final int recoveryRelease;
+ final String planId;
+ int requestedButtonRelease;
+ boolean automaticCache,handingOffFirmware,quiet;
+ AlertDialog dialog;TextView label,hotspotStatus;android.widget.ProgressBar progress;FirmwareBleLink link;
+ WifiManager.LocalOnlyHotspotReservation reservation;
+ volatile boolean closed=false;boolean ownsMetadata=false;boolean commandBusy=false,started=false,sending=false,permissionPending=false,launchIssued=false,confirmed=false,hotspotPending=false;
+ String stageText="Готуємо оновлення…";
+ int recoveryAttempts=0,launchRetries=0,percent=0;int lastOp=0,confirmedMeta=0;long bleReadyUntil=0;
+ long busySince=0;int busyOp=0;
+ volatile Socket socket;Thread network;
+ final Object flowLock=new Object();boolean flashReady=false;long acknowledgedBytes=0;
+ static final int TCP_BUFFER=65536;
+ long transferStart=0;
+ boolean tcpVerified=false,buttonCacheSatisfied=false;long resumeNextConnect=0;
+ void flashProgress(long bytes){
+  synchronized(flowLock){flashReady=true;acknowledgedBytes=Math.max(acknowledgedBytes,bytes);flowLock.notifyAll();}
+ }
+ boolean awaitFlashReady()throws IOException,InterruptedException{
+  long until=android.os.SystemClock.elapsedRealtime()+18000;
+  synchronized(flowLock){
+   while(!closed&&!flashReady){
+    long left=until-android.os.SystemClock.elapsedRealtime();
+    if(left<=0)throw new IOException("Лампа не підтвердила готовність резервного розділу");
+    flowLock.wait(Math.min(left,500));
+   }
+   return !closed;
+  }
+ }
+SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease;
+ LocalWifiUpdater(MainActivity h){this(h,1);}
+ LocalWifiUpdater(MainActivity h,int role){this(h,role,0);}
+ LocalWifiUpdater(MainActivity h,int role,int recovery){recoveryRelease=recovery;planId=h.otaNotice.manual.phase==(role==1?ManualUpdatePlan.LAMP_DOWNLOAD:ManualUpdatePlan.BUTTON_DOWNLOAD)?h.otaNotice.manual.planId:"";requestedButtonRelease=role==2?h.otaNotice.manual.requestedButtonRelease():0;screen=new WeakReference<>(h);app=h.getApplicationContext();mini=h.mini;repository=h.updateSessionLease().repository;this.role=role;installed=PhoneOtaCatalog.installed(h.mini.firmwareVersion);address=h.mini.reconnectAddress();connectionKey=address+"|"+h.mini.firmwareVersion;}
+ boolean independentTcp(){return installed>=2160018;}
+ byte[] image(){return role==1?file.lamp:file.button;}
+ boolean sameController(){return !mini.userDetached&&mini.connected()&&connectionKey.equals(mini.reconnectAddress()+"|"+mini.firmwareVersion);}
+ static boolean supported(MainActivity h){return Build.VERSION.SDK_INT>=26&&PhoneOtaCatalog.installed(h.mini.firmwareVersion)>0;}
+ static boolean idle(MainActivity h){return h.controllerLampMode||h.game.phase==Game.READING||h.game.phase==Game.DONE||h.game.phase==Game.GAME_OVER;}
+ static void start(MainActivity h){start(h,1,0,false);}
+ static void startRecovery(MainActivity h,int release){start(h,1,release);}
+ static void startButtonCache(MainActivity h){h.otaNotice.suspendedPreparationKey="";start(h,2,0,false);}
+ static void startAutomaticButtonCache(MainActivity h){start(h,2,0,true);}
+ static boolean permissionGranted(MainActivity h){String p=Build.VERSION.SDK_INT>=33?Manifest.permission.NEARBY_WIFI_DEVICES:Manifest.permission.ACCESS_FINE_LOCATION;return h.checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
+
+ static void start(MainActivity h,int role,int recovery){start(h,role,recovery,false);}
+ static void start(MainActivity h,int role,int recovery,boolean automatic){
+  if(automatic&&(role==1||!h.otaNotice.automaticButtonPreparationAllowed()))return;
+  if(!h.otaNotice.firmwareAllowed()){
+   if(!automatic)h.otaNotice.preparationProblem(h.otaNotice.appRequired()?"Спочатку оновіть застосунок.":"Спочатку перевірте версію застосунку.");
+   return;
+  }
+  if(!h.foreground||!h.mini.connected()||UpdateLane.operationsBusy(h)){
+   if(!automatic)h.otaNotice.preparationProblem("Інше оновлення триває або контролер не підключено.");
+   return;
+  }
+  if(!supported(h)){h.toast("Для оновлення через Wi-Fi спочатку оновіть контролер через USB.");return;}
+  if(!idle(h)){if(!automatic)h.otaNotice.preparationProblem("Спочатку завершіть поточне питання");return;}
+  if(role==2&&!PhoneOtaCatalog.unified(PhoneOtaCatalog.installed(h.mini.firmwareVersion))){h.toast("Ця версія не підтримує оновлення кнопок");return;}
+  LocalWifiUpdater u=new LocalWifiUpdater(h,role,recovery);u.automaticCache=automatic;u.quiet=recovery==0;if(!u.register()){h.otaNotice.preparationProblem("Інше оновлення триває.");return;}if(role==1){h.otaNotice.preparationMessage="";u.stage(0,"Перевіряємо готовність лампи…");}if(role==2)h.otaNotice.buttonPreparationMessage="";if(!u.quiet)u.open();u.preflight(h.now()+20000);
+ }
+ void preflight(final long until){
+  if(!current())return;
+  if(!foreground()||!sameController()||mini.userDetached||now()>=until){finish("Не вдалося перевірити стан контролера. Повторіть підключення.");return;}
+  link=FirmwareBleLink.acquire(mini,new FirmwareBleLink.Failure(){public void failed(String why){finish(why);}},false);
+  if(link==null){work.postDelayed(new Runnable(){public void run(){preflight(until);}},200);return;}
+  final FirmwareBleLink active=link;byte[] hello=new byte[4];FirmwareFile.word(hello,0,active.nonce);
+  active.exchange(16,hello,new FirmwareBleLink.Reply(){public void received(byte[] ignored){
+   active.exchange(17,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] s){
+    if(role==2&&PhoneOtaCatalog.independentButtons(installed)&&(s[4]&255)==0){
+     active.exchange(25,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] cached){
+      if((cached[4]&255)!=0){active.release();link=null;finish("Не вдалося прочитати версію збережених кнопок");return;}
+      cachedButtonRelease=FirmwareFile.word(cached,9);preflightResult(active,s);
+     }});return;
+    }
+    preflightResult(active,s);
+   }});
+  }});
+ }
+ void preflightResult(FirmwareBleLink active,byte[] s){
+    active.release();link=null;if(!current())return;
+    int mode=(s[5]&255)-16,flags=s[6]&255;
+    if(mode==8||mode==10){finish("Потрібно відновити стан контролера перед оновленням.");MainActivity host=ui();if(host!=null){if(!quiet&&ui()!=null)ManagedUpdateScreen.show(ui());else if(host.softwareUpdates!=null){host.softwareUpdates.mode=SoftwareUpdateScreen.RECOVER;host.softwareUpdates.render();}}return;}
+    if((s[4]&255)!=0){finish("Не вдалося перевірити стан оновлення");return;}
+    if(role==2&&mode==3&&(s[13]&255)==1){finish(null);return;}
+    if(role==2&&!PhoneOtaCatalog.independentButtons(installed)&&(flags&64)!=0){buttonCacheSatisfied=true;finish(null);return;}
+    if((flags&3)!=2||mode==6||mode==7||mode==12||mode==13){finish("Контролер виконує іншу операцію. Повторіть після завершення.");return;}
+    confirm();
+ }
+ static void permission(MainActivity h){
+  LocalWifiUpdater u=get(h);if(u!=null&&!u.closed){u.permissionPending=false;if(u.hasPermission())u.download();else {u.defer();u.finish("Дозвіл на локальну мережу не надано");}}
+ }
+ static void disconnect(MainActivity h){LocalWifiUpdater u=get(h);if(u!=null)u.cancelByUser();}
+ static void destroy(MainActivity h){
+  LocalWifiUpdater u=UpdateCoordinator.processOwner(h,LocalWifiUpdater.class);
+  if(u==null||u.screen.get()!=h)return;
+  if(u.retained()){u.detachUi();return;}
+  u.finish("Екран закрито. Перевірте стан контролера перед повтором.");
+ }
+ void detachUi(){
+  if(dialog!=null){dialog.setOnCancelListener(null);dialog.dismiss();}
+  dialog=null;label=null;progress=null;hotspotStatus=null;screen.clear();
+ }
+ static void pause(MainActivity h){LocalWifiUpdater u=get(h);if(u!=null&&!u.confirmed&&!u.permissionPending&&!u.hotspotPending)u.finish(null);}
+ boolean hasPermission(){String p=Build.VERSION.SDK_INT>=33?Manifest.permission.NEARBY_WIFI_DEVICES:Manifest.permission.ACCESS_FINE_LOCATION;return app.checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
+ void open(){
+  MainActivity host=ui();if(host==null)return;
+  android.widget.LinearLayout panel=new android.widget.LinearLayout(host);
+  panel.setOrientation(android.widget.LinearLayout.VERTICAL);panel.setPadding(host.dp(24),host.dp(12),host.dp(24),host.dp(12));
+  label=new TextView(host);label.setTextSize(16);panel.addView(label);
+  progress=new android.widget.ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
+  progress.setMax(100);panel.addView(progress,new android.widget.LinearLayout.LayoutParams(-1,host.dp(20)));
+  hotspotStatus=host.text("",13,host.MUTED);hotspotStatus.setPadding(0,host.dp(14),0,0);hotspotStatus.setVisibility(android.view.View.GONE);panel.addView(hotspotStatus);
+  dialog=new ProductDialog.Builder(host,R.style.ProductDialog)
+   .setTitle("Оновлення ПЗ").setView(panel)
+   .setNegativeButton("Скасувати",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){defer();finish("Оновлення скасовано");}})
+   .setOnCancelListener(new DialogInterface.OnCancelListener(){public void onCancel(DialogInterface d){defer();finish("Оновлення скасовано");}}).create();
+  stage(0,"Готуємо оновлення…");
+  dialog.setCanceledOnTouchOutside(false);
+  OtaNotice.center(dialog);dialog.show();
+
+ }
+ void stage(int value,String text){percent=Math.max(percent,value);stageText=text;MainActivity host=ui();if(host!=null&&host.softwareUpdates!=null)host.softwareUpdates.render();if(progress!=null)progress.setProgress(percent);if(label!=null)label.setText(percent+"% · "+text);}
+ void defer(){if(role==2)app.getSharedPreferences("demo",0).edit().putBoolean("buttonCacheDeferred:"+connectionKey,true).apply();}
+ void confirm(){
+  MainActivity host=ui();if(!current()||confirmed||host==null)return;
+  if(dialog==null&&!quiet)open();
+  confirmed=true;if(role==2)app.getSharedPreferences("demo",0).edit().putBoolean("automaticButtonCacheConsent",true).remove("buttonCacheDeferred:"+connectionKey).apply();if(dialog!=null)dialog.setTitle("Оновлення ПЗ");
+  if(!hasPermission()){
+   if(automaticCache){finish(null);return;}
+   permissionPending=true;stage(percent,"Надайте системний дозвіл на підключення до пристроїв поблизу…");
+   host.requestPermissions(Build.VERSION.SDK_INT>=33?new String[]{Manifest.permission.NEARBY_WIFI_DEVICES}:new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},PERMISSION);
+  }else download();
+ }
+ boolean current(){return !closed&&UpdateCoordinator.owns(ticket)&&(retained()||ui()!=null);}
+ void download(){
+  if(!current()||!confirmed)return;
+  MainActivity host=ui();if(host==null||!promote()){finish("Не вдалося зберегти сеанс оновлення");return;}
+  stage(0,role==1?"Перевіряємо та зберігаємо файли лампи й кнопок…":"Перевіряємо збережену прошивку кнопок…");
+  final int requestedButton=requestedButtonRelease;
+  
+  network=new Thread(new Runnable(){public void run(){
+   Exception last=null;
+   for(int i=0;i<3&&!closed;i++)try{
+    final SignedFirmwareFile f;
+    if(role==2){
+     int requested=requestedButton;int target=requested>0?requested:PhoneOtaCatalog.buttonRelease(installed);
+     if(cachedButtonRelease>target&&requested>0)throw new IllegalStateException("Збережено новішу прошивку кнопок. Перевірте оновлення.");
+     if(cachedButtonRelease>=target){
+      work.post(new Runnable(){public void run(){if(current()){buttonCacheSatisfied=true;finish(null);}}});return;
+     }
+     f=PhoneOtaCatalog.bundleFor(app,target);
+    }
+    else{int latest=recoveryRelease>0?recoveryRelease:PhoneOtaCatalog.latest();if(latest<=installed)throw new IllegalStateException("У вас актуальна версія.");f=PhoneOtaCatalog.bundleFor(app,latest);if(SignedFirmwareFile.word(f.envelope,12)<=installed)throw new IllegalStateException("Новішого випуску немає");}
+    work.post(new Runnable(){public void run(){if(current()){file=f;hotspot();}}});return;
+   }catch(Exception e){last=e;if(e instanceof IllegalStateException||e instanceof SecurityException||e instanceof IllegalArgumentException)break;try{Thread.sleep(600L*(i+1));}catch(InterruptedException stop){return;}}
+   final String why=last==null?"Завантаження не вдалося":last.getMessage();work.post(new Runnable(){public void run(){if(current())finish(why);}});
+  }},"br-local-download");network.start();
+ }
+ final Runnable deadline=new Runnable(){public void run(){if(current())stopPreparation(tcpVerified?"BIN перевірено лампою. Підключіться для перевірки стану та встановлення.":"Час очікування вичерпано · "+stageText);}};
+ void stopPreparation(String why){
+  MainActivity host=ui();if(host!=null)host.otaNotice.suspendPreparation(connectionKey);
+  defer();
+  // If a command is in flight, its delivery is uncertain. Do not send a
+  // second command on the same lane. Reconnect only to clear the ATT owner.
+  FirmwareBleLink active=link;boolean uncertain=active!=null&&(commandBusy||active.awaitRead||active.awaitWrite);
+  if(uncertain)ownsMetadata=false;
+  finish(why);
+  if(uncertain&&mini.gatt==active.session&&!mini.userDetached)mini.connectionFailure(257);
+ }
+ void cancelByUser(){stopPreparation("Підготовку скасовано. Можна повторити вручну.");}
+
+ void hotspot(){
+  if(!current()||(!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Контролер не готовий до оновлення");return;}
+  stage(20,"Створюємо тимчасову точку Wi-Fi…");hotspotPending=true;
+  work.postDelayed(deadline,25000);
+  WifiManager wifi=(WifiManager)app.getSystemService(Context.WIFI_SERVICE);
+  if(wifi==null){finish("Wi-Fi недоступний");return;}
+  try{wifi.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback(){
+   @Override public void onStarted(WifiManager.LocalOnlyHotspotReservation r){
+    if(!current()){r.close();return;}hotspotPending=false;reservation=r;work.removeCallbacks(deadline);
+    try{
+     String ssid,password;
+     if(Build.VERSION.SDK_INT>=30){SoftApConfiguration c=r.getSoftApConfiguration();ssid=c.getSsid();password=c.getPassphrase();}
+     else{WifiConfiguration c=r.getWifiConfiguration();if(c==null)throw new IllegalStateException("Непідтримувана точка Wi-Fi");ssid=c.SSID;password=c.preSharedKey;}
+     token=new byte[16];new SecureRandom().nextBytes(token);config=encodeConfig(ssid,password,token);if(hotspotStatus!=null){hotspotStatus.setText("Точку Wi-Fi створено: "+ssid+"\nОчікуємо підключення контролера");hotspotStatus.setVisibility(android.view.View.VISIBLE);}waitForBle();
+    }catch(Exception e){finish("Не вдалося створити захищену мережу: "+e.getMessage());}
+   }
+   @Override public void onFailed(int reason){if(current())finish("Тимчасова точка недоступна (код "+reason+"). Вимкніть іншу активну точку доступу й повторіть.");}
+   @Override public void onStopped(){if(current()&&!tcpVerified)finish("Тимчасову точку Wi-Fi зупинено");}
+  },work);}catch(Exception e){finish("Не вдалося запустити локальну мережу: "+e.getMessage());}
+ }
+ static byte[] encodeConfig(String ssid,String password,byte[] token){
+  if(ssid==null||password==null||token==null||token.length!=16)throw new IllegalArgumentException("Немає захищених параметрів Wi-Fi");
+  byte[] a=ssid.getBytes(StandardCharsets.UTF_8),b=password.getBytes(StandardCharsets.UTF_8);
+  if(a.length<1||a.length>32||b.length<8||b.length>63||ssid.indexOf(0)>=0||password.indexOf(0)>=0)throw new IllegalArgumentException("Непідтримувані параметри Wi-Fi");
+  byte[] out=new byte[113];out[0]=(byte)a.length;out[1]=(byte)b.length;System.arraycopy(a,0,out,2,a.length);System.arraycopy(b,0,out,34,b.length);System.arraycopy(token,0,out,97,16);return out;
+ }
+ // LocalOnlyHotspot creation may temporarily disturb a previously healthy
+ // Android GATT link. Wait for a stable, fully hydrated lane before writing.
+ void waitForBle(){
+  if(!current())return;
+  if(address==null){finish("Адреса контролера невідома");return;}
+  stage(24,"Очікуємо стабільне з’єднання Bluetooth…");
+  if(!mini.connected()&&!mini.active())mini.reconnect(address);
+  bleReadyUntil=android.os.SystemClock.elapsedRealtime()+45000;
+  work.removeCallbacks(bleReady);
+  work.postDelayed(bleReady,1800);
+ }
+ final Runnable bleReady=new Runnable(){public void run(){
+  if(!current())return;
+  if(!idleNow()){finish("Оновлення зупинено");return;}
+  long now=android.os.SystemClock.elapsedRealtime();
+  if(now>=bleReadyUntil){
+   String reason=!mini.connected()?"Немає з’єднання з контролером":!sameController()?"Не підтверджено версію контролера":!FirmwareBleLink.available(mini)?"Немає сервісу OTA":"Bluetooth зайнятий поточними командами";
+   mini.record("OTA LOCAL wait timeout: "+reason+" busy="+mini.busy+" ack="+mini.awaitingAck+" pending="+mini.pendingChanges());
+   finish(reason);return;
+  }
+  if(!foreground()&&!confirmed&&!mini.connected()){finish("Зв’язок перервано. Підключіться вручну.");return;}
+  if(!mini.connected()&&!mini.active())mini.reconnect(address);
+  if(mini.connected()&&!sameController()){
+   // During reconnection the version may not yet be hydrated.
+   if(mini.reconnectAddress()!=null&&!address.equals(mini.reconnectAddress())){finish("Підключено інший контролер");return;}
+   if(!mini.firmwareVersion.isEmpty()){finish("Версія контролера змінилася");return;}
+  }
+  // The game heartbeat reads GATT every second. Requiring a completely
+  // idle lane for a full second can starve OTA forever. The hotspot has
+  // already settled for 1.8s; take the exclusive lane at the first safe gap.
+  boolean ready=sameController()&&FirmwareBleLink.available(mini)&&mini.ota==null&&!mini.busy&&!mini.awaitingAck&&!mini.pendingChanges()&&mini.soundTransfer==null;
+  if(ready){begin();return;}
+  stage(percent,!mini.connected()?"Відновлюємо з’єднання з контролером…":
+   !sameController()?"Очікуємо дані про версію контролера…":
+   !FirmwareBleLink.available(mini)?"Очікуємо сервіс оновлення Bluetooth…":
+   "Очікуємо завершення поточних команд Bluetooth…");
+  work.postDelayed(this,100);
+ }};
+ void recoverBle(String why){
+  if(!current())return;
+  commandBusy=false;link=null;ownsMetadata=false;
+  // Never repeat an ambiguous START or write an image to another controller.
+  // All pre-START data are metadata; disconnect invalidates the old BLE owner.
+  if(launchIssued||started||sending){
+   if(mini.userDetached){stopPreparation("Підключення припинено користувачем");return;}
+   if(tcpVerified&&role==2){finish(null);return;}
+   stage(percent,tcpVerified?"BIN перевірено · відновлюємо Bluetooth":"Bluetooth перервано · Wi-Fi не зупиняємо");
+   work.removeCallbacks(poll);work.removeCallbacks(resumeStatus);
+   work.postDelayed(resumeStatus,800);return;
+  }
+  if(reservation==null||address==null||(!foreground()&&!confirmed)||!idleNow()||recoveryAttempts>=1){stopPreparation(why);return;}
+  recoveryAttempts++;
+  mini.record("OTA LOCAL recovery before START attempt="+recoveryAttempts);
+  stage(percent,"Відновлюємо Bluetooth · "+recoveryAttempts+"/1…");
+  work.removeCallbacks(bleReady);
+  work.postDelayed(new Runnable(){public void run(){
+   if(!current())return;
+   if((!foreground()&&!confirmed)||!idleNow()){finish("Оновлення зупинено");return;}
+   mini.reconnect(address);waitForBle();
+  }},1200);
+ }
+ final Runnable resumeStatus=new Runnable(){public void run(){
+  if(!current())return;
+  if(mini.userDetached){stopPreparation("Підключення припинено користувачем");return;}
+  if(!foreground()&&!confirmed&&!sameController()){work.postDelayed(this,1000);return;}
+  if(!sameController()){
+   if(mini.connected()&&mini.reconnectAddress()!=null&&!address.equals(mini.reconnectAddress())){stopPreparation("Підключено інший контролер");return;}
+   if(mini.connected()&&address.equals(mini.reconnectAddress())&&!mini.firmwareVersion.isEmpty()){stopPreparation("Версія контролера змінилася");return;}
+   if(!mini.active()&&address!=null&&now()>=resumeNextConnect){resumeNextConnect=now()+5000;mini.reconnect(address);}
+   work.postDelayed(this,500);return;
+  }
+  link=FirmwareBleLink.acquire(mini,new FirmwareBleLink.Failure(){public void failed(String why){recoverBle(why);}},false);
+  if(link==null){work.postDelayed(this,500);return;}
+  link.exchangeTimeoutMs=12000;
+  byte[] hello=new byte[4];FirmwareFile.word(hello,0,link.nonce);
+  link.exchange(16,hello,new FirmwareBleLink.Reply(){public void received(byte[] status){if(current())poll.run();}});
+ }};
+ void begin(){
+  if(!current()||(!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Контролер не готовий");return;}
+  link=FirmwareBleLink.acquire(mini,new FirmwareBleLink.Failure(){public void failed(String why){recoverBle(why);}},true);
+  if(link==null){work.postDelayed(bleReady,100);return;}
+  work.removeCallbacks(deadline);
+  work.postDelayed(deadline,65000);
+  link.exchangeTimeoutMs=12000;confirmedMeta=0;
+  stage(28,"Bluetooth: початок сеансу OTA…");
+  if(mini.negotiatedMtu>23){link.mtu=Math.min(247,mini.negotiatedMtu);sendMetadata();}
+  else link.mtu(new Runnable(){public void run(){if(current())sendMetadata();}});
+ }
+ void sendMetadata(){
+  if(!current()||link==null||!link.active)return;
+  byte[] hello=new byte[4];FirmwareFile.word(hello,0,link.nonce);
+  // Keep the existing tested <=132 byte frame cap. ATT fallback remains 16 bytes.
+  send(16,hello,new Runnable(){public void run(){send(38,new byte[]{(byte)role},new Runnable(){public void run(){at=0;chunks(33,file.envelope,new Runnable(){public void run(){at=0;chunks(39,config,new Runnable(){public void run(){launchIssued=true;stage(33,"Очікуємо запуск Wi-Fi на лампі…");send(40,new byte[0],new Runnable(){public void run(){started=true;link.restorePriority();work.removeCallbacks(deadline);work.postDelayed(deadline,240000);Arrays.fill(config,(byte)0);poll.run();}});}});}});}});}});
+ }
+ void chunks(final int op,final byte[] data,final Runnable done){
+  if(at==data.length){done.run();return;}int n=Math.min(link.chunk(),data.length-at);byte[] b=Arrays.copyOfRange(data,at,at+n);at+=n;
+  send(op,b,new Runnable(){public void run(){
+   confirmedMeta+=b.length;int total=file.envelope.length+config.length;
+   stage(28+Math.min(4,confirmedMeta*4/total),"Bluetooth: "+confirmedMeta+" / "+total+" байт підтверджено");
+   chunks(op,data,done);
+  }});
+ }
+ void send(final int op,final byte[] data,final Runnable done){
+  if(!current()||link==null||!link.active)return;lastOp=op;commandBusy=true;
+  link.exchange(op,data,new FirmwareBleLink.Reply(){public void received(byte[] s){
+   commandBusy=false;if(!current())return;int e=s[4]&255;
+   // Only an explicit rejected command may be repeated. A lost START
+   // acknowledgement is ambiguous and must never cause an automatic restart.
+   if(e==11&&(op==38||op==40)){
+    long now=android.os.SystemClock.elapsedRealtime();
+    if(busySince==0||busyOp!=op){busySince=now;busyOp=op;}
+    int mode=(s[5]&255)-16,flags=s[6]&255;
+    String why=mode==8||mode==10?"Спочатку завершіть попереднє встановлення":
+      mode==6?"Контролер оновлює кнопку":
+      (flags&1)!=0?"Контролер виконує попередню перевірку або завантаження":
+      (flags&2)==0?"Контролер ще не готовий до оновлення":
+      "Контролер зайнятий іншою операцією";
+    stage(percent,why+"…");
+    if(mode==8||mode==10||now-busySince>=60000){
+      if(mode==8||mode==10){finish(null);if(!quiet&&ui()!=null)ManagedUpdateScreen.show(ui());}else finish(why+". Повторіть після завершення поточної операції.");return;
+    }
+    // The existing firmware accepts another sequence after a definitive
+    // busy response; no cancellation of another task or activation.
+    work.postDelayed(new Runnable(){public void run(){
+     if(!current())return;
+     if((!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Контролер не готовий до оновлення");return;}
+     send(op,data,done);
+    }},1800);
+    return;
+   }
+   // Firmware 0.2.16 (11) returns 5 for an open metadata transaction.
+   // A fresh GATT owner expires that transaction without touching flash.
+   if(op==38&&e==5&&(s[6]&128)!=0&&(s[5]&255)==17){
+    link.release();
+    recoverBle("Контролер ще очікує завершення попередньої підготовки. Повторіть оновлення.");
+    return;
+   }
+   if(op==40&&e==3&&(s[5]&255)==21&&(s[7]&255)==2){
+    ownsMetadata=false;
+    if(launchRetries++==0){
+     launchIssued=false;
+     link.release();link=null;
+     stage(28,"Контролер не запустив передавання. Повторюємо підготовку…");
+     work.postDelayed(new Runnable(){public void run(){if(current())waitForBle();}},1800);
+    }else finish("Контролер не зміг запустити оновлення. Перезапустіть контролер і повторіть. Якщо помилка повториться, оновіть через USB.");
+    return;
+   }
+   if(e!=0){stopPreparation("Контролер відхилив команду "+op+" (код "+e+")");return;}
+   if(op==38)ownsMetadata=true;
+   busySince=0;busyOp=0;done.run();
+  }});
+ }
+ final Runnable poll=new Runnable(){public void run(){
+  if(!current()||link==null||!link.active)return;
+  if(!idleNow()){finish("Оновлення зупинено: розпочато питання");return;}
+  commandBusy=true;link.exchange(17,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] s){
+   commandBusy=false;if(!current())return;
+   int state=(s[5]&255)-16;
+   if(!started&&(state==12||state==13||state==2)){started=true;work.removeCallbacks(deadline);work.postDelayed(deadline,240000);}
+   if((s[4]&255)!=0||state==5){
+    int error=s[7]&255;
+    MainActivity host=ui();if(host!=null&&(error==26||error==23)){host.otaNotice.nextPrepare=Long.MAX_VALUE;host.otaNotice.nextButtonCacheCheck=Long.MAX_VALUE;}
+    String message=ManagedUpdateScreen.errorText(error);
+    if(error==23)message+="\nЛампа підтвердила "+acknowledgedBytes+" байт із "+image().length+".";
+    if(error==26)message+="\nПерезапустіть лампу. Якщо помилка повториться, потрібна USB-діагностика.";
+    finish(message);return;
+   }
+   if((state==3||role==2&&state==6)&&(role==2?(s[6]&64)!=0||state==3&&(s[13]&255)==2:(s[13]&255)==1)){int seq=SignedFirmwareFile.word(file.envelope,12);handingOffFirmware=role==1;if(role==2)buttonCacheSatisfied=true;finish(null);return;}
+   if(state==12)stage(34,"Контролер підключається до тимчасової мережі…");
+   else if(state==13&&!sending){if(hotspotStatus!=null)hotspotStatus.setText("Контролер підключився до локальної мережі");sending=true;push(new byte[]{s[9],s[10],s[11],s[12]});}
+   else if(state==2){long bytes=FirmwareFile.word(s,9)&0xffffffffL;flashProgress(bytes);long now=android.os.SystemClock.elapsedRealtime();if(transferStart==0)transferStart=now;
+    long speed=bytes*1000/Math.max(1,now-transferStart)/1024;
+    stage(38+(int)Math.min(52,bytes*52/image().length),"Передавання по Wi-Fi · BIN "+Math.min(100,bytes*100/image().length)+"% · "+bytes+" / "+image().length+" байт"+(now-transferStart>=2000?" · "+speed+" КіБ/с":""));}
+   if(state!=2&&state!=12&&state!=13&&state!=1&&state!=6){finish("Лампа не підтвердила активний сеанс OTA");return;}
+   work.postDelayed(poll,state==2?1200:350);
+  }});
+ }};
+ static int tcpResponse(InputStream in,int expected)throws IOException{
+  int marker=in.read(),code=in.read();
+  if(marker==0xa6&&code>0)return code;
+  if(marker!=expected||code<0)throw new IOException("Немає підтвердження TCP від лампи");
+  return code;
+ }
+ void tcpFinished(){
+  if(!current())return;
+  tcpVerified=true;if(role==2)buttonCacheSatisfied=true;stage(90,"BIN записано та перевірено лампою");
+  if(role==2&&link==null){finish(null);return;}
+  if(reservation!=null){reservation.close();reservation=null;}
+ }
+ void push(final byte[] ip){
+  stage(38,"Очікуємо готовність резервного розділу…");
+  network=new Thread(new Runnable(){public void run(){
+   try{
+    InetAddress addr=InetAddress.getByAddress(ip);if(!addr.isSiteLocalAddress()||addr.isLoopbackAddress())throw new IOException("Некоректна локальна адреса");
+    Socket s=new Socket();socket=s;if(closed){s.close();return;}
+    s.setSendBufferSize(TCP_BUFFER);s.connect(new InetSocketAddress(addr,48743),10000);s.setTcpNoDelay(true);
+    OutputStream out=s.getOutputStream();out.write(token);out.flush();
+    // Wait for actual flash readiness once. TCP receive-window backpressure
+    // regulates the stream thereafter; BLE status is telemetry, not a data gate.
+    if(independentTcp()){
+     s.setSoTimeout(30000);int error=tcpResponse(s.getInputStream(),0xa5);
+     if(error!=0)throw new IOException(ManagedUpdateScreen.errorText(error));
+    }else if(!awaitFlashReady())return;
+    byte[] payload=image();
+    for(int a=0;a<payload.length&&!closed;){
+     int n=Math.min(16384,payload.length-a);out.write(payload,a,n);a+=n;
+    }
+    if(closed)return;
+    out.flush();
+    if(independentTcp()){
+     s.setSoTimeout(45000);int error=tcpResponse(s.getInputStream(),0xa6);
+     if(error!=0)throw new IOException(ManagedUpdateScreen.errorText(error));
+     work.post(new Runnable(){public void run(){tcpFinished();}});return;
+    }
+    s.shutdownOutput();
+    // Keep the legacy socket alive until the final BLE verification or cleanup.
+    synchronized(flowLock){while(!closed)flowLock.wait(500);}
+
+   }catch(final Exception e){work.post(new Runnable(){public void run(){if(current()){String why=e.getMessage();stage(percent,"Передавання перервано; перевіряємо стан лампи…");work.postDelayed(new Runnable(){public void run(){if(current())finish("Локальне Wi-Fi: "+why);}},2500);}}});}
+   finally{Socket s=socket;if(s!=null)try{s.close();}catch(IOException ignored){}}
+  }},"br-local-image");network.start();
+ }
+ void finish(String why){
+  if(closed)return;
+  MainActivity host=ui();boolean own=UpdateCoordinator.owns(ticket);boolean pinned=retained();
+  closed=true;synchronized(flowLock){flowLock.notifyAll();}
+  hotspotPending=false;work.removeCallbacksAndMessages(null);
+  if(network!=null)network.interrupt();
+  Socket s=socket;if(s!=null)try{s.close();}catch(IOException ignored){}
+  if(reservation!=null){reservation.close();reservation=null;}
+  if(link!=null){final FirmwareBleLink l=link;link=null;
+   if(own&&why!=null&&ownsMetadata&&l.active&&!commandBusy&&sameController()){
+    l.exchange(started?21:37,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] ignored){l.release();}});
+   }else l.release();
+  }
+  if(config!=null)Arrays.fill(config,(byte)0);if(token!=null)Arrays.fill(token,(byte)0);
+  repository.unpinStage(ticket);UpdateCoordinator.release(ticket);
+  if(dialog!=null)dialog.dismiss();dialog=null;label=null;progress=null;hotspotStatus=null;
+  if(!own)return;
+  int release=file==null?cachedButtonRelease:SignedFirmwareFile.word(file.envelope,12);
+  if(host!=null){
+   if(role==1){
+    if(handingOffFirmware&&why==null)host.otaNotice.firmwarePrepared(connectionKey,release,false);
+    else{host.otaNotice.firmwareCancelled(false);host.otaNotice.suspendPreparation(connectionKey);host.otaNotice.preparationProblem(why==null?"Підготовку зупинено. Повторіть.":why);}
+   }else{
+    host.otaNotice.buttonPreparationMessage=why==null?"":why;
+    if(why!=null){host.otaNotice.suspendPreparation(connectionKey);if(!automaticCache)host.toast(why);}
+    if(buttonCacheSatisfied)host.otaNotice.buttonCacheCompleted(installed);
+
+   }
+   host.otaNotice.manual.stageResult(planId,address,role,role==1?recoveryRelease:requestedButtonRelease,release,why==null&&(role==1?handingOffFirmware:buttonCacheSatisfied),why);
+   if(host.softwareUpdates!=null)host.softwareUpdates.render();
+  }else if(pinned){
+   // No Activity owns this result: keep only a diagnostic receipt, never
+   // recreate an activation command or replay the old UI's manual plan.
+   app.getSharedPreferences("demo",0).edit().putString("otaStageReceipt:"+connectionKey,
+      (why==null?"Підготовку завершено. Перевірте стан контролера перед встановленням.":why)).apply();
+  }
+  if(host==null&&pinned){ManualUpdatePlan.detachedStageResult(app,planId,address,role,role==1?recoveryRelease:requestedButtonRelease);repository.finishDetachedUpdate();}
+  if(host==null||!host.foreground){if(mini.connected())mini.pauseDiscovery();if((host==null||!mini.connected())&&!AppInstaller.needsService())app.stopService(new Intent(app,ConnectionService.class));}
+  else if(pinned)repository.refreshAfterStage();
+ }
+}

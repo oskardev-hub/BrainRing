@@ -1,0 +1,302 @@
+package com.quizbuzzer.kolyademo;
+
+import android.app.AlertDialog;
+import android.app.ProgressDialog;
+import android.bluetooth.BluetoothGatt;
+import android.content.SharedPreferences;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.view.Gravity;
+
+final class OtaNotice {
+ static final long CHECK_INTERVAL_MS=24*60*60*1000L;
+ static final String REMIND_AFTER="softwareUpdateRemindAfter";
+ final MainActivity host;ManualUpdatePlan manual;final CheckpointRecovery recovery;
+ BluetoothGatt checkedGatt;
+ String checkedVersion="";
+ long nextCheck,nextButtonCacheCheck,nextPrepare;
+ String preparationMessage="",buttonPreparationMessage="";String suspendedPreparationKey="";
+ String preparedKey="",restartKey="";int preparedRelease;boolean restartIssued;BluetoothGatt preparedGatt;
+ int epoch,firmware;
+ boolean querying,deferred,appCatalogueChecked,firmwareCatalogueChecked;
+ AppUpdateCatalog app,afterFirmware,readyApp;
+ AlertDialog notice;
+
+ OtaNotice(MainActivity host){this.host=host;manual=new ManualUpdatePlan(host);recovery=new CheckpointRecovery(host);}
+
+ void attachPlan(){manual=ManualUpdatePlan.attach(host);}
+ void detachPlan(){manual.detach(host);manual=new ManualUpdatePlan(host);}
+ void migratePreferences(SharedPreferences preferences){
+  if(preferences.getBoolean("buttonCachePromptRemoved432",false))return;
+  SharedPreferences.Editor edit=preferences.edit();
+  for(String key:preferences.getAll().keySet())
+   if(key.startsWith("buttonCacheDeferred:"))edit.remove(key);
+  edit.putBoolean("buttonCachePromptRemoved432",true).apply();
+ }
+
+ void start(){
+  manual.restore();nextCheck=0;
+  appCatalogueChecked=false;firmwareCatalogueChecked=false;
+  host.handler.removeCallbacks(tick);
+  host.handler.post(tick);
+ }
+
+ void stop(){
+  epoch++;
+  deferred=false;
+  host.handler.removeCallbacks(tick);
+  if(notice!=null){notice.dismiss();notice=null;}
+ }
+
+ boolean busy(){
+  return host.softwareUpdates!=null||UpdateLane.transferBusy(host);
+ }
+
+ BluetoothGatt connection(){
+  return host.mini.connected()&&!host.mini.userDetached?host.mini.gatt:null;
+ }
+
+ final Runnable tick=new Runnable(){
+  public void run(){
+   if(host.destroyed||!host.foreground)return;
+   host.handler.postDelayed(this,1000);
+   AppInstaller.retryRestore(host);
+   LocalWifiUpdater.observeReceipt(host);
+   ManagedUpdateScreen.observeReceipt(host);
+   SignedFirmwareUploader.observeReceipt(host);
+   BluetoothGatt gatt=connection();
+   String version=gatt==null?"":host.mini.firmwareVersion;
+   if(gatt!=checkedGatt||!version.equals(checkedVersion)){
+    checkedGatt=gatt;
+    checkedVersion=version;
+    firmware=0;firmwareCatalogueChecked=false;
+    nextCheck=0;nextPrepare=0;nextButtonCacheCheck=0;
+    nextButtonCacheCheck=host.now()+8000;
+    epoch++;
+    if(notice!=null&&readyApp==null&&!restartIssued){notice.dismiss();notice=null;}
+   }
+   if((!busy()||manual.active()&&!manual.laneBusy())&&!querying&&host.now()>=nextCheck)check();
+   SoftwareUpdateScreen menu=host.softwareUpdates;
+   boolean transferBusy=UpdateLane.transferBusy(host);
+   if(manual.active()){manual.tick();return;}
+   if(recovery.tick(transferBusy))return;
+   if(transferBusy||(notice!=null&&notice.isShowing())||ProductDialog.hasOpen(host)&&menu==null)return;
+   if(menu!=null)return;
+   // Catalogue checks and notices are read-only. No background preparation.
+   if(menu==null&&!querying&&!deferred&&canRemind()&&(gatt!=null&&firmware>0&&firmwareCatalogueChecked||firmware==0&&app!=null&&(gatt!=null||restartIssued)))show(false);
+  }
+ };
+
+ void check(){
+  querying=true;
+  nextCheck=host.now()+CHECK_INTERVAL_MS;
+  final int request=epoch;
+  final int installed=connection()==null?0:PhoneOtaCatalog.installed(checkedVersion);
+  final int installedApp=AppUpdateCatalog.installed(host);
+  new Thread(new Runnable(){public void run(){
+   int latest=0;
+   AppUpdateCatalog candidate=null;
+   try{candidate=AppUpdateCatalog.latest();}catch(Exception ignored){}
+   if(candidate!=null&&candidate.code<=installedApp&&installed>0)try{latest=PhoneOtaCatalog.latest();}catch(Exception ignored){}
+   final int found=latest;
+   final AppUpdateCatalog foundApp=candidate;
+   host.handler.post(new Runnable(){public void run(){
+    querying=false;
+    if(host.destroyed||!host.foreground||request!=epoch)return;
+    firmwareCatalogueChecked=found>0&&installed>0;
+    if(firmwareCatalogueChecked)firmware=found>installed?found:0;
+    observeApp(foundApp);
+    if(foundApp==null||(installed>0&&foundApp.code<=installedApp&&found==0))nextCheck=host.now()+60000;
+   }});
+  }},"br-update-catalogues").start();
+ }
+
+ void show(final boolean completed){
+  if(notice!=null&&notice.isShowing())return;
+  final AppUpdateCatalog apk=completed?readyApp:app;
+  final int release=completed||appRequired()?0:firmware;
+  final BluetoothGatt controller=checkedGatt;
+  final String version=checkedVersion;
+  if(apk!=null&&apk.code<=AppUpdateCatalog.installed(host)){
+   if(completed)readyApp=null;else app=null;
+   if(release==0)return;
+  }
+  final AppUpdateCatalog offer=apk!=null&&apk.code>AppUpdateCatalog.installed(host)?apk:null;
+  LinearLayout content=host.col();
+  content.setPadding(host.dp(24),host.dp(24),host.dp(24),host.dp(20));
+  boolean staged=release>0&&prepared(release);
+  TextView title=host.text(completed||offer!=null?"Оновлення застосунку":staged?"Прошивка готова до встановлення":"Доступне оновлення",24,host.INK);
+  title.setGravity(Gravity.CENTER);
+  host.bold(title);content.addView(title);
+  if(completed){
+   host.gap(content,8);
+   TextView msg=host.text("Лампа прийняла команду перезапуску. Підключення можна відновити пізніше.",14,host.MUTED);msg.setGravity(Gravity.CENTER);content.addView(msg);
+   host.gap(content,12);TextView hint=host.text("Натисніть «Оновити»",17,host.INK);hint.setGravity(Gravity.CENTER);host.bold(hint);content.addView(hint);
+   TextView arrow=host.text("↓",34,host.ACC);arrow.setGravity(Gravity.CENTER);content.addView(arrow);
+  }
+  if(release>0)versionCard(content,"Контролер",SoftwareUpdateScreen.installedVersion(version),SoftwareUpdateScreen.catalogVersion(release));
+  if(offer!=null)versionCard(content,"Застосунок",AppUpdateCatalog.installedLabel(host),offer.version+" ("+offer.code+")");
+
+  int installed=PhoneOtaCatalog.installed(version);
+  if(release>=2160013&&installed>0&&installed<2160014){
+   host.gap(content,16);
+   TextView changes=host.text("Що змінилося",14,host.INK);
+   host.bold(changes);content.addView(changes);
+   if(installed<2160013){
+    detail(content,"Вибір дротових або бездротових кнопок.");
+    detail(content,"Індикація заряду й фальстарту та оновлені звуки гри.");
+   }
+   if(release>=2160014)detail(content,"Виправлено запуск оновлення через Wi-Fi (команда 40).");
+  }
+  if(release>0||offer!=null){
+   host.gap(content,16);
+   String next=release>0?(offer!=null
+       ?"Спочатку оновіть застосунок."
+       :staged?"Після встановлення лампа перезапуститься. Підключіться пізніше вручну.":"Спочатку збережемо перевірені файли лампи й кнопок у телефоні. Після перезапуску передавання для кнопок продовжиться автоматично.")
+       :"Спочатку встановіть нову версію застосунку. Після цього можна оновити лампу та кнопки.";
+   content.addView(host.text(next,13,host.MUTED));
+  }
+  host.gap(content,20);
+  LinearLayout actions=host.row();
+  actions.setGravity(Gravity.TOP);
+  LinearLayout postpone=host.col();
+  TextView later=host.button("Пізніше",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){later(completed);notice.dismiss();}});
+  postpone.addView(later);host.gap(postpone,6);
+  TextView caption=host.text("Через 24 години",12,host.MUTED);
+  caption.setGravity(Gravity.CENTER);postpone.addView(caption);
+  TextView update=host.button(staged?"Встановити та перезапустити":release>0?"Оновити прошивку":"Оновити",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){
+   deferred=true;
+   if(completed)readyApp=null;
+   notice.dismiss();
+   if(release>0){
+    if(controller==connection()&&version.equals(host.mini.firmwareVersion)){
+     if(!staged){SoftwareUpdateScreen.show(host);if(host.softwareUpdates!=null)host.softwareUpdates.installMessage="";deferred=false;}
+     startFirmware(offer);
+    }else{nextCheck=0;host.toast("Контролер змінився. Перевірте оновлення ще раз.");}
+   }else if(offer!=null)installApp(offer);
+  }});
+  LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-2,1);
+  content.addView(update,new LinearLayout.LayoutParams(-1,-2));host.gap(content,10);content.addView(postpone,new LinearLayout.LayoutParams(-1,-2));
+  android.widget.ScrollView scroll=new android.widget.ScrollView(host);
+  scroll.addView(content);
+  notice=new ProductDialog.Builder(host,R.style.ProductDialog).setView(scroll).create();
+  notice.setCanceledOnTouchOutside(false);
+  notice.setOnCancelListener(new android.content.DialogInterface.OnCancelListener(){
+   public void onCancel(android.content.DialogInterface dialog){later(completed);}
+  });
+  center(notice);
+  android.view.Window window=notice.getWindow();
+  if(window!=null){
+   int width=host.getResources().getDisplayMetrics().widthPixels;
+   window.setLayout(Math.min(width-host.dp(12),host.dp(560)),-2);
+  }
+  notice.show();
+ }
+
+ private void versionCard(LinearLayout parent,String device,String installed,String available){
+  host.gap(parent,14);
+  LinearLayout card=host.col();
+  card.setBackground(host.shape(host.SOFT,18,0));
+  card.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));
+  TextView name=host.text(device,15,host.INK);
+  host.bold(name);card.addView(name);host.gap(card,9);
+  LinearLayout versions=host.row();
+  versions.addView(versionColumn("Встановлено",installed,host.INK),new LinearLayout.LayoutParams(0,-2,1));
+  versions.addView(versionColumn("Доступно",available,host.ACC),new LinearLayout.LayoutParams(0,-2,1));
+  card.addView(versions);parent.addView(card);
+ }
+
+ private LinearLayout versionColumn(String caption,String value,int color){
+  LinearLayout column=host.col();
+  column.addView(host.text(caption,12,host.MUTED));
+  host.gap(column,3);
+  TextView version=host.text(value,15,color);
+  host.bold(version);column.addView(version);
+  return column;
+ }
+
+ private void detail(LinearLayout content,String text){
+  host.gap(content,5);
+  content.addView(host.text("• "+text,14,host.MUTED));
+ }
+
+ static void center(AlertDialog dialog){
+  android.view.Window window=dialog.getWindow();
+  if(window!=null){window.setGravity(Gravity.CENTER);android.view.WindowManager.LayoutParams attrs=window.getAttributes();attrs.y=0;window.setAttributes(attrs);}
+ }
+
+ boolean canRemind(){
+  return System.currentTimeMillis()>=host.getSharedPreferences("demo",0).getLong(REMIND_AFTER,0);
+ }
+
+ void later(boolean completed){
+  deferred=false;
+  host.getSharedPreferences("demo",0).edit().putLong(REMIND_AFTER,System.currentTimeMillis()+CHECK_INTERVAL_MS).apply();
+  if(completed)readyApp=null;
+ }
+
+ String currentKey(){return host.mini.reconnectAddress()+"|"+host.mini.firmwareVersion;}
+ boolean prepared(int release){return release>0&&preparedRelease==release&&preparedKey.equals(currentKey())&&preparedGatt==host.mini.gatt&&host.mini.connected();}
+ String pendingButtonKey(){return "otaPendingButtons:"+host.mini.reconnectAddress();}
+ void rememberButtonContinuation(int release){
+  if(release<=0||host.mini.reconnectAddress()==null)return;
+  host.getSharedPreferences("demo",0).edit().putInt(pendingButtonKey(),release).apply();
+ }
+ boolean pendingButtonContinuation(){
+  if(!host.mini.connected()||host.mini.userDetached||host.mini.reconnectAddress()==null||appRequired()||firmware>0)return false;
+  int installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);
+  return installed>0&&host.getSharedPreferences("demo",0).getInt(pendingButtonKey(),0)==installed;
+ }
+ void buttonCacheCompleted(int release){
+  if(host.getSharedPreferences("demo",0).getInt(pendingButtonKey(),0)==release)
+   host.getSharedPreferences("demo",0).edit().remove(pendingButtonKey()).apply();
+ }
+ void firmwarePrepared(String key,int release,boolean notifyPlan){if(host.destroyed||!host.ownsSession())return;preparedKey=key;preparedGatt=host.mini.gatt;preparedRelease=release;firmware=release;preparationMessage="";deferred=false;if(notifyPlan)manual.lampPrepared(release);if(host.softwareUpdates!=null)host.softwareUpdates.render();}
+ void suspendPreparation(String key){suspendedPreparationKey=key;}
+ void preparationProblem(String why){preparationMessage=why;deferred=false;if(host.softwareUpdates!=null)host.softwareUpdates.render();else host.mini.record("OTA: "+why);}
+ void observeApp(AppUpdateCatalog found){
+  appCatalogueChecked=found!=null&&AppUpdateCatalog.installed(host)>0;
+  if(found!=null){
+   int installed=AppUpdateCatalog.installed(host);
+   if(found.code>installed&&(app==null||found.code>=app.code))app=found;
+   else if(app!=null&&app.code<=installed)app=null;
+  }
+ }
+ boolean appRequired(){return app!=null&&app.code>AppUpdateCatalog.installed(host);}
+ boolean firmwareAllowed(){return appCatalogueChecked&&(!appRequired()||manual.firmwareAuthorized());}
+ boolean automaticButtonPreparationAllowed(){return false;}
+ void startFirmware(AppUpdateCatalog nextApp){
+  if(nextApp!=null&&nextApp.code>AppUpdateCatalog.installed(host)){observeApp(nextApp);}
+  if(!firmwareAllowed()){preparationProblem(appRequired()?"Спочатку оновіть застосунок.":"Спочатку перевірте версію застосунку.");return;}
+  suspendedPreparationKey="";
+  restartKey="";restartIssued=false;
+  afterFirmware=null;
+  if(prepared(preparedRelease)&&preparedRelease==firmware){if(host.softwareUpdates!=null)host.softwareUpdates.close();ManagedUpdateScreen.showAndInstall(host,preparedRelease);return;}
+  preparationMessage="";
+  LocalWifiUpdater.start(host);
+  if((LocalWifiUpdater.get(host)==null))deferred=false;
+  if(host.softwareUpdates!=null)host.softwareUpdates.render();
+ }
+ boolean firmwareRestartIssued(){
+  manual.lampRestart();restartIssued=true;restartKey=currentKey();firmware=0;preparedRelease=0;preparedKey="";nextCheck=host.now()+30000;deferred=true;
+  readyApp=afterFirmware!=null?afterFirmware:app;afterFirmware=null;
+  if(readyApp!=null&&readyApp.code<=AppUpdateCatalog.installed(host))readyApp=null;
+  return readyApp!=null;
+ }
+
+ void firmwareCancelled(){firmwareCancelled(true);}
+ void firmwareCancelled(boolean notifyPlan){if(host.destroyed||!host.ownsSession())return;afterFirmware=null;deferred=false;if(notifyPlan)manual.lampFailed();}
+
+ void firmwareSucceeded(){
+  readyApp=afterFirmware;
+  afterFirmware=null;
+  firmware=0;
+  deferred=true;
+ }
+
+ void installApp(AppUpdateCatalog release){
+  SoftwareUpdateScreen.show(host);
+  if(!AppInstaller.start(host,release))host.toast("Не вдалося розпочати оновлення");
+ }
+}

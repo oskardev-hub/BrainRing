@@ -1,0 +1,574 @@
+package com.quizbuzzer.kolyademo;
+
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.media.*;
+import android.view.*;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.*;
+import java.util.ArrayList;
+
+/**
+ * Internal TeamScreen module. Session/activity state is owned by MainActivity.
+ */
+final class TeamScreen {
+
+  private final MainActivity host;
+  private LinearLayout trash;
+  private DraggedTeam dragging;
+
+  private static final class TeamSelection {
+    final Game game;
+    final int index, count;
+    final String name;
+    final boolean connected;
+    final android.bluetooth.BluetoothGatt connection;
+
+    TeamSelection(MainActivity host, int index) {
+      game = host.game;
+      this.index = index;
+      count = game.teamCount;
+      name = game.names[index];
+      connected = host.mini.connected();
+      connection = host.mini.gatt;
+    }
+
+    boolean current(MainActivity host) {
+      return host.game == game && game.teamCount == count && name.equals(game.names[index])
+          && connected == host.mini.connected() && connection == host.mini.gatt;
+    }
+  }
+
+  private static final class DraggedTeam {
+    final TeamSelection team;
+    final View row;
+
+    DraggedTeam(TeamSelection team, View row) {
+      this.team = team;
+      this.row = row;
+    }
+  }
+
+  TeamScreen(MainActivity host) {
+    this.host = host;
+  }
+
+  void attachDropTarget(LinearLayout header) {
+    trash = host.row();
+    trash.setGravity(Gravity.CENTER);
+    trash.setContentDescription("Видалити команду");
+    trash.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    ProductIcon icon = new ProductIcon(host, ProductIcon.TRASH, 0xffffb4ab);
+    trash.addView(icon, new LinearLayout.LayoutParams(host.dp(24), host.dp(24)));
+    highlightTrash(false);
+
+    LinearLayout.LayoutParams placement = new LinearLayout.LayoutParams(host.dp(48), host.dp(48));
+    placement.gravity = Gravity.CENTER_VERTICAL;
+    placement.setMarginStart(host.dp(12));
+    trash.setVisibility(View.INVISIBLE);
+    header.addView(trash, placement);
+    trash.setOnDragListener(new View.OnDragListener() {
+      public boolean onDrag(View view, DragEvent event) {
+        return onTrashDrag(event);
+      }
+    });
+  }
+
+  private void highlightTrash(boolean active) {
+    trash.setBackground(host.shape(active ? 0xff601d24 : 0xff322126, 16, 0xffffb4ab));
+  }
+
+  private boolean onTrashDrag(DragEvent event) {
+    if (dragging == null)
+      return false;
+    if (event.getAction() == DragEvent.ACTION_DRAG_ENDED) {
+      finishDrag();
+      return true;
+    }
+    if (event.getLocalState() != dragging)
+      return false;
+    switch (event.getAction()) {
+      case DragEvent.ACTION_DRAG_ENTERED:
+        highlightTrash(true);
+        break;
+      case DragEvent.ACTION_DRAG_EXITED:
+        highlightTrash(false);
+        break;
+      case DragEvent.ACTION_DROP:
+        TeamSelection team = dragging.team;
+        finishDrag();
+        confirmRemove(team);
+        break;
+    }
+    return true;
+  }
+
+  private boolean beginDrag(View source, View row, int index) {
+    if (dragging != null || host.page != 1 || !row.isAttachedToWindow() || row.getWidth() == 0 || index >= host.game.teamCount)
+      return false;
+    TeamSelection team = new TeamSelection(host, index);
+    if (!canRemove(team))
+      return true;
+
+    TextView shadow = host.text(String.format(java.util.Locale.ROOT, "%02d", index + 1), 15, host.INK);
+    host.bold(shadow);
+    shadow.setGravity(Gravity.CENTER);
+    shadow.setBackground(host.shape(UiPalette.SURFACE, 14, host.game.colors[index]));
+    int size = host.dp(42);
+    int spec = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY);
+    shadow.measure(spec, spec);
+    shadow.layout(0, 0, size, size);
+
+    dragging = new DraggedTeam(team, row);
+    highlightTrash(false);
+    trash.setVisibility(View.VISIBLE);
+    View.DragShadowBuilder preview = new View.DragShadowBuilder(shadow);
+    boolean started = Build.VERSION.SDK_INT >= 24
+        ? source.startDragAndDrop(null, preview, dragging, 0)
+        : source.startDrag(null, preview, dragging, 0);
+    if (started)
+      row.setAlpha(.4f);
+    else
+      finishDrag();
+    return started;
+  }
+
+  boolean cancelDrag() {
+    if (dragging == null)
+      return false;
+    View row = dragging.row;
+    finishDrag();
+    if (Build.VERSION.SDK_INT >= 24 && row.isAttachedToWindow())
+      row.cancelDragAndDrop();
+    return true;
+  }
+
+  private void finishDrag() {
+    dragging.row.setAlpha(1f);
+    dragging = null;
+    trash.setVisibility(View.INVISIBLE);
+  }
+
+  private void enableRemoval(View row, View color, View score, int index) {
+    View.OnLongClickListener lift = new View.OnLongClickListener() {
+      public boolean onLongClick(View source) {
+        return beginDrag(source, row, index);
+      }
+    };
+    row.setOnLongClickListener(lift);
+    color.setOnLongClickListener(lift);
+    score.setOnLongClickListener(lift);
+    View.AccessibilityDelegate accessibility = new View.AccessibilityDelegate() {
+      @Override
+      public void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(view, info);
+        info.setLongClickable(false);
+        info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK);
+        if (view == row && host.game.teamCount > 1 && host.teamEditable()) {
+          info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+              AccessibilityNodeInfo.ACTION_DISMISS, "Видалити команду"));
+        }
+      }
+
+      @Override
+      public boolean performAccessibilityAction(View view, int action, Bundle args) {
+        if (view == row && action == AccessibilityNodeInfo.ACTION_DISMISS && index < host.game.teamCount) {
+          confirmRemove(new TeamSelection(host, index));
+          return true;
+        }
+        return super.performAccessibilityAction(view, action, args);
+      }
+    };
+    row.setAccessibilityDelegate(accessibility);
+    color.setAccessibilityDelegate(accessibility);
+    score.setAccessibilityDelegate(accessibility);
+  }
+
+  void hexColor(final ColorWheel wheel, int color) {
+    final EditText input = new EditText(host);
+    input.setSingleLine();
+    input.setTextColor(host.INK);
+    input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+    input.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(7) });
+    input.setText(String.format(java.util.Locale.ROOT, "#%06X", color & 0xffffff));
+    input.setSelectAllOnFocus(true);
+    input.setPadding(host.dp(20), host.dp(14), host.dp(20), host.dp(14));
+    final AlertDialog dialog = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Точний колір").setMessage("Шість символів, наприклад #5FC8FF").setView(input).setNegativeButton("Скасувати", null).setPositiveButton("Застосувати", null).create();
+    ProductDialog.onShow(dialog, new DialogInterface.OnShowListener() {
+
+      public void onShow(DialogInterface d) {
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+
+          public void onClick(View v) {
+            String code = input.getText().toString().trim().replace("#", "");
+            if (!code.matches("[0-9a-fA-F]{6}")) {
+              input.setError("Введіть 6 символів: 0–9, A–F");
+              return;
+            }
+            wheel.setColor(0xff000000 | Integer.parseInt(code, 16));
+            dialog.dismiss();
+          }
+        });
+      }
+    });
+    dialog.show();
+  }
+
+  void teamsView() {
+    int activeCount = 0;
+    for (int i = 0; i < host.game.teamCount; i++) if (host.game.active[i]) activeCount++;
+    LinearLayout summary = host.col();
+    host.heading(summary, activeCount + " / " + host.game.teamCount + " у грі", "");
+    host.teamCountSummary=(TextView)summary.getChildAt(0);
+    host.teamCountSummary.setTextSize(22);
+    host.body.addView(summary);
+    host.gap(host.body,4);
+    if (host.teamEditable() && host.game.teamCount > 1) {
+      host.body.addView(host.text("Утримуйте команду, щоб видалити.", 12, host.MUTED));
+      host.gap(host.body, 8);
+    }
+    LinearLayout teamList=host.col();teamList.setPadding(0,host.dp(4),0,host.dp(4));teamList.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+    for(int i=0;i<host.game.teamCount;i++){
+      final int n=i;LinearLayout panel=host.row();panel.setMinimumHeight(host.dp(68));panel.setPadding(host.dp(14),host.dp(8),host.dp(14),host.dp(8));
+      panel.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1880e3c4),host.shape(host.WHITE,18,host.LINE),null));
+      TextView color=host.text(String.format(java.util.Locale.ROOT,"%02d",i+1),14,host.game.colors[i]);host.bold(color);color.setGravity(Gravity.CENTER);color.setBackground(host.shape((host.game.colors[i]&0xffffff)|0x26000000,14,host.game.colors[i]));color.setContentDescription("Колір команди "+host.game.names[i]);color.setFocusable(true);color.setOnClickListener(new View.OnClickListener(){public void onClick(View v){host.colorPicker(n);}});
+      LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(host.dp(48),host.dp(48));cp.rightMargin=host.dp(12);panel.addView(color,cp);
+      LinearLayout copy=host.col();TextView name=host.liveTeamNames[i]=host.text(host.game.names[i],17,host.INK);host.bold(name);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);copy.addView(name);
+      host.liveTeamStates[i]=host.text(!host.mini.connected()&&!host.localMode?"Збережена команда":!host.game.active[i]?"Не бере участі":"У грі",12,host.MUTED);host.liveTeamStates[i].setPadding(0,host.dp(3),0,0);copy.addView(host.liveTeamStates[i]);panel.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+      LinearLayout result=host.col();result.setGravity(Gravity.CENTER);final TextView score=host.liveScores[i]=host.text(String.valueOf(host.game.scores[i]),28,host.INK);host.bold(score);score.setGravity(Gravity.CENTER);score.setMinWidth(host.dp(48));score.setMinHeight(host.dp(48));result.addView(score);panel.addView(result);
+      if(host.localMode){score.setFocusable(true);score.setContentDescription("Змінити рахунок "+host.game.names[i]);score.setOnClickListener(new View.OnClickListener(){public void onClick(View anchor){new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Рахунок · "+host.game.names[n]).setItems(new String[]{"+1 бал","−1 бал"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int choice){host.game.adjustScore(n,choice==0?1:-1,host.now());host.save(false);host.build();}}).show();}});}
+      TextView arrow=host.text("›",24,host.MUTED);LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-2,-2);ap.leftMargin=host.dp(8);panel.addView(arrow,ap);
+      panel.setFocusable(true);
+      panel.setContentDescription("Команда " + host.game.names[i] + ", рахунок " + host.game.scores[i]);
+      panel.setOnClickListener(new View.OnClickListener() {
+        public void onClick(View view) {
+          host.teamOptions(n);
+        }
+      });
+      enableRemoval(panel, color, score, n);
+      Motion.press(panel);
+      teamList.addView(panel);
+      if (i + 1 < host.game.teamCount) {
+        View line = new View(host);
+        line.setBackgroundColor(host.LINE);
+        LinearLayout.LayoutParams divider = new LinearLayout.LayoutParams(-1, host.dp(1));
+        divider.leftMargin = host.dp(76);
+        host.gap(teamList,8);
+      }
+    }
+    
+    TextView add=host.button("+ Додати команду",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){
+      if(!host.mini.connected()&&!host.localMode){host.toast("Підключіть контролер, щоб додати команду");return;}
+      if(host.game.teamCount>=Game.MAX_TEAMS){host.toast("Досягнуто межу 32 команд");return;}
+      if(!host.teamEditable()){host.toast("Додайте команду між питаннями");return;}
+      if(pending()){host.toast("Очікуємо підтвердження контролера");return;}
+      if(host.mini.connected()){if(!host.mini.suiteSupported()){host.toast("Оновіть контролер до 3.81 або новішого");return;}if(!host.sendTeamCommand(2,host.game.teamCount+1,0,0))host.toast("Передача зайнята. Спробуйте ще раз");}
+      else{host.game.resize(host.game.teamCount+1);host.save(false);host.build();}
+    }});
+    boolean canAdd=host.game.teamCount<Game.MAX_TEAMS&&host.teamEditable()&&(host.localMode||host.mini.suiteSupported());add.setEnabled(canAdd);add.setAlpha(canAdd?1:.55f);host.body.addView(teamList);host.gap(host.body,8);host.body.addView(add);
+    if(!canAdd&&(host.mini.connected()||host.localMode)){
+      String reason=host.game.teamCount>=Game.MAX_TEAMS?"Досягнуто межу команд.":!host.teamEditable()?"Склад можна змінити між питаннями.":"Потрібне оновлення або дані контролера.";
+      host.body.addView(host.text(reason,12,host.MUTED));
+    }
+    host.gap(host.body,8);
+    if(!host.mini.connected()&&!host.localMode) {
+      host.body.addView(host.textAction("Підключити контролер для змін",new View.OnClickListener(){public void onClick(View v){host.selectPage(0);}}));
+    }
+  }
+
+  void chooseFinalists() {
+    final boolean[] chosen = new boolean[Game.MAX_TEAMS];
+    int active = 0;
+    for (boolean b : host.game.active) if (b)
+      active++;
+    if (active == 2)
+      for (int i = 0; i < host.game.teamCount; i++) chosen[i] = host.game.active[i];
+    final AlertDialog dialog = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Оберіть дві команди").setMultiChoiceItems(java.util.Arrays.copyOf(host.game.names,host.game.teamCount), chosen, new DialogInterface.OnMultiChoiceClickListener() {
+
+      public void onClick(DialogInterface d, int which, boolean checked) {
+        chosen[which] = checked;
+      }
+    }).setNegativeButton("Скасувати", null).setPositiveButton("Зберегти склад", null).create();
+    ProductDialog.onShow(dialog, new DialogInterface.OnShowListener() {
+
+      public void onShow(DialogInterface d) {
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+
+          public void onClick(View v) {
+            int count = 0;
+            for (boolean b : chosen) if (b)
+              count++;
+            if (count != 2) {
+              host.toast("Оберіть саме дві команди");
+              return;
+            }
+            if(host.mini.suiteSupported()&&host.mini.commands.size()>=32){host.toast("Передача зайнята. Спробуйте ще раз");return;}
+            if (!host.game.selectTeams(chosen, host.now())) {
+              host.toast("Склад змінюється між питаннями");
+              return;
+            }
+
+            if(host.mini.suiteSupported()){int mask=0;for(int n=0;n<host.game.teamCount;n++)if(host.game.active[n])mask|=1<<n;host.sendTeamCommand(3,0,mask,0);}
+            host.save(false);
+            host.sendControllerSettings();
+            dialog.dismiss();
+            host.build();
+          }
+        });
+      }
+    });
+    dialog.show();
+  }
+
+  void colorPicker(final int team) {
+    if (pending()) {
+      host.toast("Очікуємо підтвердження контролера");
+      return;
+    }
+    final TeamSelection selected = new TeamSelection(host, team);
+    LinearLayout box = host.col();
+    box.setPadding(host.dp(16), host.dp(8), host.dp(16), host.dp(8));
+    final TextView preview = host.text("", 16, host.INK);
+    preview.setGravity(Gravity.CENTER);
+    preview.setContentDescription("Код кольору. Натисніть для введення HEX");
+    preview.setPadding(host.dp(12), host.dp(12), host.dp(12), host.dp(12));
+    box.addView(preview);
+    final int[] chosen = { host.game.colors[team] };
+    ColorWheel.Listener change = new ColorWheel.Listener() {
+
+      public void changed(int color) {
+        chosen[0] = color;
+        preview.setText(String.format(java.util.Locale.ROOT, "#%06X", color & 0xffffff));
+        preview.setBackground(host.shape(color, 14, 0));
+        preview.setTextColor(((Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000) > 145 ? 0xff101828 : 0xffffffff);
+      }
+    };
+    final ColorWheel wheel = new ColorWheel(host, host.game.colors[team], change);
+    change.changed(wheel.color());
+    preview.setOnClickListener(new View.OnClickListener() {
+
+      public void onClick(View v) {
+        host.hexColor(wheel, chosen[0]);
+      }
+    });
+    box.addView(wheel, new LinearLayout.LayoutParams(-1, host.dp(250)));
+    LinearLayout presets = host.row();
+    final int[] palette = { 0xffff0000, 0xffffff00, 0xff00ff00, 0xff00ffff, 0xff0000ff, 0xffff00ff };
+    for (final int c : palette) {
+      TextView swatch = host.button("", c, c, new View.OnClickListener() {
+
+        public void onClick(View v) {
+          wheel.setColor(c);
+        }
+      });
+      swatch.setContentDescription(String.format(java.util.Locale.ROOT, "Колір #%06X", c & 0xffffff));
+      LinearLayout.LayoutParams swatchLayout = new LinearLayout.LayoutParams(0, host.dp(40), 1);
+      swatchLayout.setMargins(host.dp(3), host.dp(3), host.dp(3), host.dp(3));
+      presets.addView(swatch, swatchLayout);
+    }
+    box.addView(presets);
+    box.addView(host.text("Червоний угорі, білий у центрі. Колір завжди на повній яскравості. HEX — натисніть код зверху.", 12, host.MUTED));
+    host.gap(box, 8);
+    ScrollView scroll = new ProductScrollView(host);
+    scroll.addView(box);
+    final AlertDialog editor=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(host.game.names[team]+" · колір").setView(scroll).setNegativeButton("Скасувати",null).setPositiveButton("Зберегти",null).create();
+    ProductDialog.onShow(editor,new DialogInterface.OnShowListener(){public void onShow(DialogInterface ignored){editor.getButton(-1).setOnClickListener(new View.OnClickListener(){public void onClick(View v){
+      if (!selected.current(host) || pending()) {
+        host.toast("Склад або підключення змінилися. Відкрийте колір знову");
+        return;
+      }
+      if(!host.requireEsp())return;
+      if(host.mini.suiteSupported()&&!host.sendTeamCommand(1,team,chosen[0],host.game.active[team]?1:0)){host.toast("Передача зайнята. Колір залишився у вікні");return;}
+      host.game.setColor(team,chosen[0],host.now());host.save(false);host.sendControllerSettings();editor.dismiss();host.build();
+    }});}});editor.show();
+  }
+
+  boolean arbitraryRemovalSupported(){return PhoneOtaCatalog.installed(host.mini.firmwareVersion)>=2160005;}
+  boolean pending(){return host.teamRemovalPending();}
+  void clearPending(){host.clearTeamRemoval();}
+  boolean applyConfirmedRemoval(int count){return host.applyTeamRemoval(count);}
+  void confirmedRosterCount(int count){host.confirmTeamRemovalCount(count);}
+  void transportStatus(String value){
+    if(!pending())return;
+    if(!host.mini.linkEstablished()&&!host.mini.connected()){clearPending();return;}
+    if(value.contains("не прийняв")||value.contains("Не вдалося зберегти")){
+      clearPending();host.toast("Команду не видалено. Перевірте прив’язки кнопок і спробуйте між питаннями.");
+    }
+  }
+  private boolean canRemove(TeamSelection team) {
+    String problem = null;
+    if (host.page != 1 || !team.current(host))
+      problem = "Склад або підключення змінилися. Спробуйте ще раз";
+    else if (team.count <= 1)
+      problem = "Має залишитися хоча б одна команда";
+    else if (!host.mini.connected() && !host.localMode)
+      problem = "Спочатку підключіть контролер";
+    else if (!host.teamEditable())
+      problem = "Видалення доступне між питаннями";
+    else if (team.connected && !host.mini.suiteSupported())
+      problem = "Контролер не підтримує зміну складу команд";
+    else if (team.connected && !arbitraryRemovalSupported() && team.index != team.count - 1)
+      problem = "Ця версія ПЗ контролера дозволяє видалити лише останню команду";
+    else if (pending())
+      problem = "Очікуємо підтвердження контролера";
+    if (problem != null)
+      host.toast(problem);
+    return problem == null;
+  }
+
+  private void confirmRemove(TeamSelection team) {
+    if (!canRemove(team))
+      return;
+    String warning = "";
+    if (team.connected) {
+      warning = team.index < team.count - 1
+          ? "\n\nНаступні команди змістяться на одну позицію. Спочатку відв’яжіть безпроводові кнопки від цих позицій та від команди, яку видаляєте."
+          : "\n\nЯкщо до команди прив’язана безпроводова кнопка, спочатку відв’яжіть її.";
+    }
+    new ProductDialog.Builder(host, R.style.ProductDialog)
+        .setTitle("Видалити команду?")
+        .setMessage("«" + team.name + "» буде видалено разом із її балами." + warning)
+        .setNegativeButton("Скасувати", null)
+        .setPositiveButton("Видалити", new DialogInterface.OnClickListener() {
+          public void onClick(DialogInterface dialog, int which) {
+            removeConfirmed(team);
+          }
+        })
+        .show();
+  }
+
+  private void removeConfirmed(TeamSelection team) {
+    if (!canRemove(team))
+      return;
+    if (!team.connected) {
+      if (host.game.removeTeam(team.index, false)) {
+        host.save(true);
+        host.build();
+      }
+      return;
+    }
+
+    boolean sent=host.requestTeamRemoval(team.index,team.count,arbitraryRemovalSupported());
+    if(!sent){
+      host.toast("Передача зайнята. Команду не видалено");
+      return;
+    }
+    host.toast("Видаляємо команду…");
+  }
+
+  void teamOptions(final int i) {
+    if (pending()) {
+      host.toast("Очікуємо підтвердження контролера");
+      return;
+    }
+    final TeamSelection selected = new TeamSelection(host, i);
+    LinearLayout box = host.col();
+    box.setPadding(host.dp(20), host.dp(8), host.dp(20), host.dp(8));
+    final EditText name = new EditText(host);
+    name.setSingleLine();
+    name.setText(host.game.names[i]);
+    name.setEnabled(host.localMode || host.mini.namesSupported());
+    name.setHint("Назва команди");
+    name.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(24) });
+    name.setTextColor(host.INK);
+    name.setHintTextColor(host.MUTED);
+    name.setPadding(host.dp(12), host.dp(12), host.dp(12), host.dp(12));
+    name.setBackground(host.shape(host.BG, 12, host.LINE));
+    box.addView(host.text("Назва команди", 12, host.MUTED));
+    host.gap(box, 6);
+    box.addView(name);
+    if (host.mini.connected() && !host.mini.namesSupported()) {
+      host.gap(box, 6);
+      box.addView(host.text("На цьому контролері зміна назв недоступна.", 12, host.MUTED));
+    }
+    host.gap(box, 16);
+    final Switch active = new Switch(host);
+    active.setTextColor(host.INK);
+    active.setMinHeight(host.dp(48));
+    active.setText("Бере участь у грі");
+    active.setChecked(host.game.active[i]);
+    active.setEnabled(host.teamEditable());
+    box.addView(active);
+    if (!host.teamEditable())
+      box.addView(host.text("Склад змінюється між питаннями.", 12, host.MUTED));
+    if(host.localMode)host.gap(box, 8);
+    final Switch excluded = new Switch(host);
+    excluded.setText("Пропускає поточне питання");
+    excluded.setChecked(host.game.excluded[i]);
+    boolean leader = host.game.winner == i && (host.game.phase == Game.WON || host.game.phase == Game.EXPIRED || host.game.phase == Game.PAUSED && (host.game.pausedPhase == Game.WON || host.game.pausedPhase == Game.EXPIRED));
+    excluded.setEnabled(!leader);
+    if (host.localMode)
+      box.addView(excluded);
+    if (leader)
+      box.addView(host.text("Команда вже відповідає — спочатку оцініть відповідь.", 12, host.MUTED));
+    if(host.localMode)host.gap(box, 8);
+    final Switch manual = new Switch(host);
+    manual.setText("Заблокована до розблокування");
+    manual.setChecked(host.game.manual[i]);
+    if (host.localMode)
+      box.addView(manual);
+    host.gap(box, 5);
+    if (host.localMode)
+      box.addView(host.text("Блокування діє на нові натискання. Прийняту відповідь оцінює ведучий.", 12, host.MUTED));
+    else
+      box.addView(host.text("Зміни зберігаються на пристрої.", 12, host.MUTED));
+    ScrollView scroll = new ProductScrollView(host);
+    scroll.addView(box);
+    final AlertDialog dialog = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Команда " + (i + 1)).setView(scroll).setNegativeButton("Скасувати", null).setPositiveButton("Зберегти", null).create();
+    ProductDialog.onShow(dialog, new DialogInterface.OnShowListener() {
+
+      public void onShow(DialogInterface d) {
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+
+          public void onClick(View v) {
+            if (!selected.current(host) || pending()) {
+              host.toast("Склад або підключення змінилися. Відкрийте команду знову");
+              return;
+            }
+            String value = name.getText().toString().trim();
+            boolean rename = !value.equals(host.game.names[i]);
+            if (!host.requireEsp())
+              return;
+            if (TeamNames.decode(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)) == null) {
+              name.setError("Введіть назву команди");
+              return;
+            }
+            if (host.mini.connected() && !host.teamEditable() && active.isChecked() != host.game.active[i]) {
+              host.toast("Склад змінюється під час читання питання");
+              return;
+            }
+            int enabled = 0;
+            for (int n = 0; n < host.game.teamCount; n++) if (n == i ? active.isChecked() : host.game.active[n])
+              enabled++;
+            if (enabled == 0) {
+              host.toast("Залиште хоча б одну команду");
+              return;
+            }
+            if (host.mini.connected() && rename && !host.canSendTeamName(i, value)) {
+              host.toast("Передача зайнята. Зачекайте завершення запису");
+              return;
+            }
+            if(host.mini.suiteSupported()&&host.mini.commands.size()+(rename?TeamNames.packets(i,value).size():0)+1>32){host.toast("Передача зайнята. Зміни залишилися у вікні");return;}
+            if (!host.game.configureTeam(i, value, active.isChecked(), host.localMode && excluded.isChecked(), host.localMode && manual.isChecked(), host.now())) {
+              host.toast("Стан питання змінився. Перевірте параметри");
+              return;
+            }
+            if (host.mini.connected() && rename && !host.sendTeamName(i, value)) {
+              host.toast("Передача зайнята. Спробуйте ще раз");
+              return;
+            }
+            if(host.mini.suiteSupported())host.sendTeamCommand(1,i,host.game.colors[i],host.game.active[i]?1:0);
+            host.save(false);
+            host.sendControllerSettings();
+            dialog.dismiss();
+            host.build();
+          }
+        });
+      }
+    });
+    dialog.show();
+  }
+}

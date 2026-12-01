@@ -1,0 +1,391 @@
+#include "../../../WirelessCommon/ButtonVersion.h"
+#include "RuntimeContext.h"
+#include "RadioCoordinator.h"
+#include "ButtonOtaEvidence.h"
+#include "RoundInputGuard.h"
+#include "FeedbackCadence.h"
+#include "../../../WirelessCommon/ButtonRoster.h"
+#include "../../../WirelessCommon/ButtonEffects.h"
+#include "../../../WirelessCommon/GameIndicator.h"
+#include "../../../WirelessCommon/QuizFeedback.h"
+#include <esp_now.h>
+#include <esp_wifi.h>
+namespace BrainRingRuntime {
+namespace {
+using namespace BrainRadio;
+struct Rx {uint8_t mac[6];Packet p;uint32_t at;bool legacy=false;};
+QueueHandle_t inbox=nullptr;
+std::atomic<uint32_t> droppedRx{0};
+uint32_t totalDroppedRx=0;
+Preferences radioPrefs;
+ButtonRoster roster;
+ButtonOptions options[BrainRadio::BUTTON_CAPACITY];
+ButtonEffects buttonEffects[BrainRadio::BUTTON_CAPACITY];
+IndicatorStyle indicators[BUTTON_CAPACITY][StageCount];
+uint8_t indicatorCursor[BUTTON_CAPACITY]={};
+uint32_t indicatorSequence=0;
+struct IndicatorPress { uint32_t at=0; uint16_t question=0; uint8_t cue=StageCount; };
+IndicatorPress indicatorPresses[ControllerCore::TEAMS];
+void indicatorKey(char* key,unsigned slot,unsigned stage){snprintf(key,12,"gi%u_%u",slot,stage);}
+bool effectCapable[BrainRadio::BUTTON_CAPACITY]={};uint8_t inputMode=2;
+InputEvent hostEdges[64];int hostCount=0;uint32_t lastOptions[BrainRadio::BUTTON_CAPACITY]={};bool configConfirmed[BrainRadio::BUTTON_CAPACITY]={};uint32_t otaEpoch[BrainRadio::BUTTON_CAPACITY]={};bool customOptions[BrainRadio::BUTTON_CAPACITY]={};uint32_t otaCode[BrainRadio::BUTTON_CAPACITY]={},otaUntil[BrainRadio::BUTTON_CAPACITY]={},otaSent[BrainRadio::BUTTON_CAPACITY]={};
+Slot sessions[ButtonRoster::CAPACITY];
+bool releaseRequired[ButtonRoster::CAPACITY]={};
+bool ready=false,storage=false,hostExpired=false,hostResetPending=false,radioMuted=false;
+uint32_t bootId=0,lastBeacon=0,lastInit=0,pairToken=0,pairAt=0,pairEpoch=0;
+uint8_t pairSlot=255,pairRole=255,pairState=0,statusIndex=0;
+bool anyHostDown(){for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(roster.entries[i][6]==HOST_ROLE+1&&managedGameplayAllowed(roster.entries[i])&&sessions[i].down&&!releaseRequired[i])return true;return false;}
+uint16_t batteryMv[BrainRadio::BUTTON_CAPACITY]={};
+uint32_t batteryAt[BrainRadio::BUTTON_CAPACITY]={};
+uint8_t powerFlags[BrainRadio::BUTTON_CAPACITY]={};
+uint32_t buttonReleases[BrainRadio::BUTTON_CAPACITY]={};
+uint32_t buttonVersionAt[BrainRadio::BUTTON_CAPACITY]={};
+void clearBattery(unsigned slot){buttonReleases[slot]=0;buttonVersionAt[slot]=0;releaseRequired[slot]=false;batteryMv[slot]=0;batteryAt[slot]=0;powerFlags[slot]=0;configConfirmed[slot]=false;effectCapable[slot]=false;}
+void recordBattery(unsigned slot,const Packet&p,uint32_t now){
+  if(wakeState(p)||roundState(p))return; // these two words carry wake context, not telemetry
+ const uint32_t reported=BrainRadio::buttonVersion(p);if(reported){buttonReleases[slot]=reported;buttonVersionAt[slot]=now;}
+ powerFlags[slot]=uint8_t((p.flags&128?1:0)|(p.flags&32?2:0)|(p.flags&16?4:0));powerFlags[slot]|=(p.flags&FIXED_LED_TELEMETRY)?8:0;effectCapable[slot]=p.flags&8;configConfirmed[slot]=p.color==buttonEffects[slot].digest(options[slot]);
+ if(!(p.flags&64))return;
+ const uint16_t mv=p.token&65535;
+ // Invalid fresh ADC data must not leave an earlier reading looking current.
+ batteryMv[slot]=(mv>=2000&&mv<=5000)?mv:0;batteryAt[slot]=now;
+}
+uint8_t lastClaimMac[6]={};uint32_t lastClaimToken=0,lastClaimBoot=0,lastClaimSeq=0;uint8_t lastClaimRole=255;
+const uint8_t broadcast[6]={255,255,255,255,255,255};
+uint8_t channel(){uint8_t c=6;wifi_second_chan_t s;esp_wifi_get_channel(&c,&s);return c;}
+bool peer(const uint8_t*m){static uint8_t cache[17][6]={};static uint32_t used[17]={};static unsigned cursor=0;bool broad=!memcmp(m,broadcast,6);if(esp_now_is_peer_exist(m)){for(unsigned i=0;i<17;i++)if(!memcmp(cache[i],m,6))used[i]=millis();return true;}if(!broad){unsigned pick=cursor++%17;if(used[pick])esp_now_del_peer(cache[pick]);memcpy(cache[pick],m,6);used[pick]=millis()|1;}esp_now_peer_info_t p={};memcpy(p.peer_addr,m,6);p.ifidx=WIFI_IF_STA;return esp_now_add_peer(&p)==ESP_OK;}
+void send(const uint8_t*m,Packet p){seal(p);if(peer(m)&&esp_now_send(m,(uint8_t*)&p,sizeof(p))==ESP_ERR_ESPNOW_NOT_INIT)ready=false;}
+void receive(const uint8_t*m,const uint8_t*b,int n){if(managedReceive(m,b,n)||suiteReceive(m,b,n))return;Rx r;
+ if(!decode(b,n,r.p)){if(n!=sizeof(Packet))return;memcpy(&r.p,b,n);if(r.p.version!=2||r.p.id>4&&r.p.id!=255||r.p.crc!=checksum(r.p))return;r.legacy=true;r.p.version=3;seal(r.p);if(!decode((const uint8_t*)&r.p,n,r.p))return;}
+ if(r.p.type!=HELLO&&r.p.type!=STATE&&r.p.type!=CLAIM)return;memcpy(r.mac,m,6);r.at=millis();if(inbox&&xQueueSend(inbox,&r,0)!=pdTRUE)droppedRx.fetch_add(1,std::memory_order_relaxed);}
+void legacyFeedback(const Rx&r,uint8_t role){Packet p=make(ACK,r.p.boot,r.p.sequence,role==HOST_ROLE?4:role,r.p.down,channel(),false);p.version=2;p.token=r.p.token;p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;seal(p);if(peer(r.mac))esp_now_send(r.mac,(uint8_t*)&p,sizeof(p));}
+bool owner(uint32_t epoch){xSemaphoreTake(lock,portMAX_DELAY);bool v=connected&&blePeer.current(epoch);xSemaphoreGive(lock);return v;}
+bool save(const ButtonRoster&next){uint8_t check[ButtonRoster::BYTES];return storage&&radioPrefs.putBytes("roster",next.entries,sizeof(next.entries))==sizeof(next.entries)&&radioPrefs.getBytes("roster",check,sizeof(check))==sizeof(check)&&!memcmp(check,next.entries,sizeof(check));}
+void feedback(const uint8_t*m,uint8_t role,const Packet*request=nullptr,uint32_t token=0,uint8_t flags=0){
+ Packet p=make(request?ACK:FEEDBACK,request?request->boot:bootId,request?request->sequence:0,role,request&&request->down,channel());p.token=token;p.flags=flags;
+ xSemaphoreTake(lock,portMAX_DELAY);p.quiz=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();p.phase=core.live.phase;p.pressBrightness=core.live.team;p.brightness=uint8_t(core.generation);p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;
+ p.flags|=quizFeedback(core,role,millis());
+ int slot=roster.find(m);
+ if(p.quiz&&role<core.teamCount&&slot>=0&&effectCapable[slot]&&buttonEffects[slot].mirror()&&core.live.phase==3&&core.live.team>=1&&core.live.team<=core.teamCount){
+  p.color=core.colors[core.live.team-1];p.flags|=4|128;
+ }
+ xSemaphoreGive(lock);if(suiteActive()||!managedGameplayAllowed(m)){p.quiz=false;p.flags=128;}else if(p.quiz)p.flags|=1;send(m,p);
+}
+void sendWakeContext(const uint8_t*m){
+ xSemaphoreTake(lock,portMAX_DELAY);
+ const bool game=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
+ const uint32_t generation=core.generation;const uint8_t phase=core.live.phase;const uint16_t round=core.inputRound;
+ xSemaphoreGive(lock);
+ Packet p=make(BEACON,bootId,generation,0,false,channel(),game&&(!memcmp(m,broadcast,6)||managedGameplayAllowed(m)));
+ p.token=pairToken;p.flags=pairRole;p.phase=phase;p.color=WAKE_BEACON_MAGIC;markRoundBeacon(p,round);send(m,p);
+}
+// Pull mode is associated with the physical MAC, not a reused team slot.
+void pullKey(char* key,const uint8_t* mac){snprintf(key,14,"p%02x%02x%02x%02x%02x%02x",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);}
+uint8_t storedPull(const uint8_t* mac){char key[14];pullKey(key,mac);return storage?ButtonOptions::pullMode(radioPrefs.getUChar(key,1)):1;}
+bool savePull(const uint8_t* mac,uint8_t mode){char key[14];pullKey(key,mac);mode=ButtonOptions::pullMode(mode);return storage&&radioPrefs.putUChar(key,mode)==1&&radioPrefs.getUChar(key,0)==mode;}
+void configReply(uint8_t i){if(i>=BrainRadio::BUTTON_CAPACITY)return;uint8_t p[20]={0x6d,4,i};memcpy(p+3,options[i].p,13);p[16]=inputMode;ControllerCore::checksum(p);if(connected&&tx)notifyFrame(p,20);}
+void sendIndicatorStyle(unsigned i,GameStage stage){
+ Packet p=make(BUTTON_CONFIG,bootId,0,roster.entries[i][6]-1,false,channel());
+ indicators[i][stage].encode(p,stage);send(roster.entries[i],p);
+}
+void sendIndicatorState(unsigned i,uint32_t now){
+ const uint8_t role=roster.entries[i][6]-1;
+ if(role>HOST_ROLE||buttonReleases[i]<indicatorRelease)return;
+ Packet p=make(BUTTON_CONFIG,bootId,++indicatorSequence,role,false,channel());
+ p.flags=indicatorStatePacket;p.phase=Standby;p.pressBrightness=StageCount;
+ const bool admitted=managedGameplayAllowed(roster.entries[i])&&!suiteActive()&&desktopAllowsButtonWake();
+ xSemaphoreTake(lock,portMAX_DELAY);
+ const uint16_t question=core.question;
+ p.brightness=uint8_t(question);p.down=(question>>8)&1;p.quiz=(question>>9)&1;
+ p.color=(uint32_t(question>>10)<<24)|(role<ControllerCore::TEAMS?core.colors[role]&0xffffff:0xffffff);
+ if(admitted&&!core.lamp.mode){
+  const uint8_t phase=core.live.phase;
+  const uint8_t flags=quizFeedback(core,role,now);
+  if(phase==7)p.phase=Results;
+  else if((flags&34)==34)p.phase=EarlyLocked;
+  else if(flags&2)p.phase=Locked;
+  else if(flags&16)p.phase=Queued;
+  else if(phase==0)p.phase=Reading;
+  else if(phase==2)p.phase=Open;
+  else if(phase==3||phase==6)p.phase=core.live.team==role+1?Answering:OtherAnswering;
+  else p.phase=Between;
+  if(core.cueActive&&uint32_t(now-core.cueAt)<1200){
+   if(core.cueTeam==role&&core.cueScene==3)p.pressBrightness=Correct;
+   if(core.cueTeam==role&&core.cueScene==4)p.pressBrightness=Wrong;
+   if(core.cueScene==9)p.pressBrightness=Timeout;
+   p.token=core.cueAt;
+  }
+  if(phase==6&&core.live.team==role+1&&uint32_t(now-core.wonAt-core.answerSeconds*1000UL)<1200){
+   p.pressBrightness=Timeout;p.token=core.wonAt+core.answerSeconds*1000UL;
+  }
+  if(role<ControllerCore::TEAMS){
+   const auto& e=indicatorPresses[role];
+   if(p.pressBrightness==StageCount&&e.question==question&&uint32_t(now-e.at)<1000){
+    p.pressBrightness=e.cue;p.token=e.at;
+   }
+  }
+ }
+ xSemaphoreGive(lock);send(roster.entries[i],p);
+}
+void sendOptions(unsigned i,bool ota=false,uint32_t code=0){if(i>=BrainRadio::BUTTON_CAPACITY||!roster.entries[i][6])return;Packet p=make(BUTTON_CONFIG,bootId,0,roster.entries[i][6]-1,false,channel());if(ota){p.flags=1;p.token=code;}else{ButtonOptions wire=options[i];if(!buttonReleases[i]&&wire.pull()!=ButtonOptions::PullUp)return;if(buttonReleases[i]<ButtonOptions::pullRelease)wire.p[7]=1;memcpy(&p.sequence,wire.p,4);memcpy(&p.token,wire.p+4,4);memcpy(&p.color,wire.p+8,4);p.phase=wire.p[12];}send(roster.entries[i],p);
+ if(!ota&&buttonReleases[i]>=indicatorRelease){
+  sendIndicatorStyle(i,GameStage(indicatorCursor[i]++%StageCount));
+ }
+ if(!ota&&effectCapable[i]&&buttonEffects[i].enabled){Packet e=make(BUTTON_CONFIG,bootId,0,roster.entries[i][6]-1,false,channel());buttonEffects[i].encodePacket(e);send(roster.entries[i],e);}
+}
+void indicatorReply(uint8_t i,uint8_t stage){
+ uint8_t p[20]={0x6e,4,i,stage};
+ memcpy(p+4,indicators[i][stage].bytes,8);
+ ControllerCore::checksum(p);if(connected&&tx)notifyFrame(p,20);
+}
+void effectsReply(uint8_t i,uint8_t stage){
+ if(i>=BrainRadio::BUTTON_CAPACITY||stage>=3)return;
+ uint8_t p[20]={0x6f,4,i,stage};memcpy(p+4,buttonEffects[i].p+stage*4,4);
+ p[8]=buttonEffects[i].p[12];p[9]=buttonEffects[i].enabled;p[10]=effectCapable[i];
+ ControllerCore::checksum(p);if(connected&&tx)notifyFrame(p,20);
+}
+void status(uint8_t index,uint32_t now){
+ uint8_t p[20]={0x6b,4,index,pairState,pairSlot,pairRole};
+ if(index<BrainRadio::BUTTON_CAPACITY){
+  const auto &entry=roster.entries[index];
+  const uint32_t age=now-batteryAt[index];
+  const bool linked=entry[6]&&!(powerFlags[index]&1)&&sessions[index].bound&&uint32_t(now-sessions[index].seen)<1000;
+  const bool batteryFresh=entry[6]&&batteryMv[index]&&age<900000;
+  const uint16_t mv=batteryFresh?batteryMv[index]:0;
+  p[6]=entry[6]?entry[6]-1:255;
+  p[7]=linked;
+  memcpy(p+8,entry,6);
+  p[14]=mv;p[15]=mv>>8;
+  p[17]=batteryFresh?uint8_t(age/4000):255;
+  p[18]=0x90|(configConfirmed[index]?8:0)|(powerFlags[index]&8?32:0);
+  // The sleep announcement expires independently of the battery sample.
+  const uint32_t sleepWindow = (uint32_t(options[index].p[8]) + 10u) * 1000u;
+  if(entry[6]&&!linked&&uint32_t(now-sessions[index].seen)<sleepWindow)
+    p[18]|=powerFlags[index]&1;
+  if(batteryFresh)p[18]|=powerFlags[index]&2;
+  if(batteryFresh&&age<30000&&linked)p[18]|=powerFlags[index]&4;
+ }
+ uint8_t wake=index<BrainRadio::BUTTON_CAPACITY?options[index].p[8]:10;uint8_t bucket=wake<=10?0:wake<=30?1:wake<=120?2:3;p[16]=channel()|(inputMode<<4)|(bucket<<6);ControllerCore::checksum(p);if(connected&&tx)notifyFrame(p,20);
+ if(index<BrainRadio::BUTTON_CAPACITY&&roster.entries[index][6]&&connected&&tx){
+   uint8_t v[20]={0x72,4,index};memcpy(v+3,roster.entries[index],6);
+   uint32_t rel=buttonReleases[index],age=now-buttonVersionAt[index];
+   for(unsigned j=0;j<4;j++){v[9+j]=rel>>(8*j);v[13+j]=sessions[index].boot>>(8*j);}
+   uint32_t seconds=age/1000;if(seconds>65535)seconds=65535;
+   v[17]=seconds;v[18]=seconds>>8;ControllerCore::checksum(v);notifyFrame(v,20);
+ }
+}
+}
+// Central runs NimBLE: IDF 4.4 requires MIN_MODEM even during ESP-NOW recovery.
+// This is modem coexistence, not deep sleep of the controller.
+void initializeWireless(){
+ inbox=xQueueCreate(64,sizeof(Rx));storage=radioPrefs.begin("br-radio375",false);uint8_t b[ButtonRoster::BYTES];size_t n=storage?radioPrefs.getBytesLength("roster"):0;if(n==sizeof(b)&&radioPrefs.getBytes("roster",b,sizeof(b))==sizeof(b))roster.decode(b,sizeof(b));else if(n==112){uint8_t old[112];if(radioPrefs.getBytes("roster",old,112)==112){memset(b,0,sizeof(b));bool valid=true;for(unsigned i=0;i<16;i++){if(old[i*7+6]>5){valid=false;break;}if(old[i*7+6]==5)old[i*7+6]=HOST_ROLE+1;memcpy(b+i*7,old+i*7,7);}if(valid)roster.decode(b,sizeof(b));}}
+ for(unsigned i=0;i<BrainRadio::BUTTON_CAPACITY;i++){char key[8];snprintf(key,sizeof(key),"opt%u",i);uint8_t b[13];if(storage&&radioPrefs.getBytes(key,b,13)==13&&ButtonOptions::valid(b)){memcpy(options[i].p,b,13);customOptions[i]=true;}else if(roster.entries[i][6]==HOST_ROLE+1)options[i].p[1]=3;options[i].p[7]=roster.entries[i][6]?storedPull(roster.entries[i]):1;buttonEffects[i].inherit(options[i]);snprintf(key,sizeof(key),"fx%u",i);if(storage)buttonEffects[i].load(radioPrefs,key);}inputMode=radioPrefs.getUChar("input",2)==1?1:2;
+ if(storage)for(unsigned slot=0;slot<BUTTON_CAPACITY;slot++)for(unsigned stage=0;stage<StageCount;stage++){
+  char key[12];indicatorKey(key,slot,stage);indicators[slot][stage].load(radioPrefs,key);
+ }
+ bootId=esp_random()|1;WiFi.mode(WIFI_STA);WiFi.setSleep(true);if(!wifiConfigured())esp_wifi_set_channel(6,WIFI_SECOND_CHAN_NONE);
+}
+void processWirelessRequest(const AudioRequest&r,uint32_t now){
+ const uint8_t*p=r.packet;uint8_t sum=0;for(int i=0;i<20;i++)sum^=p[i];uint16_t seq=p[17]|uint16_t(p[18])<<8;
+ xSemaphoreTake(lock,portMAX_DELAY);bool current=blePeer.current(r.epoch),duplicate=core.sequenceValid&&seq==core.lastSequence,ordered=!core.sequenceValid||int16_t(seq-core.lastSequence)>=0,idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;xSemaphoreGive(lock);
+ if(!current)return;bool ok=p[0]==0x6a&&p[1]==4&&!sum&&ordered&&p[2]<=12&&(!suiteActive()||p[2]==0||p[2]==6||p[2]==8||p[2]==10||p[2]==12);
+ if(ok&&!duplicate)switch(p[2]){
+ case 4:{ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6]&&ButtonOptions::valid(p+4)&&(ButtonOptions::pullMode(p[11])==options[p[3]].pull()||buttonReleases[p[3]]>=ButtonOptions::pullRelease)&&((p[5]<=7&&p[6]<=7&&p[7]<=7)||buttonReleases[p[3]]>=2160028);if(ok){char key[8];snprintf(key,sizeof(key),"opt%u",p[3]);uint8_t check[13],legacy[13];memcpy(legacy,p+4,13);legacy[7]=1;ok=storage&&radioPrefs.putBytes(key,legacy,13)==13&&radioPrefs.getBytes(key,check,13)==13&&!memcmp(check,legacy,13);if(ok&&ButtonOptions::pullMode(p[11])!=options[p[3]].pull())ok=savePull(roster.entries[p[3]],p[11]);if(ok){memcpy(options[p[3]].p,p+4,13);options[p[3]].p[7]=ButtonOptions::pullMode(p[11]);if(!buttonEffects[p[3]].enabled)buttonEffects[p[3]].inherit(options[p[3]]);customOptions[p[3]]=true;configConfirmed[p[3]]=false;sendOptions(p[3]);}}break;}
+ case 9:{
+  ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY&&p[4]<3&&p[9]<=1&&(p[5]<=7||buttonReleases[p[3]]>=2160028)&&roster.entries[p[3]][6]&&roster.entries[p[3]][6]<=core.teamCount;
+  if(ok){
+   ButtonEffects next=buttonEffects[p[3]];memcpy(next.p+p[4]*4,p+5,4);next.p[12]=p[9];next.enabled=true;
+   char key[8];snprintf(key,sizeof(key),"fx%u",p[3]);ok=storage&&next.save(radioPrefs,key);
+   if(ok){buttonEffects[p[3]]=next;configConfirmed[p[3]]=false;sendOptions(p[3]);}
+  }
+  break;
+ }
+ case 11:case 12:{
+  const uint8_t slot=p[3],stage=p[4];
+  ok=slot<BUTTON_CAPACITY&&stage<StageCount&&roster.entries[slot][6]&&roster.entries[slot][6]<=HOST_ROLE;
+  if(ok&&p[2]==11){
+   IndicatorStyle next;memcpy(next.bytes,p+5,sizeof(next.bytes));char key[12];indicatorKey(key,slot,stage);
+   ok=idle&&storage&&next.save(radioPrefs,key);
+   if(ok){indicators[slot][stage]=next;if(buttonReleases[slot]>=indicatorRelease)sendIndicatorStyle(slot,GameStage(stage));}
+  }
+  break;
+ }
+ case 10:ok=p[3]<BrainRadio::BUTTON_CAPACITY&&p[4]<3;break;
+ case 5:{ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6]&&batteryMv[p[3]]>=3600&&batteryMv[p[3]]<=4500&&uint32_t(now-batteryAt[p[3]])<30000;if(ok){otaCode[p[3]]=(uint32_t(p[4])<<16)|(uint32_t(p[5])<<8)|p[6];otaUntil[p[3]]=now+30000;otaEpoch[p[3]]=r.epoch;otaSent[p[3]]=now-200;}break;}
+ case 8:{uint32_t code=(uint32_t(p[4])<<16)|(uint32_t(p[5])<<8)|p[6];ok=idle&&startSuiteUpdate(code);break;}
+ case 6:ok=p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6];break;
+ case 7:{ok=idle&&(p[3]==1||p[3]==2);if(ok){ok=storage&&radioPrefs.putUChar("input",p[3])==1&&radioPrefs.getUChar("input",255)==p[3];if(ok)inputMode=p[3];}break;}
+ case 0:ok=p[3]<BrainRadio::BUTTON_CAPACITY;break;
+ case 1:{ok=idle&&(p[4]<core.teamCount||p[4]==HOST_ROLE)&&(p[3]<BrainRadio::BUTTON_CAPACITY||p[3]==255);int slot=p[3]==255?roster.freeSlot():p[3];ok=ok&&slot>=0;if(ok){pairSlot=slot;pairRole=p[4];pairEpoch=r.epoch;pairAt=now;pairToken=esp_random()|1;pairState=1;}break;}
+ case 2:pairToken=0;pairState=5;break;
+ case 3:{ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY;if(ok){ButtonRoster next=roster;memset(next.entries[p[3]],0,7);ok=save(next);if(ok){bool held=anyHostDown();if(roster.entries[p[3]][6]){feedback(roster.entries[p[3]],255,nullptr,0,128);esp_now_del_peer(roster.entries[p[3]]);}otaCode[p[3]]=0;roster=next;sessions[p[3]]=Slot();clearBattery(p[3]);if(held&&!anyHostDown())hostResetPending=true;hostExpired=true;pairState=6;pairToken=0;}}break;}
+ }
+ xSemaphoreTake(lock,portMAX_DELAY);if(blePeer.current(r.epoch)){if(ok){core.lastSequence=seq;core.sequenceValid=true;pendingSequence=seq;pendingAckEpoch=r.epoch;pendingAck=true;}else{rejectedSequence=seq;pendingRejectEpoch=r.epoch;pendingReject=true;}}xSemaphoreGive(lock);
+ if(ok&&(p[2]==6||p[2]==4))configReply(p[3]);
+ if(ok&&(p[2]==9||p[2]==10))effectsReply(p[3],p[4]);
+ if(ok&&(p[2]==11||p[2]==12))indicatorReply(p[3],p[4]);
+ status(p[2]==0?p[3]:pairSlot,now);
+}
+// A lost edge makes the current receive batch ambiguous. Cancel host
+// gestures and require neutral contact before admitting new game inputs.
+static bool recoverRadioOverflow(){
+ const uint32_t lost=droppedRx.exchange(0,std::memory_order_acq_rel);
+ if(!lost)return false;
+ totalDroppedRx+=lost;Rx ignored;
+ for(unsigned i=0;i<64&&inbox&&xQueueReceive(inbox,&ignored,0)==pdTRUE;i++){}
+ for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(sessions[i].bound)releaseRequired[i]=true;
+ hostExpired=false;hostCount=0;
+ quizLog("RADIO RX overflow lost=%u total=%u",unsigned(lost),unsigned(totalDroppedRx));
+ return true;
+}
+uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
+ count=0;hostCount=0;cancelHost=false;if(!inbox)return 0;
+ if(recoverRadioOverflow()){cancelHost=true;return 0;}
+ bool resetHost=hostResetPending;hostResetPending=false;
+ // Freeze the input gate for this receive batch. A successful CLAIM can
+ // clear pairToken part-way through it while old presses are still queued.
+ const bool updating=suiteActive()||managedLocalWifi()||!radioCoordinator().normalTraffic();
+ const bool muted=inputMode==1||pairToken||updating;
+ radioMuted=muted;
+ const bool phoneBoundary=managedLocalWifi()||radioCoordinator().mode()==RadioCoordinator::PhoneOta||radioCoordinator().mode()==RadioCoordinator::Restore;
+ if(phoneBoundary){
+  Rx ignored;for(unsigned i=0;i<64&&xQueueReceive(inbox,&ignored,0)==pdTRUE;++i){}
+  cancelHost=anyHostDown()||hostResetPending||resetHost;hostExpired=false;
+  for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(sessions[i].down)releaseRequired[i]=true;
+  return 0;
+ }
+ if(muted){
+  resetHost|=anyHostDown();
+  for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)
+   if(sessions[i].down)releaseRequired[i]=true;
+ }
+ // Expire holds before refreshing seen timestamps from newly arrived packets.
+ // Otherwise a late UP can finish a gesture whose link has already expired.
+ bool heldHost=anyHostDown();
+ for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(sessions[i].expire(now)&&roster.entries[i][6]==HOST_ROLE+1&&!releaseRequired[i])hostExpired=true;
+ if(heldHost&&!anyHostDown())resetHost=true;
+ if(ready&&!esp_now_is_peer_exist(broadcast))ready=false;
+ if(!ready&&radioCoordinator().driverRecoveryAllowed()&&!managedLocalWifi()&&!managedButtonWifi()&&uint32_t(now-lastInit)>=500){lastInit=now;if(WiFi.getMode()==WIFI_OFF)WiFi.mode(WIFI_STA);WiFi.setSleep(true);esp_now_deinit();ready=esp_now_init()==ESP_OK&&esp_now_register_recv_cb(receive)==ESP_OK&&peer(broadcast);}
+ if(pairToken&&(!owner(pairEpoch)||uint32_t(now-pairAt)>=30000)){pairToken=0;pairState=3;}
+ Rx r;for(int n=0;n<64&&xQueueReceive(inbox,&r,0)==pdTRUE;n++){
+  if(ControllerCore::elapsed(now,r.at)>200)continue;int slot=roster.find(r.mac);uint8_t role=slot<0?255:roster.entries[slot][6]-1;
+  if(r.legacy){if(slot>=0){recordBattery(slot,r.p,now);legacyFeedback(r,role);}continue;}
+  if(r.p.type==CLAIM){
+   if(lastClaimToken&&r.p.token==lastClaimToken&&r.p.boot==lastClaimBoot&&r.p.sequence==lastClaimSeq&&!memcmp(r.mac,lastClaimMac,6)){
+    if(slot>=0&&role==lastClaimRole&&sessions[slot].bound&&sessions[slot].boot==r.p.boot)
+     feedback(r.mac,lastClaimRole,&r.p,r.p.token);
+    continue;
+   }
+   if(!pairToken||r.p.token!=pairToken||!r.p.down||!owner(pairEpoch))continue;
+   ButtonRoster next=roster;if(!next.bind(pairSlot,r.mac,pairRole)||!managedNewBinding(r.mac)||!save(next)){pairState=4;pairToken=0;continue;}
+   bool held=anyHostDown();otaCode[pairSlot]=0;int old=roster.find(r.mac);if(old>=0){otaCode[old]=0;sessions[old]=Slot();clearBattery(old);hostExpired=true;}
+   if(roster.entries[pairSlot][6]&&memcmp(roster.entries[pairSlot],r.mac,6)){feedback(roster.entries[pairSlot],255,nullptr,0,128);esp_now_del_peer(roster.entries[pairSlot]);}
+   roster=next;options[pairSlot].p[7]=storedPull(r.mac);if(!customOptions[pairSlot])options[pairSlot].p[1]=pairRole==HOST_ROLE?3:0;if(!buttonEffects[pairSlot].enabled)buttonEffects[pairSlot].inherit(options[pairSlot]);sessions[pairSlot]=Slot();clearBattery(pairSlot);Packet h=make(HELLO,r.p.boot,0,pairRole,false,channel());sessions[pairSlot].hello(r.mac,h,now);sessions[pairSlot].sequence=r.p.sequence;sessions[pairSlot].acceptedDown=bool(r.p.down);if(held&&!anyHostDown())resetHost=true;
+   lastClaimToken=pairToken;lastClaimBoot=r.p.boot;lastClaimSeq=r.p.sequence;lastClaimRole=pairRole;memcpy(lastClaimMac,r.mac,6);pairToken=0;pairState=2;hostExpired=true;feedback(r.mac,pairRole,&r.p,r.p.token);continue;
+  }
+  if(r.p.type==HELLO){if(slot>=0){bool down=sessions[slot].down;bool changedBoot=sessions[slot].bound&&sessions[slot].boot!=r.p.boot;
+    if(!sessions[slot].hello(r.mac,r.p,now))continue;
+    if(changedBoot)clearBattery(slot);
+    recordBattery(slot,r.p,now);if(role==HOST_ROLE&&down&&!sessions[slot].down){hostExpired=true;if(!anyHostDown())resetHost=true;}}feedback(r.mac,role,&r.p,bootId);if(slot>=0){sendWakeContext(r.mac);sendOptions(slot);}continue;}
+  if(slot<0||r.p.id!=role){feedback(r.mac,role,&r.p,0,128);continue;}
+  auto& session=sessions[slot];
+  if(updating&&(!session.bound||session.boot!=r.p.boot)){
+   if(!session.hello(r.mac,r.p,now))continue;
+   clearBattery(slot);
+  }
+  const bool beforeHost=role==HOST_ROLE&&anyHostDown();
+   const bool duplicate=session.bound&&session.boot==r.p.boot&&session.sequence==r.p.sequence;
+   if(!updating&&roundState(r.p)){
+    xSemaphoreTake(lock,portMAX_DELAY);
+    const bool game=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
+    const bool valid=!muted&&!releaseRequired[slot]&&acceptRoundInput(r.p,bootId,core.inputRound,core.live.phase,game);
+    xSemaphoreGive(lock);
+    if(!valid){if(session.state(r.mac,r.p,now)&&session.down){releaseRequired[slot]=true;}feedback(r.mac,role,&r.p,WAKE_REJECT_TOKEN);continue;}
+   }
+   if(!updating&&wakeState(r.p)&&!duplicate){
+    xSemaphoreTake(lock,portMAX_DELAY);
+    const bool game=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
+    const bool valid=!muted&&acceptWakeInput(r.p,role,bootId,core.generation,core.live.phase,game);
+    xSemaphoreGive(lock);
+    if(!valid){feedback(r.mac,role,&r.p,WAKE_REJECT_TOKEN);continue;}
+   }
+  const bool suppressed=muted||releaseRequired[slot]||!managedGameplayAllowed(r.mac);
+  const int changed=session.state(r.mac,r.p,now,suppressed);
+  if(!changed)continue;
+  recordBattery(slot,r.p,now);
+  // A muted button reports a neutral contact with its current sequence.
+  // An older sequence has already been rejected; a repeated DOWN cannot re-arm it.
+  if(suppressed&&(!duplicate||!r.p.down)){
+   session.down=r.p.down;
+   releaseRequired[slot]=session.down;
+  }
+  if(updating){
+   feedback(r.mac,role,&r.p);
+   continue;
+  }
+  const bool edge=changed==2&&!suppressed;
+  if(changed==2&&r.p.down)quizLog("RADIO DOWN slot=%d role=%u edge=%u input=%u pairing=%u updating=%u release=%u admitted=%u",slot,unsigned(role),unsigned(edge),unsigned(inputMode),unsigned(pairToken!=0),unsigned(updating),unsigned(releaseRequired[slot]),unsigned(managedGameplayAllowed(r.mac)));
+  if(edge&&role<ControllerCore::TEAMS&&hostCount<64)
+   hostEdges[hostCount++]={role,bool(r.p.down),r.at};
+  if(uint32_t(now-lastOptions[slot])>=1000){lastOptions[slot]=now;sendOptions(slot);}
+  if(role==HOST_ROLE&&edge){const bool after=anyHostDown();if(beforeHost!=after&&hostCount<64)hostEdges[hostCount++]={HOST_ROLE,after,r.at};}
+  if(edge&&r.p.down){
+   inputPulses.fetch_or(1u<<6,std::memory_order_relaxed);
+   if(role<ControllerCore::TEAMS&&count<BrainRadio::BUTTON_CAPACITY)teams[count++]=role;
+  }
+  feedback(r.mac,role,&r.p);
+ }
+ if(recoverRadioOverflow()){count=0;cancelHost=true;return 0;}
+ uint8_t mask=0;
+ for(unsigned i=0;i<BrainRadio::BUTTON_CAPACITY;i++){
+  const uint8_t storedRole=roster.entries[i][6];
+  if(sessions[i].expire(now)&&storedRole==HOST_ROLE+1&&!releaseRequired[i])hostExpired=true;
+  if(storedRole&&sessions[i].down&&!muted&&!releaseRequired[i]&&managedGameplayAllowed(roster.entries[i]))
+   mask|=storedRole==HOST_ROLE+1?16:storedRole<=4?(1u<<(storedRole-1)):64;
+ }
+ if(mask&16)hostExpired=false;
+ cancelHost=hostExpired||resetHost;hostExpired=false;
+ for(unsigned i=0;i<BrainRadio::BUTTON_CAPACITY;i++)if(otaCode[i]&&int32_t(otaUntil[i]-now)>0&&uint32_t(now-otaSent[i])>=200){otaSent[i]=now;xSemaphoreTake(lock,portMAX_DELAY);bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;xSemaphoreGive(lock);if(!idle||!owner(otaEpoch[i])){otaCode[i]=0;continue;}sendOptions(i,true,otaCode[i]);}
+ // Keep the ESP-NOW control plane responsive without flooding the shared
+ // 2.4GHz radio. Buttons accept a 600ms liveness gap, so these intervals leave
+ // ample margin while materially reducing collisions with BLE/Wi-Fi.
+ if(ready&&uint32_t(now-lastBeacon)>=50){lastBeacon=now;sendWakeContext(broadcast);}
+ static FeedbackCadence cadence;
+ if(ready)cadence.poll(now,[&](unsigned i){
+   if(!roster.entries[i][6]||!sessions[i].bound||uint32_t(now-sessions[i].seen)>=1000)
+     return false;
+   if(buttonReleases[i]>=indicatorRelease)sendIndicatorState(i,now);
+   else feedback(roster.entries[i],roster.entries[i][6]-1);
+   return true;
+ });
+ static uint32_t lastStatus=0;if(connected&&uint32_t(now-lastStatus)>=100){lastStatus=now;for(unsigned scan=0;scan<BrainRadio::BUTTON_CAPACITY;scan++){uint8_t i=statusIndex++%BrainRadio::BUTTON_CAPACITY;if(roster.entries[i][6]){status(i,now);break;}}}
+ if(inputMode==1){count=hostCount=0;mask=0;}
+ return mask;
+}
+bool radioInputsMuted(){return radioMuted;}
+uint8_t inputSourceMode(){return inputMode;}
+bool wiredInputs(){return inputMode==1;}
+void recordIndicatorPress(uint8_t team,bool early,uint16_t question,uint32_t now){
+ if(team<ControllerCore::TEAMS){auto& press=indicatorPresses[team];press.at=now;press.question=question;press.cue=early?Early:Accepted;}
+}
+int wirelessEvents(BrainRadio::InputEvent*out){for(int i=0;i<hostCount;i++)out[i]=hostEdges[i];return hostCount;}
+bool canResizeTeams(uint8_t n){for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(roster.entries[i][6]&&roster.entries[i][6]!=HOST_ROLE+1&&roster.entries[i][6]>n)return false;return true;}
+// Do not move a live binding or a role whose pairing is still in progress.
+bool canRemoveTeam(uint8_t index){return !pairToken&&canResizeTeams(index);}
+bool wirelessHealthy(){return ready;}
+unsigned suiteRoster(uint8_t (*out)[6]){unsigned n=0;for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(roster.entries[i][6])memcpy(out[n++],roster.entries[i],6);return n;}
+bool suiteNodeReady(const uint8_t*m){int i=roster.find(m);return i>=0&&batteryMv[i]>=3600&&batteryMv[i]<=4500&&uint32_t(millis()-batteryAt[i])<30000;}
+uint32_t suiteNodeVersion(const uint8_t*m){int i=roster.find(m);return i>=0&&uint32_t(millis()-buttonVersionAt[i])<30000?buttonReleases[i]:0;}
+bool suiteNodeEvidence(const uint8_t*m,uint32_t&release,uint32_t&boot){
+ release=boot=0;int i=roster.find(m);if(i<0)return false;
+ if(sessions[i].bound&&ButtonOtaEvidence::fresh(buttonReleases[i],sessions[i].boot,uint32_t(millis()-buttonVersionAt[i]))){
+  release=buttonReleases[i];boot=sessions[i].boot;
+ }
+ return true;
+}
+void suiteForgetNodeVersion(const uint8_t*m){int i=roster.find(m);if(i>=0){buttonReleases[i]=0;buttonVersionAt[i]=0;}}
+bool suiteSend(const uint8_t*m,const uint8_t*b,size_t n){return peer(m)&&esp_now_send(m,b,n)==ESP_OK;}
+
+void managedPrepareLegacyNode(const uint8_t*m){int i=roster.find(m);if(i>=0&&!managedGameplayAllowed(m))feedback(m,roster.entries[i][6]-1);}
+
+}
