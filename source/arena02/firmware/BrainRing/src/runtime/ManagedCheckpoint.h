@@ -19,6 +19,8 @@ static ControllerCore saved;
 static Header header={};
 static uint8_t desktop[1024]={};
 static std::atomic<bool> held{false};
+// Runtime recovery outcome; not part of the persisted format or core layout.
+static bool restored=false;
 inline uint32_t crc(const void*data,size_t n){return BrainOta::checksum(data,n);}
 inline bool read(){
   File f=LittleFS.open("/managed-game.bin","r");
@@ -45,18 +47,19 @@ inline bool capture(uint32_t now){
   // Atomic rename never removes the old checkpoint before the new one exists.
   if(!LittleFS.rename("/managed-game.tmp","/managed-game.bin"))return false;
   if(!read())return false;
-  held=true;return true;
+  restored=true;held=true;return true;
 }
 inline bool recover(){
+  restored=false;
   if(!LittleFS.exists("/managed-game.bin"))return false;
   // Even an unreadable or incompatible checkpoint holds gameplay. It must never
   // silently become permission to start a new game or install another image.
   held=true;
   if(!read()||!desktopCheckpointImport(desktop,header.desktopBytes,millis()))return true;
-  xSemaphoreTake(lock,portMAX_DELAY);core=saved;xSemaphoreGive(lock);return true;
+  xSemaphoreTake(lock,portMAX_DELAY);core=saved;xSemaphoreGive(lock);restored=true;return true;
 }
 inline bool resume(uint32_t now){
-  if(!held||!read())return false;
+  if(!held||!restored||!read())return false;
   // Remove the durable pause marker before mutating live state; a power loss
   // before removal stays paused. Normal live-game persistence is independent.
   if(!LittleFS.remove("/managed-game.bin"))return false;
@@ -65,7 +68,7 @@ inline bool resume(uint32_t now){
   saved.inputBoundary(now);
   saved.sequenceValid=false; // old ATT command counters cannot reapply actions
   xSemaphoreTake(lock,portMAX_DELAY);core=saved;xSemaphoreGive(lock);
-  held=false;return true;
+  restored=false;held=false;return true;
 }
 inline bool compatibleImage(const esp_partition_t*p,uint32_t n){
   uint8_t buffer[1024+sizeof(ABI_MARKER)];unsigned tail=0;

@@ -103,3 +103,6 @@ Normal UI connection lifecycle and remembered-device persistence are admitted by
 
 ## Manual V2 run 27
 OTA transport recovery passes through the session owner with exact ticket, target and transport identity. Normal and update recovery have separate admission rules; stale ATT cleanup cannot retire a successor operation. Service lifecycle remains partly distributed.
+
+## Manual V2 run 28
+Boot verification, game restoration and resource budgets are distinct concerns. A fixed heap-size test no longer holds local game state hostage. Pending activation must be accepted and an imported checkpoint must be valid before automatic local resume. Current on-disk layout is preserved; migration to an explicit logical checkpoint schema remains open.

@@ -28,8 +28,8 @@ ApprovedRelease release;
 std::atomic<uint8_t> state{MU_DISABLED},wanted{0};
 std::atomic<bool> worker{false},cancelDownload{false},verifiedCache{false},manifestNewer{false};
 std::atomic<uint32_t> progress{0},expectedSession{0};
-bool initialized=false,activationPending=false,desktopCaller=false;uint32_t requestedAt=0;
-uint32_t rebootAt=0,nextCheck=0,nextDiscovery=0,bootRecoveryAt=0;bool wasOnline=false,emptyCatalogue=false;
+bool initialized=false,activationPending=false,desktopCaller=false,stageStorageHealthy=false;uint32_t requestedAt=0;
+uint32_t rebootAt=0,nextCheck=0,nextDiscovery=0;bool wasOnline=false,emptyCatalogue=false;
 std::atomic<uint8_t> lastError{0};
 bool uploading=false,uploadStarted=false,localRequested=false;
 std::atomic<bool> localActive{false};
@@ -389,6 +389,10 @@ bool scheduleAudioRead(){
 }
 bool managedReserved(){return uploading||worker||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held||cache.status().state;}
 bool managedHeld(){return ManagedCheckpoint::held;}
+ // Boot admission verifies the runtime resources and whether a held game was
+ // actually decoded/imported. Heap size is telemetry, not a game-state gate.
+ bool managedBootPrerequisites(){return initialized&&stageStorageHealthy&&nodeStorageHealthy
+   &&(!ManagedCheckpoint::held||ManagedCheckpoint::restored);}
 bool managedLocalWifi(){return localActive.load();}
 bool managedButtonWifi(){return fastRunning.load();}
 bool managedButtonBusy(){return waiting||fastRunning.load();}
@@ -547,14 +551,15 @@ void managedLoop(uint32_t now){
     if(!otaTask)otaTask=xTaskCreateStaticPinnedToCore(otaTaskMain,"br-shared-ota",otaStackBytes,nullptr,1,otaStack,&otaTaskStorage,0);
     fastDiagnostic(otaTask?"shared_task_ready":"shared_task_failed");
 #endif
-    cache.open("br-ota-lamp2");nodes.begin("br-ota-nodes",false);
+    stageStorageHealthy=cache.open("br-ota-lamp2");nodes.begin("br-ota-nodes",false);
     loadNodes();clearManual();
     replies=xQueueCreate(8,sizeof(Reply));initialized=true;
-    ManagedCheckpoint::recover();bootRecoveryAt=now;
+    ManagedCheckpoint::recover();
     if(ManagedCheckpoint::held)state=cache.status().state==1&&cache.status().role==1?MU_CHECKPOINTED:MU_PAUSED;
     else if(cache.status().state&&cache.verify()){release=cache.status().approval;verifiedCache=cache.status().role==1|| (release.manifest.release>=BRAINRING_RELEASE_SEQUENCE&&release.manifest.release>=rosterRelease&&hashPartition(esp_ota_get_running_partition(),release.manifest.lampSize,release.manifest.lampHash));state=verifiedCache?MU_READY:MU_AVAILABLE;}
     else state=strlen(BRAINRING_UPDATE_ORIGIN)?MU_AVAILABLE:MU_DISABLED;
-    if(!nodeStorageHealthy){state=MU_ERROR;lastError=10;}
+    if(!nodeStorageHealthy||!stageStorageHealthy){state=MU_ERROR;lastError=10;}
+    else if(ManagedCheckpoint::held&&!ManagedCheckpoint::restored){state=MU_PAUSED;lastError=5;}
     nextCheck=now+10000;nextDiscovery=now+10000;
   }
   if(uploading){
@@ -568,17 +573,22 @@ void managedLoop(uint32_t now){
   if(localActive)return;
 
   if(rebootAt&&int32_t(now-rebootAt)>=0){ESP.restart();return;}
-  if(!worker&&cache.status().state==2)cache.acceptRunning(managedBootHealthy()&&wirelessHealthy());
+  if(!worker&&cache.status().state==2)cache.acceptRunning(managedBootHealthy()&&managedBootPrerequisites());
   // A healthy reboot must not keep the game and LEDs dependent on a phone
   // reconnecting. Never auto-commit an image or discard unreadable state.
-  if(state==MU_PAUSED&&ManagedCheckpoint::held&&!desktopActive()&&!worker&&!rebootAt&&managedBootHealthy()&&wirelessHealthy()&&cache.status().state==0&&uint32_t(now-bootRecoveryAt)>=15000){
+  // Local game restoration is not a radio-health or heap-budget test.
+  // A pending OTA must first be accepted; an interrupted pre-commit stage
+  // remains checkpointed and cannot accidentally activate itself.
+  if(state==MU_PAUSED&&ManagedCheckpoint::held&&ManagedCheckpoint::restored&&!desktopActive()
+      &&!worker&&!rebootAt&&stageStorageHealthy&&cache.status().state==0){
     if(ManagedCheckpoint::resume(now)){state=MU_AVAILABLE;lastError=0;}
+    else lastError=5;
   }
   if(ManagedCheckpoint::held||worker||activationPending||rebootAt||!nodeStorageHealthy)return;
   xSemaphoreTake(lock,portMAX_DELAY);const bool admit=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;xSemaphoreGive(lock);
   if(admit)for(auto&n:pendingNodes)if(n.pending==2){n.pending=0;if(!storeNodes())n.pending=2;}
 
-  if(cache.status().state==2){cache.acceptRunning(managedBootHealthy()&&wirelessHealthy());return;}
+  if(cache.status().state==2)return; // handled once above, never rehash twice per tick
   if(fastRunning&&!waiting)return;
   if(!waiting&&!fastRunning)fastPhase=0;
   if(waiting){

@@ -70,7 +70,10 @@ void suiteBleRead(uint8_t*out){portENTER_CRITICAL(&mux);memcpy(out,response,20);
 bool suiteReceive(const uint8_t*,const uint8_t*b,int n){BrainOta::Packet p;return BrainOta::decode(b,n,p);}
 void suiteLoop(uint32_t now){
  managedLoop(now);
- if(!health.ready&&now>=5000)health.poll(bleStartupState.load()==2&&wirelessHealthy()&&ESP.getFreeHeap()>24000,now);
+ // A fixed heap threshold can deadlock recovery on a healthy connected S3.
+ // Require actual initialized services and a recoverable checkpoint instead.
+ // Pending images retain the BootHealth five-second verification window.
+ if(!health.ready&&now>=5000)health.poll(bleStartupState.load()==2&&wirelessHealthy()&&managedBootPrerequisites(),now);
  if(!identityPublished&&!initializedReply&&health.ready){
   const auto*app=esp_ota_get_app_description();if(app){uint8_t b[20]={0xb9,1};memcpy(b+2,app->app_elf_sha256,16);
    portENTER_CRITICAL(&mux);memcpy(response,b,20);portEXIT_CRITICAL(&mux);identityPublished=true;}
