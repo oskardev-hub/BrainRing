@@ -429,6 +429,12 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
     }else finish("Контролер не зміг запустити оновлення. Перезапустіть контролер і повторіть. Якщо помилка повториться, оновіть через USB.");
     return;
    }
+   if(op==40&&e==6){
+    int detail=s[7]&255;
+    String why=detail==24||detail==25||detail==37||detail==38?ManagedUpdateScreen.errorText(detail):
+      "Контролер відхилив пакет OTA: перевірте підпис, новизну випуску та відповідність BIN контролера підписаному комплекту (код 6).";
+    stopPreparation(why);return;
+   }
    if(e!=0){stopPreparation("Контролер відхилив команду "+op+" (код "+e+")");return;}
    if(op==38)ownsMetadata=true;
    busySince=0;busyOp=0;done.run();

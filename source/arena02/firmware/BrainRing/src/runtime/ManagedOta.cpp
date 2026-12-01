@@ -517,10 +517,16 @@ uint8_t managedUpload(uint8_t op,const uint8_t*data,unsigned n,uint32_t epoch){
  }
  if(op==40){
 #ifndef BR_NATIVE_LOCAL_FIXTURE
-  if(n||!localRequested||localConfigSize!=113||uploadMeta!=sizeof(uploadApproval)||!approvedRelease(uploadApproval)||(uploadRole==1?uploadApproval.manifest.release<=BRAINRING_RELEASE_SEQUENCE:uploadApproval.manifest.release<BRAINRING_RELEASE_SEQUENCE))return 6;
-  if(uploadRole==2&&(!hashPartition(esp_ota_get_running_partition(),uploadApproval.manifest.lampSize,uploadApproval.manifest.lampHash)||
-     uploadApproval.manifest.release<rosterRelease||
-     (matchingButtonCache()&&uploadApproval.manifest.release<=cache.status().approval.manifest.release)))return 6;
+  // Keep the existing wire result (6), but distinguish the actual refusal in
+  // status detail. Never relax signature, release, or running-image checks.
+  lastError=0;
+  if(n||!localRequested||localConfigSize!=113||uploadMeta!=sizeof(uploadApproval)){lastError=37;fastDiagnostic("launch_metadata_incomplete");return 6;}
+  if(!approvedRelease(uploadApproval)){lastError=DE_SIGNATURE;fastDiagnostic("launch_signature_rejected");return 6;}
+  if(uploadRole==1?uploadApproval.manifest.release<=BRAINRING_RELEASE_SEQUENCE:uploadApproval.manifest.release<BRAINRING_RELEASE_SEQUENCE){lastError=DE_SEQUENCE;fastDiagnostic("launch_release_rejected");return 6;}
+  if(uploadRole==2){
+    if(!hashPartition(esp_ota_get_running_partition(),uploadApproval.manifest.lampSize,uploadApproval.manifest.lampHash)){lastError=38;fastDiagnostic("launch_lamp_digest_mismatch");return 6;}
+    if(uploadApproval.manifest.release<rosterRelease||(matchingButtonCache()&&uploadApproval.manifest.release<=cache.status().approval.manifest.release)){lastError=DE_SEQUENCE;fastDiagnostic("launch_button_release_rejected");return 6;}
+  }
   if(localConfig[0]<1||localConfig[0]>32||localConfig[1]<8||localConfig[1]>63||memchr(localConfig+2,0,localConfig[0])||memchr(localConfig+34,0,localConfig[1]))return 5;
   if(!localIdle()||!localWifiCanStart()||cache.status().state==2)return 11;
   phoneRadioTicket=radioCoordinator().acquire(RadioCoordinator::PhoneOta);if(!phoneRadioTicket)return 11;

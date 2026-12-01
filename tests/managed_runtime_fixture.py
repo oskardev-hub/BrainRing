@@ -191,7 +191,7 @@ int main(int argc,char**argv){
   initialized=false;verifiedCache=false;managedLoop(clockMs);
   assert(managedButtonCacheRelease()==2160038&&selected==running);
  }
- else if(test=="cache_wrong_running_image"){parts[0].bytes[5000]^=1;localMetadata(true,false,false,2);assert(managedUpload(40,nullptr,0,1)==6&&!worker);}
+ else if(test=="cache_wrong_running_image"){parts[0].bytes[5000]^=1;localMetadata(true,false,false,2);assert(managedUpload(40,nullptr,0,1)==6&&!worker&&lastError==38);}
  else if(test=="cache_corruption"){localMetadata(true,false,false,2);peerBytes.assign(16,0x42);auto image=load("button.bin");image[5000]^=1;peerBytes.insert(peerBytes.end(),image.begin(),image.end());assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();assert(lastError==DE_VERIFY&&!matchingButtonCache()&&selected==running);}
  else if(test=="cache_persists_offline"){prepareCache();initialized=false;verifiedCache=false;WiFi.online=0;managedLoop(clockMs);assert(matchingButtonCache()&&cache.verify()&&!worker);}
  else if(test=="fast_tcp_owns_transfer"){
@@ -289,8 +289,8 @@ int main(int argc,char**argv){
   assert(!uploading&&!worker&&lastError==12);
  }
  else if(test=="local_wifi_bad_token"){localMetadata();peerBytes.assign(16,0x41);assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();assert(lastError==36&&state==MU_ERROR&&!managedLocalWifi()&&cache.status().state==0&&selected==running);}
- else if(test=="local_wifi_bad_signature"){localMetadata(false,true);assert(managedUpload(40,nullptr,0,1)==6&&!worker&&cache.status().state==0);}
- else if(test=="local_wifi_old_release"){localMetadata(true);assert(managedUpload(40,nullptr,0,1)==6&&!worker);}
+ else if(test=="local_wifi_bad_signature"){localMetadata(false,true);assert(managedUpload(40,nullptr,0,1)==6&&!worker&&lastError==DE_SIGNATURE&&cache.status().state==0);}
+ else if(test=="local_wifi_old_release"){localMetadata(true);assert(managedUpload(40,nullptr,0,1)==6&&!worker&&lastError==DE_SEQUENCE);}
  else if(test=="local_wifi_bad_config"){localMetadata(false,false,true);assert(managedUpload(40,nullptr,0,1)==5&&!worker);}
  else if(test=="local_wifi_join_failure"){localMetadata();joinFails=true;assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();assert(lastError==35&&!managedLocalWifi()&&cache.status().state==0&&selected==running);}
  else if(test=="local_wifi_truncated"){localMetadata();peerBytes.assign(16,0x42);peerBytes.resize(2048);assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();assert(lastError==DE_READ&&!managedLocalWifi()&&cache.status().state==0&&selected==running);}
