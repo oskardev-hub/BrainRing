@@ -1,0 +1,8 @@
+{
+  "hostname": "brainring-ota.oskarpp.pp.ua",
+  "origin": "https://brainring-ota.oskarpp.pp.ua",
+  "tunnel_id": "edd55a86-358c-43ef-a3c9-dab97dec0b13",
+  "catalog_port": 48742,
+  "repository": "/home/ubuntu/bots/brainring-ota/repository",
+  "approved_releases": 0
+}

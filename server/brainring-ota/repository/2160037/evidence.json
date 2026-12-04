@@ -1,0 +1,16 @@
+{
+  "source_sha256": "89d89a4d4ea1a938485639ed7cdd46a0f355d64a6e2eb6f4a4c372c74dfe47a1",
+  "lamp_sha256": "cdc8f7080237f8c03f19279afdef475a3c1781502879c97b66d23f5de0fb2bd7",
+  "button_sha256": "c27b1365ef6068a03a3a96fa031a1b6ed4428d68f71692b1015bd0ba99e21c19",
+  "schema": 1,
+  "decision": "owner-authorized-test",
+  "owner_authorized_publication": true,
+  "hardware_tested": false,
+  "automated_checks_passed": 56,
+  "build_succeeded": true,
+  "image_validation_passed": true,
+  "release": 2160037,
+  "version": "0.2.16 (37)",
+  "recorded_at": "2026-12-01T10:09:31.191400+00:00",
+  "notes": "Owner authorized today-only personal hardware evaluation. Native simulation checks and build validation only; no real-device testing asserted."
+}

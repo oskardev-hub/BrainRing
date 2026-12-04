@@ -1,0 +1,118 @@
+{
+  "BrainRing_OTA2_0.2.16_USB_START.zip": {
+    "delivery": "manual-bootstrap",
+    "size": 1721856,
+    "sha256": "cd01d4d4df1f914072cf495ec2d2fe9e3ecf1ce1ee40af0861214f17ff9caa2e"
+  },
+  "Lamp_OTA2_0.2.16_APP_0x10000.bin": {
+    "delivery": "manual-bootstrap",
+    "size": 1537536,
+    "sha256": "73bda0f9cdbd602128c44f17064c14c6a410867d9ae2e97b2fbe60d3f097a3b2"
+  },
+  "BrainRing_OTA2_0.2.16_Android409.apk": {
+    "delivery": "manual-bootstrap",
+    "size": 209453,
+    "sha256": "be34cfab225a008b8b88fa6124b93ff970c3b210d2f9dfaa674ab333f2b32cde"
+  },
+  "boot_app0_0xE000.bin": {
+    "delivery": "manual-bootstrap",
+    "size": 8192,
+    "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+  },
+  "README_START_RU.txt": {
+    "delivery": "manual-bootstrap",
+    "size": 5144,
+    "sha256": "cd4e21bd5238966ccf9e8924a6ef8093a335f6305e7f04f8b986694b5a2d904c"
+  },
+  "Lamp_OTA2_0.2.16_INPUT_FIX2_APP_0x10000.bin": {
+    "delivery": "manual-bootstrap",
+    "size": 1537904,
+    "sha256": "19c58f9be8d4c657eda1b92f09311d76ccd8a790fd104a8e91951252caf16882",
+    "channel": "test-candidate",
+    "hardware_tested": false
+  },
+  "BrainRing_2160002_INPUT_FIX2_TEST.brota": {
+    "delivery": "manual-bootstrap",
+    "size": 2298314,
+    "sha256": "caa1776292d710f5ba40c288d01f7686ae5316f474f9d903ac154a14c8333f45",
+    "channel": "test-candidate",
+    "hardware_tested": false
+  },
+  "BrainRing_OTA2_Android410_TEST.apk": {
+    "delivery": "manual-bootstrap",
+    "size": 213549,
+    "sha256": "5802c1264674690dc25cd5e352276de643d83c80b030d3d1fadcde1ad8765aee",
+    "channel": "test-candidate",
+    "hardware_tested": false
+  },
+  "BrainRing_LOCAL_WIFI_2160004_USB_START_TEST.zip": {
+    "delivery": "manual-bootstrap",
+    "size": 1237494,
+    "sha256": "7b2ee19a5e1bdab9edda973ba679ccdf2d958fadb928ffb0ff76025ab209de2f",
+    "channel": "test-candidate",
+    "hardware_tested": false
+  },
+  "BrainRing_LOCAL_WIFI_Android411_TEST.apk": {
+    "delivery": "manual-bootstrap",
+    "size": 221741,
+    "sha256": "30544735530f288ce7c9873b3338298037b607101e44a035d14a25821ef9afb7",
+    "channel": "test-candidate",
+    "hardware_tested": false
+  },
+  "BrainRing_Android_latest.json": {
+    "delivery": "manual-bootstrap",
+    "size": 233,
+    "sha256": "e7f8f64a935c593e61d3f64d13af74bea11b29220f2c1bc3842c69f0656f34b4",
+    "channel": "android-app-catalogue",
+    "hardware_tested": false
+  },
+  "BrainRing_buttons_2160025.json": {
+    "delivery": "manual-bootstrap",
+    "size": 59,
+    "sha256": "356b5f70539d92b7325ea4f6016ec84fb02b8939e0204614a62cfae6f3645eff",
+    "channel": "independent-button-catalogue",
+    "hardware_tested": false
+  },
+  "BrainRing_Controller_2160033_CANDIDATE_05bb868b406521fa08d48347ec79b216.bin": {
+    "delivery": "manual-bootstrap",
+    "size": 1416384,
+    "sha256": "fb748ec0900f9e6bb648dc9d381842b7ba6e40058d08d1f9a23fc122815e5398",
+    "channel": "test-candidate",
+    "hardware_tested": false
+  },
+  "BrainRing_Button_2160032_APP_0x10000.bin": {
+    "delivery": "manual-bootstrap",
+    "size": 783168,
+    "sha256": "20c71e5479b755dd2afcc33e4ffafca7a9b480f45c7a86e8ea876a560be5b050",
+    "channel": "manual-approved-button-copy",
+    "hardware_tested": false
+  },
+  "BrainRing_0.2.16_Android496.apk": {
+    "delivery": "manual-bootstrap",
+    "size": 299706,
+    "sha256": "9ab5fa976009a538075928b8047d4b862c15ddc466bbbf175ad6b2637b83af8b",
+    "channel": "manual-app-release",
+    "hardware_tested": false
+  },
+  "BrainRing_0.2.16_Android497.apk": {
+    "delivery": "manual-bootstrap",
+    "size": 299706,
+    "sha256": "65b84cb89dda3d53aa63c53ac58256c324fcc04ba344154315b4180a7e835d3c",
+    "channel": "manual-app-release",
+    "hardware_tested": false
+  },
+  "BrainRing_0.2.16_Android498.apk": {
+    "delivery": "manual-bootstrap",
+    "size": 299706,
+    "sha256": "ca5642d3cfad938d51287e80e1285152f56af60996c143f365772ca1b6c8411d",
+    "channel": "manual-app-release",
+    "hardware_tested": false
+  },
+  "BrainRing_0.2.16_Android499.apk": {
+    "delivery": "manual-bootstrap",
+    "size": 328378,
+    "sha256": "66d8610d24ce779b7a9da99cee08fc3c1d2791c7ee2c2984d78db1d6f45719c7",
+    "channel": "manual-app-release",
+    "hardware_tested": false
+  }
+}

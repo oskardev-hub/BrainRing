@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "firmware_mode": "owner-authorized-test",
+  "auto_until": "2026-12-11T00:00:00+02:00",
+  "after_expiry": "device-tested",
+  "apk_mode": "signed-newer-version",
+  "scope": "BrainRing only",
+  "hardware_tested_default": false
+}
