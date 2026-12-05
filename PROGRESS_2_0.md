@@ -25,3 +25,30 @@ Do not turn a completed subtest into a completed contract.
   Independent offline scenario engine work is allowed by V5; avoid endless lease-only stages.
 - No ESP32 firmware or APK release build for this domain slice; host compilation and
   all architecture smoke tests only. No physical rig verification, OTA/release unchanged.
+
+## K02/K03/K04/K07 — command/receipt execution slice (2026-12-05)
+- Re-read V5 K02–K04, K05–K07 and K06 causal commit requirements. Implemented
+  RoundWire + ManagedRoundExecutor using existing ledger and round model;
+  Java->C++->Java tests, independent golden frames and additional action tests.
+- Full identity retained; 70-byte policy requires ATT MTU >=73. Separate V2
+  lane must not collide with legacy Android internal 0x57 event.
+- Added finite AddTime, manual capture provenance, close/verdict without
+  score, explicit queue promotion with original fact, explicit unblock
+  preserving held-contact fencing. Cached receipts do not reexecute.
+- Review: K02/03/04/07 partial; K05 consumer still needs production durable
+  store and transport; K06 commit/causal barrier not done. Authentication
+  is an injection seam, not deployed secure pairing. No full contract promoted.
+- Decisions: only positive bounded AddTime, strict eligibility for manual,
+  explicit newer attempt for queue promotion, no automatic promotion.
+  No new product rules invented. Scenario-level reasons, fx/cues and physical
+  timing/MTU still require integration. No current release/OTA changes.
+- Tests: targeted ASan/UBSan and Java/C++ roundtrip after final receipt checks;
+  final architecture smoke. Next: actual ShowStore/causal outbox + ShowEngine
+  offline track and protected live ingress. Do not mistake host test for
+  operational BLE or hardware acceptance.
+- Final evidence: reports/v5-k02-k04-final-host.log PASS and
+  reports/v5-k02-k04-controller.log ESP32-S3 SUCCESS (1425837/1769472 flash,
+  201092/327680 static RAM). Existing firmware compatibility build only:
+  the new executor is not instantiated in the target runtime. No new APK,
+  signed OTA, release or actual hardware test. Unrelated untracked
+  network-ownership.patch left untouched.

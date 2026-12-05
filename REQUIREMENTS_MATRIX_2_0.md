@@ -10,11 +10,11 @@ Never promote the entire row based on a unit test. Existing legacy features are 
 | Contract | Goal from V5 | Current evidence / missing acceptance | Status |
 |---|---|---|---|
 | K01 | Authority/lease/render mode | L/ManagedLease.h, ShowAuthorityRuntime.cpp, AuthorityGate.h; T/show_authority_runtime_test.py. Secure remote owner/enter/resume not done; BOOT gesture deviates from original host HOLD_3S, provisional, physical acceptance pending | NOT_DONE |
-| K02 | Full identity/wire registry | contracts/managed-v2-registry.json, L/ManagedWire.h, A/ManagedWire.java; four frames only, full round/action/fact/ACK registry and MTU tests missing | NOT_DONE |
-| K03 | Atomic policy | L/ManagedRound.h, T/managed_round_test.cpp (domain only); production executor, radio/contact boundary and ACK missing | NOT_DONE |
-| K04 | ShowAction | Same domain test for basic pause/resume/timeout/close, no complete action/queue promotion or wire integration | NOT_DONE |
+| K02 | Full identity/wire registry | contracts/managed-v2-registry.json, L/ManagedWire.h, A/ManagedWire.java; seven frames; L/ManagedRoundExecutor.h and A/RoundWire.java; independent managed-round-golden.hex; physical MTU/negotiation, full capability/audio/fact-sync registry missing | NOT_DONE |
+| K03 | Atomic policy | L/ManagedRound.h + ManagedRoundExecutor.h, T/managed_round_test.cpp + managed_round_executor_test.cpp, A/RoundWire.java; serialized executor and correlated ACK tested across JVM/C++; production authenticated ingress, radio/contact boundary and actual signal timing missing | NOT_DONE |
+| K04 | ShowAction | L/ManagedRoundExecutor.h and ManagedRound.h, T/managed_round_executor_test.cpp, A/RoundWire.java; pause/resume/add time/verdict/manual/promotion/unblock, replay and scope tests; physical integration, operator audit/reasons and cue/result effects missing | NOT_DONE |
 | K05 | Fact replay | L/HardwareFacts.h, T/managed_round_test.cpp (bounded RAM ring); A/HardwareFactStream.java + T/managed_fact_fixture.cpp + android/test/HardwareFactStreamTest.java validate C++ → Java and cursor contract with fake storage; production ShowStore, gap acceptance, transport and replay handshake missing | NOT_DONE |
-| K06 | Commit + side effect | L/ManagedCommandLedger.h, T/managed_transaction_test.cpp; Android ShowStore durable outbox absent | NOT_DONE |
+| K06 | Commit + side effect | L/ManagedCommandLedger.h + ManagedRoundExecutor.h; exact cached command receipt test; Android ShowStore durable outbox, causal fact barrier and transaction recovery absent | NOT_DONE |
 | K07 | FSM and timers | L/ManagedRound.h domain; production scheduling, heartbeat, full Android FSM missing | NOT_DONE |
 | K08 | Recovery/failover | L/ShowAuthorityRuntime.cpp, T/show_authority_runtime_test.py; full reconcile/boot gap and operator decision missing | NOT_DONE |
 | K09 | Undo/publicity | Existing legacy Game.java not V5 compensation; immutable facts and reveal barriers not integrated | NOT_DONE |

@@ -27,11 +27,17 @@ for name in radio game_indicator options eco button_input_runtime button_radio_l
 done
 mkdir "$tmp/classes"
 "$jdk/javac" -source 8 -target 8 -encoding UTF-8 -cp "$api" -d "$tmp/classes" "$a"/src/com/quizbuzzer/kolyademo/*.java
-"$jdk/javac" -encoding UTF-8 -cp "$tmp/classes:$api" -d "$tmp/classes" "$a/test/ArchitecturePolicyTest.java" "$a/test/OperationLifecycleTest.java" "$a/test/ManagedWireTest.java" "$a/test/HardwareFactStreamTest.java"
+"$jdk/javac" -encoding UTF-8 -cp "$tmp/classes:$api" -d "$tmp/classes" "$a/test/ArchitecturePolicyTest.java" "$a/test/OperationLifecycleTest.java" "$a/test/ManagedWireTest.java" "$a/test/HardwareFactStreamTest.java" "$a/test/RoundWireTest.java"
 "$jdk/java" -cp "$tmp/classes:$api" com.quizbuzzer.kolyademo.ArchitecturePolicyTest
 "$jdk/java" -cp "$tmp/classes:$api" com.quizbuzzer.kolyademo.OperationLifecycleTest
 "$jdk/java" -cp "$tmp/classes:$api" com.quizbuzzer.kolyademo.ManagedWireTest "$w/source/arena02/contracts/managed-v2-golden.hex"
 g++ -std=c++11 -O2 "$f/BrainRing/tests/managed_fact_fixture.cpp" -o "$tmp/test"
 "$tmp/test" > "$tmp/facts.hex"
 "$jdk/java" -cp "$tmp/classes:$api" com.quizbuzzer.kolyademo.HardwareFactStreamTest "$tmp/facts.hex"
+# Real JVM commands, independent golden bytes, serialized C++ executor, JVM receipt.
+"$jdk/java" -cp "$tmp/classes:$api" com.quizbuzzer.kolyademo.RoundWireTest emit > "$tmp/commands.hex"
+cmp "$tmp/commands.hex" "$w/source/arena02/contracts/managed-round-golden.hex"
+g++ -std=c++11 -O2 "$f/BrainRing/tests/managed_round_executor_test.cpp" -o "$tmp/test"
+"$tmp/test" "$tmp/commands.hex" > "$tmp/acks.hex"
+"$jdk/java" -cp "$tmp/classes:$api" com.quizbuzzer.kolyademo.RoundWireTest "$tmp/acks.hex"
 printf 'PASS architecture smoke suite (not full release gate)\n'

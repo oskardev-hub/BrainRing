@@ -145,6 +145,216 @@
           1
         ]
       ]
+    },
+    {
+      "name": "RoundPolicy",
+      "opcode": 86,
+      "fields": [
+        [
+          "boot",
+          8
+        ],
+        [
+          "master",
+          8
+        ],
+        [
+          "epoch",
+          4
+        ],
+        [
+          "sequence",
+          4
+        ],
+        [
+          "round",
+          4
+        ],
+        [
+          "attempt",
+          4
+        ],
+        [
+          "revision",
+          4
+        ],
+        [
+          "stateRevision",
+          4
+        ],
+        [
+          "phase",
+          1
+        ],
+        [
+          "nextRound",
+          4
+        ],
+        [
+          "nextAttempt",
+          4
+        ],
+        [
+          "nextRevision",
+          4
+        ],
+        [
+          "eligible",
+          4
+        ],
+        [
+          "waitDs",
+          2
+        ],
+        [
+          "answerDs",
+          2
+        ],
+        [
+          "limit",
+          1
+        ],
+        [
+          "mode",
+          1
+        ],
+        [
+          "falseStart",
+          1
+        ],
+        [
+          "flags",
+          1
+        ]
+      ]
+    },
+    {
+      "name": "ShowAction",
+      "opcode": 87,
+      "fields": [
+        [
+          "boot",
+          8
+        ],
+        [
+          "master",
+          8
+        ],
+        [
+          "epoch",
+          4
+        ],
+        [
+          "sequence",
+          4
+        ],
+        [
+          "round",
+          4
+        ],
+        [
+          "attempt",
+          4
+        ],
+        [
+          "revision",
+          4
+        ],
+        [
+          "stateRevision",
+          4
+        ],
+        [
+          "phase",
+          1
+        ],
+        [
+          "action",
+          1
+        ],
+        [
+          "actor",
+          1
+        ],
+        [
+          "arg",
+          4
+        ],
+        [
+          "nextAttempt",
+          4
+        ]
+      ]
+    },
+    {
+      "name": "RoundAck",
+      "opcode": 93,
+      "fields": [
+        [
+          "boot",
+          8
+        ],
+        [
+          "master",
+          8
+        ],
+        [
+          "epoch",
+          4
+        ],
+        [
+          "sequence",
+          4
+        ],
+        [
+          "round",
+          4
+        ],
+        [
+          "attempt",
+          4
+        ],
+        [
+          "revision",
+          4
+        ],
+        [
+          "stateRevision",
+          4
+        ],
+        [
+          "phase",
+          1
+        ],
+        [
+          "operation",
+          1
+        ],
+        [
+          "result",
+          1
+        ],
+        [
+          "remainingMs",
+          4
+        ],
+        [
+          "watermark",
+          4
+        ],
+        [
+          "timerKind",
+          1
+        ],
+        [
+          "actor",
+          1
+        ],
+        [
+          "effective",
+          4
+        ]
+      ]
     }
   ],
   "authorityStates": {
@@ -180,5 +390,34 @@
     "Paused": 5,
     "Expired": 6,
     "LinkHold": 8
+  },
+  "roundActions": {
+    "Pause": 0,
+    "Resume": 1,
+    "AddTime": 2,
+    "Correct": 3,
+    "Wrong": 4,
+    "ManualCapture": 5,
+    "Close": 6,
+    "PromoteQueue": 10,
+    "ClearFalseStart": 11
+  },
+  "roundResults": {
+    "Applied": 0,
+    "Stale": 1,
+    "Invalid": 2,
+    "WrongPhase": 3,
+    "NoEligible": 4,
+    "JournalFault": 5,
+    "Busy": 6,
+    "Conflict": 7,
+    "Unauthorized": 8,
+    "Unsupported": 9
+  },
+  "timerKinds": {
+    "NotStarted": 0,
+    "Finite": 1,
+    "Unlimited": 2,
+    "Expired": 3
   }
 }

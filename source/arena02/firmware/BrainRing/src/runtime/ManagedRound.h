@@ -5,8 +5,8 @@ namespace ManagedRound {
 enum class Phase:uint8_t { Idle=ManagedRegistry::PhaseIdle, Reading=ManagedRegistry::PhaseReading, Open=ManagedRegistry::PhaseOpen, Answering=ManagedRegistry::PhaseAnswering, Paused=ManagedRegistry::PhasePaused, Expired=ManagedRegistry::PhaseExpired, LinkHold=ManagedRegistry::PhaseLinkHold };
 enum class Mode:uint8_t { Disabled, ArmedReading, LiveBuzz, PausedFreeze };
 enum class FalseStart:uint8_t { Ignore, BlockRound, ReportOnly };
-enum class TimerKind:uint8_t { NotStarted, Finite, Unlimited, Expired };
-enum class Result:uint8_t { Applied, Stale, Invalid, WrongPhase, NoEligible, JournalFault };
+enum class TimerKind:uint8_t { NotStarted=ManagedRegistry::TimerNotStarted, Finite=ManagedRegistry::TimerFinite, Unlimited=ManagedRegistry::TimerUnlimited, Expired=ManagedRegistry::TimerExpired };
+enum class Result:uint8_t { Applied=ManagedRegistry::ResultApplied, Stale=ManagedRegistry::ResultStale, Invalid=ManagedRegistry::ResultInvalid, WrongPhase=ManagedRegistry::ResultWrongPhase, NoEligible=ManagedRegistry::ResultNoEligible, JournalFault=ManagedRegistry::ResultJournalFault, Busy=ManagedRegistry::ResultBusy, Conflict=ManagedRegistry::ResultConflict, Unauthorized=ManagedRegistry::ResultUnauthorized, Unsupported=ManagedRegistry::ResultUnsupported };
 struct Context {
  uint32_t round=0,attempt=0,revision=0,stateRevision=0;
  Phase phase=Phase::Idle;
@@ -102,7 +102,7 @@ template<unsigned FactCapacity=64> class Core {
   if(!permitted(now))return Result::JournalFault;
   if(newRound){blocked_=seen_=0;memset(attempts_,0,sizeof(attempts_));}
   else if(newAttempt&&p.resetAttempts)memset(attempts_,0,sizeof(attempts_));
-  if(newAttempt){queued_=0;memset(queueFacts_,0,sizeof(queueFacts_));}
+  if(newAttempt||p.mode==Mode::ArmedReading){queued_=0;memset(queueFacts_,0,sizeof(queueFacts_));}
   policy_=p;state_.round=p.round;state_.attempt=p.attempt;state_.revision=p.revision;
   actor_=255;boundary_=now;release_|=held_;
   state_.phase=p.mode==Mode::LiveBuzz?Phase::Open:p.mode==Mode::ArmedReading?Phase::Reading:Phase::Idle;
@@ -149,22 +149,64 @@ template<unsigned FactCapacity=64> class Core {
   tick(now);if(!expected.same(state_))return Result::Stale;
   if(!permitted(now))return Result::JournalFault;
   beforePause_=state_.phase;if(running())timer_.freeze(now);
-  state_.phase=Phase::Paused;release_|=held_;emit(FactType::ActionApplied,now);return Result::Applied;
+  state_.phase=Phase::Paused;release_|=held_;emit(FactType::ActionApplied,now,255,Source::System,ManagedRegistry::ActionPause);return Result::Applied;
  }
  Result resume(const Context& expected,uint32_t now){
   if(!expected.same(state_))return Result::Stale;
   if(state_.phase!=Phase::Paused||journalFault_)return Result::WrongPhase;
   if(!permitted(now))return Result::JournalFault;
   state_.phase=beforePause_;timer_.anchor=now;boundary_=now;release_|=held_;
-  emit(FactType::ActionApplied,now);return Result::Applied;
+  emit(FactType::ActionApplied,now,255,Source::System,ManagedRegistry::ActionResume);return Result::Applied;
  }
- Result closeAttempt(const Context& expected,uint32_t now){
+ Result closeAttempt(const Context& expected,uint32_t now,uint32_t action=ManagedRegistry::ActionClose){
   tick(now);
   if(!expected.same(state_))return Result::Stale;
   if(state_.phase!=Phase::Answering&&state_.phase!=Phase::Expired&&state_.phase!=Phase::Open&&state_.phase!=Phase::Reading)return Result::WrongPhase;
   if(!permitted(now))return Result::JournalFault;
   if(running())timer_.freeze(now);
-  state_.phase=Phase::Idle;release_|=held_;emit(FactType::ActionApplied,now,actor_);
+  state_.phase=Phase::Idle;release_|=held_;emit(FactType::ActionApplied,now,actor_,Source::System,action);
+  return Result::Applied;
+ }
+ Result addTime(const Context& expected,uint32_t now,uint32_t ms){
+  tick(now);
+  if(!expected.same(state_))return Result::Stale;
+  if((!running()&&state_.phase!=Phase::Paused)||timer_.kind!=TimerKind::Finite)return Result::WrongPhase;
+  const auto left=remainingMs(now);
+  if(!ms||ms>600000-left)return Result::Invalid;
+  if(!permitted(now))return Result::JournalFault;
+  timer_.remaining=left+ms;timer_.anchor=now;
+  emit(FactType::ActionApplied,now,actor_,Source::System,ManagedRegistry::ActionAddTime);
+  return Result::Applied;
+ }
+ Result manualCapture(const Context& expected,uint32_t now,unsigned team){
+  tick(now);
+  if(!expected.same(state_))return Result::Stale;
+  if(state_.phase!=Phase::Open)return Result::WrongPhase;
+  if(team>=32||!(effective()&(1u<<team)))return Result::NoEligible;
+  if(!permitted(now))return Result::JournalFault;
+  if(attempts_[team]!=255)++attempts_[team];
+  actor_=uint8_t(team);state_.phase=Phase::Answering;timer_.start(policy_.answerDs,now);
+  emit(FactType::BuzzCaptured,now,actor_,Source::Manual);return Result::Applied;
+ }
+ Result promote(const Context& expected,uint32_t now,unsigned team,uint32_t fact,uint32_t nextAttempt){
+  if(!expected.same(state_))return Result::Stale;
+  if(state_.phase!=Phase::Idle||actor_==255)return Result::WrongPhase;
+  if(!nextAttempt||nextAttempt<=state_.attempt||!fact||team>=32)return Result::Invalid;
+  const uint32_t bit=1u<<team;
+  if(!(queued_&bit)||queueFacts_[team]!=fact||!((policy_.eligible&roster_&~(blocked_|exhausted(policy_.attemptLimit)))&bit))return Result::NoEligible;
+  if(!permitted(now))return Result::JournalFault;
+  queued_&=~bit;queueFacts_[team]=0;state_.attempt=nextAttempt;policy_.attempt=nextAttempt;
+  if(attempts_[team]!=255)++attempts_[team];
+  actor_=uint8_t(team);state_.phase=Phase::Answering;timer_.start(policy_.answerDs,now);
+  emit(FactType::BuzzCaptured,now,actor_,Source::QueuedPromotion,fact);return Result::Applied;
+ }
+ Result clearFalseStart(const Context& expected,uint32_t now,unsigned team){
+  if(!expected.same(state_))return Result::Stale;
+  if(state_.phase!=Phase::Reading&&state_.phase!=Phase::Idle)return Result::WrongPhase;
+  if(team>=32||!(blocked_&(1u<<team)))return Result::Invalid;
+  if(!permitted(now))return Result::JournalFault;
+  blocked_&=~(1u<<team);seen_&=~(1u<<team);release_|=held_;
+  emit(FactType::ActionApplied,now,uint8_t(team),Source::Manual,ManagedRegistry::ActionClearFalseStart);
   return Result::Applied;
  }
  void linkLost(uint32_t now){

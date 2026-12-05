@@ -224,3 +224,49 @@ Store is a deterministic fake, not the production ShowStore or a disk durability
 claim. Existing discovery flags remain zero. ACK wire, replay handshake,
 independent golden vectors for the fourth frame, durable ShowStore adapter,
 and physical input/output integration are still required.
+
+## K02/K03/K04/K07 — round command and receipt slice
+
+SetRoundPolicy 0x56 (70 bytes), ShowAction 0x57 (56 bytes), RoundAck 0x5D
+(62 bytes) extend the generated registry. The previous 64-byte MTU threshold
+continues to describe the previously implemented mode/fact lane; this full
+round lane needs ATT MTU >=73. 0x57 is also an existing internal legacy Android
+event kind, so these bytes must use a distinct negotiated V2 characteristic
+and never enter the legacy decoder. No new characteristic is exposed yet.
+The policy/action common prefix contains boot, master, epoch, command
+sequence, expected round/attempt/policy generation/state revision and phase.
+CRC is transport integrity only. Caller must authenticate the principal and
+verify the active lease at actual execution. No raw packet supplies principal.
+
+ManagedRoundExecutor combines the serialized round and exact-payload receipt
+ledger. New accepted command uses the current monotonic time (deadline before
+command); the cached receipt repeats byte-for-byte even if state advances.
+Different payload at the same sequence is a conflict. Bad CRC/truncation and
+wrong authenticated scope get no trusted ACK. Java verifies scope, operation,
+sequence, resulting target round/attempt/revision and causal watermark.
+The old cached receipt is not a current status snapshot. No event notification
+or UI publication is implied by receiving an ACK.
+
+Implemented domain actions: pause/resume, positive AddTime capped to 600 s
+for a finite current clock (including paused), correct/wrong closes the
+attempt without scoring, manual capture only for eligible actor, close,
+explicit queue promotion with recorded queued fact ID and a newer attempt,
+administrative unblock only in reading/idle while keeping held-release fencing.
+The Android scenario chooses an eligible queued candidate; promotion is
+not a new physical contact. New explicit reading/attempt clears the old queue.
+The exact numeric action IDs 0..6 and proposed extensions 10/11 are documented
+in the registry. Effects/cue/result actions 7..9 and policy fx override are
+not implemented; no silent acceptance. Manual override beyond eligibility,
+operator reason/audit, scene/audio routing, full event ACK/replay, heartbeat,
+reconciliation and actual GPIO/radio/lighting adapters remain open.
+The bounded executor is 4696 bytes in the host fixture (not a live ESP heap
+measurement). Authentication in the test is an injected verified scope,
+not implementation of protected BLE pairing.
+
+Acceptance: Java emits command frames checked against independent Python
+struct/CRC golden bytes; C++ runs the actual executor with normalized contacts;
+Java correlates resulting ACKs; malformed/truncated, wrong principal/boot,
+replay of manual capture and time addition, conflict, pause, queue provenance,
+invalid time and explicit false-start unblocking are tested. ASan/UBSan
+targeted checks and full host architecture smoke are required. Existing
+autonomous core and OTA behavior are unchanged. No managed writes advertised.

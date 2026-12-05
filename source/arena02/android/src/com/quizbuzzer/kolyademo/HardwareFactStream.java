@@ -38,7 +38,7 @@ final class HardwareFactStream {
         return get(p,ManagedRegistry.HARDWARE_FACT_BOOT_OFFSET,8)!=0&&get(p,ManagedRegistry.HARDWARE_FACT_MASTER_OFFSET,8)!=0&&
             get(p,ManagedRegistry.HARDWARE_FACT_EPOCH_OFFSET,4)!=0&&get(p,ManagedRegistry.HARDWARE_FACT_EVENT_SEQ_OFFSET,4)!=0&&
             get(p,ManagedRegistry.HARDWARE_FACT_STATE_REVISION_OFFSET,4)==get(p,ManagedRegistry.HARDWARE_FACT_EVENT_SEQ_OFFSET,4)&&
-            ((round!=0&&attempt!=0&&revision!=0)||(round==0&&attempt==0&&revision==0&&type==ManagedRegistry.FACT_LINK_HOLD))&&
+            ((round!=0&&attempt!=0&&revision!=0)||(round==0&&attempt==0&&revision==0&&(type==ManagedRegistry.FACT_LINK_HOLD||type==ManagedRegistry.FACT_RX_OVERFLOW_CANCEL)))&&
             get(p,ManagedRegistry.HARDWARE_FACT_REMAINING_MS_OFFSET,4)<=600000&&type>=ManagedRegistry.FACT_BUZZ_CAPTURED&&type<=ManagedRegistry.FACT_ACTION_APPLIED&&source<=ManagedRegistry.SOURCE_QUEUED_PROMOTION&&(actor<=31||actor==255)&&
             (phase==0||phase==1||phase==2||phase==3||phase==5||phase==6||phase==8);
     }

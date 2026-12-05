@@ -8,7 +8,7 @@ inline bool encodeFact(uint64_t boot,ManagedLease::Identity lease,const Fact& f,
                        uint8_t (&p)[ManagedRegistry::HardwareFactSize]){
  using namespace ManagedRegistry;
  if(!boot||!lease.master||!lease.epoch||!f.seq||f.stateRevision!=f.seq||
-    (!(f.round&&f.attempt&&f.revision)&&(f.round||f.attempt||f.revision||f.type!=FactType::LinkHold))||
+    (!(f.round&&f.attempt&&f.revision)&&(f.round||f.attempt||f.revision||(f.type!=FactType::LinkHold&&f.type!=FactType::RxOverflowCancel)))||
     f.remainingMs>600000||uint8_t(f.type)<uint8_t(FactType::BuzzCaptured)||uint8_t(f.type)>uint8_t(FactType::ActionApplied)||
     uint8_t(f.source)>uint8_t(Source::QueuedPromotion)||(f.actor>31&&f.actor!=255)||
     !(f.phase==0||f.phase==1||f.phase==2||f.phase==3||f.phase==5||f.phase==6||f.phase==8))return false;

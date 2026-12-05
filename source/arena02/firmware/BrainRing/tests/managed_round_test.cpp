@@ -73,5 +73,34 @@ int main(){
  delayed.contact(0,true,199,Source::ArrivalOrder);assert(delayed.context().phase==Phase::Open);
  delayed.contact(0,false,201,Source::ArrivalOrder);delayed.contact(0,true,202,Source::ArrivalOrder);
  assert(delayed.context().phase==Phase::Answering);
+ // Additional ShowAction invariants: unblock is explicit, held release
+ // fence remains; manual and promotion preserve source provenance.
+ Core<> actions(7,owner(),7);
+ bp=next(actions,Mode::ArmedReading,7);assert(actions.apply(bp,0)==Result::Applied);
+ actions.contact(0,true,10,Source::WiredEdge);
+ auto blockedContext=actions.context();
+ assert(actions.clearFalseStart(blockedContext,11,0)==Result::Applied);
+ assert(!(actions.effective()&1));
+ assert(actions.clearFalseStart(blockedContext,12,0)==Result::Stale);
+ actions.contact(0,false,13,Source::WiredEdge);assert(actions.effective()&1);
+ bp=next(actions,Mode::LiveBuzz,7);assert(actions.apply(bp,20)==Result::Applied);
+ assert(actions.addTime(actions.context(),21,600001)==Result::Invalid);
+ assert(actions.addTime(actions.context(),21,0)==Result::Invalid);
+ assert(actions.addTime(actions.context(),30,1000)==Result::Applied);
+ assert(actions.remainingMs(30)==30990);
+ assert(actions.manualCapture(actions.context(),31,31)==Result::NoEligible);
+ assert(actions.manualCapture(actions.context(),32,1)==Result::Applied);
+ assert(actions.facts().read(actions.facts().head(),q)&&q.source==Source::Manual);
+ actions.contact(2,true,33,Source::ArrivalOrder);
+ auto queued=actions.queuedFact(2);assert(queued);
+ assert(actions.closeAttempt(actions.context(),34,ManagedRegistry::ActionWrong)==Result::Applied);
+ assert(actions.promote(actions.context(),35,2,queued+1,2)==Result::NoEligible);
+ assert(actions.promote(actions.context(),35,2,queued,1)==Result::Invalid);
+ assert(actions.promote(actions.context(),35,2,queued,2)==Result::Applied);
+ assert(actions.facts().read(actions.facts().head(),q)&&q.source==Source::QueuedPromotion&&q.aux==queued);
+ assert(actions.actor()==2&&actions.context().attempt==2);
+ actions.linkLost(36);
+ assert(actions.addTime(actions.context(),37,100)==Result::WrongPhase);
+ assert(actions.manualCapture(actions.context(),37,0)==Result::WrongPhase);
  printf("PASS managed round + fact replay: atomic policy, mask, stale, time, queue, HOLD, overflow and wrap; core=%zu bytes\n",sizeof(c));
 }
