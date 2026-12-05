@@ -4,7 +4,7 @@ import org.json.JSONObject;
 
 /** Read-only observation of the controller authority. Never a grant of managed authority. */
 final class ShowAuthorityStatus {
-    enum State { UNKNOWN, AUTONOMOUS, LINK_HOLD, RUNNING, STORAGE_FAULT, INVALID }
+    enum State { UNKNOWN, AUTONOMOUS, LINK_HOLD, RUNNING, STORAGE_FAULT, COMMIT_PENDING, INVALID }
     static State parse(String metadata) {
         try {
             JSONObject obj = new JSONObject(metadata);
@@ -12,14 +12,18 @@ final class ShowAuthorityStatus {
             Object value = obj.get("showAuthorityState");
             if (!(value instanceof Integer) && !(value instanceof Long)) return State.INVALID;
             long state = ((Number)value).longValue();
-            if (state == 0) return State.AUTONOMOUS;
-            if (state == 1) return State.LINK_HOLD;
-            if (state == 2) return State.RUNNING;
-            if (state == 3) return State.STORAGE_FAULT;
-            return State.INVALID;
+            return fromWire(state);
         } catch (Exception e) {
             return State.INVALID;
         }
+    }
+    static State fromWire(long state){
+        if(state==ManagedRegistry.STATE_AUTONOMOUS)return State.AUTONOMOUS;
+        if(state==ManagedRegistry.STATE_LINK_HOLD)return State.LINK_HOLD;
+        if(state==ManagedRegistry.STATE_RUNNING)return State.RUNNING;
+        if(state==ManagedRegistry.STATE_STORAGE_FAULT)return State.STORAGE_FAULT;
+        if(state==ManagedRegistry.STATE_COMMIT_PENDING)return State.COMMIT_PENDING;
+        return State.INVALID;
     }
     static boolean legacyBlocked(State state) {
         return state != State.UNKNOWN && state != State.AUTONOMOUS;

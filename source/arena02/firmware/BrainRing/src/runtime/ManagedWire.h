@@ -3,9 +3,7 @@
 // K02: dedicated v2 characteristic, NOT the legacy 20-byte XOR lane.
 // Explicit LE encoding, no ABI-dependent struct serialization.
 namespace ManagedWire {
-constexpr uint8_t Version=2, ModeOp=0x5a, DiscoveryOp=0x5b;
-constexpr unsigned MinMtu=64, MaxPayload=239, Overhead=5;
-constexpr unsigned ModeSize=38, DiscoverySize=19;
+using namespace ManagedRegistry;
 inline uint16_t crc16(const uint8_t* data,size_t size){
  uint16_t c=0xffff;while(size--){c^=uint16_t(*data++)<<8;for(unsigned i=0;i<8;++i)c=uint16_t((c<<1)^((c&0x8000)?0x1021:0));}return c;
 }
@@ -26,17 +24,17 @@ struct Mode {
  }
  bool encode(uint8_t (&p)[ModeSize])const{
   if(!valid())return false;
-  header(p,ModeOp,ModeSize);p[3]=uint8_t(request.action);
-  ManagedLease::put(p+4,request.boot,8);
-  ManagedLease::put(p+12,request.expected.master,8);
-  ManagedLease::put(p+20,request.expected.epoch,4);
-  ManagedLease::put(p+24,request.nextMaster,8);ManagedLease::put(p+32,sequence,4);seal(p,ModeSize);return true;
+  header(p,ModeOp,ModeSize);p[ModeActionOffset]=uint8_t(request.action);
+  ManagedLease::put(p+ModeBootOffset,request.boot,8);
+  ManagedLease::put(p+ModeMasterOffset,request.expected.master,8);
+  ManagedLease::put(p+ModeEpochOffset,request.expected.epoch,4);
+  ManagedLease::put(p+ModeNextMasterOffset,request.nextMaster,8);ManagedLease::put(p+ModeSequenceOffset,sequence,4);seal(p,ModeSize);return true;
  }
  static bool decode(const uint8_t* p,size_t size,Mode& out){
   if(!ManagedWire::valid(p,size,ModeOp,ModeSize-Overhead))return false;
-  Mode m;m.request.action=ManagedLease::Action(p[3]);m.request.boot=ManagedLease::get(p+4,8);
-  m.request.expected.master=ManagedLease::get(p+12,8);m.request.expected.epoch=uint32_t(ManagedLease::get(p+20,4));
-  m.request.nextMaster=ManagedLease::get(p+24,8);m.sequence=uint32_t(ManagedLease::get(p+32,4));
+  Mode m;m.request.action=ManagedLease::Action(p[ModeActionOffset]);m.request.boot=ManagedLease::get(p+ModeBootOffset,8);
+  m.request.expected.master=ManagedLease::get(p+ModeMasterOffset,8);m.request.expected.epoch=uint32_t(ManagedLease::get(p+ModeEpochOffset,4));
+  m.request.nextMaster=ManagedLease::get(p+ModeNextMasterOffset,8);m.sequence=uint32_t(ManagedLease::get(p+ModeSequenceOffset,4));
   if(!m.valid())return false;out=m;return true;
  }
 };
@@ -46,12 +44,46 @@ struct Discovery {
  uint64_t boot=0;uint32_t features=0;
  bool encode(uint8_t (&p)[DiscoverySize])const{
   if(!boot||features)return false;
-  header(p,DiscoveryOp,DiscoverySize);p[3]=Version;p[4]=Version;
-  ManagedLease::put(p+5,boot,8);ManagedLease::put(p+13,features,4);seal(p,DiscoverySize);return true;
+  header(p,DiscoveryOp,DiscoverySize);p[DiscoveryMinVersionOffset]=Version;p[DiscoveryMaxVersionOffset]=Version;
+  ManagedLease::put(p+DiscoveryBootOffset,boot,8);ManagedLease::put(p+DiscoveryFeaturesOffset,features,4);seal(p,DiscoverySize);return true;
  }
  static bool decode(const uint8_t* p,size_t size,Discovery& out){
-  if(!ManagedWire::valid(p,size,DiscoveryOp,DiscoverySize-Overhead)||p[3]!=Version||p[4]!=Version||ManagedLease::get(p+13,4))return false;
-  Discovery d;d.boot=ManagedLease::get(p+5,8);if(!d.boot)return false;out=d;return true;
+  if(!ManagedWire::valid(p,size,DiscoveryOp,DiscoverySize-Overhead)||p[DiscoveryMinVersionOffset]!=Version||p[DiscoveryMaxVersionOffset]!=Version||ManagedLease::get(p+DiscoveryFeaturesOffset,4))return false;
+  Discovery d;d.boot=ManagedLease::get(p+DiscoveryBootOffset,8);if(!d.boot)return false;out=d;return true;
+ }
+};
+// Authority-only status, distinct from the future full reconcile snapshot.
+// A fault deliberately exposes no previously trusted owner/epoch.
+struct LeaseStatus {
+ uint64_t boot=0;
+ ManagedLease::Identity id;
+ ManagedLease::State state=ManagedLease::State::StorageFault;
+ bool valid()const{
+  using S=ManagedLease::State;
+  if(!boot||(id.master&&!id.epoch))return false;
+  switch(state){
+   case S::Autonomous:return !id.master;
+   case S::LinkHold:case S::Running:return id.master!=0;
+   case S::StorageFault:return !id.master&&!id.epoch;
+   case S::CommitPending:return true;
+   default:return false;
+  }
+ }
+ bool encode(uint8_t (&p)[LeaseStatusSize])const{
+  if(!valid())return false;
+  header(p,LeaseStatusOp,LeaseStatusSize);
+  ManagedLease::put(p+LeaseStatusBootOffset,boot,8);
+  ManagedLease::put(p+LeaseStatusMasterOffset,id.master,8);
+  ManagedLease::put(p+LeaseStatusEpochOffset,id.epoch,4);
+  p[LeaseStatusStateOffset]=uint8_t(state);seal(p,LeaseStatusSize);return true;
+ }
+ static bool decode(const uint8_t* p,size_t n,LeaseStatus& out){
+  if(!ManagedWire::valid(p,n,LeaseStatusOp,LeaseStatusSize-Overhead))return false;
+  LeaseStatus s;s.boot=ManagedLease::get(p+LeaseStatusBootOffset,8);
+  s.id.master=ManagedLease::get(p+LeaseStatusMasterOffset,8);
+  s.id.epoch=uint32_t(ManagedLease::get(p+LeaseStatusEpochOffset,4));
+  s.state=ManagedLease::State(p[LeaseStatusStateOffset]);
+  if(!s.valid())return false;out=s;return true;
  }
 };
 static_assert(ModeSize<=MinMtu-3,"mode frame exceeds minimum negotiated ATT payload");

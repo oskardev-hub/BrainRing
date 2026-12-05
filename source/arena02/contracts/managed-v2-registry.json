@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "overhead": 5,
+  "maxPayload": 239,
+  "minMutationMtu": 64,
+  "frames": [
+    {"name": "Mode", "opcode": 90, "fields": [["action",1],["boot",8],["master",8],["epoch",4],["nextMaster",8],["sequence",4]]},
+    {"name": "Discovery", "opcode": 91, "characteristic": "91510018-19aa-4410-b503-74da6065c010", "fields": [["minVersion",1],["maxVersion",1],["boot",8],["features",4]]},
+    {"name": "LeaseStatus", "opcode": 92, "characteristic": "91510019-19aa-4410-b503-74da6065c010", "fields": [["boot",8],["master",8],["epoch",4],["state",1]]}
+  ],
+  "authorityStates": {"Autonomous":0,"LinkHold":1,"Running":2,"StorageFault":3,"CommitPending":4}
+}

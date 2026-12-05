@@ -2,13 +2,19 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include <atomic>
+#include "ManagedWireRegistry.h"
 // K01: durable authority identity, independent of rendering and OTA checkpoint.
 // This domain object never treats a transport ID or CRC as authentication.
 namespace ManagedLease {
 enum class Read : uint8_t { Missing, Valid, Error };
-enum class State : uint8_t { Autonomous, LinkHold, Running, StorageFault };
+enum class State : uint8_t {
+ Autonomous=ManagedRegistry::StateAutonomous, LinkHold=ManagedRegistry::StateLinkHold,
+ Running=ManagedRegistry::StateRunning, StorageFault=ManagedRegistry::StateStorageFault,
+ CommitPending=ManagedRegistry::StateCommitPending
+};
 enum class Action : uint8_t { Enter=1, Exit=2, Takeover=3, Resume=4 };
-enum class Result : uint8_t { Applied, Invalid, Unauthorized, Stale, Busy, WrongState, StorageFault, Exhausted };
+enum class Result : uint8_t { Applied, Invalid, Unauthorized, Stale, Busy, WrongState, StorageFault, Exhausted, Pending };
 struct Identity { uint64_t master=0; uint32_t epoch=0; };
 inline bool equal(Identity a, Identity b){return a.master==b.master&&a.epoch==b.epoch;}
 inline uint64_t get(const uint8_t* p,unsigned n){uint64_t v=0;for(unsigned i=0;i<n;++i)v|=uint64_t(p[i])<<(8*i);return v;}
@@ -35,43 +41,50 @@ struct Request { Action action=Action::Enter; uint64_t boot=0; Identity expected
 // path, not by untrusted wire flags. A takeover also requires local consent.
 struct Admission { bool authenticated=false, localConsent=false, owner=false,
     idle=false, legacyBusy=false, otaBusy=false, reconciled=false; };
+// Loop owns authority state and admission. A single storage worker owns the
+// immutable pending record between Queued and Verified/Failed. Publication of
+// the new lease occurs only in finish(), never in the worker or BLE callback.
 template<class Backend> class Authority {
+ enum Job : uint8_t { Idle, Queued, Writing, Verified, Failed };
  Backend& backend_;
- Record record_;
- State state_=State::StorageFault;
+ Record record_, pending_;
+ State state_=State::StorageFault, prior_=State::StorageFault;
  uint64_t boot_=0;
- Result commit(Record next,State after){
-  uint8_t raw[Record::Size],actual[Record::Size];next.encode(raw);
-  // An ambiguous failure may already be committed. Never continue using the
-  // old authority after write/commit/readback uncertainty.
-  if(!backend_.write(raw,sizeof(raw))||backend_.read(actual,sizeof(actual))!=Read::Valid||memcmp(raw,actual,sizeof(raw))){
-   state_=State::StorageFault;return Result::StorageFault;
-  }
-  record_=next;state_=after;return Result::Applied;
- }
+ // 29-bit non-reusing worker ticket + 3-bit phase in one atomic word.
+ // A delayed notification can never claim a newer transaction (ABA).
+ static constexpr uint32_t MaxTicket=UINT32_MAX>>3;
+ uint32_t serial_=0;
+ std::atomic<uint32_t> job_{Idle};
+ static uint32_t word(uint32_t ticket,Job phase){return (ticket<<3)|phase;}
+ static Job phase(uint32_t value){return Job(value&7);}
+ static_assert(ATOMIC_INT_LOCK_FREE==2,"lease worker handoff must be lock-free");
  public:
  explicit Authority(Backend& b):backend_(b){}
  Authority(const Authority&)=delete;
  Authority& operator=(const Authority&)=delete;
- void boot(uint64_t id){
+ bool boot(uint64_t id){
+  if(phase(job_.load(std::memory_order_acquire))!=Idle)return false;
   boot_=id;record_=Record();state_=State::StorageFault;
-  if(!id)return;
+  if(!id)return true;
   uint8_t raw[Record::Size];const Read r=backend_.read(raw,sizeof(raw));
-  if(r==Read::Missing){state_=State::Autonomous;return;}
-  if(r!=Read::Valid||!Record::decode(raw,sizeof(raw),record_))return;
+  if(r==Read::Missing){state_=State::Autonomous;return true;}
+  if(r!=Read::Valid||!Record::decode(raw,sizeof(raw),record_))return true;
   state_=record_.active()?State::LinkHold:State::Autonomous;
+  return true;
  }
  State state()const{return state_;}
  Identity identity()const{return record_.id;}
  uint64_t bootId()const{return boot_;}
  bool blocksLegacy()const{return state_!=State::Autonomous;}
  bool permitsManagedInput()const{return state_==State::Running;}
+ bool busy()const{return phase(job_.load(std::memory_order_acquire))!=Idle;}
+ uint32_t ticket()const{const auto w=job_.load(std::memory_order_acquire);return phase(w)==Idle?0:w>>3;}
  void linkLost(){if(state_==State::Running)state_=State::LinkHold;}
- Result apply(const Request& r,const Admission& a){
+ Result begin(const Request& r,const Admission& a){
   if(state_==State::StorageFault)return Result::StorageFault;
   if(r.boot!=boot_||!equal(r.expected,record_.id))return Result::Stale;
   if(!a.authenticated)return Result::Unauthorized;
-  if(a.legacyBusy||a.otaBusy)return Result::Busy;
+  if(busy()||a.legacyBusy||a.otaBusy)return Result::Busy;
   if(r.action==Action::Resume){
    if(r.nextMaster)return Result::Invalid;
    if(state_!=State::LinkHold)return Result::WrongState;
@@ -92,9 +105,43 @@ template<class Backend> class Authority {
    if(state_!=State::LinkHold)return Result::WrongState;
    if(!a.owner||!a.localConsent)return Result::Unauthorized;
   }else return Result::Invalid;
-  if(record_.id.epoch==UINT32_MAX)return Result::Exhausted;
-  Record next;next.id.epoch=record_.id.epoch+1;next.id.master=r.action==Action::Exit?0:r.nextMaster;
-  return commit(next,next.active()?State::LinkHold:State::Autonomous);
+  if(record_.id.epoch==UINT32_MAX||serial_==MaxTicket)return Result::Exhausted;
+  pending_.id.epoch=record_.id.epoch+1;
+  pending_.id.master=r.action==Action::Exit?0:r.nextMaster;
+  prior_=state_;state_=State::CommitPending;
+  job_.store(word(++serial_,Queued),std::memory_order_release);
+  return Result::Pending;
+ }
+ // Cancellation is possible only before the worker claims this exact ticket.
+ // A delayed notification for the retired ticket cannot claim the next job.
+ bool cancelUnscheduled(uint32_t ticket){
+  if(!ticket||ticket>MaxTicket)return false;
+  uint32_t expected=word(ticket,Queued);
+  if(!job_.compare_exchange_strong(expected,Idle,std::memory_order_acq_rel))return false;
+  state_=prior_;return true;
+ }
+ // Worker context. It cannot read or mutate the loop-owned game state.
+ bool runCommit(uint32_t ticket){
+  if(!ticket||ticket>MaxTicket)return false;
+  uint32_t expected=word(ticket,Queued);
+  if(!job_.compare_exchange_strong(expected,word(ticket,Writing),std::memory_order_acq_rel))return false;
+  uint8_t raw[Record::Size],actual[Record::Size];pending_.encode(raw);
+  const bool ok=backend_.write(raw,sizeof(raw))&&
+    backend_.read(actual,sizeof(actual))==Read::Valid&&!memcmp(raw,actual,sizeof(raw));
+  job_.store(word(ticket,ok?Verified:Failed),std::memory_order_release);
+  return true;
+ }
+ // Loop context. An ambiguous failure may already have reached flash;
+ // never fall back to the old owner until a new boot reads the record.
+ Result finish(uint32_t ticket){
+  const auto value=job_.load(std::memory_order_acquire);
+  const auto job=phase(value);
+  if(!ticket||ticket!=value>>3||job==Idle)return Result::WrongState;
+  if(job==Queued||job==Writing)return Result::Pending;
+  if(job==Verified){record_=pending_;state_=record_.active()?State::LinkHold:State::Autonomous;}
+  else state_=State::StorageFault;
+  job_.store(Idle,std::memory_order_release);
+  return job==Verified?Result::Applied:Result::StorageFault;
  }
 };
 }

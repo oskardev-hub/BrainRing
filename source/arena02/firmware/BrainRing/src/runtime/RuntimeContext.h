@@ -91,6 +91,7 @@ void enterQuiz(uint32_t now);
 void initializeShowAuthority();
 uint64_t showControllerBoot();
 uint8_t showAuthorityState();
+bool encodeShowAuthorityStatus(uint8_t*,size_t);
 bool showAuthorityBlocksLegacy();
 void stopShowHeldAudio();
 void event(uint8_t team, bool down, uint8_t token, uint8_t action);

@@ -29,8 +29,8 @@ final class BleHandshake {
     }
     host.step("читання поля " + host.readStage);
     if(!host.ready){
-      int total=BlePolicy.lastRead(host.namesAvailable)+1+(host.deviceMetadata?1:0)+(host.profilesAvailable?1:0)+(host.managedDiscoveryState==MiniBle.ManagedDiscoveryState.UNVERIFIED?1:0);
-      int ordinal=host.readStage<=9?host.readStage+1:host.readStage==12?total:BlePolicy.lastRead(host.namesAvailable)+1+(host.readStage==10?1:(host.deviceMetadata?2:1));
+      int total=BlePolicy.lastRead(host.namesAvailable)+1+(host.deviceMetadata?1:0)+(host.profilesAvailable?1:0)+(host.managedDiscoveryState!=MiniBle.ManagedDiscoveryState.ABSENT&&host.managedDiscoveryState!=MiniBle.ManagedDiscoveryState.UNKNOWN?1:0)+(host.leaseStatusAvailable?1:0);
+      int ordinal=host.readStage<=9?host.readStage+1:host.readStage==13?total:host.readStage==12?total-(host.leaseStatusAvailable?1:0):BlePolicy.lastRead(host.namesAvailable)+1+(host.readStage==10?1:(host.deviceMetadata?2:1));
       host.status("Синхронізація налаштувань · "+ordinal+"/"+total);
     }
     BluetoothGattService service = source.getService(host.SERVICE);

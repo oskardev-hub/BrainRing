@@ -260,3 +260,33 @@ Controller architecture IN_PROGRESS; no complete architectural gate VERIFIED.
   RUNNING, RoundPolicy/facts/dedup/replay and hardware-in-loop. An erased
   NVS partition cannot be distinguished from new commissioning by this
   marker alone. No managed-write endpoint until these gates are complete.
+
+## V5 R1.4 — asynchronous durable transitions and binary authority status (2026-12-05)
+
+- Replaced synchronous lease mutation API with begin / worker runCommit /
+  loop finish. Pending blocks inputs, immutable records cross the worker
+  boundary, exact non-reusing tickets reject delayed notifications, and
+  ambiguous write/readback never publishes the old owner as valid.
+- Added bounded command receipt ledger: full verified scope, exact payload
+  comparison, cached final result, high-watermark, one inflight, retry
+  reservation, stale/evicted rejection and no wrap. Tested blocked worker,
+  lost ACK, stale worker tickets, 10,000 exact replays, changed body, scope
+  isolation and sequence exhaustion. Test instance ~4.9 KiB on host; not yet
+  allocated in the live controller dispatcher.
+- Added actual read-only LeaseStatus GATT 91510019 (26 bytes), shared boot,
+  full master and epoch, explicit pending/fault state. Android requires the
+  matching discovery boot, blocks legacy writes on invalid/unavailable status
+  when the characteristic exists, and retires the view on disconnect.
+  No mutation characteristic and no managed capability flag.
+- Partial machine-generated V2 registry now owns opcode, lengths, offsets,
+  UUIDs and authority-state constants for all three implemented frames.
+  Nine independent Python-generated golden vectors and C++/Java corruption
+  and semantic checks; 155 Android BLE transport scenarios + resource retries.
+- Security audit confirmed NimBLE has the required link-security APIs but no
+  application owner-binding implementation. Authenticated pairing, local
+  consent/recovery, production durable worker submission, integrated command
+  dispatcher, full capability/ACK registry, RoundPolicy and HardwareFact
+  replay remain open. No changes to signed OTA or app design.
+- Final host smoke and ESP32-S3 build passed: RAM 201060/327680, Flash
+  1423833/1769472. Same checkpoint ABI as R1.3. Hardware ATT long-read,
+  power-loss and pairing tests are still required; no OTA release is created.

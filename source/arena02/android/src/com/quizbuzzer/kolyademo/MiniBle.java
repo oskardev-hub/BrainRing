@@ -142,12 +142,28 @@ public final class MiniBle {
   ManagedDiscoveryState managedDiscoveryState=ManagedDiscoveryState.UNKNOWN;
   private ManagedWire.Discovery managedDiscovery;
   private ShowAuthorityStatus.State showAuthority=ShowAuthorityStatus.State.UNKNOWN;
+  boolean leaseStatusAvailable;
+  private ManagedWire.LeaseStatus leaseStatus;
+  public Long managedMasterId(){return leaseStatus==null?null:leaseStatus.master;}
+  public Long managedLeaseEpoch(){return leaseStatus==null?null:leaseStatus.epoch;}
+  void observeLeaseCharacteristic(boolean present){
+    leaseStatusAvailable=present;leaseStatus=null;
+    showAuthority=present?ShowAuthorityStatus.State.INVALID:ShowAuthorityStatus.State.UNKNOWN;
+  }
+  void readLeaseStatus(byte[] bytes){
+    ManagedWire.LeaseStatus status=ManagedWire.leaseStatus(bytes);
+    leaseStatus=status!=null&&managedDiscovery!=null&&status.boot==managedDiscovery.boot?status:null;
+    showAuthority=leaseStatus==null?ShowAuthorityStatus.State.INVALID:ShowAuthorityStatus.fromWire(leaseStatus.state);
+    record("V2 lease status: "+showAuthority);
+  }
+
   public boolean legacyGameBlocked(){return ShowAuthorityStatus.legacyBlocked(showAuthority);}
   public String showAuthorityStatus(){return showAuthority.name();}
   boolean legacyPacketAllowed(byte[] packet){
     return !legacyGameBlocked()||ShowAuthorityStatus.readOnly(packet);
   }
   void observeShowAuthority(String metadata){
+    if(leaseStatusAvailable)return; // binary status is the authority observation on this generation
     ShowAuthorityStatus.State observed=ShowAuthorityStatus.parse(metadata);
     // A missing extension on an older controller is not a new lease status.
     // A partial later metadata response cannot clear a known HOLD.
@@ -165,7 +181,7 @@ public final class MiniBle {
   public Long managedBootId(){return managedDiscovery==null?null:managedDiscovery.boot;}
   public Long managedFeatures(){return managedDiscovery==null?null:managedDiscovery.features;}
   void resetManagedDiscovery(){
-    managedDiscoveryState=ManagedDiscoveryState.UNKNOWN;managedDiscovery=null;showAuthority=ShowAuthorityStatus.State.UNKNOWN;
+    managedDiscoveryState=ManagedDiscoveryState.UNKNOWN;managedDiscovery=null;observeLeaseCharacteristic(false);
   }
   void observeManagedCharacteristic(boolean present){
     managedDiscoveryState=present?ManagedDiscoveryState.UNVERIFIED:ManagedDiscoveryState.ABSENT;
@@ -279,7 +295,7 @@ public final class MiniBle {
 
   int readStage;
 
-  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010"), ManagedWire.DISCOVERY_UUID };
+  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010"), ManagedWire.DISCOVERY_UUID, ManagedWire.LEASE_STATUS_UUID };
 
   boolean ready, busy, scanning, awaitingAck;
 

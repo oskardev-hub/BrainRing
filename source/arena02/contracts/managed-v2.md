@@ -74,3 +74,66 @@ Diagnostic ACKs carry an explicit read-only classification, never a blanket
 storage success based on HOLD. Actual power-loss hardware tests and secure
 recovery/commissioning are required before allowing creation of lease records.
 The release/OTA ABI must be reviewed before activation.
+
+## R1.4: asynchronous transition contract, command receipts and authority status
+
+The canonical partial registry is managed-v2-registry.json. Generate the C++
+and Java opcode, size, field-offset, characteristic and authority-state
+constants with generate-managed-registry.py; --check is part of the smoke suite.
+It currently covers Mode, Discovery and LeaseStatus, not the entire K02 registry.
+
+LeaseStatus (0x5C) is a 26-byte, read-only characteristic
+91510019-19aa-4410-b503-74da6065c010. Header 0..2; boot:u64 at 3,
+master:u64 at 11, epoch:u32 at 19, state:u8 at 23, CRC at 24..25.
+It requires a long read at the default ATT MTU 23 (or MTU >=27 for a single
+read response); no managed write capability is advertised. The controller
+publishes the immutable boot view. Autonomous has master=0 and can have a
+nonzero tombstone epoch; HOLD/RUNNING have nonzero master and epoch.
+StorageFault hides untrusted ownership (master=epoch=0). CommitPending (4)
+is defined for the future live executor; it blocks all legacy/managed input.
+A zero boot ID cannot be encoded. This is authority-only, not complete
+CAPABILITY_STATUS, and is not a credential. Android accepts it only when its
+boot matches verified Discovery from the same GATT generation. If the new
+characteristic exists, missing/malformed/mismatched data stays blocked;
+older firmware without the characteristic retains the metadata/legacy path.
+
+Authority transition is now explicitly asynchronous:
+- Loop validates boot, expected identity, admission facts and state in begin.
+  A durable enter/takeover/exit stages an immutable record, publishes
+  CommitPending and returns Pending, not Applied.
+- Worker claims the exact non-reusing 29-bit ticket using one lock-free atomic
+  word (ticket + phase); writes and reads back the exact record without
+  touching game state. Late notification or completion cannot affect a newer
+  ticket. Cancellation is only possible before that ticket is claimed.
+- Loop finishes the exact ticket after verified completion. Successful enter/
+  takeover lands in LinkHold; exit lands in Autonomous; uncertain storage
+  becomes StorageFault. Pending cannot reopen inputs or be rebooted in place.
+  Actual power loss still requires rereading NVS on the next physical boot.
+- The production boot adapter uses the revised Authority, but the worker
+  submission and authenticated mode dispatcher are not activated. This
+  revision cannot create a lease over BLE.
+
+ManagedCommandLedger is a bounded loop-owned receipt cache (16 by default,
+244 exact wire bytes per entry, one pending command, high-watermark).
+Scope includes verified principal, full boot and lease; the principal is
+resolved by the future authentication adapter, never taken from a wire ID.
+An exact duplicate while pending returns Pending; after completion it replays
+the original outcome without execution. A same-sequence different body is
+Conflict. Busy before side effects preserves the exact retry reservation.
+Evicted commands are stale forever in their scope, including after reconnect.
+A new sequence is strictly above the watermark, never wraps. Scope can advance
+only within the same boot to a strictly newer epoch, with no pending command;
+a physical reboot constructs a new ledger. Completion/retry also checks scope.
+Cross-lease mode receipt retrieval requires explicit authenticated reconcile;
+the generic ledger cannot authorize an old owner or execute a transition.
+The ledger has not yet been instantiated in the production command dispatcher.
+
+Security review: the vendored NimBLE API exposes getIdAddress, isBonded,
+isEncrypted, isAuthenticated, getSecKeySize, setSecurityAuth, setSecurityIOCap
+and authentication callbacks. Existing application connection handling uses
+none of those to establish authorized show ownership. Encrypted Just Works
+alone is not authenticated ownership. Before enabling managed mode, implement
+and test a usable local confirmation/pairing procedure, persistent authorized
+identity binding, revocation and recovery, and validate security at execution
+rather than trusting a stale connection handle. Do not globally change legacy
+pairing UX or advertise mode writes before that contract is complete.

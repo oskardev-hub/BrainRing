@@ -139,6 +139,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.deviceMetadata = service.getCharacteristic(host.readIds[10]) != null;
         host.profilesAvailable=service.getCharacteristic(host.readIds[11])!=null;
         host.observeManagedCharacteristic(service.getCharacteristic(ManagedWire.DISCOVERY_UUID)!=null);
+        host.observeLeaseCharacteristic(service.getCharacteristic(ManagedWire.LEASE_STATUS_UUID)!=null);
         host.namesAvailable = true;
         for (int i = 6; i < 10; i++) if (service.getCharacteristic(host.readIds[i]) == null)
           host.namesAvailable = false;
@@ -217,6 +218,11 @@ final class BleGattCallbacks extends BluetoothGattCallback {
               advanceRead(source);return;
             }
           }
+          if(host.readStage==13){
+            host.resourceReadRetries=0;
+            host.readLeaseStatus(null);
+            advanceRead(source);return;
+          }
           if(host.readStage==12){
             host.resourceReadRetries=0;
             host.record("Managed V2 discovery read failed: "+code+" · not negotiated");
@@ -243,6 +249,8 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.boardSnapshot = snapshot.clone();
           if (host.ready)
             host.listener.snapshot(snapshot);
+        } else if(host.readStage==13){
+          host.readLeaseStatus(value);
         } else if(host.readStage==12){
           host.readManagedDiscovery(value);
         } else if(host.readStage==11){
@@ -341,6 +349,9 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         if(!host.ready&&host.profilesAvailable&&host.readStage<11){host.readStage=11;host.requestRead(source);return;}
         if(!host.ready&&host.readStage<12&&host.managedDiscoveryState==MiniBle.ManagedDiscoveryState.UNVERIFIED){
           host.readStage=12;host.requestRead(source);return;
+        }
+        if(!host.ready&&host.readStage<13&&host.leaseStatusAvailable){
+          host.readStage=13;host.requestRead(source);return;
         }
         boolean first = !host.ready;
         host.ready = true;

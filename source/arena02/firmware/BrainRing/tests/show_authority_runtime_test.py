@@ -61,6 +61,7 @@ inline esp_err_t nvs_commit(nvs_handle_t){
 '''
 stub = r'''
 #include "ManagedLeaseNvs.h"
+#include "ManagedWire.h"
 #include "AuthorityGate.h"
 #include <atomic>
 #include <cstdio>
@@ -76,8 +77,22 @@ static void expect(State expected) {
  assert(showAuthorityState()==uint8_t(expected));
  assert(showAuthorityBlocksLegacy()==(expected!=State::Autonomous));
  assert(handles==0);
+ uint8_t raw[ManagedWire::LeaseStatusSize];ManagedWire::LeaseStatus decoded;
+ if(showControllerBoot()){
+  assert(encodeShowAuthorityStatus(raw,sizeof(raw))&&ManagedWire::LeaseStatus::decode(raw,sizeof(raw),decoded));
+  assert(decoded.boot==showControllerBoot()&&decoded.state==expected);
+  if(expected==State::StorageFault)assert(!decoded.id.master&&!decoded.id.epoch);
+ }else assert(!encodeShowAuthorityStatus(raw,sizeof(raw)));
  assert(AuthorityGate::bleCoreMutation(false,false,showAuthorityBlocksLegacy())
         ==(expected==State::Autonomous));
+}
+template<class B> static Result apply(Authority<B>& a,const Request& r,const Admission& f){
+ auto result=a.begin(r,f);
+ if(result!=Result::Pending)return result;
+ assert(a.state()==State::CommitPending&&a.blocksLegacy()&&!a.permitsManagedInput());
+ const auto ticket=a.ticket();assert(a.finish(ticket)==Result::Pending);
+ assert(a.runCommit(ticket));
+ return a.finish(ticket);
 }
 int main(){
  clear();initializeShowAuthority();expect(State::Autonomous);
@@ -86,7 +101,7 @@ int main(){
  ManagedLeaseNvs nvs;Authority<ManagedLeaseNvs> a(nvs);a.boot(100);
  Request req;req.boot=100;req.nextMaster=0xfedcba9876543210ULL;
  Admission admission;admission.authenticated=admission.idle=admission.localConsent=true;
- assert(a.apply(req,admission)==Result::Applied&&commits==1);
+ assert(apply(a,req,admission)==Result::Applied&&commits==1);
  nextBoot=0x8000000100000001ULL;initializeShowAuthority();expect(State::LinkHold);
  assert(showControllerBoot()==nextBoot&&commits==1);
  // A boot error cannot be misclassified as an absent marker.
@@ -114,11 +129,11 @@ int main(){
  Request exit;exit.action=Action::Exit;exit.boot=101;exit.expected=owner.identity();
  admission.owner=true;
  failure=BeforeCommit;
- assert(owner.apply(exit,admission)==Result::StorageFault);
+ assert(apply(owner,exit,admission)==Result::StorageFault);
  initializeShowAuthority();expect(State::LinkHold);
  owner.boot(102);exit.boot=102;exit.expected=owner.identity();
  failure=AfterCommit;
- assert(owner.apply(exit,admission)==Result::StorageFault);
+ assert(apply(owner,exit,admission)==Result::StorageFault);
  initializeShowAuthority();expect(State::Autonomous);
  assert(commits==3&&handles==0);
  nextBoot=0;initializeShowAuthority();expect(State::StorageFault);

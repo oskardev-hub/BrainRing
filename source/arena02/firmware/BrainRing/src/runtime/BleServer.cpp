@@ -398,10 +398,18 @@ bool setupBle() {
   auto profiles=service->createCharacteristic("91510016-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ);profiles->setCallbacks(new ProfilesRead());
   if(!setupSuiteBle())return false;
   auto updater=service->createCharacteristic("91510017-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ|NIMBLE_PROPERTY::WRITE,244);updater->setCallbacks(new FirmwareUpdate());
-  auto discovery=service->createCharacteristic("91510018-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ,ManagedWire::DiscoverySize);
+  auto discovery=service->createCharacteristic(ManagedRegistry::DiscoveryUuid,NIMBLE_PROPERTY::READ,ManagedWire::DiscoverySize);
   if(discovery){
     ManagedWire::Discovery d;d.boot=showControllerBoot();uint8_t bytes[ManagedWire::DiscoverySize];
     if(d.encode(bytes)){discovery->setValue(bytes,sizeof(bytes));discovery->setCallbacks(new ManagedDiscoveryRead());}
+  }
+  // Immutable boot authority view. A future live executor must publish an
+  // atomic status snapshot before enabling writes; never read mutable core here.
+  auto leaseStatus=service->createCharacteristic(ManagedRegistry::LeaseStatusUuid,NIMBLE_PROPERTY::READ,ManagedWire::LeaseStatusSize);
+  if(leaseStatus){
+    uint8_t bytes[ManagedWire::LeaseStatusSize];
+    if(encodeShowAuthorityStatus(bytes,sizeof(bytes)))leaseStatus->setValue(bytes,sizeof(bytes));
+    leaseStatus->setCallbacks(new ManagedDiscoveryRead());
   }
   if (!server->start()) { quizLog("BLE ERROR GATT server start failed"); return false; }
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
