@@ -214,3 +214,23 @@ Controller architecture IN_PROGRESS; no complete architectural gate VERIFIED.
 - `check-architecture.sh` passed (native production receiver/radio, controller policy, audio, storage, Java compilation/architecture/OTA smoke); added authority and quiz-entry tests, including 10,000 reused BLE handles and all enumerated legacy admission cases. PlatformIO `brainring_s3` release-mode build succeeded: RAM 200964/327680 bytes, Flash 1420881/1769472 bytes. Tests/build are software evidence, not a physical hardware test.
 - The generated checkpoint source ABI changed to e98302f3be1e0bf5a96133e4fd1f80af. Do not whitelist it or activate OTA without explicit checkpoint compatibility/recovery evidence. This development build still embeds release 2160037 and is USB-only; do not replace published signed images or claim a new release.
 - Remaining R1: durable authenticated MANAGED_SHOW lease/fencing and boot recovery, complete v2 wire registry, hardware facts/policies/reconciliation and independent audio route. R2-R5 (scenario engine, Android integration, Windows stage/editor and full hardware acceptance) not implemented by this checkpoint. Existing legacy game behavior outside the fenced transitions remains intact by design.
+
+## V5 R1.2 — durable authority domain and negotiated protocol foundation (2026-12-05)
+
+- Added ManagedLease and native NVS adapter: versioned CRC record, non-wrapping epoch,
+  explicit consent/owner/reconcile admission, atomic commit plus readback, reboot/link
+  HOLD and fail-closed ambiguous storage outcomes. Domain fault-injection tests pass.
+  These are not yet wired to the production game authority or NVS worker.
+- Added strict C++/Java wire codecs and shared independent golden vectors, tested
+  unsigned IDs, truncation, single-bit mutations and unknown versions.
+- Production read-only discovery on GATT 91510018; Android handles absent, unverified,
+  invalid and valid discovery separately and retires boot identity with the GATT.
+  Flags are deliberately zero. There is no managed-write characteristic and no
+  implied permission to enter managed show. Existing legacy transport remains intact.
+- Fixed focused BLE test runner to compile the actual full app against the API and
+  overlay deterministic fakes; 97 transport scenarios and resource retry suite passed.
+  Architecture smoke and ESP32-S3 build passed; RAM 200972/327680, Flash 1421321/1769472.
+  Native NVS fault behavior is simulated at the backend boundary; no hardware proof.
+- Remaining K01/K02: secure owner binding/local confirmation, real runtime HOLD/input
+  fencing, persistent worker/boot load, status/replay/dedup, and full registry.
+  See source/arena02/contracts/managed-v2.md. Existing release and OTA unchanged.

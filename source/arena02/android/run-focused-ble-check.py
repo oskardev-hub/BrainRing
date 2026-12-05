@@ -1,26 +1,36 @@
+"""Compile the actual application, then overlay deterministic Android/GATT fakes."""
 from pathlib import Path
-import subprocess,re,os,json
-r=Path(__file__).resolve().parent;b=r/'build/model-classes';b.mkdir(parents=True,exist_ok=True);jar=Path(os.environ.get('BR_TEST_DEPS',str(r/'test-deps')))/'android-all-15-robolectric-12650502.jar';src=r/'src/com/quizbuzzer/kolyademo'
-cpjar=os.pathsep.join(['/home/ubuntu/projects/keyora-pocket/tools/json.jar',str(jar)])
-files=[p for p in src.glob('*.java') if not re.search(r'import android\.(app|widget|view|graphics|media|net)',p.read_text()) and p.stem not in ['SoundImport','UiSpacing','GameRepository','PhoneOtaCatalog'] and 'MainActivity' not in p.read_text()]
-fakes=list((r/'test-ble-fakes').rglob('*.java'));tests=[r/'test'/'MiniBleTransportTest.java',r/'test'/'BleResources428Test.java']
-fixtures=r/'build/model-protocols';fixtures.mkdir(exist_ok=True)
-for name in ['WirelessScreen','TeamExtension']:
- text=(src/(name+'.java')).read_text();start=text.index('static boolean response');pos=text.index('{',start);level=1;end=pos+1
- while level:
-  if text[end]=='{':level+=1
-  elif text[end]=='}':level-=1
-  end+=1
- target=fixtures/(name+'.java');target.write_text('package com.quizbuzzer.kolyademo; final class '+name+'{'+text[start:end]+'}');files.append(target)
-subprocess.run(['java','com.sun.tools.javac.Main','-encoding','UTF-8','-cp',cpjar,'-d',str(b),*map(str,fakes+files+tests)],check=True)
-results=[]
-for p in tests:
- s=p.read_text()
- if p.stem!='BleResources428Test':continue
- pkg=re.search(r'package\s+([\w.]+)\s*;',s);name=(pkg[1]+'.' if pkg else '')+p.stem
- q=subprocess.run(['java','-cp',str(b)+os.pathsep+cpjar,name],capture_output=True,text=True)
- print(name,'EXIT',q.returncode,flush=True);print(q.stdout[-1200:],flush=True)
- if q.returncode:print(q.stderr[-3000:],flush=True)
- results.append({'test':name,'exit':q.returncode})
-(r/'build/model-results.json').write_text(json.dumps(results,indent=2));assert all(x['exit']==0 for x in results)
-print('ALL_MODEL_PROGRAMS_PASSED',len(results),flush=True)
+import json, os, subprocess
+
+root = Path(__file__).resolve().parent
+build = root / 'build' / 'focused-ble'
+classes, fakes = build / 'classes', build / 'fakes'
+for target in (classes, fakes):
+    target.mkdir(parents=True, exist_ok=True)
+jdk = Path(os.environ.get('BR_JDK', str(Path.home() / 'projects/hardware/obd-dashboard/.android-build/jdk/sysroot/usr/lib/jvm/java-21-openjdk-arm64/bin')))
+api = Path(os.environ.get('BR_ANDROID_API', str(Path.home() / 'work/brainring-ota-priority-test7-20261127/android-37.jar')))
+deps = Path(os.environ.get('BR_TEST_DEPS', str(root / 'test-deps')))
+runtime = deps / 'android-all-15-robolectric-12650502.jar'
+for path in (jdk / 'java', jdk / 'javac', api, runtime):
+    if not path.is_file():
+        raise SystemExit(f'Missing test prerequisite: {path}; set BR_JDK, BR_ANDROID_API, BR_TEST_DEPS')
+src = root / 'src/com/quizbuzzer/kolyademo'
+tests = ['MiniBleTransportTest', 'BleResources428Test']
+subprocess.run([str(jdk / 'javac'), '-source', '8', '-target', '8', '-encoding', 'UTF-8',
+                '-cp', str(api), '-d', str(classes), *map(str, sorted(src.glob('*.java')))], check=True)
+subprocess.run([str(jdk / 'javac'), '-encoding', 'UTF-8', '-cp', os.pathsep.join(map(str, (classes, runtime))),
+                '-d', str(fakes), *map(str, sorted((root / 'test-ble-fakes').rglob('*.java'))),
+                *[str(root / 'test' / (t + '.java')) for t in tests]], check=True)
+results = []
+for name in tests:
+    run = subprocess.run([str(jdk / 'java'), '-cp', os.pathsep.join(map(str, (fakes, classes, runtime))), name],
+                         capture_output=True, text=True)
+    print(name, 'EXIT', run.returncode, flush=True)
+    print(run.stdout, end='', flush=True)
+    if run.stderr:
+        print(run.stderr, end='', flush=True)
+    results.append({'test': name, 'exit': run.returncode})
+(build / 'results.json').write_text(json.dumps(results, indent=2))
+if any(r['exit'] != 0 for r in results):
+    raise SystemExit(1)
+print('ALL_FOCUSED_BLE_TESTS_PASSED', len(results), flush=True)

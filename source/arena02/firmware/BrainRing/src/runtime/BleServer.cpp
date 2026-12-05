@@ -3,6 +3,8 @@
 #include "BleSessionLease.h"
 #include "SettingsWork.h"
 #include "BlePressureRecovery.h"
+#include "ManagedWire.h"
+#include "ManagedLeaseNvs.h"
 #if defined(USING_NIMBLE_ARDUINO_HEADERS)
 #include "nimble/porting/nimble/include/os/os_mbuf.h"
 #else
@@ -342,6 +344,12 @@ static int traceGapEvent(ble_gap_event *event, void *) {
   return 0;
 }
 
+// Only protocol discovery is enabled. No managed-write endpoint exists until
+// the authenticated lease/RT HOLD path and durable commit worker are wired.
+class ManagedDiscoveryRead : public NimBLECharacteristicCallbacks {
+ public:
+ void onRead(NimBLECharacteristic *c,NimBLEConnInfo& info)override{touchPeer(info);}
+};
 bool setupBle() {
   if (!NimBLEDevice::init(QUIZ_DEFAULT_PIN == 10 ? "QuizGPIO10-S3" : "QuizMini-S3")) { quizLog("BLE ERROR NimBLE init returned false"); return false; }
   if (!NimBLEDevice::setCustomGapHandler(traceGapEvent)) quizLog("BLE WARN GAP trace registration failed");
@@ -385,6 +393,13 @@ bool setupBle() {
   auto profiles=service->createCharacteristic("91510016-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ);profiles->setCallbacks(new ProfilesRead());
   if(!setupSuiteBle())return false;
   auto updater=service->createCharacteristic("91510017-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ|NIMBLE_PROPERTY::WRITE,244);updater->setCallbacks(new FirmwareUpdate());
+  auto discovery=service->createCharacteristic("91510018-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ,ManagedWire::DiscoverySize);
+  if(discovery){
+    static uint64_t bootId=0;
+    if(!bootId){bootId=(uint64_t(esp_random())<<32)|esp_random();if(!bootId)bootId=1;}
+    ManagedWire::Discovery d;d.boot=bootId;uint8_t bytes[ManagedWire::DiscoverySize];
+    if(d.encode(bytes)){discovery->setValue(bytes,sizeof(bytes));discovery->setCallbacks(new ManagedDiscoveryRead());}
+  }
   if (!server->start()) { quizLog("BLE ERROR GATT server start failed"); return false; }
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(SERVICE); /* NimBLE expects GAP connection mode, not an HCI advertising event

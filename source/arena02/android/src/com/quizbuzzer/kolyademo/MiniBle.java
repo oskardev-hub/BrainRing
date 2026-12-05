@@ -137,6 +137,26 @@ public final class MiniBle {
   int connectRetries;
 
   boolean namesAvailable, deviceMetadata, profilesAvailable;
+  // A failed optional read is never proof of a legacy-only controller.
+  public enum ManagedDiscoveryState { UNKNOWN, ABSENT, UNVERIFIED, INVALID, VALID }
+  ManagedDiscoveryState managedDiscoveryState=ManagedDiscoveryState.UNKNOWN;
+  private ManagedWire.Discovery managedDiscovery;
+  public ManagedDiscoveryState managedDiscoveryState(){return managedDiscoveryState;}
+  public Long managedBootId(){return managedDiscovery==null?null:managedDiscovery.boot;}
+  public Long managedFeatures(){return managedDiscovery==null?null:managedDiscovery.features;}
+  void resetManagedDiscovery(){
+    managedDiscoveryState=ManagedDiscoveryState.UNKNOWN;managedDiscovery=null;
+  }
+  void observeManagedCharacteristic(boolean present){
+    managedDiscoveryState=present?ManagedDiscoveryState.UNVERIFIED:ManagedDiscoveryState.ABSENT;
+    managedDiscovery=null;
+  }
+  void readManagedDiscovery(byte[] data){
+    managedDiscovery=ManagedWire.discovery(data);
+    managedDiscoveryState=managedDiscovery==null?ManagedDiscoveryState.INVALID:ManagedDiscoveryState.VALID;
+    record("Managed V2 discovery: "+managedDiscoveryState+(managedDiscovery==null?"":" · features="+managedDiscovery.features));
+  }
+
 
   String stage = "очікування";
 
@@ -239,7 +259,7 @@ public final class MiniBle {
 
   int readStage;
 
-  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010") };
+  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010"), ManagedWire.DISCOVERY_UUID };
 
   boolean ready, busy, scanning, awaitingAck;
 

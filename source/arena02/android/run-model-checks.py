@@ -18,7 +18,7 @@ for p in tests:
  s=p.read_text()
  if 'static void main' not in s or p.stem=='LightFrames':continue
  pkg=re.search(r'package\s+([\w.]+)\s*;',s);name=(pkg[1]+'.' if pkg else '')+p.stem
- q=subprocess.run(['java','-cp',str(b)+os.pathsep+cpjar,name],capture_output=True,text=True)
+ q=subprocess.run(['java','-cp',str(b)+os.pathsep+cpjar,name]+([str(r.parent/'contracts/managed-v2-golden.hex')] if p.stem=='ManagedWireTest' else []),capture_output=True,text=True)
  print(name,'EXIT',q.returncode,flush=True);print(q.stdout[-1200:],flush=True)
  if q.returncode:print(q.stderr[-3000:],flush=True)
  results.append({'test':name,'exit':q.returncode})
