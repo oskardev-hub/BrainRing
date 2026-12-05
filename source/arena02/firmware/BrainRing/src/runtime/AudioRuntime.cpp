@@ -40,7 +40,7 @@ void processAudio(const AudioRequest &incoming,uint32_t now) {
         SoundAudio::output(SoundAudio::enabled, SoundAudio::pin);
         xSemaphoreTake(lock, portMAX_DELAY);
         if (!connected || !statusSubscribed || !blePeer.current(request.epoch) ||
-            !AuthorityGate::bleCoreMutation(desktopActive(),suiteActive())) {
+            !AuthorityGate::bleCoreMutation(desktopActive(),suiteActive(),showAuthorityBlocksLegacy())) {
           ok=false;
         } else if (p[2] == 1) {
           const bool wasLamp=core.lamp.mode;
@@ -112,6 +112,12 @@ void readAudioConfig(uint8_t *frame) {
 void cancelSessionAudio() {
   // A phone owns its unfinished upload, not the autonomous game's audio.
   SoundAudio::upload.abort();
+}
+void stopShowHeldAudio(){
+  SoundAudio::upload.abort();
+  SoundAudio::pendingEvent=-1;
+  SoundAudio::stop();
+  if(soundEventQueue)xQueueReset(soundEventQueue);
 }
 void updateRuntimeAudio(const MiniState &frame, bool lamp, uint32_t now) {
   uint8_t id;

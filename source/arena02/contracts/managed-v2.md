@@ -51,3 +51,26 @@ Do not enable mode writes until protected pairing/owner binding, one runtime
 admission path, all physical/legacy/OTA fences, asynchronous durable worker,
 command digest/sequence/ACK and recovery status are implemented and tested.
 The new model is not used to grant authority in the existing legacy game.
+
+## R1.3 runtime boot HOLD integration
+Setup loads the durable marker after Wi-Fi STA initialization and before wireless
+game input and BLE start. Discovery and authority use the same boot ID. In this
+revision authority is an immutable observation for the entire running boot;
+mode writes, live takeover/resume, authenticated owner binding and the durable
+commit worker are still disabled. No UI or protocol action can create a lease.
+
+Metadata adds showAuthorityState (0 autonomous, 1 link hold, 2 running,
+3 storage fault); 2 is reserved until managed execution is connected. Android
+retains diagnostics, rejects legacy mutations on a known hold/fault/invalid
+state, and clears its observation on GATT retirement. Missing extension is
+compatible with old firmware. This JSON observation is not an authorization
+credential or a substitute for complete v2 reconciliation.
+
+On a held boot the serialized loop skips legacy inputs and timers, cancels
+host gestures and pending game audio, projects steady amber/neutral buttons,
+and filters BLE/legacy UDP. The preexisting OTA checkpoint is independent;
+automatic resume, new image activation and button scheduling are fenced.
+Diagnostic ACKs carry an explicit read-only classification, never a blanket
+storage success based on HOLD. Actual power-loss hardware tests and secure
+recovery/commissioning are required before allowing creation of lease records.
+The release/OTA ABI must be reviewed before activation.

@@ -155,7 +155,7 @@ final class BleTransactions {
       host.retries = 0;
       host.ackDeadline = 0;
       host.ackTime = android.os.SystemClock.elapsedRealtime();
-      host.status(host.soundTransfer != null ? "Завантаження звуку · " + host.soundTransfer.progress() + "%" : host.pendingChanges() ? "Зберігаємо зміни…" : host.inFlightKind == 4 && host.inFlight != null && host.inFlight[0] != 0x4e && host.inFlight[0] != 0x60 ? "Команду виконано" : "Збережено");
+      host.status(host.legacyGameBlocked()?host.connectedStatus():host.soundTransfer != null ? "Завантаження звуку · " + host.soundTransfer.progress() + "%" : host.pendingChanges() ? "Зберігаємо зміни…" : host.inFlightKind == 4 && host.inFlight != null && host.inFlight[0] != 0x4e && host.inFlight[0] != 0x60 ? "Команду виконано" : "Збережено");
       host.flush();
     }
   }
@@ -175,7 +175,7 @@ final class BleTransactions {
   }
 
   boolean command(int kind, int team) {
-    if(host.ota!=null)return false;
+    if(host.ota!=null||host.legacyGameBlocked())return false;
     if (!host.ready)
       return false;
     if (kind != 2 && kind != 4) {
@@ -200,7 +200,7 @@ final class BleTransactions {
 
   boolean audioCommand(byte[] p) {
     if(host.ota!=null)return false;
-    if (!host.audioSupported() || host.soundTransfer != null || p == null || p.length != 20 || host.commands.size() >= 32)
+    if (!host.audioSupported() || host.soundTransfer != null || p == null || p.length != 20 || !host.legacyPacketAllowed(p) || host.commands.size() >= 32)
       return false;
     host.commands.addLast(p.clone());
     if(p[0]==0x60&&p[2]!=5)host.audioError = "";
@@ -209,7 +209,7 @@ final class BleTransactions {
   }
 
   boolean uploadAudio(int event, byte[] pcm) {
-    if(host.ota!=null)return false;
+    if(host.ota!=null||host.legacyGameBlocked())return false;
     if (!host.audioSupported() || host.soundTransfer != null || !host.commands.isEmpty())
       return false;
     host.soundTransfer = new SoundTransfer(event, pcm);
@@ -219,12 +219,12 @@ final class BleTransactions {
   }
 
   boolean canSaveName(int team, String name) {
-    if(host.ota!=null)return false;
+    if(host.ota!=null||host.legacyGameBlocked())return false;
     return host.namesSupported() && host.commands.size() + TeamNames.packets(team, name).size() <= 32;
   }
 
   boolean teamName(int team, String name) {
-    if(host.ota!=null)return false;
+    if(host.ota!=null||host.legacyGameBlocked())return false;
     if (!host.namesSupported())
       return false;
     java.util.List<byte[]> packets = TeamNames.packets(team, name);
@@ -236,7 +236,7 @@ final class BleTransactions {
   }
 
   void state(Game g, LedSettings settings, LightSettings lamp) {
-    if(host.ota!=null)return;
+    if(host.ota!=null||host.legacyGameBlocked())return;
     if (!host.ready || host.hydrating)
       return;
     host.newLamp = lamp.packet();
@@ -252,6 +252,18 @@ final class BleTransactions {
     if (host.ota != null || !host.foregroundAllowed || !host.ready
         || host.busy || host.awaitingAck || host.gatt == null || host.rx == null)
       return false;
+    if(host.legacyGameBlocked()){
+      // No replay of old state drafts after an ownership change. Keep only
+      // the explicitly read-only requests; existing in-flight ACKs retire first.
+      host.newest=host.newLamp=host.newColors=host.newEffects=host.newRules=null;
+      java.util.Arrays.fill(host.newProfiles,null);
+      // Iterator.remove is supported on our Android 6 (API 23) floor.
+      java.util.Iterator<byte[]> pending=host.commands.iterator();
+      while(pending.hasNext())if(!host.legacyPacketAllowed(pending.next()))pending.remove();
+      if(host.soundTransfer!=null){
+        host.soundTransfer=null;host.audioError="Керування заблоковано";
+      }
+    }
     if (host.soundTransfer != null && host.commands.isEmpty()) {
       byte[] next = host.soundTransfer.packet();
       if (next != null)

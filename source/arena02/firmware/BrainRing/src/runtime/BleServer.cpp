@@ -4,7 +4,7 @@
 #include "SettingsWork.h"
 #include "BlePressureRecovery.h"
 #include "ManagedWire.h"
-#include "ManagedLeaseNvs.h"
+
 #if defined(USING_NIMBLE_ARDUINO_HEADERS)
 #include "nimble/porting/nimble/include/os/os_mbuf.h"
 #else
@@ -50,7 +50,7 @@ class Connection : public NimBLEServerCallbacks {
       pendingReject = false;
       // Switch radio policy only after the application subscribes to status.
       pendingAck = false;
-      core.snapshot(b, millis());
+      core.snapshot(b, managedSnapshotTime(millis()));
     }
     xSemaphoreGive(lock);
     if (admitted < 0) {
@@ -151,7 +151,7 @@ class StatusRead : public NimBLECharacteristicCallbacks {
     touchPeer(info);
     uint8_t b[20];
     xSemaphoreTake(lock, portMAX_DELAY);
-    core.snapshot(b, millis());
+    core.snapshot(b, managedSnapshotTime(millis()));
     xSemaphoreGive(lock);
     c->setValue(b, sizeof(b));
   }
@@ -192,7 +192,7 @@ class MetadataRead : public NimBLECharacteristicCallbacks {
     String value = "{\"product\":\"BrainRing\",\"lightingBackend\":\"wled\",\"wledUi\":false,\"wled\":true,\"wifiBle\":true,\"ip\":\"" + ip +
       "\",\"quizVersion\":\"" + String(WLED_RELEASE_NAME) + "\",\"wifiSta\":" + (sta ? "true" : "false") +
       ",\"wifiConfigured\":" + (wifiConfigured() ? "true" : "false") +
-      ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"settingsState\":" + String(unsigned(settingsState.load())) + "}";
+      ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"settingsState\":" + String(unsigned(settingsState.load())) + ",\"showAuthorityState\":" + String(unsigned(showAuthorityState())) + "}";
     c->setValue((uint8_t *)value.c_str(), value.length());
   }
 };
@@ -221,7 +221,7 @@ class Commands : public NimBLECharacteristicCallbacks {
   }
 };
 static CommandIngress::Session commandSession;
-static void reconcileLocked(){commandSession.reconcile(core,blePeer,connected,statusSubscribed,managedHeld(),[]{SessionMode::connect(core,millis());});}
+static void reconcileLocked(){commandSession.reconcile(core,blePeer,connected,statusSubscribed,managedHeld()||showAuthorityBlocksLegacy(),[]{SessionMode::connect(core,millis());});}
 // Caller holds the runtime mutex. Observation never claims phone game control.
 bool phoneGameActiveLocked(){return commandSession.phoneOwnsGame(blePeer,connected,statusSubscribed,core.lamp.mode);}
 void notePhoneGameMutationLocked(const AudioRequest& request,bool wasLamp){commandSession.accepted(request,wasLamp,core.lamp.mode);}
@@ -247,7 +247,7 @@ void applyCoreCommand(const AudioRequest &request){
     const uint8_t *packet = request.packet;
     const uint16_t sequence=uint16_t(packet[17])|(uint16_t(packet[18])<<8);
     const bool duplicate=core.sequenceValid&&sequence==core.lastSequence;
-    bool layoutValid = AuthorityGate::bleCoreMutation(desktopActive(),suiteActive()||managedHeld()) && !(sizeof(request.packet)==20&&packet[0]==0x6e&&((packet[2]==2&&!canResizeTeams(packet[3]))||(packet[2]==4&&!canRemoveTeam(packet[3]))));
+    bool layoutValid = AuthorityGate::bleCoreMutation(desktopActive(),suiteActive()||managedHeld(),showAuthorityBlocksLegacy()) && !(sizeof(request.packet)==20&&packet[0]==0x6e&&((packet[2]==2&&!canResizeTeams(packet[3]))||(packet[2]==4&&!canRemoveTeam(packet[3]))));
     accepted = layoutValid && core.accept(packet,sizeof(request.packet),receivedAt,&teamPress);
     if (teamPress >= 0)
       recordIndicatorPress(packet[3], beforePhase == 0, core.question, receivedAt);
@@ -299,7 +299,12 @@ void processCommands(uint32_t now){
   bool held=managedHeld();
   const bool unsafeStartup=suiteActive()&&request.packet[0]==0x62&&request.packet[2]!=0;
   const bool auxiliaryBlocked=desktopActive()&&CommandIngress::auxiliary(request.packet[0])&&!AuthorityGate::auxiliaryReadOnly(request.packet[0],request.packet[2]);
-  const bool denied=(held&&!CommandIngress::allowedWhileHeld(request))||unsafeStartup||auxiliaryBlocked;
+  const bool denied=(held&&!CommandIngress::allowedWhileHeld(request))||unsafeStartup||auxiliaryBlocked||
+      (showAuthorityBlocksLegacy()&&!AuthorityGate::legacyReadDuringShow(request.packet[0],request.packet[2]));
+  // Only this serialized dispatcher admits commands. Tag the ACK before
+  // calling the handler; no unrelated dirty settings can turn a read into
+  // a storage transaction, or a mutation into a read-only ACK.
+  if(current&&!denied)pendingAckReadOnly=AuthorityGate::auxiliaryReadOnly(request.packet[0],request.packet[2]);
   if(current&&denied){
    rejectedSequence=uint16_t(request.packet[17])|(uint16_t(request.packet[18])<<8);
    pendingRejectEpoch=request.epoch;pendingReject=true;
@@ -364,7 +369,7 @@ bool setupBle() {
   tx->setCallbacks(new StatusRead());
   uint8_t initialSnapshot[20];
   xSemaphoreTake(lock, portMAX_DELAY);
-  core.snapshot(initialSnapshot, millis());
+  core.snapshot(initialSnapshot, managedSnapshotTime(millis()));
   xSemaphoreGive(lock);
   tx->setValue(initialSnapshot, sizeof(initialSnapshot));
   NimBLECharacteristic *rx = service->createCharacteristic(RX_UUID, NIMBLE_PROPERTY::WRITE);
@@ -395,9 +400,7 @@ bool setupBle() {
   auto updater=service->createCharacteristic("91510017-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ|NIMBLE_PROPERTY::WRITE,244);updater->setCallbacks(new FirmwareUpdate());
   auto discovery=service->createCharacteristic("91510018-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ,ManagedWire::DiscoverySize);
   if(discovery){
-    static uint64_t bootId=0;
-    if(!bootId){bootId=(uint64_t(esp_random())<<32)|esp_random();if(!bootId)bootId=1;}
-    ManagedWire::Discovery d;d.boot=bootId;uint8_t bytes[ManagedWire::DiscoverySize];
+    ManagedWire::Discovery d;d.boot=showControllerBoot();uint8_t bytes[ManagedWire::DiscoverySize];
     if(d.encode(bytes)){discovery->setValue(bytes,sizeof(bytes));discovery->setCallbacks(new ManagedDiscoveryRead());}
   }
   if (!server->start()) { quizLog("BLE ERROR GATT server start failed"); return false; }

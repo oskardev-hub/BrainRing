@@ -160,6 +160,7 @@ void setup() {
                        FALLING);
   initializeArtNet();
   initializeWifi();
+  initializeShowAuthority();
   initializeWireless();
   initializeAudio();
   startBle();

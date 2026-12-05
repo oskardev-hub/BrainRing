@@ -141,11 +141,31 @@ public final class MiniBle {
   public enum ManagedDiscoveryState { UNKNOWN, ABSENT, UNVERIFIED, INVALID, VALID }
   ManagedDiscoveryState managedDiscoveryState=ManagedDiscoveryState.UNKNOWN;
   private ManagedWire.Discovery managedDiscovery;
+  private ShowAuthorityStatus.State showAuthority=ShowAuthorityStatus.State.UNKNOWN;
+  public boolean legacyGameBlocked(){return ShowAuthorityStatus.legacyBlocked(showAuthority);}
+  public String showAuthorityStatus(){return showAuthority.name();}
+  boolean legacyPacketAllowed(byte[] packet){
+    return !legacyGameBlocked()||ShowAuthorityStatus.readOnly(packet);
+  }
+  void observeShowAuthority(String metadata){
+    ShowAuthorityStatus.State observed=ShowAuthorityStatus.parse(metadata);
+    // A missing extension on an older controller is not a new lease status.
+    // A partial later metadata response cannot clear a known HOLD.
+    if(observed!=ShowAuthorityStatus.State.UNKNOWN)showAuthority=observed;
+    record("Show authority: "+showAuthority);
+  }
+  String connectedStatus(){
+    if(showAuthority==ShowAuthorityStatus.State.STORAGE_FAULT||showAuthority==ShowAuthorityStatus.State.INVALID)
+      return "Контролер підключено · відновіть стан керування";
+    if(legacyGameBlocked())return "Контролер підключено · керування заблоковано";
+    return metadataUnavailable?"Підключено · дані пристрою тимчасово недоступні":"Контролер підключено";
+  }
+
   public ManagedDiscoveryState managedDiscoveryState(){return managedDiscoveryState;}
   public Long managedBootId(){return managedDiscovery==null?null:managedDiscovery.boot;}
   public Long managedFeatures(){return managedDiscovery==null?null:managedDiscovery.features;}
   void resetManagedDiscovery(){
-    managedDiscoveryState=ManagedDiscoveryState.UNKNOWN;managedDiscovery=null;
+    managedDiscoveryState=ManagedDiscoveryState.UNKNOWN;managedDiscovery=null;showAuthority=ShowAuthorityStatus.State.UNKNOWN;
   }
   void observeManagedCharacteristic(boolean present){
     managedDiscoveryState=present?ManagedDiscoveryState.UNVERIFIED:ManagedDiscoveryState.ABSENT;
@@ -521,7 +541,7 @@ public final class MiniBle {
     return bleTransactions.command(kind, team);
   }
 
-  public boolean lampCommand(LightSettings lamp) {if(ota!=null)return false;
+  public boolean lampCommand(LightSettings lamp) {if(ota!=null||legacyGameBlocked())return false;
     if(!ready || soundTransfer!=null || lamp==null || !lamp.valid()) return false;
     newLamp=lamp.packet(); flush(); return true;
   }
@@ -529,20 +549,20 @@ public final class MiniBle {
   FirmwareBleLink ota;
   boolean suiteAvailable, fastWrites, checkpointProbeRequested;
   public boolean suiteSupported(){return ready&&suiteAvailable;}
-  public boolean teamCommand(int kind,int index,int color,int enabled){if(ota!=null)return false;byte[]p=MiniPacket.packet(0x6e,0);p[2]=(byte)kind;p[3]=(byte)index;p[4]=(byte)(color>>16);p[5]=(byte)(color>>8);p[6]=(byte)color;p[7]=(byte)(kind==3?color>>>24:enabled);if(kind==3){p[4]=(byte)color;p[5]=(byte)(color>>>8);p[6]=(byte)(color>>>16);}MiniPacket.checksum(p);if(!ready||commands.size()>=32)return false;commands.addLast(p);flush();return true;}
+  public boolean teamCommand(int kind,int index,int color,int enabled){if(ota!=null||legacyGameBlocked())return false;byte[]p=MiniPacket.packet(0x6e,0);p[2]=(byte)kind;p[3]=(byte)index;p[4]=(byte)(color>>16);p[5]=(byte)(color>>8);p[6]=(byte)color;p[7]=(byte)(kind==3?color>>>24:enabled);if(kind==3){p[4]=(byte)color;p[5]=(byte)(color>>>8);p[6]=(byte)(color>>>16);}MiniPacket.checksum(p);if(!ready||commands.size()>=32)return false;commands.addLast(p);flush();return true;}
   public boolean wirelessCommand(byte[]p) {if(ota!=null)return false;
-    if(!ready||soundTransfer!=null||p==null||p.length!=20||p[0]!=0x6a||commands.size()>=31)return false;
+    if(!ready||soundTransfer!=null||p==null||p.length!=20||p[0]!=0x6a||!legacyPacketAllowed(p)||commands.size()>=31)return false;
     commands.addLast(p.clone());flush();return true;
   }
 
   public boolean wifiCommands(byte[][] packets) {if(ota!=null)return false;
     if(!ready || soundTransfer!=null || packets==null || commands.size()+packets.length>32) return false;
-    for(byte[] p:packets) if(p==null || p.length!=20 || p[0]!=0x66) return false;
+    for(byte[] p:packets) if(p==null || p.length!=20 || p[0]!=0x66 || !legacyPacketAllowed(p)) return false;
     for(byte[] p:packets) commands.addLast(p.clone()); flush(); return true;
   }
 
   public boolean artNetCommand(byte[] p) {if(ota!=null)return false;
-    if (!ready || soundTransfer != null || p == null || p.length != 20 || p[0] != 0x64 || commands.size() >= 31) return false;
+    if (!ready || soundTransfer != null || p == null || p.length != 20 || p[0] != 0x64 || !legacyPacketAllowed(p) || commands.size() >= 31) return false;
     commands.addLast(p.clone());
     if(p[2]==1) commands.addLast(ArtNetSettings.packet(0,254));
     flush(); return true;

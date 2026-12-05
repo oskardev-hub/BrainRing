@@ -234,3 +234,29 @@ Controller architecture IN_PROGRESS; no complete architectural gate VERIFIED.
 - Remaining K01/K02: secure owner binding/local confirmation, real runtime HOLD/input
   fencing, persistent worker/boot load, status/replay/dedup, and full registry.
   See source/arena02/contracts/managed-v2.md. Existing release and OTA unchanged.
+
+## V5 R1.3 — boot authority connected to production runtime (2026-12-05)
+
+- Load ManagedLeaseNvs in production setup before BLE/radio input; one boot
+  identity shared with discovery. Durable active lease => LINK_HOLD; corrupt
+  or unreadable marker => STORAGE_FAULT. New show writes remain disabled.
+- Independent show and OTA guards on legacy BLE/UDP, physical/radio inputs,
+  pending pairing/OTA, cue/lighting projection, signed image activation and
+  automatic checkpoint resume. Read-only diagnostics stay available. A
+  separately classified diagnostic ACK never confirms a settings write.
+- Android observes the controller authority via existing metadata, retires the
+  observation on disconnect, rejects legacy writes while held, and preserves
+  diagnostics and old-firmware compatibility. No app design replacement.
+- Actual boot adapter + fake NVS fault tests (including all 192 single-bit
+  corruptions), production radio receiver HOLD, legacy admission, lighting
+  projection, storage/ACK classification, full architecture smoke, 128 Android
+  BLE transport scenarios and resource retry checks passed.
+- ESP32-S3 release-mode build passed: RAM 201036/327680, Flash 1423225/1769472.
+  Generated checkpoint ABI 1233ede010ac4f1d59103e85ecf07dad is conservative;
+  no whitelist or signed OTA changes. Build retains release 2160037 and is
+  development evidence, not an install recommendation or a new release.
+- Not complete: authenticated owner/physical confirmation, verified recovery
+  and repair action, durable runtime lease transitions, heartbeat/HOLD from
+  RUNNING, RoundPolicy/facts/dedup/replay and hardware-in-loop. An erased
+  NVS partition cannot be distinguished from new commissioning by this
+  marker alone. No managed-write endpoint until these gates are complete.

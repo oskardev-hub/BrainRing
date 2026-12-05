@@ -13,5 +13,15 @@ int main(){
   assert(!w.begin({true,seq,epoch+1}));w.retire();assert(!w.busy());
  }
  assert(w.begin({false,0,0}));w.complete(true);assert(!w.ack.matches(true,0,0));w.retire();
+ using Admission=SettingsWork::Admission;
+ for(int present=0;present<2;present++)for(int read=0;read<2;read++)
+ for(int save=0;save<2;save++)for(int dirty=0;dirty<2;dirty++){
+  SettingsWork::Ack ack(bool(present),1,2,bool(read));
+  auto expected=present&&read?Admission::Ack:save&&dirty?Admission::Save:
+    save||!dirty?Admission::Ack:Admission::Reject;
+  assert(SettingsWork::admit(ack,save,dirty)==expected);
+ }
+ assert(SettingsWork::admit({true,1,2,false},false,true)==Admission::Reject);
+ assert(SettingsWork::admit({true,1,2,true},false,true)==Admission::Ack);
  puts("PASS 65536 storage transaction identities, failure, stale session and backpressure retention");
 }

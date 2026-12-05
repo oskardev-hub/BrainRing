@@ -19,7 +19,7 @@ void loop() {
   static uint32_t deferredGeneration=0;
   static uint32_t inputOverflow=0, maxLoopGap=0, lastLoopAt=0;
   static Input wiredHost;
-  static bool radioHost=false,wiredHostDown=false,wasWired=true,wasMaintenance=false;
+  static bool radioHost=false,wiredHostDown=false,wasWired=true,wasMaintenance=false,wasShowHeld=false;
   static uint8_t previousInputMode=0;
   const auto cancelHost=[]{
     host=Input();
@@ -49,9 +49,19 @@ void loop() {
   reconcileCommandSession();
   desktopLoop(now);
   suiteLoop(now);
-  if(suiteActive()){
+  const bool showHeld=showAuthorityBlocksLegacy();
+  if(suiteActive()||showHeld){
     updateWifi(now);
-    processCommands(now); // ingress permits only the read-only startup query while held
+    processCommands(now); // each ownership gate filters its own legacy commands
+    if(showHeld&&!wasShowHeld){
+      stopShowHeldAudio();
+      if(eventQueue)xQueueReset(eventQueue);
+      xSemaphoreTake(lock,portMAX_DELAY);
+      lampCommandPending=false;
+      core.remoteEnabled=false;
+      xSemaphoreGive(lock);
+    }
+    wasShowHeld=showHeld;
     if(!wasMaintenance){
       wasMaintenance=true;
       cancelHost();
@@ -86,7 +96,7 @@ void loop() {
     delay(1);
     return;
   }
-  wasMaintenance=false;
+  wasMaintenance=wasShowHeld=false;
   pumpEvents();
   // Loop-task-owned persistence snapshot: never place a full core on its stack.
   MiniState state, audioState;

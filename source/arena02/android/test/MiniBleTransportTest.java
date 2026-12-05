@@ -73,6 +73,21 @@ public final class MiniBleTransportTest {
   g.cb.onCharacteristicRead(g,g.reading,null,5);Handler.advance(0);
   check(e.ble.connected()&&e.ble.managedDiscoveryState()==MiniBle.ManagedDiscoveryState.UNVERIFIED&&e.ble.managedBootId()==null,"failed capability not mistaken for absence");e.ble.close();
   e=new Env();d=device();g=open(e,d,true);finish(e,g);check(e.ble.managedDiscoveryState()==MiniBle.ManagedDiscoveryState.ABSENT,"legacy absence determined by discovered service");e.ble.close();
+  // A read-only boot authority status must never grant legacy mutation.
+  for(int authority=0;authority<=4;authority++){
+   e=new Env();d=device();g=open(e,d,true,true,false,true);
+   while(!g.reading.getUuid().equals(field(13))){g.cb.onCharacteristicRead(g,g.reading,readValue(g.reading.getUuid()),0);Handler.advance(0);}
+   byte[] meta=("{\"showAuthorityState\":"+authority+"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+   g.cb.onCharacteristicRead(g,g.reading,meta,0);Handler.advance(0);finish(e,g);
+   check(e.ble.legacyGameBlocked()==(authority!=0),"reported show authority gate "+authority);
+   if(authority!=0){
+    check(!e.ble.command(3,255)&&!e.ble.lampCommand(new LightSettings())&&!e.ble.teamName(0,"Test"),"held Android declines gameplay/config mutation");
+    e.ble.state(new Game(),new LedSettings(),new LightSettings());check(g.writes.isEmpty(),"held Android does not write cached state");
+    check(e.ble.readWifiStatus(),"held Android still reads diagnostics");
+    check(g.writes.size()==1&&g.writes.get(0)[0]==0x66&&g.writes.get(0)[2]==0,"only diagnostic read sent");
+   }
+   e.ble.disconnect();check(!e.ble.legacyGameBlocked(),"retired GATT clears authority observation");e.ble.close();
+  }
   System.out.println("PASS "+checks+" production BLE transport scenarios");
  }
 }

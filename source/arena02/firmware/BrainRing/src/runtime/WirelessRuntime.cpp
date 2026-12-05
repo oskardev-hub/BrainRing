@@ -63,17 +63,17 @@ bool owner(uint32_t epoch){xSemaphoreTake(lock,portMAX_DELAY);bool v=connected&&
 bool save(const ButtonRoster&next){uint8_t check[ButtonRoster::BYTES];return storage&&radioPrefs.putBytes("roster",next.entries,sizeof(next.entries))==sizeof(next.entries)&&radioPrefs.getBytes("roster",check,sizeof(check))==sizeof(check)&&!memcmp(check,next.entries,sizeof(check));}
 void feedback(const uint8_t*m,uint8_t role,const Packet*request=nullptr,uint32_t token=0,uint8_t flags=0){
  Packet p=make(request?ACK:FEEDBACK,request?request->boot:bootId,request?request->sequence:0,role,request&&request->down,channel());p.token=token;p.flags=flags;
- xSemaphoreTake(lock,portMAX_DELAY);p.quiz=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();p.phase=core.live.phase;p.pressBrightness=core.live.team;p.brightness=uint8_t(core.generation);p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;
+ xSemaphoreTake(lock,portMAX_DELAY);p.quiz=!suiteActive()&&!showAuthorityBlocksLegacy()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();p.phase=core.live.phase;p.pressBrightness=core.live.team;p.brightness=uint8_t(core.generation);p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;
  p.flags|=quizFeedback(core,role,millis());
  int slot=roster.find(m);
  if(p.quiz&&role<core.teamCount&&slot>=0&&effectCapable[slot]&&buttonEffects[slot].mirror()&&core.live.phase==3&&core.live.team>=1&&core.live.team<=core.teamCount){
   p.color=core.colors[core.live.team-1];p.flags|=4|128;
  }
- xSemaphoreGive(lock);if(suiteActive()||!managedGameplayAllowed(m)){p.quiz=false;p.flags=128;}else if(p.quiz)p.flags|=1;send(m,p);
+ xSemaphoreGive(lock);if(suiteActive()||showAuthorityBlocksLegacy()||!managedGameplayAllowed(m)){p.quiz=false;p.flags=128;}else if(p.quiz)p.flags|=1;send(m,p);
 }
 void sendWakeContext(const uint8_t*m){
  xSemaphoreTake(lock,portMAX_DELAY);
- const bool game=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
+ const bool game=!suiteActive()&&!showAuthorityBlocksLegacy()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
  const uint32_t generation=core.generation;const uint8_t phase=core.live.phase;const uint16_t round=core.inputRound;
  xSemaphoreGive(lock);
  Packet p=make(BEACON,bootId,generation,0,false,channel(),game&&(!memcmp(m,broadcast,6)||managedGameplayAllowed(m)));
@@ -93,7 +93,7 @@ void sendIndicatorState(unsigned i,uint32_t now){
  if(role>HOST_ROLE||buttonReleases[i]<indicatorRelease)return;
  Packet p=make(BUTTON_CONFIG,bootId,++indicatorSequence,role,false,channel());
  p.flags=indicatorStatePacket;p.phase=Standby;p.pressBrightness=StageCount;
- const bool admitted=managedGameplayAllowed(roster.entries[i])&&!suiteActive()&&desktopAllowsButtonWake();
+ const bool admitted=managedGameplayAllowed(roster.entries[i])&&!suiteActive()&&!showAuthorityBlocksLegacy()&&desktopAllowsButtonWake();
  xSemaphoreTake(lock,portMAX_DELAY);
  const uint16_t question=core.question;
  p.brightness=uint8_t(question);p.down=(question>>8)&1;p.quiz=(question>>9)&1;
@@ -188,7 +188,7 @@ void initializeWireless(){
 void processWirelessRequest(const AudioRequest&r,uint32_t now){
  const uint8_t*p=r.packet;uint8_t sum=0;for(int i=0;i<20;i++)sum^=p[i];uint16_t seq=p[17]|uint16_t(p[18])<<8;
  xSemaphoreTake(lock,portMAX_DELAY);bool current=blePeer.current(r.epoch),duplicate=core.sequenceValid&&seq==core.lastSequence,ordered=!core.sequenceValid||int16_t(seq-core.lastSequence)>=0,idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;xSemaphoreGive(lock);
- if(!current)return;bool ok=p[0]==0x6a&&p[1]==4&&!sum&&ordered&&p[2]<=12&&(!suiteActive()||p[2]==0||p[2]==6||p[2]==8||p[2]==10||p[2]==12);
+ if(!current)return;bool ok=(!showAuthorityBlocksLegacy()||AuthorityGate::legacyReadDuringShow(p[0],p[2]))&&p[0]==0x6a&&p[1]==4&&!sum&&ordered&&p[2]<=12&&(!suiteActive()||p[2]==0||p[2]==6||p[2]==8||p[2]==10||p[2]==12);
  if(ok&&!duplicate)switch(p[2]){
  case 4:{ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6]&&ButtonOptions::valid(p+4)&&(ButtonOptions::pullMode(p[11])==options[p[3]].pull()||buttonReleases[p[3]]>=ButtonOptions::pullRelease)&&((p[5]<=7&&p[6]<=7&&p[7]<=7)||buttonReleases[p[3]]>=2160028);if(ok){char key[8];snprintf(key,sizeof(key),"opt%u",p[3]);uint8_t check[13],legacy[13];memcpy(legacy,p+4,13);legacy[7]=1;ok=storage&&radioPrefs.putBytes(key,legacy,13)==13&&radioPrefs.getBytes(key,check,13)==13&&!memcmp(check,legacy,13);if(ok&&ButtonOptions::pullMode(p[11])!=options[p[3]].pull())ok=savePull(roster.entries[p[3]],p[11]);if(ok){memcpy(options[p[3]].p,p+4,13);options[p[3]].p[7]=ButtonOptions::pullMode(p[11]);if(!buttonEffects[p[3]].enabled)buttonEffects[p[3]].inherit(options[p[3]]);customOptions[p[3]]=true;configConfirmed[p[3]]=false;sendOptions(p[3]);}}break;}
  case 9:{
@@ -244,7 +244,7 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
  bool resetHost=hostResetPending;hostResetPending=false;
  // Freeze the input gate for this receive batch. A successful CLAIM can
  // clear pairToken part-way through it while old presses are still queued.
- const bool updating=suiteActive()||managedLocalWifi()||!radioCoordinator().normalTraffic();
+ const bool updating=suiteActive()||showAuthorityBlocksLegacy()||managedLocalWifi()||!radioCoordinator().normalTraffic();
  const bool muted=inputMode==1||pairToken||updating;
  radioMuted=muted;
  const bool phoneBoundary=managedLocalWifi()||radioCoordinator().mode()==RadioCoordinator::PhoneOta||radioCoordinator().mode()==RadioCoordinator::Restore;
@@ -266,6 +266,7 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
  if(heldHost&&!anyHostDown())resetHost=true;
  if(ready&&!esp_now_is_peer_exist(broadcast))ready=false;
  if(!ready&&radioCoordinator().driverRecoveryAllowed()&&!managedLocalWifi()&&!managedButtonWifi()&&uint32_t(now-lastInit)>=500){lastInit=now;if(WiFi.getMode()==WIFI_OFF)WiFi.mode(WIFI_STA);WiFi.setSleep(true);esp_now_deinit();ready=esp_now_init()==ESP_OK&&esp_now_register_recv_cb(receive)==ESP_OK&&peer(broadcast);}
+ if(showAuthorityBlocksLegacy()){pairToken=0;for(auto& code:otaCode)code=0;}
  if(pairToken&&(!owner(pairEpoch)||uint32_t(now-pairAt)>=30000)){pairToken=0;pairState=3;}
  Rx r;for(int n=0;n<64&&xQueueReceive(inbox,&r,0)==pdTRUE;n++){
   if(ControllerCore::elapsed(now,r.at)>200)continue;int slot=roster.find(r.mac);uint8_t role=slot<0?255:roster.entries[slot][6]-1;
@@ -297,14 +298,14 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
    const bool duplicate=session.bound&&session.boot==r.p.boot&&session.sequence==r.p.sequence;
    if(!updating&&roundState(r.p)){
     xSemaphoreTake(lock,portMAX_DELAY);
-    const bool game=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
+    const bool game=!suiteActive()&&!showAuthorityBlocksLegacy()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
     const bool valid=!muted&&!releaseRequired[slot]&&acceptRoundInput(r.p,bootId,core.inputRound,core.live.phase,game);
     xSemaphoreGive(lock);
     if(!valid){if(session.state(r.mac,r.p,now)&&session.down){releaseRequired[slot]=true;}feedback(r.mac,role,&r.p,WAKE_REJECT_TOKEN);continue;}
    }
    if(!updating&&wakeState(r.p)&&!duplicate){
     xSemaphoreTake(lock,portMAX_DELAY);
-    const bool game=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
+    const bool game=!suiteActive()&&!showAuthorityBlocksLegacy()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
     const bool valid=!muted&&acceptWakeInput(r.p,role,bootId,core.generation,core.live.phase,game);
     xSemaphoreGive(lock);
     if(!valid){feedback(r.mac,role,&r.p,WAKE_REJECT_TOKEN);continue;}

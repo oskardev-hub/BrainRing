@@ -14,6 +14,13 @@ int main(){
  auto m=MarkerProjection::capture(c);assert(m.dark);c.colors[0]=0;assert(m.colors[0]!=0);
  c.lamp.mode=false;c.reading(false,now,true);assert(c.press(0,now+1)==0);
  p=LightingProjection::capture(c,now+1);assert(p.scene==8&&p.effect==0&&p.profile.brightness==100);
+ for(unsigned phase=0;phase<8;phase++)for(unsigned lamp=0;lamp<2;lamp++){
+  c.live.phase=phase;c.lamp.mode=lamp;const ControllerCore before=c;
+  auto hold=LightingProjection::capture(c,now,true);
+  assert(hold.on&&hold.scene==10&&hold.effect==0&&hold.color==0xa06010&&hold.profile.brightness==20);
+  assert(MarkerProjection::capture(c,true).dark);
+  assert(!memcmp(&before,&c,sizeof(c)));
+ }
  assert(sizeof(LightingProjection)<sizeof(ControllerCore)/10);assert(sizeof(MarkerProjection)<sizeof(ControllerCore)/10);
  printf("PASS lighting projection: phases, lamp layout/profile, false start, immutable markers; core=%zu projection=%zu markers=%zu\n",sizeof(ControllerCore),sizeof(LightingProjection),sizeof(MarkerProjection));
 }

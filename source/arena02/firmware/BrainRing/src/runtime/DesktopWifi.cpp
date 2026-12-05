@@ -34,6 +34,7 @@ struct DesktopRules {
  }
 } rules;
 bool beginControl(){
+ if(showAuthorityBlocksLegacy())return false;
  if(controlling)return true;
  const bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;
  const bool resume=resumePending&&!core.lamp.mode&&sid==resumeSession&&uint32_t(millis()-resumeAt)<600000&&core.generation==resumeGeneration;
@@ -109,7 +110,7 @@ void desktopLoop(uint32_t now){
  const uint16_t requestedAnswer=p[31]|uint16_t(p[32])<<8;
  if((op==11&&p[28]>1)||(op==8&&(p[28]>4||p[29]>15||p[30]<1||p[30]>240||requestedAnswer<1||requestedAnswer>600)))result=4;
  const bool needsControl=(op==8)||(op==11&&p[28]==1);
- if(!result)result=AuthorityGate::desktopAdmission(op,needsControl,controlling,phoneGameActiveLocked(),suiteActive()||managedHeld());
+ if(!result)result=AuthorityGate::desktopAdmission(op,needsControl,controlling,phoneGameActiveLocked(),suiteActive()||managedHeld(),showAuthorityBlocksLegacy());
  if(!result&&needsControl&&!controlling&&!beginControl())result=2;
  if(result){}
  else if(op==12){maintenanceConsent=p[28]==1;}

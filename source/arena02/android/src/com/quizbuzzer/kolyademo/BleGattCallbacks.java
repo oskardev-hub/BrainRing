@@ -259,6 +259,8 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.metadataUnavailable=false;host.metadataRetryAt=0;
           String metadataText = new String(value, java.nio.charset.StandardCharsets.UTF_8);
           host.record("ESP metadata · " + metadataText);
+          host.observeShowAuthority(metadataText);
+          if(host.ready&&host.legacyGameBlocked())host.status(host.connectedStatus());
           String key = "\"quizVersion\":\"";
           int start = metadataText.indexOf(key);
           host.suiteAvailable=metadataText.contains("\"suiteUpdate\":true");
@@ -359,7 +361,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.record("HANDSHAKE total="+(android.os.SystemClock.elapsedRealtime()-host.attemptAt)+"ms");
           try{source.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED);}catch(RuntimeException ignored){}
           host.h.removeCallbacks(host.connectTimeout);
-          host.status(host.metadataUnavailable ? "Підключено · дані пристрою тимчасово недоступні" : "Контролер підключено");
+          host.status(host.connectedStatus());
         }
         host.flush();
   }

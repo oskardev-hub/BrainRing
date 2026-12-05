@@ -44,9 +44,10 @@ void serviceSettings(bool allowSave){
   return;
  }
  xSemaphoreTake(lock,portMAX_DELAY);
- SettingsWork::Ack key{pendingAck,pendingSequence,pendingAckEpoch};
+ SettingsWork::Ack key{pendingAck,pendingSequence,pendingAckEpoch,pendingAckReadOnly};
  bool dirty=core.dirty||(key.present&&settingsState.load()==3);
- if(allowSave&&dirty){
+ const auto admission=SettingsWork::admit(key,allowSave,dirty);
+ if(admission==SettingsWork::Admission::Save){
   if(!settingsWorkerAvailable()){
    xSemaphoreGive(lock);
    // No durable acknowledgement for an unavailable storage worker.
@@ -60,8 +61,8 @@ void serviceSettings(bool allowSave){
   return;
  }
  xSemaphoreGive(lock);
- // In maintenance the only newly admitted command is a read-only startup query.
- // In normal mode an ACK without dirty state needs no storage operation.
- sendResult(key,allowSave||!dirty);
+ // A read-only ACK is independent of unrelated pending settings. Mutations
+ // still require the storage path whenever dirty state exists.
+ sendResult(key,admission==SettingsWork::Admission::Ack);
 }
 }

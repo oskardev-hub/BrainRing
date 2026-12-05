@@ -25,6 +25,7 @@ uint8_t requestedLampPower = 1, requestedLampBrightness = 45;
 bool pendingReject = false;
 uint16_t rejectedSequence = 0;
 bool pendingAck = false;
+bool pendingAckReadOnly = false;
 uint16_t pendingSequence = 0;
 uint32_t pendingAckEpoch = 0, pendingRejectEpoch = 0;
 NimBLECharacteristic *tx;
@@ -50,7 +51,7 @@ void IRAM_ATTR captureInput(void *bit) {
   inputPulses.fetch_or(uint32_t(reinterpret_cast<uintptr_t>(bit)), std::memory_order_relaxed);
 }
 void enterQuiz(uint32_t now) {
-  SessionMode::enterQuiz(core, now, connected && statusSubscribed);
+  if(!showAuthorityBlocksLegacy())SessionMode::enterQuiz(core, now, connected && statusSubscribed);
 }
 } // namespace BrainRingRuntime
 // AI: end
