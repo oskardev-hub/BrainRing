@@ -34,7 +34,7 @@ void runSettingsWork(){
  work.complete(stored);
 }
 void serviceSettings(bool allowSave){
- if(wifiSettingsWorkBusy()||audioReadBusy())return;
+ if(wifiSettingsWorkBusy()||audioReadBusy()||showLeaseWorkBusy())return;
  auto phase=work.phase.load();
  if(phase==SettingsWork::Writing)return;
  if(phase!=SettingsWork::Idle){

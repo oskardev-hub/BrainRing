@@ -137,3 +137,47 @@ and test a usable local confirmation/pairing procedure, persistent authorized
 identity binding, revocation and recovery, and validate security at execution
 rather than trusting a stale connection handle. Do not globally change legacy
 pairing UX or advertise mode writes before that contract is complete.
+
+## R1.5: local recovery and actual shared durable worker
+
+The authority storage worker is now connected to the existing static shared
+task (high-bit notification namespace + the exact 29-bit lease ticket). A
+show transaction excludes settings, Wi-Fi persistence, audio read, OTA and
+new BLE admission until the loop finalizes it. No new task, no flash write
+in the input loop. Normal mode writes still have no exposed endpoint.
+
+Explicit local recovery is separate from an authenticated BLE owner
+assertion. It is allowed only in LinkHold with a valid active record,
+no connected legacy phone, no desktop controller, and no OTA or storage
+job reserving the worker. It cannot clear StorageFault, resume a managed
+round, or grant a new owner. The service path uses only the on-board BOOT
+GPIO with its existing pull-up. A released input (60 ms) is required after
+entry, followed by a fresh five-second hold and release, followed by a fresh
+two-second hold and release within the 15-second confirmation window.
+The first hold must be released within ten seconds of confirmation.
+A loop sample gap over 250 ms, interruption, link/OTA admission loss,
+expired window or second-release bounce cancels. Cyan local projection
+indicates confirmation; ordinary HOLD remains amber. These timing and
+visibility choices are provisional until tested on the real assembly.
+The external wired HOST GPIO and RF host are deliberately not used.
+
+On confirmation the loop stages an inactive tombstone at the next lease
+epoch and enters CommitPending. Scheduler rejection cancels the exact
+unclaimed ticket without changing the lease. Verified durable completion
+clears the legacy round/score/queue/attempts/false-start masks/cues and
+pending input/command events, invalidates remote session drafts and
+returns to lamp mode with a fresh autonomous game; physical configuration
+and team names/colors remain. Ambiguous commit remains StorageFault in this
+boot; actual reboot interprets only the last durable record. The local
+gesture cannot be used to repair corrupt or erased NVS. Active BLE links
+must be disconnected for local recovery; automatic reconnect may interrupt
+confirmation. This is a service fallback, not complete availability
+protection against an unwanted persistent BLE connection.
+
+LeaseStatus is now encoded from the current loop-owned authority under the
+runtime mutex on GATT read; the old boot-only cached payload is no longer the
+authoritative value. Boot identity still does not change on local exit.
+Remote enter/takeover/resume, secure owner binding and command ledger
+integration remain disabled. The local recovery path is exercised with
+production function bodies and deterministic platform stubs; it is not a
+physical NVS or electrical hardware acceptance test.

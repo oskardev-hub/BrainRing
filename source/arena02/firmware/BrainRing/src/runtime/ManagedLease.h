@@ -58,6 +58,14 @@ template<class Backend> class Authority {
  static uint32_t word(uint32_t ticket,Job phase){return (ticket<<3)|phase;}
  static Job phase(uint32_t value){return Job(value&7);}
  static_assert(ATOMIC_INT_LOCK_FREE==2,"lease worker handoff must be lock-free");
+ Result stage(uint64_t nextMaster){
+  if(record_.id.epoch==UINT32_MAX||serial_==MaxTicket)return Result::Exhausted;
+  pending_.id.epoch=record_.id.epoch+1;
+  pending_.id.master=nextMaster;
+  prior_=state_;state_=State::CommitPending;
+  job_.store(word(++serial_,Queued),std::memory_order_release);
+  return Result::Pending;
+ }
  public:
  explicit Authority(Backend& b):backend_(b){}
  Authority(const Authority&)=delete;
@@ -105,12 +113,16 @@ template<class Backend> class Authority {
    if(state_!=State::LinkHold)return Result::WrongState;
    if(!a.owner||!a.localConsent)return Result::Unauthorized;
   }else return Result::Invalid;
-  if(record_.id.epoch==UINT32_MAX||serial_==MaxTicket)return Result::Exhausted;
-  pending_.id.epoch=record_.id.epoch+1;
-  pending_.id.master=r.action==Action::Exit?0:r.nextMaster;
-  prior_=state_;state_=State::CommitPending;
-  job_.store(word(++serial_,Queued),std::memory_order_release);
-  return Result::Pending;
+  return stage(r.action==Action::Exit?0:r.nextMaster);
+ }
+ // Separate, local-only disaster recovery. Never manufacture a BLE owner
+ // assertion for a physical action. The caller must have consumed a fresh
+ // hardware confirmation while disconnected and outside OTA/legacy work.
+ Result beginLocalExit(){
+  if(state_==State::StorageFault)return Result::StorageFault;
+  if(busy())return Result::Busy;
+  if(state_!=State::LinkHold||!record_.active())return Result::WrongState;
+  return stage(0);
  }
  // Cancellation is possible only before the worker claims this exact ticket.
  // A delayed notification for the retired ticket cannot claim the next job.

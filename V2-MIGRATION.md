@@ -290,3 +290,34 @@ Controller architecture IN_PROGRESS; no complete architectural gate VERIFIED.
 - Final host smoke and ESP32-S3 build passed: RAM 201060/327680, Flash
   1423833/1769472. Same checkpoint ABI as R1.3. Hardware ATT long-read,
   power-loss and pairing tests are still required; no OTA release is created.
+
+## V5 R1.5 — live local recovery transaction and shared storage lane (2026-12-05)
+
+- Connected the exact-ticket asynchronous lease transaction to the actual
+  shared static worker. The only enabled transition is explicit physical
+  emergency exit from a valid disconnected LinkHold. No remote managed writes.
+- Provisional local confirmation: on-board pulled-up BOOT input, fresh
+  five-second hold/release and separate two-second hold/release within a
+  bounded confirmation window, cyan indication. Rejected the initial
+  two-contact design after inspecting the external host GPIO configuration:
+  recovery must not require a wired host in radio mode. No change to normal
+  host/BOOT behavior outside HOLD.
+- Before commit: freeze ownership, reject new BLE admission, prevent competing
+  OTA/settings/audio jobs. After verified inactive tombstone: clear prior
+  game/score/input/command state, retain hardware/team settings, return to
+  lamp mode and a fresh separate autonomous game. No old session restoration.
+- Production LeaseStatus read encodes the current view under the runtime
+  mutex. No stale boot-only status after local transition.
+- Host tests cover all pre-threshold interruptions, rollover, held input,
+  confirmation expiry, loop stalls, OTA/peer loss, scheduler rejection,
+  actual shared-worker admission, late tickets, actual core reset, ambiguous
+  storage outcomes and persistent tombstone. Legacy architecture regressions
+  retained.
+- Remaining: physically verify timing/LED/GPIO/NVS on the actual assembly;
+  protected owner commissioning/pairing, durable principal binding, remote
+  mode dispatcher, integrated receipt ledger, reconciliation and hardware
+  RoundPolicy/facts. StorageFault recovery and BLE denial-of-service-resistant
+  service recovery still need explicit design. No new signed release or OTA.
+- Final clean architecture smoke and ESP32-S3 build passed: RAM
+  201092/327680, Flash 1425837/1769472. Checkpoint ABI unchanged. Existing
+  signed OTA remains unchanged; development firmware is not a release.

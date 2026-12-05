@@ -19,6 +19,7 @@ int main(){
   auto hold=LightingProjection::capture(c,now,true);
   assert(hold.on&&hold.scene==10&&hold.effect==0&&hold.color==0xa06010&&hold.profile.brightness==20);
   assert(MarkerProjection::capture(c,true).dark);
+  const auto confirmed=LightingProjection::capture(c,now,true,true);assert(confirmed.on&&confirmed.color==0x008080&&confirmed.effect==0);
   assert(!memcmp(&before,&c,sizeof(c)));
  }
  assert(sizeof(LightingProjection)<sizeof(ControllerCore)/10);assert(sizeof(MarkerProjection)<sizeof(ControllerCore)/10);

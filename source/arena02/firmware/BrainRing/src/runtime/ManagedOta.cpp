@@ -76,6 +76,7 @@ static StackType_t otaStack[otaStackBytes/sizeof(StackType_t)];
 static StaticTask_t otaTaskStorage;
 static TaskHandle_t otaTask=nullptr;
 enum OtaJob:uint32_t {OTA_PHONE=1,OTA_BUTTON=2,OTA_SETTINGS=3,OTA_WIFI_SETTINGS=4,OTA_AUDIO_READ=5};
+constexpr uint32_t SHOW_LEASE_JOB=0x80000000u;
 void fastDiagnostic(const char* reason){
   Serial.printf("BR BUTTON OTA %s heap=%u largest=%u stack_free=%u\n",reason,
     unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),
@@ -284,6 +285,7 @@ void otaTaskMain(void*){
     else if(job==OTA_SETTINGS)runSettingsWork();
     else if(job==OTA_WIFI_SETTINGS)runWifiSettingsWork();
     else if(job==OTA_AUDIO_READ)runAudioRead();
+    else if(job&SHOW_LEASE_JOB)runShowLeaseWork(job&~SHOW_LEASE_JOB);
   }
 }
 #endif
@@ -362,7 +364,24 @@ bool managedReceive(const uint8_t*m,const uint8_t*b,int n){
 }
 bool settingsWorkerAvailable(){
 #if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
- return !worker&&!fastRunning&&!waiting&&!uploading&&!rebootAt&&!ManagedCheckpoint::held;
+ return !showLeaseWorkBusy()&&!worker&&!fastRunning&&!waiting&&!uploading&&!rebootAt&&!ManagedCheckpoint::held;
+#else
+ return false;
+#endif
+}
+bool showLeaseWorkerAvailable(){
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+ return otaTask&&initialized&&!worker&&!fastRunning&&!waiting&&!uploading&&
+   !activationPending&&!rebootAt&&!ManagedCheckpoint::held&&
+   !persistenceWorkBusy()&&!audioReadBusy();
+#else
+ return false;
+#endif
+}
+bool scheduleShowLeaseWork(uint32_t ticket){
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+ return ticket&&ticket<SHOW_LEASE_JOB&&showLeaseWorkerAvailable()&&
+   xTaskNotify(otaTask,SHOW_LEASE_JOB|ticket,eSetValueWithoutOverwrite)==pdPASS;
 #else
  return false;
 #endif

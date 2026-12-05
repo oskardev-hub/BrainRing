@@ -40,7 +40,9 @@ class Connection : public NimBLEServerCallbacks {
     uint8_t b[20];
     int admitted;
     xSemaphoreTake(lock, portMAX_DELAY);
-    admitted = blePeer.connect(info.getConnHandle());
+    // A local exit was confirmed without a phone. No new legacy client may
+    // attach midway through its durable transition and replay a stale draft.
+    admitted = showLeaseWorkBusy() ? -1 : blePeer.connect(info.getConnHandle());
     if (admitted == 1) {
       lease.touch(millis());
       notificationInterval(info);
@@ -355,6 +357,17 @@ class ManagedDiscoveryRead : public NimBLECharacteristicCallbacks {
  public:
  void onRead(NimBLECharacteristic *c,NimBLEConnInfo& info)override{touchPeer(info);}
 };
+class ManagedLeaseRead : public NimBLECharacteristicCallbacks {
+ public:
+ void onRead(NimBLECharacteristic *c,NimBLEConnInfo& info)override{
+   touchPeer(info);
+   uint8_t bytes[ManagedWire::LeaseStatusSize];
+   xSemaphoreTake(lock,portMAX_DELAY);
+   const bool valid=encodeShowAuthorityStatus(bytes,sizeof(bytes));
+   xSemaphoreGive(lock);
+   if(valid)c->setValue(bytes,sizeof(bytes));else c->setValue(bytes,0);
+ }
+};
 bool setupBle() {
   if (!NimBLEDevice::init(QUIZ_DEFAULT_PIN == 10 ? "QuizGPIO10-S3" : "QuizMini-S3")) { quizLog("BLE ERROR NimBLE init returned false"); return false; }
   if (!NimBLEDevice::setCustomGapHandler(traceGapEvent)) quizLog("BLE WARN GAP trace registration failed");
@@ -403,13 +416,12 @@ bool setupBle() {
     ManagedWire::Discovery d;d.boot=showControllerBoot();uint8_t bytes[ManagedWire::DiscoverySize];
     if(d.encode(bytes)){discovery->setValue(bytes,sizeof(bytes));discovery->setCallbacks(new ManagedDiscoveryRead());}
   }
-  // Immutable boot authority view. A future live executor must publish an
-  // atomic status snapshot before enabling writes; never read mutable core here.
+  // Read current loop-owned lease status under the existing runtime mutex.
   auto leaseStatus=service->createCharacteristic(ManagedRegistry::LeaseStatusUuid,NIMBLE_PROPERTY::READ,ManagedWire::LeaseStatusSize);
   if(leaseStatus){
     uint8_t bytes[ManagedWire::LeaseStatusSize];
     if(encodeShowAuthorityStatus(bytes,sizeof(bytes)))leaseStatus->setValue(bytes,sizeof(bytes));
-    leaseStatus->setCallbacks(new ManagedDiscoveryRead());
+    leaseStatus->setCallbacks(new ManagedLeaseRead());
   }
   if (!server->start()) { quizLog("BLE ERROR GATT server start failed"); return false; }
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();

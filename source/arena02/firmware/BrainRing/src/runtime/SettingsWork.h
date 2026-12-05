@@ -26,8 +26,12 @@ namespace BrainRingRuntime {
 bool settingsWorkBusy();
 bool wifiSettingsWorkBusy();
 bool audioReadBusy();
+bool showLeaseWorkBusy();
 inline bool persistenceWorkBusy(){return settingsWorkBusy()||wifiSettingsWorkBusy();}
-inline bool sharedWorkBusy(){return persistenceWorkBusy()||audioReadBusy();}
+inline bool sharedWorkBusy(){return persistenceWorkBusy()||audioReadBusy()||showLeaseWorkBusy();}
+bool scheduleShowLeaseWork(uint32_t ticket);
+void runShowLeaseWork(uint32_t ticket);
+bool showLeaseWorkerAvailable();
 bool scheduleAudioRead();
 void runAudioRead();
 bool scheduleWifiSettingsWork();

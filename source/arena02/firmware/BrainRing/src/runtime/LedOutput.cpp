@@ -13,7 +13,7 @@ void overlay(){
  // WLED still executes serially on the Arduino loop. Capture only the
  // display model under the lock, never give the backend the mutable core.
  const uint32_t now=managedSnapshotTime(millis());
- xSemaphoreTake(lock,portMAX_DELAY);const auto view=LightingProjection::capture(core,now,showAuthorityBlocksLegacy());xSemaphoreGive(lock);
+ xSemaphoreTake(lock,portMAX_DELAY);const auto view=LightingProjection::capture(core,now,showAuthorityBlocksLegacy(),showRecoveryConfirmed());xSemaphoreGive(lock);
  configure(view.frame);
  bool reset=lastAnimation!=view.frame.animationKey||lastGeneration!=view.generation||lastScene!=int(view.scene)||lastMode!=int(view.lamp);
  lastAnimation=view.frame.animationKey;lastGeneration=view.generation;lastScene=view.scene;lastMode=view.lamp;

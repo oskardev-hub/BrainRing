@@ -9,7 +9,7 @@ struct LightingProjection {
  uint32_t color,generation;
  uint8_t scene,effect;
  bool lamp,on;
- static LightingProjection capture(const ControllerCore& c,uint32_t now,bool showHeld=false){
+ static LightingProjection capture(const ControllerCore& c,uint32_t now,bool showHeld=false,bool confirmRecovery=false){
   LightingProjection out{};
   out.frame=c.frame(now);out.generation=c.generation;out.lamp=c.lamp.mode;
   out.scene=out.lamp?10:out.frame.scene;
@@ -30,7 +30,7 @@ struct LightingProjection {
   }
   if(showHeld){
    out.lamp=false;out.on=true;out.scene=10;out.effect=0;
-   out.color=0xa06010;out.profile=EffectProfile();out.profile.effect=0;
+   out.color=confirmRecovery?0x008080:0xa06010;out.profile=EffectProfile();out.profile.effect=0;
    out.profile.flags=0;out.profile.brightness=20;
   }
   return out;

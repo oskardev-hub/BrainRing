@@ -49,6 +49,8 @@ void loop() {
   reconcileCommandSession();
   desktopLoop(now);
   suiteLoop(now);
+  // On-board BOOT only; no floating external host GPIO or RF/BLE/UDP.
+  serviceShowRecovery(now,digitalRead(BOOT_PIN)==LOW);
   const bool showHeld=showAuthorityBlocksLegacy();
   if(suiteActive()||showHeld){
     updateWifi(now);

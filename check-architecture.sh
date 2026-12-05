@@ -10,11 +10,12 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 python3 "$w/source/arena02/contracts/generate-managed-registry.py" --check
 python3 "$f/BrainRing/tests/network_runtime_test.py"
 python3 "$f/BrainRing/tests/show_authority_runtime_test.py"
+python3 "$f/BrainRing/tests/show_storage_lane_test.py"
 g++ -std=c++11 -O2 -pthread "$f/BrainRing/tests/managed_transaction_test.cpp" -o "$tmp/test"
 "$tmp/test"
 python3 "$f/WirelessCommon/tests/current_receiver_test.py"
 python3 "$f/WirelessCommon/tests/full_radio_runtime_test.py"
-for name in session_mode authority_gate managed_lease quiz_entry false_start_boundary false_start_wake ble_epoch ble_peer button_bank mode_gate remote_team_press button_ota_evidence command_ingress settings_work settings_record settings_journal settings_replicas settings_storage input_arbitration audio_runtime sound_routing tone_melody lighting_projection radio_coordinator; do
+for name in session_mode authority_gate managed_lease show_recovery_gesture quiz_entry false_start_boundary false_start_wake ble_epoch ble_peer button_bank mode_gate remote_team_press button_ota_evidence command_ingress settings_work settings_record settings_journal settings_replicas settings_storage input_arbitration audio_runtime sound_routing tone_melody lighting_projection radio_coordinator; do
   g++ -std=c++11 -O2 "$f/BrainRing/tests/${name}_test.cpp" -o "$tmp/test"
   "$tmp/test"
 done
