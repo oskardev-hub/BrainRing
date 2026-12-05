@@ -181,3 +181,46 @@ Remote enter/takeover/resume, secure owner binding and command ledger
 integration remain disabled. The local recovery path is exercised with
 production function bodies and deterministic platform stubs; it is not a
 physical NVS or electrical hardware acceptance test.
+
+## K03/K05/K07 — managed round and fact domain slice
+
+This is a domain and cross-language contract implementation, not activated
+hardware control. The existing autonomous ControllerCore, InputTimeline and
+radio protocol remain intact. ManagedRound has no scenario score, media or
+Android product-rule authority. Its caller must supply authenticated, serialized,
+debounced contacts with provenance, full lease fencing and monotonic ordering.
+No production input adapter or authenticated write endpoint has been added.
+
+RoundPolicy validates expected round/attempt/policy generation/phase and
+state revision, next monotonic policy generation, roster mask, duration and
+attempt limits. Policy updates in OPEN explicitly preserve the existing wait
+timer; new attempts cannot jump directly to OPEN. False-start blocks survive
+updates in the same round. Explicit new-attempt reset clears attempt counters,
+not hardware false-start blocks; fresh round clears them. Contacts held at a
+boundary must release. The domain retains queued fact IDs, does not automatically
+promote a queued team, and never awards score. Pause/resume preserves the timer
+and actor. Link loss freezes input (also unlimited waits); no implicit HOLD
+resume. Finite, unlimited, not-started and expired clocks are distinct.
+These initial transition choices must be revisited with full ShowAction,
+RoundPolicy ACK and scenario integration; queue promotion, manual capture,
+add time, administrative unblock, explicit reconciliation/restore, heartbeat,
+and physical OPEN signal ordering remain open.
+
+HardwareFact (0x58) uses the same V2 framing, full boot/master/epoch,
+event sequence, round/attempt/policy revision, fact-derived state revision,
+timestamp, remaining milliseconds, auxiliary, type/source/actor/phase.
+Generated registry defines 61-byte total length (fits ATT MTU 64, physical
+transport not tested). Original proposed fact IDs 1..7 are retained; 8 LinkHold
+and 9 ActionApplied are new domain values. The numeric source enum distinguishes
+wired edge, radio arrival, manual and queue promotion; no claim of measured
+contact accuracy. Journal is scoped to boot and lease (64 facts, fixed RAM);
+no ACK through a lost range. Overflow freezes the game and identifies the
+missing overflow/cancellation record, not an invented winner. No gap acceptance
+or replay transport is implemented yet. The Android consumer checks full scope,
+CRC and field constraints, buffers up to 64 sequence positions, detects conflicting
+duplicates, and advances only after its injected Store confirms append. Unknown
+write outcome blocks this consumer until a fresh durable cursor is read. Test
+Store is a deterministic fake, not the production ShowStore or a disk durability
+claim. Existing discovery flags remain zero. ACK wire, replay handshake,
+independent golden vectors for the fourth frame, durable ShowStore adapter,
+and physical input/output integration are still required.

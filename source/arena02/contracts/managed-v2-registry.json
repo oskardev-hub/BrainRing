@@ -4,9 +4,181 @@
   "maxPayload": 239,
   "minMutationMtu": 64,
   "frames": [
-    {"name": "Mode", "opcode": 90, "fields": [["action",1],["boot",8],["master",8],["epoch",4],["nextMaster",8],["sequence",4]]},
-    {"name": "Discovery", "opcode": 91, "characteristic": "91510018-19aa-4410-b503-74da6065c010", "fields": [["minVersion",1],["maxVersion",1],["boot",8],["features",4]]},
-    {"name": "LeaseStatus", "opcode": 92, "characteristic": "91510019-19aa-4410-b503-74da6065c010", "fields": [["boot",8],["master",8],["epoch",4],["state",1]]}
+    {
+      "name": "Mode",
+      "opcode": 90,
+      "fields": [
+        [
+          "action",
+          1
+        ],
+        [
+          "boot",
+          8
+        ],
+        [
+          "master",
+          8
+        ],
+        [
+          "epoch",
+          4
+        ],
+        [
+          "nextMaster",
+          8
+        ],
+        [
+          "sequence",
+          4
+        ]
+      ]
+    },
+    {
+      "name": "Discovery",
+      "opcode": 91,
+      "characteristic": "91510018-19aa-4410-b503-74da6065c010",
+      "fields": [
+        [
+          "minVersion",
+          1
+        ],
+        [
+          "maxVersion",
+          1
+        ],
+        [
+          "boot",
+          8
+        ],
+        [
+          "features",
+          4
+        ]
+      ]
+    },
+    {
+      "name": "LeaseStatus",
+      "opcode": 92,
+      "characteristic": "91510019-19aa-4410-b503-74da6065c010",
+      "fields": [
+        [
+          "boot",
+          8
+        ],
+        [
+          "master",
+          8
+        ],
+        [
+          "epoch",
+          4
+        ],
+        [
+          "state",
+          1
+        ]
+      ]
+    },
+    {
+      "name": "HardwareFact",
+      "opcode": 88,
+      "fields": [
+        [
+          "boot",
+          8
+        ],
+        [
+          "master",
+          8
+        ],
+        [
+          "epoch",
+          4
+        ],
+        [
+          "eventSeq",
+          4
+        ],
+        [
+          "round",
+          4
+        ],
+        [
+          "attempt",
+          4
+        ],
+        [
+          "revision",
+          4
+        ],
+        [
+          "stateRevision",
+          4
+        ],
+        [
+          "at",
+          4
+        ],
+        [
+          "remainingMs",
+          4
+        ],
+        [
+          "aux",
+          4
+        ],
+        [
+          "type",
+          1
+        ],
+        [
+          "source",
+          1
+        ],
+        [
+          "actor",
+          1
+        ],
+        [
+          "phase",
+          1
+        ]
+      ]
+    }
   ],
-  "authorityStates": {"Autonomous":0,"LinkHold":1,"Running":2,"StorageFault":3,"CommitPending":4}
+  "authorityStates": {
+    "Autonomous": 0,
+    "LinkHold": 1,
+    "Running": 2,
+    "StorageFault": 3,
+    "CommitPending": 4
+  },
+  "factTypes": {
+    "BuzzCaptured": 1,
+    "FalseStart": 2,
+    "TimerExpired": 3,
+    "HostIntent": 4,
+    "QueuedAdded": 5,
+    "RxOverflowCancel": 6,
+    "PolicyApplied": 7,
+    "LinkHold": 8,
+    "ActionApplied": 9
+  },
+  "factSources": {
+    "System": 0,
+    "WiredEdge": 1,
+    "ArrivalOrder": 2,
+    "Manual": 3,
+    "QueuedPromotion": 4
+  },
+  "roundPhases": {
+    "Idle": 0,
+    "Reading": 1,
+    "Open": 2,
+    "Answering": 3,
+    "Paused": 5,
+    "Expired": 6,
+    "LinkHold": 8
+  }
 }

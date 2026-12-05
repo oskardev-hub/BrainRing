@@ -35,8 +35,11 @@ for frame in frames:
         uuid=frame['characteristic']
         cpp.append(f'constexpr char {name}Uuid[]="{uuid}";')
         java.append(f'    static final java.util.UUID {snake(name+"Uuid")}=java.util.UUID.fromString("{uuid}");')
-for name,value in spec['authorityStates'].items():
-    number('State'+name,value)
+for group,prefix in [('authorityStates','State'),('factTypes','Fact'),('factSources','Source'),('roundPhases','Phase')]:
+    values=spec[group]
+    assert len(set(values.values()))==len(values)
+    for name,value in values.items():
+        number(prefix+name,value)
 cpp.append('}')
 java.append('}')
 outputs = {
