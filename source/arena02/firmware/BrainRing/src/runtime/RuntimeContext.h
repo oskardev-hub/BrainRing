@@ -74,6 +74,8 @@ extern BlePeer blePeer;
 extern QueueHandle_t eventQueue, soundEventQueue, commandQueue;
 extern std::atomic<uint32_t> commandOverflow;
 void reconcileCommandSession();
+bool phoneGameActiveLocked();
+void notePhoneGameMutationLocked(const CommandIngress::Frame&,bool wasLamp);
 void processCommands(uint32_t now);
 void applyCoreCommand(const AudioRequest&);
 extern uint8_t audioConfig[20];

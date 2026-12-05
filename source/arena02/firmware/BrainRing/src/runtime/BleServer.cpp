@@ -132,7 +132,12 @@ class StatusRead : public NimBLECharacteristicCallbacks {
     xSemaphoreTake(lock, portMAX_DELAY);
     if (blePeer.owner == info.getConnHandle()) {
       lease.touch(millis());
-      statusSubscribed=(value&1)!=0;
+      const bool next=(value&1)!=0;
+      if(statusSubscribed&&!next){
+        blePeer.invalidateSubscription(info.getConnHandle());
+        pendingAck=pendingReject=false;linkChanged=true;
+      }
+      statusSubscribed=next;
       if(!statusSubscribed)bleResetOutbox.store(true);
     }
     xSemaphoreGive(lock);
@@ -202,7 +207,7 @@ class Commands : public NimBLECharacteristicCallbacks {
     AudioRequest request;
     auto value=c->getValue();
     xSemaphoreTake(lock,portMAX_DELAY);
-    bool owner=connected&&blePeer.owner==info.getConnHandle();
+    bool owner=connected&&statusSubscribed&&blePeer.owner==info.getConnHandle();
     uint32_t epoch=blePeer.epoch;
     xSemaphoreGive(lock);
     if(!owner)return;
@@ -215,6 +220,9 @@ class Commands : public NimBLECharacteristicCallbacks {
 };
 static CommandIngress::Session commandSession;
 static void reconcileLocked(){commandSession.reconcile(core,blePeer,connected,statusSubscribed,managedHeld(),[]{SessionMode::connect(core,millis());});}
+// Caller holds the runtime mutex. Observation never claims phone game control.
+bool phoneGameActiveLocked(){return commandSession.phoneOwnsGame(blePeer,connected,statusSubscribed,core.lamp.mode);}
+void notePhoneGameMutationLocked(const AudioRequest& request,bool wasLamp){commandSession.accepted(request,wasLamp,core.lamp.mode);}
 void reconcileCommandSession(){
  xSemaphoreTake(lock,portMAX_DELAY);
  reconcileLocked();
@@ -227,7 +235,7 @@ void applyCoreCommand(const AudioRequest &request){
     uint32_t beforeGeneration;
     xSemaphoreTake(lock, portMAX_DELAY);
     reconcileLocked();
-    if(!CommandIngress::current(request,blePeer,connected)){xSemaphoreGive(lock);return;}
+    if(!CommandIngress::current(request,blePeer,connected&&statusSubscribed)){xSemaphoreGive(lock);return;}
     beforePhase = core.live.phase;
     beforeTeam = core.live.team;
     beforeToken = core.live.roundToken;
@@ -235,7 +243,9 @@ void applyCoreCommand(const AudioRequest &request){
     const uint32_t receivedAt = millis();
     bool wasLamp = core.lamp.mode;
     const uint8_t *packet = request.packet;
-    bool layoutValid = !(desktopActive()||suiteActive()||managedHeld()||(sizeof(request.packet)==20&&packet[0]==0x6e&&((packet[2]==2&&!canResizeTeams(packet[3]))||(packet[2]==4&&!canRemoveTeam(packet[3])))));
+    const uint16_t sequence=uint16_t(packet[17])|(uint16_t(packet[18])<<8);
+    const bool duplicate=core.sequenceValid&&sequence==core.lastSequence;
+    bool layoutValid = AuthorityGate::bleCoreMutation(desktopActive(),suiteActive()||managedHeld()) && !(sizeof(request.packet)==20&&packet[0]==0x6e&&((packet[2]==2&&!canResizeTeams(packet[3]))||(packet[2]==4&&!canRemoveTeam(packet[3]))));
     accepted = layoutValid && core.accept(packet,sizeof(request.packet),receivedAt,&teamPress);
     if (teamPress >= 0)
       recordIndicatorPress(packet[3], beforePhase == 0, core.question, receivedAt);
@@ -243,6 +253,7 @@ void applyCoreCommand(const AudioRequest &request){
       if(sizeof(request.packet)==20&&packet[0]==0x6e&&packet[2]==4&&beforeGeneration!=core.generation)invalidateTeamNames();
       if (wasLamp && !core.lamp.mode)
         enterQuiz(millis());
+      if(!duplicate)notePhoneGameMutationLocked(request,wasLamp);
       pendingSequence = core.lastSequence;
       pendingAckEpoch = blePeer.epoch;
       pendingAck = true;
@@ -282,16 +293,18 @@ void processCommands(uint32_t now){
   if(blocked||sharedWorkBusy()||!commandQueue||xQueueReceive(commandQueue,&request,0)!=pdTRUE)return;
   xSemaphoreTake(lock,portMAX_DELAY);
   reconcileLocked();
-  bool current=CommandIngress::current(request,blePeer,connected);
+  bool current=CommandIngress::current(request,blePeer,connected&&statusSubscribed);
   bool held=managedHeld();
   const bool unsafeStartup=suiteActive()&&request.packet[0]==0x62&&request.packet[2]!=0;
-  if(current&&((held&&!CommandIngress::allowedWhileHeld(request))||unsafeStartup)){
+  const bool auxiliaryBlocked=desktopActive()&&CommandIngress::auxiliary(request.packet[0])&&!AuthorityGate::auxiliaryReadOnly(request.packet[0],request.packet[2]);
+  const bool denied=(held&&!CommandIngress::allowedWhileHeld(request))||unsafeStartup||auxiliaryBlocked;
+  if(current&&denied){
    rejectedSequence=uint16_t(request.packet[17])|(uint16_t(request.packet[18])<<8);
    pendingRejectEpoch=request.epoch;pendingReject=true;
   }
   xSemaphoreGive(lock);
   if(!current)continue;
-  if((held&&!CommandIngress::allowedWhileHeld(request))||unsafeStartup)return;
+  if(denied)return;
   if(CommandIngress::auxiliary(request.packet[0]))processAudio(request,now);
   else applyCoreCommand(request);
   return;

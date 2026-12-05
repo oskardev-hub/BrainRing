@@ -288,7 +288,7 @@ void loop() {
   // Physical inputs and timer transitions precede remote BLE command admission.
   now = millis();
   oldToken = core.live.roundToken;
-  if (connected)
+  if (connected && statusSubscribed && !desktopActive())
     core.remoteEnabled = true;
   const bool waitForDebounce=core.live.phase==2&&core.waitSeconds&&candidate.pending&&
       uint32_t(now-core.openedAt)<core.waitSeconds*1000UL+30;

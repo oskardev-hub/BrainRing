@@ -39,9 +39,14 @@ void processAudio(const AudioRequest &incoming,uint32_t now) {
         SoundAudio::permitted = true;
         SoundAudio::output(SoundAudio::enabled, SoundAudio::pin);
         xSemaphoreTake(lock, portMAX_DELAY);
-        if (p[2] == 1)
+        if (!connected || !statusSubscribed || !blePeer.current(request.epoch) ||
+            !AuthorityGate::bleCoreMutation(desktopActive(),suiteActive())) {
+          ok=false;
+        } else if (p[2] == 1) {
+          const bool wasLamp=core.lamp.mode;
           enterQuiz(now);
-        else {
+          notePhoneGameMutationLocked(request,wasLamp);
+        } else {
           core.setLampMode(true, now);
           core.lamp.on = true;
           requestedLampPower = 1;

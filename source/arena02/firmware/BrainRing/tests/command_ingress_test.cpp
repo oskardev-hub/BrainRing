@@ -6,7 +6,8 @@ int main(){
  ControllerCore c;c.lamp.mode=true;BlePeer peer;CommandIngress::Session s;
  unsigned starts=0;auto enter=[&]{++starts;SessionMode::connect(c,100);};
  assert(peer.connect(1)==1);s.reconcile(c,peer,true,false,false,enter);assert(starts==0);
- s.reconcile(c,peer,true,true,false,enter);assert(starts==1&&!c.lamp.mode);
+ s.reconcile(c,peer,true,true,false,enter);assert(starts==1&&c.lamp.mode);
+ SessionMode::enterQuiz(c,110,true);assert(!c.lamp.mode);
  c.button(false,150);c.press(2,200);auto generation=c.generation;
  uint8_t p[20]={0x55,4};CommandIngress::Frame old;assert(CommandIngress::encode(old,p,20,peer.epoch));
  assert(!CommandIngress::encode(old,p,19,peer.epoch));
