@@ -1,41 +1,79 @@
-name: Publish development build assets
+name: Update single BrainRing release
 on:
   push:
-    branches:
-      - 'builds/**'
+    branches: [main]
     paths:
       - 'artifacts/**'
       - '.github/workflows/publish-build.yml'
+  workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: publish-build-${{ github.ref }}
+  group: brainring-latest-release
   cancel-in-progress: false
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Verify and publish assets
+        with:
+          sparse-checkout: artifacts
+          persist-credentials: false
+      - name: Verify and refresh existing release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          stage="${GITHUB_REF_NAME#builds/}"
-          [[ "$stage" =~ ^stage-[0-9]+([.-][a-zA-Z0-9]+)*$ ]]
           cd artifacts
           sha256sum --strict --check SHA256SUMS.txt
+          tag=dev-stage-30
+          gh release view "$tag" >/dev/null
           shopt -s nullglob
-          assets=( *.bin *.apk *.exe *.brota *.zip )
-          (( ${#assets[@]} > 0 ))
-          for f in "${assets[@]}"; do
+          files=( *.apk *.bin *.exe *.brota *.zip README.md SHA256SUMS.txt )
+          (( ${#files[@]} >= 3 ))
+          for f in "${files[@]}"; do
             [[ -f "$f" && ! -L "$f" && "$f" =~ ^[a-zA-Z0-9._-]+$ ]]
-            grep -Fqx "$(sha256sum "$f")" SHA256SUMS.txt
+            expected="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+            actual=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq ".assets[] | select(.name == \"$f\") | .digest")
+            if [[ "$actual" != "$expected" ]]; then
+              gh release upload "$tag" "$f" --clobber
+            fi
           done
-          tag="dev-$stage"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release already exists; refusing to replace immutable assets."
-            exit 1
-          fi
-          gh release create "$tag" "${assets[@]}" SHA256SUMS.txt README.md --target "$GITHUB_SHA" --prerelease --latest=false --title "BrainRing $stage — development build" --notes-file README.md
+          for f in "${files[@]}"; do
+            expected="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+            actual=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq ".assets[] | select(.name == \"$f\") | .digest")
+            [[ "$actual" == "$expected" ]]
+          done
+          gh release edit "$tag" --title "BrainRing — Latest" --notes-file README.md --prerelease=false --latest
+          id=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq .id)
+          [[ "$(gh api "repos/$GH_REPO/releases/latest" --jq .id)" == "$id" ]]
+          while IFS= read -r name; do
+            [[ -f "$name" ]] || gh release delete-asset "$tag" "$name" --yes
+          done < <(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[].name')
+      - name: Consolidate owner-requested obsolete branches and releases
+        if: github.event_name == 'push' && github.event.before == 'cf5c9a886360882684dc209202c7db497fb0b2ab'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" == dev-stage-30 ]]
+          for tag in dev-stage-28 dev-stage-29; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release delete "$tag" --yes
+            fi
+          done
+          while read -r branch expected; do
+            actual=$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha)
+            [[ "$actual" == "$expected" ]]
+            gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$branch"
+          done <<'BRANCHES'
+          apk/overhauled-500 6378fca598b26ab19adeaaa97535fc4d4c57b295
+          builds/stage-28 47705de34ef86b6884e82e378ac838ccec49eb93
+          builds/stage-29 fc46625d61ca3a28330a243e20b97aed5f79d32e
+          builds/stage-30 26b838344a70a5d260dad6520bf097b2cf3aa7ed
+          preview/overhauled-20261204 04501a4dd95f9ef3673a511c9c622af0ac2e2af7
+          BRANCHES
