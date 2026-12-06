@@ -58,3 +58,5 @@ The historical Electron client includes a scenario editor, import/export and UDP
 The owner chose HTML/browser as the primary computer interface instead of mandatory Electron. See ARCHITECTURE.md ADR-09. WINDOWS-01/02 remain stable tracking IDs but now cover Windows, macOS and Linux browsers. The public classic projection is a first slice; do not mark either desktop requirement complete.
 
 LAN scope: ADR-10 chooses the existing venue LAN, no normal game AP. The controller advertises brainring.local; Android provides the current public-screen URL from the BLE network status capability. Real venue discovery and browser/operator integration remain open.
+
+OTA scope amendment: ADR-11 selects GitHub Releases as the future distribution authority. Common Android release asset transport prepared; active source remains the legacy origin because the repository is private and no public binary-only distribution repository has been authorized/provisioned. UPDATE-01 and RELEASE-01 remain incomplete; signed exact firmware and approved publication are mandatory.

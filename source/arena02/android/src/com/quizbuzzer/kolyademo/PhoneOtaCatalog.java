@@ -1,14 +1,11 @@
 package com.quizbuzzer.kolyademo;
 import java.io.*;
-import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
 final class PhoneOtaCatalog {
- static final String ORIGIN="https://brainring-ota.oskarpp.pp.ua";
  static byte[] fetch(String route,int min,int max)throws Exception{return fetch(route,min,max,false);}
  static byte[] fetch(String route,int min,int max,boolean optional)throws Exception{
-  HttpsURLConnection c=(HttpsURLConnection)new URL(ORIGIN+route).openConnection();
+  HttpsURLConnection c=ReleaseAssetSource.open(route,12000,12000);
   try{
-   c.setConnectTimeout(12000);c.setReadTimeout(12000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestProperty("Accept-Encoding","identity");
    int status=c.getResponseCode();if(status==204||optional&&status==404)return null;if(status!=200)throw new IOException("HTTP "+status);
    int length=c.getContentLength();if(length<min||length>max)throw new IOException("Некоректний розмір");
    try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream(length)){

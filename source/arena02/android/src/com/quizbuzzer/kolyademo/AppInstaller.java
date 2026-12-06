@@ -7,7 +7,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import java.io.*;
-import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
 import java.security.MessageDigest;
 import java.util.*;
@@ -54,9 +53,8 @@ final class AppInstaller {
   String error=null;File tmp=new File(app.getCacheDir(),"brainring-update-part.apk");
   try{
     if(release.code<=AppUpdateCatalog.installed(app))throw new IOException("У вас актуальна версія");
-    HttpsURLConnection c=(HttpsURLConnection)new URL(PhoneOtaCatalog.ORIGIN+release.path).openConnection();
+    HttpsURLConnection c=ReleaseAssetSource.open(release.path,15000,15000);
     try{
-     c.setConnectTimeout(15000);c.setReadTimeout(15000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestProperty("Accept-Encoding","identity");
      if(c.getResponseCode()!=200)throw new IOException("Сервер не надав APK");
      int total=c.getContentLength();if(total<=0||total>MAX_BYTES)throw new IOException("Некоректний розмір APK");
      MessageDigest md=MessageDigest.getInstance("SHA-256");int at=0,last=-1;long deadline=android.os.SystemClock.elapsedRealtime()+120000;
