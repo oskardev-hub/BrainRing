@@ -65,7 +65,6 @@ extern bool connected, reAdvertise, linkChanged, lampCommandPending, pendingReje
 extern uint8_t cachedSnapshot[20], requestedLampPower, requestedLampBrightness;
 extern uint16_t rejectedSequence, pendingSequence;
 extern uint32_t pendingAckEpoch, pendingRejectEpoch;
-extern bool pendingAckReadOnly; // classified by the serialized command dispatcher
 extern NimBLECharacteristic *tx;
 extern Preferences preferences;
 extern std::atomic<uint8_t> settingsState; // 0 unknown, 1 restored, 2 verified save, 3 failure
@@ -75,8 +74,6 @@ extern BlePeer blePeer;
 extern QueueHandle_t eventQueue, soundEventQueue, commandQueue;
 extern std::atomic<uint32_t> commandOverflow;
 void reconcileCommandSession();
-bool phoneGameActiveLocked();
-void notePhoneGameMutationLocked(const CommandIngress::Frame&,bool wasLamp);
 void processCommands(uint32_t now);
 void applyCoreCommand(const AudioRequest&);
 extern uint8_t audioConfig[20];
@@ -87,16 +84,6 @@ extern ButtonBank buttonBank;
 extern HostGesture hostGesture;
 void IRAM_ATTR captureInput(void *bit);
 void enterQuiz(uint32_t now);
-// Managed show ownership is independent of the legacy OTA checkpoint.
-void initializeShowAuthority();
-uint64_t showControllerBoot();
-uint8_t showAuthorityState();
-bool encodeShowAuthorityStatus(uint8_t*,size_t);
-bool showAuthorityBlocksLegacy();
-bool showRecoveryConfirmed();
-void serviceShowRecovery(uint32_t now,bool bootDown);
-void resetAutonomousAfterShow(uint32_t now);
-void stopShowHeldAudio();
 void event(uint8_t team, bool down, uint8_t token, uint8_t action);
 void pumpEvents();
 void processAudio(const AudioRequest&,uint32_t now);

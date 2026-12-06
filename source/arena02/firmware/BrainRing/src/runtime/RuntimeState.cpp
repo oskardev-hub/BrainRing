@@ -25,7 +25,6 @@ uint8_t requestedLampPower = 1, requestedLampBrightness = 45;
 bool pendingReject = false;
 uint16_t rejectedSequence = 0;
 bool pendingAck = false;
-bool pendingAckReadOnly = false;
 uint16_t pendingSequence = 0;
 uint32_t pendingAckEpoch = 0, pendingRejectEpoch = 0;
 NimBLECharacteristic *tx;
@@ -50,20 +49,9 @@ HostGesture hostGesture;
 void IRAM_ATTR captureInput(void *bit) {
   inputPulses.fetch_or(uint32_t(reinterpret_cast<uintptr_t>(bit)), std::memory_order_relaxed);
 }
-// Caller owns the runtime mutex, after the inactive tombstone is verified.
-void resetAutonomousAfterShow(uint32_t now){
-  core.newGame(now,true);
-  core.setLampMode(true,now);
-  core.lostLink();
-  lampCommandPending=false;
-  pendingAck=pendingReject=false;
-  if(commandQueue)xQueueReset(commandQueue);
-  if(eventQueue)xQueueReset(eventQueue);
-  inputPulses.exchange(0,std::memory_order_relaxed);
-  modeGate.consume=true;modeGate.releasing=false;
-}
 void enterQuiz(uint32_t now) {
-  if(!showAuthorityBlocksLegacy())SessionMode::enterQuiz(core, now, connected && statusSubscribed);
+  core.beginQuiz(now);
+  core.remoteEnabled = connected;
 }
 } // namespace BrainRingRuntime
 // AI: end

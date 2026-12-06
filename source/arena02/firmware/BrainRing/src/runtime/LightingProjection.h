@@ -9,7 +9,7 @@ struct LightingProjection {
  uint32_t color,generation;
  uint8_t scene,effect;
  bool lamp,on;
- static LightingProjection capture(const ControllerCore& c,uint32_t now,bool showHeld=false,bool confirmRecovery=false){
+ static LightingProjection capture(const ControllerCore& c,uint32_t now){
   LightingProjection out{};
   out.frame=c.frame(now);out.generation=c.generation;out.lamp=c.lamp.mode;
   out.scene=out.lamp?10:out.frame.scene;
@@ -28,11 +28,6 @@ struct LightingProjection {
    out.color=FalseStartCue::color(ControllerCore::elapsed(now,c.cueAt),out.color);out.effect=0;
    out.profile=EffectProfile();out.profile.flags=0;out.profile.brightness=100;out.profile.palette=0;
   }
-  if(showHeld){
-   out.lamp=false;out.on=true;out.scene=10;out.effect=0;
-   out.color=confirmRecovery?0x008080:0xa06010;out.profile=EffectProfile();out.profile.effect=0;
-   out.profile.flags=0;out.profile.brightness=20;
-  }
   return out;
  }
 };
@@ -40,10 +35,10 @@ struct MarkerProjection {
  uint32_t colors[4];
  uint8_t effect,brightness,speed;
  bool dark;
- static MarkerProjection capture(const ControllerCore& c,bool showHeld=false){
+ static MarkerProjection capture(const ControllerCore& c){
   MarkerProjection out{};for(unsigned i=0;i<4;i++)out.colors[i]=c.colors[i];
   out.effect=c.indicatorEffect;out.brightness=c.indicatorBrightness;out.speed=c.indicatorSpeed;
-  out.dark=showHeld||(c.lamp.mode&&!c.lamp.on);return out;
+  out.dark=c.lamp.mode&&!c.lamp.on;return out;
  }
 };
 static_assert(sizeof(LightingProjection)<256,"Lighting projection must stay bounded");

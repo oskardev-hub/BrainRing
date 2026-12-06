@@ -19,7 +19,7 @@ void loop() {
   static uint32_t deferredGeneration=0;
   static uint32_t inputOverflow=0, maxLoopGap=0, lastLoopAt=0;
   static Input wiredHost;
-  static bool radioHost=false,wiredHostDown=false,wasWired=true,wasMaintenance=false,wasShowHeld=false;
+  static bool radioHost=false,wiredHostDown=false,wasWired=true,wasMaintenance=false;
   static uint8_t previousInputMode=0;
   const auto cancelHost=[]{
     host=Input();
@@ -49,21 +49,9 @@ void loop() {
   reconcileCommandSession();
   desktopLoop(now);
   suiteLoop(now);
-  // On-board BOOT only; no floating external host GPIO or RF/BLE/UDP.
-  serviceShowRecovery(now,digitalRead(BOOT_PIN)==LOW);
-  const bool showHeld=showAuthorityBlocksLegacy();
-  if(suiteActive()||showHeld){
+  if(suiteActive()){
     updateWifi(now);
-    processCommands(now); // each ownership gate filters its own legacy commands
-    if(showHeld&&!wasShowHeld){
-      stopShowHeldAudio();
-      if(eventQueue)xQueueReset(eventQueue);
-      xSemaphoreTake(lock,portMAX_DELAY);
-      lampCommandPending=false;
-      core.remoteEnabled=false;
-      xSemaphoreGive(lock);
-    }
-    wasShowHeld=showHeld;
+    processCommands(now); // ingress permits only the read-only startup query while held
     if(!wasMaintenance){
       wasMaintenance=true;
       cancelHost();
@@ -98,7 +86,7 @@ void loop() {
     delay(1);
     return;
   }
-  wasMaintenance=wasShowHeld=false;
+  wasMaintenance=false;
   pumpEvents();
   // Loop-task-owned persistence snapshot: never place a full core on its stack.
   MiniState state, audioState;
@@ -300,7 +288,7 @@ void loop() {
   // Physical inputs and timer transitions precede remote BLE command admission.
   now = millis();
   oldToken = core.live.roundToken;
-  if (connected && statusSubscribed && !desktopActive())
+  if (connected)
     core.remoteEnabled = true;
   const bool waitForDebounce=core.live.phase==2&&core.waitSeconds&&candidate.pending&&
       uint32_t(now-core.openedAt)<core.waitSeconds*1000UL+30;

@@ -22,11 +22,6 @@ struct BlePeer {
     epoch++;
     return true;
   }
-  bool invalidateSubscription(uint16_t id) {
-    if (owner != id || owner == 0xffff) return false;
-    ++epoch;
-    return true;
-  }
   bool current(uint32_t ticket) const {
     return owner != 0xffff && epoch == ticket;
   }

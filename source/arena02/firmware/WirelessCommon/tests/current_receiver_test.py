@@ -10,7 +10,6 @@ stub=r'''
 #define BRAINRING_FIXED_COUNT 56
 #include "ControllerCore.h"
 #include "BlePeer.h"
-#include "AuthorityGate.h"
 #include <cstdio>
 #include <cstring>
 #include <atomic>
@@ -74,7 +73,7 @@ bool managedNewBinding(const uint8_t*){return true;}
 bool managedLocalWifi(){return false;}bool managedButtonWifi(){return false;}
 bool desktopAllowsButtonWake(){return true;}
 bool notifyFrame(const uint8_t*p,size_t n){txObject.notify(p,n);return true;}
-bool suiteReceive(const uint8_t*,const uint8_t*,int){return false;}bool maintenance=false;bool suiteActive(){return maintenance;}bool showHeld=false;bool showAuthorityBlocksLegacy(){return showHeld;}bool startSuiteUpdate(uint32_t){return true;}bool wifiConfigured(){return false;}struct AudioRequest{uint8_t packet[20];uint32_t epoch;};bool pendingAck=false,pendingReject=false;uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;bool otaActive(){return false;}void otaSetup(){}void otaLoop(uint32_t){}bool otaReceive(const uint8_t*,const uint8_t*,int){return false;}int otaCalls=0;bool otaControl(const uint8_t*,uint8_t,const uint8_t [5][6]){++otaCalls;return false;}bool prepareRadioCoexistence(){WiFi.setSleep(true);return true;}std::atomic<uint8_t> bleStartupState{2};bool connected=true;Tx *tx=&txObject;int lock=0;ControllerCore core;BlePeer blePeer;std::atomic<uint32_t> inputPulses{0};}
+bool suiteReceive(const uint8_t*,const uint8_t*,int){return false;}bool maintenance=false;bool suiteActive(){return maintenance;}bool startSuiteUpdate(uint32_t){return true;}bool wifiConfigured(){return false;}struct AudioRequest{uint8_t packet[20];uint32_t epoch;};bool pendingAck=false,pendingReject=false;uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;bool otaActive(){return false;}void otaSetup(){}void otaLoop(uint32_t){}bool otaReceive(const uint8_t*,const uint8_t*,int){return false;}int otaCalls=0;bool otaControl(const uint8_t*,uint8_t,const uint8_t [5][6]){++otaCalls;return false;}bool prepareRadioCoexistence(){WiFi.setSleep(true);return true;}std::atomic<uint8_t> bleStartupState{2};bool connected=true;Tx *tx=&txObject;int lock=0;ControllerCore core;BlePeer blePeer;std::atomic<uint32_t> inputPulses{0};}
 #include "ButtonRoster.h"
 #include "ButtonOptions.h"
 #include "QuizFeedback.h"
@@ -128,22 +127,6 @@ int main(){
  feed(make(STATE,10,7,HOST_ROLE,false,6));assert(wirelessEvents(events)==0&&!releaseRequired[1]);
  feed(make(STATE,10,8,HOST_ROLE,true,6));expectEdge(true,HOST_ROLE);
  feed(make(STATE,10,9,HOST_ROLE,false,6));expectEdge(false,HOST_ROLE);
- // Durable show hold is not OTA. Even a fresh host or team edge must
- // not reach the legacy input timeline or generate an active game beacon.
- showHeld=true;assert(!maintenance);
- feed(make(STATE,10,10,HOST_ROLE,true,6));assert(count==0&&wirelessEvents(events)==0);
- assert(releaseRequired[1]);
- mac[5]=6;feed(make(STATE,9,4,0,false,6));
- feed(make(STATE,9,5,0,true,6));assert(count==0&&wirelessEvents(events)==0&&releaseRequired[0]);
- clockMs+=60;radioSends.clear();poll();
- for(auto &raw:radioSends){Packet p;if(decode(raw.data(),raw.size(),p)&&p.type==BEACON)assert(!p.quiz);}
- // An already pending pairing and per-button OTA request must be retired.
- pairToken=123;pairEpoch=blePeer.epoch;pairRole=1;pairSlot=2;pairAt=clockMs;
- otaCode[0]=123;otaUntil[0]=clockMs+10000;
- poll();assert(!pairToken&&!otaCode[0]);
- showHeld=false;feed(make(STATE,9,6,0,true,6));assert(count==0);
- feed(make(STATE,9,7,0,false,6));feed(make(STATE,9,8,0,true,6));assert(count==1);expectEdge(true,0);
- puts("PASS durable show hold: actual radio input and host suppression, neutral beacons, retired pairing and OTA, release before fresh input");
  puts("PASS bounded actual receiver overflow: no partial batch, host canceled, release required, fresh input");
  puts("PASS actual receiver + button contact/delivery: legacy neutral cancellation, duplicate DOWN rejection, fresh press, host cancellation without verdict");
 }

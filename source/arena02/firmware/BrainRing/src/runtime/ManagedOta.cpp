@@ -76,7 +76,6 @@ static StackType_t otaStack[otaStackBytes/sizeof(StackType_t)];
 static StaticTask_t otaTaskStorage;
 static TaskHandle_t otaTask=nullptr;
 enum OtaJob:uint32_t {OTA_PHONE=1,OTA_BUTTON=2,OTA_SETTINGS=3,OTA_WIFI_SETTINGS=4,OTA_AUDIO_READ=5};
-constexpr uint32_t SHOW_LEASE_JOB=0x80000000u;
 void fastDiagnostic(const char* reason){
   Serial.printf("BR BUTTON OTA %s heap=%u largest=%u stack_free=%u\n",reason,
     unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),
@@ -140,7 +139,7 @@ enum DownloadError:uint8_t {DE_CONNECT=20,DE_HTTP=21,DE_LENGTH=22,DE_READ=23,
 bool localIdle(){
   xSemaphoreTake(lock,portMAX_DELAY);
   bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;
-  xSemaphoreGive(lock);return idle&&!desktopActive()&&!showAuthorityBlocksLegacy();
+  xSemaphoreGive(lock);return idle&&!desktopActive();
 }
 bool readLocal(WiFiClient&client,uint8_t*data,size_t n){
   size_t at=0;uint32_t last=millis();
@@ -285,7 +284,6 @@ void otaTaskMain(void*){
     else if(job==OTA_SETTINGS)runSettingsWork();
     else if(job==OTA_WIFI_SETTINGS)runWifiSettingsWork();
     else if(job==OTA_AUDIO_READ)runAudioRead();
-    else if(job&SHOW_LEASE_JOB)runShowLeaseWork(job&~SHOW_LEASE_JOB);
   }
 }
 #endif
@@ -351,7 +349,6 @@ bool managedGameplayAllowed(const uint8_t*m){
   return true;
 }
 bool managedNewBinding(const uint8_t*m){
-  if(showAuthorityBlocksLegacy())return false;
   if(!initialized||!nodeStorageHealthy)return false;
   if(bound(m))return true; // reassigning an existing physical node is not onboarding
   for(auto&n:pendingNodes)if(n.pending&&!memcmp(n.mac,m,6))return true;
@@ -364,24 +361,7 @@ bool managedReceive(const uint8_t*m,const uint8_t*b,int n){
 }
 bool settingsWorkerAvailable(){
 #if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
- return !showLeaseWorkBusy()&&!worker&&!fastRunning&&!waiting&&!uploading&&!rebootAt&&!ManagedCheckpoint::held;
-#else
- return false;
-#endif
-}
-bool showLeaseWorkerAvailable(){
-#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
- return otaTask&&initialized&&!worker&&!fastRunning&&!waiting&&!uploading&&
-   !activationPending&&!rebootAt&&!ManagedCheckpoint::held&&
-   !persistenceWorkBusy()&&!audioReadBusy();
-#else
- return false;
-#endif
-}
-bool scheduleShowLeaseWork(uint32_t ticket){
-#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
- return ticket&&ticket<SHOW_LEASE_JOB&&showLeaseWorkerAvailable()&&
-   xTaskNotify(otaTask,SHOW_LEASE_JOB|ticket,eSetValueWithoutOverwrite)==pdPASS;
+ return !worker&&!fastRunning&&!waiting&&!uploading&&!rebootAt&&!ManagedCheckpoint::held;
 #else
  return false;
 #endif
@@ -419,7 +399,6 @@ bool managedButtonBusy(){return waiting||fastRunning.load();}
 uint32_t managedButtonCacheRelease(){return matchingButtonCache()?cache.status().approval.manifest.release:0;}
 uint32_t managedSnapshotTime(uint32_t now){return ManagedCheckpoint::held?ManagedCheckpoint::header.captured:now;}
 uint8_t managedSelectButtons(const uint8_t* selectedMac,uint32_t seq){
-  if(showAuthorityBlocksLegacy())return 12;
   if(sharedWorkBusy()||!initialized||!nodeStorageHealthy||worker||uploading||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held||!managedBootHealthy()||desktopActive())return 11;
   if(!matchingButtonCache()||seq!=managedButtonCacheRelease())return 6;
   if(!localIdle())return 12;
@@ -449,7 +428,6 @@ uint8_t managedCommand(uint8_t op){
   if(uploading&&op!=17)return 11;
   if(!initialized)return 3;
   if(op==17||op==25)return 0; // status / independent cached button release
-  if(showAuthorityBlocksLegacy())return 12;
   if(sharedWorkBusy())return 11;
   if(op==18)return 5;
   if(op==19){
@@ -499,7 +477,6 @@ void managedStatus(uint8_t*out){
 }
 void managedCheckpointBarrier(uint32_t now){
   if(!activationPending)return;
-  if(showAuthorityBlocksLegacy()){activationPending=false;state=MU_READY;lastError=12;return;}
   if(sharedWorkBusy()||pendingAck||pendingReject||core.dirty||!desktopQuiescent()||(commandQueue&&uxQueueMessagesWaiting(commandQueue))){
     if(uint32_t(now-requestedAt)>5000){activationPending=false;lastError=8;state=MU_READY;}return;
   }
@@ -512,7 +489,6 @@ void managedCheckpointBarrier(uint32_t now){
 }
 uint32_t managedCheckpointToken(){return ManagedCheckpoint::held?(ManagedCheckpoint::header.crc|1u):0;}
 uint8_t managedCommit(uint32_t token){
- if(showAuthorityBlocksLegacy())return 12;
  if(sharedWorkBusy())return 11;
  if(desktopActive()&&!desktopCaller)return 12;
  if(!ManagedCheckpoint::held||state!=MU_CHECKPOINTED||!ManagedCheckpoint::read()||!token||token!=managedCheckpointToken())return 12;
@@ -524,7 +500,6 @@ uint8_t managedDesktopCommand(uint8_t op,uint32_t token){
 }
 
 uint8_t managedUpload(uint8_t op,const uint8_t*data,unsigned n,uint32_t epoch){
- if(showAuthorityBlocksLegacy())return 12;
  if(sharedWorkBusy()||worker||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held)return 11;
  if(op==32||op==34||op==35||op==36)return 5;
  if(op==38){
@@ -617,9 +592,6 @@ void managedLoop(uint32_t now){
       lastError=6;fastDiagnostic("activation_storage_error");
     }
   }
-  // Do not let the old OTA checkpoint or automatic node scheduler release
-  // a durable show lease. Activation reconciliation above is bookkeeping only.
-  if(showAuthorityBlocksLegacy())return;
   // A healthy reboot must not keep the game and LEDs dependent on a phone
   // reconnecting. Never auto-commit an image or discard unreadable state.
   // Local game restoration is not a radio-health or heap-budget test.

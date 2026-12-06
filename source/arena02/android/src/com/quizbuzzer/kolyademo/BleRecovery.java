@@ -263,7 +263,6 @@ final class BleRecovery {
     host.boardSnapshot = null;
     host.namesAvailable = false;
     host.suiteAvailable = host.deviceMetadata = host.profilesAvailable = host.fastWrites = false;
-    host.resetManagedDiscovery();
     host.firmwareVersion = "";
     host.checkpointProbeRequested=false;
     host.stopScan();

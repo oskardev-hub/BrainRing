@@ -13,7 +13,7 @@ void overlay(){
  // WLED still executes serially on the Arduino loop. Capture only the
  // display model under the lock, never give the backend the mutable core.
  const uint32_t now=managedSnapshotTime(millis());
- xSemaphoreTake(lock,portMAX_DELAY);const auto view=LightingProjection::capture(core,now,showAuthorityBlocksLegacy(),showRecoveryConfirmed());xSemaphoreGive(lock);
+ xSemaphoreTake(lock,portMAX_DELAY);const auto view=LightingProjection::capture(core,now);xSemaphoreGive(lock);
  configure(view.frame);
  bool reset=lastAnimation!=view.frame.animationKey||lastGeneration!=view.generation||lastScene!=int(view.scene)||lastMode!=int(view.lamp);
  lastAnimation=view.frame.animationKey;lastGeneration=view.generation;lastScene=view.scene;lastMode=view.lamp;
@@ -21,7 +21,7 @@ void overlay(){
 }
 
 void drawMarkers(){
- xSemaphoreTake(lock,portMAX_DELAY);const auto view=MarkerProjection::capture(core,showAuthorityBlocksLegacy());xSemaphoreGive(lock);
+ xSemaphoreTake(lock,portMAX_DELAY);const auto view=MarkerProjection::capture(core);xSemaphoreGive(lock);
  uint32_t colors[4];
  for(uint8_t t=0;t<4;t++){
   RGB color=teamIndicatorPixel(view.colors[t],t,view.effect,view.brightness,view.speed,millis());

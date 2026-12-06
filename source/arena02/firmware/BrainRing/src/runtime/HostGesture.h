@@ -11,7 +11,7 @@ struct HostGesture {
   uint16_t question = 0;
   uint8_t phase = 0, team = 0;
   void down(const ControllerCore &c, uint32_t now) {
-    if (hasAccepted && uint32_t(now - acceptedAt) < 250) {
+    if (hasAccepted && ControllerCore::elapsed(now, acceptedAt) < 250) {
       active = false;
       return;
     }
@@ -37,7 +37,7 @@ struct HostGesture {
       active = false;
       return -1;
     }
-    const uint32_t elapsed = now - started;
+    const uint32_t elapsed = ControllerCore::elapsed(now, started);
     int action = -1;
     if (!finalFired && !c.lamp.mode && elapsed >= ((originPhase == 2) ? 5000u : 7000u) &&
         (originPhase == 0 || originPhase == 7 || originPhase == 2)) {
@@ -74,6 +74,12 @@ struct HostGesture {
     return action;
   }
   int release(ControllerCore &c, uint32_t now) {
+    // An out-of-order release cannot be interpreted as either a tap or a hold.
+    // Unsigned wrap at the actual millis rollover remains valid.
+    if (active && uint32_t(now - started) >= 0x80000000u) {
+      active = false;
+      return -1;
+    }
     // A delayed loop can first see the deadline on the release edge.
     int action = poll(c, now);
     if (action >= 0) {
@@ -93,16 +99,16 @@ struct HostGesture {
     return action;
   }
   bool holdingLampExit(const ControllerCore &c, uint32_t now) const {
-    return same(c) && c.lamp.mode && uint32_t(now - started) >= 3000;
+    return same(c) && c.lamp.mode && ControllerCore::elapsed(now, started) >= 3000;
   }
   bool holdingMode(const ControllerCore &c, uint32_t now) const {
-    return same(c) && !c.lamp.mode && (phase == 0 || phase == 7) && uint32_t(now - started) >= 7000;
+    return same(c) && !c.lamp.mode && (phase == 0 || phase == 7) && ControllerCore::elapsed(now, started) >= 7000;
   }
   bool holdingVerdict(const ControllerCore &c, uint32_t now) const {
-    return same(c) && !c.lamp.mode && (phase == 3 || phase == 6) && uint32_t(now - started) >= 1000;
+    return same(c) && !c.lamp.mode && (phase == 3 || phase == 6) && ControllerCore::elapsed(now, started) >= 1000;
   }
   bool holdingReset(const ControllerCore &c, uint32_t now) const {
-    return same(c) && !c.lamp.mode && phase == 0 && uint32_t(now - started) >= 3000;
+    return same(c) && !c.lamp.mode && phase == 0 && ControllerCore::elapsed(now, started) >= 3000;
   }
 };
 

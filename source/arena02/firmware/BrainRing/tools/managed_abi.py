@@ -7,6 +7,10 @@ abi=hashlib.sha256(b''.join((root/name).read_bytes() for name in files)).hexdige
 # Exact reviewed equivalent layout: only methods added, no data members.
 # Unknown source changes retain their own ABI and are rejected.
 compatible_layouts={"9c5ac35b037bdb51efff472d33dfd8ae":"90581a45fe2fabcfcf4e4255d59ec8a5","103d928af8d374dbc15acee5c70af7a1":"4dbfe4424282523bcdbd8c96d34bd66b","7bc69a11175c9054f6e68c33f56e1d8a":"ee5c453aaaaa3223a127da03cf7f0ac4"}
+# Desktop input guards change no persisted fields or checkpoint import/export.
+compatible_layouts["73119bf355d53ba4528f2f433fe2647e"]="90581a45fe2fabcfcf4e4255d59ec8a5"
+# Shared classic UDP adds a volatile receipt and keeps the persisted layout.
+compatible_layouts["6396a2d22b87d6b70329989486df3727"]="90581a45fe2fabcfcf4e4255d59ec8a5"
 abi=compatible_layouts.get(abi,abi)
 header=root/'CheckpointAbi.h' 
 content='#pragma once\n#define BRAINRING_CHECKPOINT_ABI "'+abi+'"\n'

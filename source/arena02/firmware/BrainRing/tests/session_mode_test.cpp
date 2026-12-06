@@ -1,25 +1,39 @@
 #include "../src/runtime/SessionMode.h"
 #include <cassert>
 #include <cstdio>
-int main(){
- ControllerCore c;c.lamp.mode=true;c.question=7;c.scores[0]=9;
- const auto initialGeneration=c.generation;const auto initialToken=c.live.roundToken;
- SessionMode::connect(c,100);
- assert(c.lamp.mode&&c.remoteEnabled&&c.question==7&&c.scores[0]==9);
- assert(c.generation==initialGeneration&&c.live.roundToken==initialToken);
- // Existing host packets must not bypass the ambient render-mode boundary.
- uint8_t host[20]={0x55,4,0};host[4]=c.live.roundToken;host[5]=c.live.phase;host[6]=c.live.team;host[17]=1;ControllerCore::checksum(host);
- assert(!c.accept(host,20,110)&&c.lamp.mode&&c.question==7);
- c.lostLink();SessionMode::connect(c,120);assert(c.lamp.mode&&c.generation==initialGeneration);
- // The explicit command or a physical edge is the only entry, not subscription.
- SessionMode::enterQuiz(c,130,true);assert(!c.lamp.mode&&c.remoteEnabled&&c.live.phase==0&&c.question==7&&c.scores[0]==9);
- c.button(false,150);c.press(2,200);assert(c.live.phase==3&&c.live.team==3);
- uint32_t generation=c.generation,wonAt=c.wonAt;uint16_t question=c.question;
- c.lostLink();SessionMode::connect(c,1000);
- assert(c.live.phase==3&&c.live.team==3&&c.wonAt==wonAt&&c.question==question&&c.generation==generation&&c.remoteEnabled);
- c.button(false,1100);assert(c.setLampMode(true,1200));
- c.lostLink();SessionMode::connect(c,1300);assert(c.lamp.mode);
- ControllerCore autonomous;autonomous.lamp.mode=true;SessionMode::enterQuiz(autonomous,100,false);
- assert(!autonomous.lamp.mode&&!autonomous.remoteEnabled&&autonomous.live.phase==0);
- puts("PASS subscription preserves ambient and live state; explicit/physical quiz entry, reconnect and ambient host rejection");
+
+int main() {
+  ControllerCore core;
+  core.lamp.mode = true;
+  core.scores[0] = 9;
+  const uint32_t idleGeneration = core.generation;
+
+  SessionMode::connect(core);
+  assert(core.lamp.mode && core.remoteEnabled && core.live.phase == 0);
+  assert(core.generation == idleGeneration && core.scores[0] == 9);
+
+  // The existing Android mode packet can explicitly leave light mode.
+  uint8_t settings[20];
+  core.config(0x48, settings);
+  settings[2] = 0;
+  settings[17] = 1;
+  ControllerCore::checksum(settings);
+  assert(core.accept(settings, sizeof(settings), 125) && !core.lamp.mode);
+  core.beginQuiz(125);
+  assert(core.scores[0] == 9);
+
+  assert(core.button(false, 150) == 3 && core.press(2, 200) == 1);
+  const uint32_t generation = core.generation;
+  const uint32_t wonAt = core.wonAt;
+  const uint16_t question = core.question;
+  core.lostLink();
+  assert(!core.remoteEnabled && core.live.phase == 3 && core.live.team == 3);
+
+  SessionMode::connect(core);
+  assert(core.live.phase == 3 && core.live.team == 3 && core.wonAt == wonAt);
+  assert(core.question == question && core.generation == generation && core.remoteEnabled);
+
+  core.button(false, 1100);
+  assert(core.setLampMode(true, 1200));
+  puts("PASS BLE subscription preserves light and active answer; explicit game entry and native lamp return");
 }

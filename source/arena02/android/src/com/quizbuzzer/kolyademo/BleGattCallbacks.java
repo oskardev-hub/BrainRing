@@ -138,8 +138,6 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.audioAvailable = service.getCharacteristic(UUID.fromString("91510014-19aa-4410-b503-74da6065c010")) != null;
         host.deviceMetadata = service.getCharacteristic(host.readIds[10]) != null;
         host.profilesAvailable=service.getCharacteristic(host.readIds[11])!=null;
-        host.observeManagedCharacteristic(service.getCharacteristic(ManagedWire.DISCOVERY_UUID)!=null);
-        host.observeLeaseCharacteristic(service.getCharacteristic(ManagedWire.LEASE_STATUS_UUID)!=null);
         host.namesAvailable = true;
         for (int i = 6; i < 10; i++) if (service.getCharacteristic(host.readIds[i]) == null)
           host.namesAvailable = false;
@@ -218,16 +216,6 @@ final class BleGattCallbacks extends BluetoothGattCallback {
               advanceRead(source);return;
             }
           }
-          if(host.readStage==13){
-            host.resourceReadRetries=0;
-            host.readLeaseStatus(null);
-            advanceRead(source);return;
-          }
-          if(host.readStage==12){
-            host.resourceReadRetries=0;
-            host.record("Managed V2 discovery read failed: "+code+" · not negotiated");
-            advanceRead(source);return;
-          }
           host.connectionFailure(code);
           return;
         }
@@ -249,10 +237,6 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.boardSnapshot = snapshot.clone();
           if (host.ready)
             host.listener.snapshot(snapshot);
-        } else if(host.readStage==13){
-          host.readLeaseStatus(value);
-        } else if(host.readStage==12){
-          host.readManagedDiscovery(value);
         } else if(host.readStage==11){
           if(value==null||value.length!=222||value[0]!=0x4b||value[1]!=1){host.connectionFailure(257);return;}
           try{for(int i=0;i<11;i++){int fx=value[2+i*20]&255;if(fx>=WledCatalog.NAMES.length)throw new IllegalArgumentException();EffectProfile p=EffectProfile.fromBlob(value,2+i*20);host.lastProfiles[i*2]=p.packet(i,fx);host.lastProfiles[i*2+1]=p.extraPacket(i,fx);}}catch(Exception ex){host.connectionFailure(257);return;}
@@ -267,8 +251,6 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.metadataUnavailable=false;host.metadataRetryAt=0;
           String metadataText = new String(value, java.nio.charset.StandardCharsets.UTF_8);
           host.record("ESP metadata · " + metadataText);
-          host.observeShowAuthority(metadataText);
-          if(host.ready&&host.legacyGameBlocked())host.status(host.connectedStatus());
           String key = "\"quizVersion\":\"";
           int start = metadataText.indexOf(key);
           host.suiteAvailable=metadataText.contains("\"suiteUpdate\":true");
@@ -347,12 +329,6 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           return;
         }
         if(!host.ready&&host.profilesAvailable&&host.readStage<11){host.readStage=11;host.requestRead(source);return;}
-        if(!host.ready&&host.readStage<12&&host.managedDiscoveryState==MiniBle.ManagedDiscoveryState.UNVERIFIED){
-          host.readStage=12;host.requestRead(source);return;
-        }
-        if(!host.ready&&host.readStage<13&&host.leaseStatusAvailable){
-          host.readStage=13;host.requestRead(source);return;
-        }
         boolean first = !host.ready;
         host.ready = true;
         host.recoveryFinished();
@@ -372,7 +348,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.record("HANDSHAKE total="+(android.os.SystemClock.elapsedRealtime()-host.attemptAt)+"ms");
           try{source.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED);}catch(RuntimeException ignored){}
           host.h.removeCallbacks(host.connectTimeout);
-          host.status(host.connectedStatus());
+          host.status(host.metadataUnavailable ? "Підключено · дані пристрою тимчасово недоступні" : "Контролер підключено");
         }
         host.flush();
   }

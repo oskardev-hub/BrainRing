@@ -137,62 +137,6 @@ public final class MiniBle {
   int connectRetries;
 
   boolean namesAvailable, deviceMetadata, profilesAvailable;
-  // A failed optional read is never proof of a legacy-only controller.
-  public enum ManagedDiscoveryState { UNKNOWN, ABSENT, UNVERIFIED, INVALID, VALID }
-  ManagedDiscoveryState managedDiscoveryState=ManagedDiscoveryState.UNKNOWN;
-  private ManagedWire.Discovery managedDiscovery;
-  private ShowAuthorityStatus.State showAuthority=ShowAuthorityStatus.State.UNKNOWN;
-  boolean leaseStatusAvailable;
-  private ManagedWire.LeaseStatus leaseStatus;
-  public Long managedMasterId(){return leaseStatus==null?null:leaseStatus.master;}
-  public Long managedLeaseEpoch(){return leaseStatus==null?null:leaseStatus.epoch;}
-  void observeLeaseCharacteristic(boolean present){
-    leaseStatusAvailable=present;leaseStatus=null;
-    showAuthority=present?ShowAuthorityStatus.State.INVALID:ShowAuthorityStatus.State.UNKNOWN;
-  }
-  void readLeaseStatus(byte[] bytes){
-    ManagedWire.LeaseStatus status=ManagedWire.leaseStatus(bytes);
-    leaseStatus=status!=null&&managedDiscovery!=null&&status.boot==managedDiscovery.boot?status:null;
-    showAuthority=leaseStatus==null?ShowAuthorityStatus.State.INVALID:ShowAuthorityStatus.fromWire(leaseStatus.state);
-    record("V2 lease status: "+showAuthority);
-  }
-
-  public boolean legacyGameBlocked(){return ShowAuthorityStatus.legacyBlocked(showAuthority);}
-  public String showAuthorityStatus(){return showAuthority.name();}
-  boolean legacyPacketAllowed(byte[] packet){
-    return !legacyGameBlocked()||ShowAuthorityStatus.readOnly(packet);
-  }
-  void observeShowAuthority(String metadata){
-    if(leaseStatusAvailable)return; // binary status is the authority observation on this generation
-    ShowAuthorityStatus.State observed=ShowAuthorityStatus.parse(metadata);
-    // A missing extension on an older controller is not a new lease status.
-    // A partial later metadata response cannot clear a known HOLD.
-    if(observed!=ShowAuthorityStatus.State.UNKNOWN)showAuthority=observed;
-    record("Show authority: "+showAuthority);
-  }
-  String connectedStatus(){
-    if(showAuthority==ShowAuthorityStatus.State.STORAGE_FAULT||showAuthority==ShowAuthorityStatus.State.INVALID)
-      return "Контролер підключено · відновіть стан керування";
-    if(legacyGameBlocked())return "Контролер підключено · керування заблоковано";
-    return metadataUnavailable?"Підключено · дані пристрою тимчасово недоступні":"Контролер підключено";
-  }
-
-  public ManagedDiscoveryState managedDiscoveryState(){return managedDiscoveryState;}
-  public Long managedBootId(){return managedDiscovery==null?null:managedDiscovery.boot;}
-  public Long managedFeatures(){return managedDiscovery==null?null:managedDiscovery.features;}
-  void resetManagedDiscovery(){
-    managedDiscoveryState=ManagedDiscoveryState.UNKNOWN;managedDiscovery=null;observeLeaseCharacteristic(false);
-  }
-  void observeManagedCharacteristic(boolean present){
-    managedDiscoveryState=present?ManagedDiscoveryState.UNVERIFIED:ManagedDiscoveryState.ABSENT;
-    managedDiscovery=null;
-  }
-  void readManagedDiscovery(byte[] data){
-    managedDiscovery=ManagedWire.discovery(data);
-    managedDiscoveryState=managedDiscovery==null?ManagedDiscoveryState.INVALID:ManagedDiscoveryState.VALID;
-    record("Managed V2 discovery: "+managedDiscoveryState+(managedDiscovery==null?"":" · features="+managedDiscovery.features));
-  }
-
 
   String stage = "очікування";
 
@@ -295,7 +239,7 @@ public final class MiniBle {
 
   int readStage;
 
-  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010"), ManagedWire.DISCOVERY_UUID, ManagedWire.LEASE_STATUS_UUID };
+  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010") };
 
   boolean ready, busy, scanning, awaitingAck;
 
@@ -557,7 +501,7 @@ public final class MiniBle {
     return bleTransactions.command(kind, team);
   }
 
-  public boolean lampCommand(LightSettings lamp) {if(ota!=null||legacyGameBlocked())return false;
+  public boolean lampCommand(LightSettings lamp) {if(ota!=null)return false;
     if(!ready || soundTransfer!=null || lamp==null || !lamp.valid()) return false;
     newLamp=lamp.packet(); flush(); return true;
   }
@@ -565,20 +509,20 @@ public final class MiniBle {
   FirmwareBleLink ota;
   boolean suiteAvailable, fastWrites, checkpointProbeRequested;
   public boolean suiteSupported(){return ready&&suiteAvailable;}
-  public boolean teamCommand(int kind,int index,int color,int enabled){if(ota!=null||legacyGameBlocked())return false;byte[]p=MiniPacket.packet(0x6e,0);p[2]=(byte)kind;p[3]=(byte)index;p[4]=(byte)(color>>16);p[5]=(byte)(color>>8);p[6]=(byte)color;p[7]=(byte)(kind==3?color>>>24:enabled);if(kind==3){p[4]=(byte)color;p[5]=(byte)(color>>>8);p[6]=(byte)(color>>>16);}MiniPacket.checksum(p);if(!ready||commands.size()>=32)return false;commands.addLast(p);flush();return true;}
+  public boolean teamCommand(int kind,int index,int color,int enabled){if(ota!=null)return false;byte[]p=MiniPacket.packet(0x6e,0);p[2]=(byte)kind;p[3]=(byte)index;p[4]=(byte)(color>>16);p[5]=(byte)(color>>8);p[6]=(byte)color;p[7]=(byte)(kind==3?color>>>24:enabled);if(kind==3){p[4]=(byte)color;p[5]=(byte)(color>>>8);p[6]=(byte)(color>>>16);}MiniPacket.checksum(p);if(!ready||commands.size()>=32)return false;commands.addLast(p);flush();return true;}
   public boolean wirelessCommand(byte[]p) {if(ota!=null)return false;
-    if(!ready||soundTransfer!=null||p==null||p.length!=20||p[0]!=0x6a||!legacyPacketAllowed(p)||commands.size()>=31)return false;
+    if(!ready||soundTransfer!=null||p==null||p.length!=20||p[0]!=0x6a||commands.size()>=31)return false;
     commands.addLast(p.clone());flush();return true;
   }
 
   public boolean wifiCommands(byte[][] packets) {if(ota!=null)return false;
     if(!ready || soundTransfer!=null || packets==null || commands.size()+packets.length>32) return false;
-    for(byte[] p:packets) if(p==null || p.length!=20 || p[0]!=0x66 || !legacyPacketAllowed(p)) return false;
+    for(byte[] p:packets) if(p==null || p.length!=20 || p[0]!=0x66) return false;
     for(byte[] p:packets) commands.addLast(p.clone()); flush(); return true;
   }
 
   public boolean artNetCommand(byte[] p) {if(ota!=null)return false;
-    if (!ready || soundTransfer != null || p == null || p.length != 20 || p[0] != 0x64 || !legacyPacketAllowed(p) || commands.size() >= 31) return false;
+    if (!ready || soundTransfer != null || p == null || p.length != 20 || p[0] != 0x64 || commands.size() >= 31) return false;
     commands.addLast(p.clone());
     if(p[2]==1) commands.addLast(ArtNetSettings.packet(0,254));
     flush(); return true;

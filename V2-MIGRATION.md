@@ -321,3 +321,22 @@ Controller architecture IN_PROGRESS; no complete architectural gate VERIFIED.
 - Final clean architecture smoke and ESP32-S3 build passed: RAM
   201092/327680, Flash 1425837/1769472. Checkpoint ABI unchanged. Existing
   signed OTA remains unchanged; development firmware is not a release.
+
+## Active source line
+
+BrainRing Arena Work continues from the verified Stage 30 source. The earlier V5 entries above describe the historical V5 line. The Work acceptance register records current behaviour and verification.
+
+## Work P1 (2026-12-06)
+- Ported the HostGesture timestamp fix and regression from f282dc8. Confirmed the Stage 30 control and the original patch parent contained identical gesture and test files. The new regression fails on Stage 30 before the patch and passes after it. Hold deadlines use the existing wrap-safe elapsed helper, and a stale release cannot become a tap or verdict. The host wiring and hold tests run in the architecture smoke suite, which passed. No physical test or publication in this checkpoint.
+
+## Work P2 entry and recovery checkpoint (2026-12-06)
+- BLE subscription enables the existing Android remote while leaving light mode, scores and game state intact. The existing explicit Android mode command enters the quiz. Connecting during an OTA checkpoint hold now enables remote control when the hold is cleared on the same transport epoch.
+- The legacy desktop runtime checks HOLD before it can acquire game control. Configuration or start rejected during HOLD leaves the lamp mode, score, question and generation intact. Stale physical releases are discarded before creating desktop events, with timer rollover covered. Desktop persistence layout is unchanged, and the exact reviewed source digest is pinned to the Stage 30 checkpoint ABI.
+- Evidence: reports/work-p0/architecture-final.log, native-p2.log, repository.log, activity.log, signed-reference.log, controller-build-verified.log, button-build.log and apk-build.log. Native OTA (75), architecture smoke, Android repository (10) and activity (1), both ESP32-S3 builds, and a fresh Android 499 build passed. The signed reference manifest validates against the firmware public key and both exact OTA APP files. The fresh candidate still uses the development identities 2160037 and 499. Production publication requires fresh version identity and physical acceptance.
+- The legacy desktop client still uses exclusive control and a writable scoreboard. Equal authorities, an event journal, public data filtering, new Arena rules, the full Windows product and physical validation remain open.
+
+## Work P2 classic co-operator checkpoint (2026-12-06)
+- Added classic UDP v1 in the existing desktop loop and a Node.js desktop link and operator console under source/arena02/desktop. Acquiring this link observes the controller. Open, verdict, next, skip, finish and restart use ControllerCore under its existing lock. Physical and Android action paths remain available alongside the new path. The historical Arena desktop client still has its exclusive legacy control mode.
+- A classic UDP action scopes boot, generation, full question number, token, phase and actor. The same attempt can be judged across its timer expiry. Exact retransmission returns the last outcome with the current snapshot. Conflicting sequence reuse, stale views, and mutations during update or recovery are rejected. Loss of the classic PC transport does not end or reset the question. The receipt lives in RAM for the active desktop session. Android still uses the installed BLE format and is not a participant in the new revisioned transport format.
+- No checkpoint structures or serializers changed. The build generator maps the reviewed desktop-runtime digest to the existing persisted ABI. This candidate is for development and retains embedded sequence 2160037.
+- Evidence: reports/work-p2/desktop-final.log, client-udp.log, architecture-final.log, native-final.log and controller-final.log. The compiled desktop runtime scenarios cover both operator orderings, exact and modified retry, stale boot and attempt, answer expiry, checkpoint hold, button update, and PC disconnect. The Node client passed a local UDP test with a dropped reply. The architecture smoke and 75 OTA native scenarios passed. The ESP32-S3 build contains the existing checkpoint marker, with APP SHA-256 2e26fb6fbd53d77f8a064fa790a5ea91c81de8e53728561206e50368b764eb53. Physical Wi-Fi, BLE and Windows execution remain unverified.

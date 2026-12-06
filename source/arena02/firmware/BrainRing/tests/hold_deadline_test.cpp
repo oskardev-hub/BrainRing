@@ -45,6 +45,24 @@ int main() {
   assert(h.release(wrap, 4000) == -1);
   ControllerCore tap; h = HostGesture(); h.down(tap, 100);
   assert(h.poll(tap, 200) == -1 && h.release(tap, 200) == 3);
+  // A radio timestamp may be later than the loop's sampled clock.
+  // A sample or release preceding key-down must never become a long hold.
+  ControllerCore ahead; ahead.button(false, 100); ahead.press(0, 101);
+  h = HostGesture(); h.down(ahead, 200);
+  assert(h.poll(ahead, 199) == -1 && ahead.live.phase == 3);
+  assert(!h.holdingVerdict(ahead, 199));
+  assert(h.release(ahead, 198) == -1 && ahead.scores[0] == 0);
+  assert(ahead.live.phase == 3 && ahead.eligible(0));
+  assert(h.poll(ahead, 1300) == -1);
+  ControllerCore cool; h = HostGesture(); h.down(cool, 1000);
+  assert(h.release(cool, 1100) == 3);
+  h.down(cool, 1099); // delayed input preceding previous accepted gesture
+  assert(h.release(cool, 1200) == -1 && cool.live.phase == 2);
+  ControllerCore wrapTap; h = HostGesture(); h.down(wrapTap, 0xfffffff0u);
+  assert(h.release(wrapTap, 0x00000020u) == 3);
+  ControllerCore earlyReset; h = HostGesture(); h.down(earlyReset, 100);
+  assert(!h.holdingMode(earlyReset, 99) && !h.holdingReset(earlyReset, 99));
+  assert(h.poll(earlyReset, 99) == -1 && !earlyReset.lamp.mode);
   puts("PASS hold deadlines: wrong in answer/timeout, reset, WLED, abort/end, game over, no repeat/release action, stale context, timer wrap, short tap");
 }
 // AI: end
