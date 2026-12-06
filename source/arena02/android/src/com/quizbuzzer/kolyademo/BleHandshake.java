@@ -185,6 +185,7 @@ final class BleHandshake {
     host.rx = null;
     java.util.Arrays.fill(host.initialSettings, null);
     host.boardSnapshot = null;
+    host.resetScoreHistory();
     host.readIds[0] = MiniBle.TX;
     host.namesAvailable = false;
     host.commands.clear();

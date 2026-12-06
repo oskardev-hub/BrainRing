@@ -88,3 +88,19 @@ struct ScoreJournal {
     *this = v; return true;
   }
 };
+
+// A private BLE read is a complete snapshot, never a stream of partial events.
+// The client checks its revision against the currently displayed board.
+namespace ScoreHistoryWire {
+constexpr unsigned Size = 8 + ScoreJournal::Size + 1;
+inline void encode(uint8_t *p, const ScoreJournal &journal, uint32_t revision, bool available, bool durable) {
+  memset(p, 0, Size);
+  p[0] = 'B'; p[1] = 'J'; p[2] = 1;
+  if (available) {
+    p[3] = 1 | (durable ? 2 : 0);
+    ScoreJournal::put(p + 4, revision, 4);
+    journal.encode(p + 8);
+  }
+  for (unsigned i = 0; i < Size - 1; ++i) p[Size - 1] ^= p[i];
+}
+}

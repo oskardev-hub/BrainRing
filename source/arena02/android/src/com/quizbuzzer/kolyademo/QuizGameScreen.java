@@ -372,7 +372,11 @@ final class QuizGameScreen {
   void render() {
     if (host.root == null)
       return;
-    if (host.page == 3 && !host.journalStamp.equals(JournalScreen.stamp(host.game))) {
+    if(host.page==3&&!host.localMode&&host.mini.supportsScoreHistory()){
+      ControllerScoreHistory history=host.mini.scoreHistory;
+      if(history==null||!history.current(host.mini.boardSnapshot)||!history.durable)host.mini.requestScoreHistory();
+    }else if(host.mini!=null)host.mini.cancelScoreHistoryRequest();
+    if (host.page == 3 && !host.journalStamp.equals(JournalScreen.stamp(host))) {
       host.build();
       return;
     }

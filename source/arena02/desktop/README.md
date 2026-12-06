@@ -29,7 +29,8 @@ Result values in order are accepted, stale, unavailable, invalid, conflicting re
 ## Browser-first desktop
 
 The owner chose the local web client as the primary desktop. On a compatible
-lamp connected to the same local network, open
+lamp connected to the organizers’ existing LAN, try
+`http://brainring.local/` or open the numeric address shown in the Android Wi-Fi settings,
 `http://<controller-ip>/arena/public` in a browser. No Node/Electron installation
 is needed for this page. It is currently the classic public projector only:
 no operator controls, scenario/media editor or Arena reveal flow yet. It
@@ -42,3 +43,5 @@ browser-first design. Run the cross-language decoder fixture:
 ```sh
 bash check-web-public.sh
 ```
+
+The mDNS name is a convenience alias for a single controller, not a guarantee on guest/segmented networks. Use the numeric IP if discovery fails. No normal gameplay hotspot is required.

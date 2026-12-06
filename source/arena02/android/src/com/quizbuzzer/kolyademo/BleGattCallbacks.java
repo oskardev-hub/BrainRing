@@ -141,6 +141,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.audioAvailable = service.getCharacteristic(UUID.fromString("91510014-19aa-4410-b503-74da6065c010")) != null;
         host.deviceMetadata = service.getCharacteristic(host.readIds[10]) != null;
         host.profilesAvailable=service.getCharacteristic(host.readIds[11])!=null;
+        host.scoreHistoryAvailable=supportsScope&&service.getCharacteristic(host.readIds[12])!=null;
         host.namesAvailable = true;
         for (int i = 6; i < 10; i++) if (service.getCharacteristic(host.readIds[i]) == null)
           host.namesAvailable = false;
@@ -206,6 +207,13 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           return;
         }
         host.record("ATT READ field="+host.readStage+" id="+id+" status="+code+" bytes="+(value==null?-1:value.length)+" mtu="+host.negotiatedMtu+" elapsed="+(android.os.SystemClock.elapsedRealtime()-host.operationAt)+"ms");
+        if(host.readStage==12){
+          host.scoreHistory=code==0?ControllerScoreHistory.decode(value):null;
+          host.resourceReadRetries=0;
+          host.listener.scoreHistoryChanged();
+          host.flush();
+          return;
+        }
         if (code != 0) {
           if(code==17){
             if(host.resourceReadRetries++<2){

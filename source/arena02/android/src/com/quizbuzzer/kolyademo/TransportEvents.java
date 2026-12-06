@@ -32,6 +32,7 @@ final class TransportEvents implements MiniBle.Listener {
   while(!history.isEmpty())s.historicalHardware(history.removeFirst());
   if(dropped>0)s.historyGap(dropped);dropped=0;
  }
+ public void scoreHistoryChanged(){if(!retired&&subscriber!=null)subscriber.scoreHistoryChanged();}
  public void sessionReset(){latest=null;phase=-1;roster.reset();if(gap){dropped+=history.size();history.clear();}}
  public void settings(byte[] frame){
   if(retired)return;

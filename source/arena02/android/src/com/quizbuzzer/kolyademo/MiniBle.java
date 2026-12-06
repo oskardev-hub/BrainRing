@@ -32,6 +32,7 @@ public final class MiniBle {
     default void historyGap(int dropped){}
     default void hydrationComplete(){}
     default void sessionReset(){}
+    default void scoreHistoryChanged(){}
     default void roster(TeamRosterState.Update update,boolean historical){}
   }
 
@@ -132,6 +133,18 @@ public final class MiniBle {
   boolean reconnectScan, seekFreshAdvertisement;
 
   int[] boardSnapshot;
+  boolean scoreHistoryAvailable, scoreHistoryRequested;
+  ControllerScoreHistory scoreHistory;
+  long scoreHistoryPollAt;
+  boolean supportsScoreHistory(){return ready&&scoreHistoryAvailable&&SCOPED_TX.equals(readIds[0]);}
+  void requestScoreHistory(){if(supportsScoreHistory())scoreHistoryRequested=true;}
+  void cancelScoreHistoryRequest(){scoreHistoryRequested=false;}
+  void resetScoreHistory(){scoreHistoryAvailable=false;scoreHistoryRequested=false;scoreHistory=null;scoreHistoryPollAt=0;}
+  boolean undoScore(ControllerScoreHistory displayed,int[] board){
+    if(!supportsScoreHistory()||pendingChanges()||displayed==null||scoreHistory!=displayed||
+       board==null||!Arrays.equals(board,boardSnapshot)||!displayed.canUndo(boardSnapshot))return false;
+    return command(7,255);
+  }
 
   BluetoothDevice retryDevice;
 
@@ -240,7 +253,7 @@ public final class MiniBle {
 
   int readStage;
 
-  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010") };
+  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010"), UUID.fromString("91510020-19aa-4410-b503-74da6065c010") };
 
   boolean ready, busy, scanning, awaitingAck;
 
@@ -637,7 +650,9 @@ public final class MiniBle {
         } else if (ready && foregroundAllowed) {
           boolean writeQueued = flush();
           if (!writeQueued && !busy && !awaitingAck) {
-            if (readStage == 4)
+            if(scoreHistoryRequested&&supportsScoreHistory()&&now>=scoreHistoryPollAt){
+              scoreHistoryRequested=false;scoreHistoryPollAt=now+2000;readStage=12;
+            } else if (readStage == 4)
               readStage = 5;
             else if (deviceMetadata && now >= metadataRetryAt && now - lastMetadataPoll >= 15000) {
               readStage = 10;

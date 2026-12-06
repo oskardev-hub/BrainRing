@@ -6,6 +6,7 @@
 #include "AudioHttp.h"
 #include "WebPublic.h"
 #include "ArenaPublicPage.h"
+#include <ESPmDNS.h>
 namespace BrainRingRuntime { bool arenaPublicWeb(char *out); }
 #include <esp_task_wdt.h>
 #include "Lighting.h"
@@ -20,6 +21,28 @@ void NativePins::deallocateLedc(uint8_t at,uint8_t n){PinManager::deallocateLedc
 
 namespace Esp32Platform {
 static bool watched=false;
+static bool webMdns=false;
+static IPAddress webMdnsIp;
+static uint32_t webMdnsAttempt=0;
+static void serviceWebDiscovery(bool updating) {
+ const bool online=!updating && BrainRingRuntime::routerTrafficAllowed();
+ const IPAddress ip=online?WiFi.localIP():IPAddress(0u);
+ if(webMdns && (!online || ip!=webMdnsIp)) {
+  MDNS.end(); webMdns=false;
+ }
+ if(!online || webMdns) return;
+ const uint32_t now=millis();
+ if(webMdnsAttempt && uint32_t(now-webMdnsAttempt)<10000) return;
+ // Register only between questions; never hold the game mutex during mDNS I/O.
+ using namespace BrainRingRuntime;
+ if(!lock || xSemaphoreTake(lock,0)!=pdTRUE) return;
+ const bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;
+ xSemaphoreGive(lock);
+ if(!idle) return;
+ webMdnsAttempt=now?now:1;
+ webMdns=MDNS.begin("brainring");
+ if(webMdns){webMdnsIp=ip;MDNS.addService("http","tcp",80);}
+}
 void begin(){
  Serial.begin(115200);
  quizLogInit();
@@ -68,7 +91,10 @@ void begin(){
   request->send(200,"application/json; charset=utf-8",info);
  });
  applicationServer.on("/",HTTP_GET,[](AsyncWebServerRequest *request){
-  request->send(200,"text/plain; charset=utf-8","BrainRing controller — WLED lighting backend");
+  request->redirect("/arena/public");
+ });
+ applicationServer.on("/arena",HTTP_GET,[](AsyncWebServerRequest *request){
+  request->redirect("/arena/public");
  });
  #ifdef BRAINRING_DIAGNOSTICS
  applicationServer.on("/quiz/log",HTTP_GET,[](AsyncWebServerRequest *request){request->send(200,"text/plain; charset=utf-8",quizLogText());});
@@ -87,7 +113,7 @@ void poll(bool updating){
  if(watched)esp_task_wdt_reset();
  #endif
  quizLogPump();
- (void)updating;
+ serviceWebDiscovery(updating);
  // No WLED lifecycle: playlists, presets, transitions and legacy input handlers
  // must not compete with the application for the strip or the Wi-Fi station.
  // Async HTTP and ESP networking run in their own framework tasks.

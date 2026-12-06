@@ -26,17 +26,31 @@ final class JournalScreen {
     for(int i=0;i<game.teamCount;i++)key.append('|').append(game.names[i]).append(':').append(game.scores[i]);
     return key.toString();
   }
+  static String stamp(MainActivity host) {
+    String base=stamp(host.game);
+    if(host.localMode||host.mini==null||!host.mini.supportsScoreHistory())return base;
+    int[] board=host.mini.boardSnapshot;
+    ControllerScoreHistory h=host.mini.scoreHistory;
+    return base+"|controller:"+(board==null||board.length!=19?"none":board[17]+":"+board[0]+":"+board[15])+
+      ":"+(h==null?"none":h.revision+":"+h.durable+":"+h.entries.size());
+  }
   void journalView() {
-    host.journalStamp = stamp(host.game);
+    host.journalStamp = stamp(host);
     LinearLayout summary = host.card();
-    host.heading(summary, "Рахунок", host.game.history.size() + " подій");
+    host.heading(summary, "Рахунок", !host.localMode&&host.mini.supportsScoreHistory()?"Контролер":host.game.history.size() + " подій");
     for (int i = 0; i < host.game.teamCount; i++) {
       LinearLayout row=host.row();row.setMinimumHeight(host.dp(36));
       View dot=new View(host);dot.setBackground(host.shape(host.game.colors[i],8,0));
       LinearLayout.LayoutParams marker=new LinearLayout.LayoutParams(host.dp(10),host.dp(10));marker.rightMargin=host.dp(10);row.addView(dot,marker);
       row.addView(host.text(host.game.names[i],15,host.INK),new LinearLayout.LayoutParams(0,-2,1));TextView points=host.text(String.valueOf(host.game.scores[i]),19,host.INK);host.bold(points);row.addView(points);summary.addView(row);
     }
-    if(!host.localMode){host.gap(summary,8);summary.addView(host.text("Події, отримані під час з’єднання.",12,host.MUTED));}
+    if(!host.localMode){host.gap(summary,8);summary.addView(host.text(host.mini.supportsScoreHistory()?"Рахунок контролера.":"Події, отримані телефоном під час з’єднання; історія може бути неповною.",12,host.MUTED));}
+    if(!host.localMode&&host.mini.supportsScoreHistory()){
+      host.body.addView(summary);
+      host.gap(host.body,16);
+      controllerJournal();
+      return;
+    }
     host.gap(summary,8);
     summary.addView(host.textAction("Експортувати журнал", new View.OnClickListener() {
 
@@ -94,13 +108,61 @@ final class JournalScreen {
     host.body.addView(list);
   }
 
+  private void controllerJournal(){
+    final ControllerScoreHistory history=host.mini.scoreHistory;
+    final int[] board=host.mini.boardSnapshot==null?null:host.mini.boardSnapshot.clone();
+    LinearLayout list=host.card();
+    host.heading(list,"Журнал рахунку","Останні 16 змін · з пам’яті контролера");
+    if(history==null||!history.current(board)||!history.durable){
+      host.mini.requestScoreHistory();
+      list.addView(host.text("Оновлюємо підтверджену історію…",13,host.MUTED));
+      if(history==null||!history.current(board)){host.body.addView(list);return;}
+    }
+    if(history.entries.isEmpty())list.addView(host.text("Ще немає збережених змін рахунку.",14,host.MUTED));
+    for(int i=history.entries.size()-1;i>=0;i--){
+      ControllerScoreHistory.Entry e=history.entries.get(i);
+      LinearLayout row=host.row();LinearLayout copy=host.col();
+      String team=e.team<host.game.teamCount?host.game.names[e.team]:"Команда "+(e.team+1);
+      copy.addView(host.text(e.label()+" · "+team,14,host.INK));
+      copy.addView(host.text("Питання "+e.question+" · #"+e.id+(e.reason==4?" · корекція #"+e.target:""),12,host.MUTED));
+      row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+      TextView points=host.text((e.delta>0?"+":"")+e.delta,18,e.delta>0?UiPalette.SUCCESS:UiPalette.DANGER);host.bold(points);row.addView(points);
+      list.addView(row);host.gap(list,9);
+    }
+    if(history.canUndo(board)){
+      final ControllerScoreHistory.Entry last=history.entries.get(history.entries.size()-1);
+      host.gap(list,8);
+      list.addView(host.button("Скасувати останню зміну балів",host.SOFT,host.ACC,new View.OnClickListener(){
+        public void onClick(View v){
+          new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Скоригувати рахунок?")
+            .setMessage("Компенсація операції #"+last.id+" ("+(last.delta>0?"+":"")+last.delta+"). Питання, спроби й таймер не зміняться.")
+            .setNegativeButton("Залишити",null).setPositiveButton("Підтвердити",new DialogInterface.OnClickListener(){
+              public void onClick(DialogInterface d,int w){
+                if(host.destroyed||host.localMode||!host.mini.undoScore(history,board))host.toast("Стан змінився. Оновіть журнал і повторіть.");
+                else host.mini.requestScoreHistory();
+              }
+            }).show();
+        }
+      }));
+    }
+    if(history.durable){host.gap(list,8);list.addView(host.textAction("Експортувати журнал рахунку",new View.OnClickListener(){
+      public void onClick(View v){if(host.mini.scoreHistory!=history||!history.current(host.mini.boardSnapshot)){host.toast("Оновіть журнал");return;}export(history.json(),"brain-ring-score-history.json");}
+    }));}
+    host.body.addView(list);
+  }
+
   void exportLog() {
+    try {export(GameCodec.encode(host.game,host.now()),"brain-ring-game.json");}
+    catch(Exception e){host.toast("Не вдалося підготувати журнал");}
+  }
+
+  private void export(String data,String filename) {
     try {
-      host.exportData = GameCodec.encode(host.game, host.now());
+      host.exportData = data;
       Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
       i.addCategory(Intent.CATEGORY_OPENABLE);
       i.setType("application/json");
-      i.putExtra(Intent.EXTRA_TITLE, "brain-ring-game.json");
+      i.putExtra(Intent.EXTRA_TITLE, filename);
       host.startActivityForResult(i, 71);
     } catch (Exception e) {
       host.toast("Не вдалося відкрити вибір файлу");

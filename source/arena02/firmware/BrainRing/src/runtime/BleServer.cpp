@@ -162,6 +162,19 @@ class StatusRead : public NimBLECharacteristicCallbacks {
     c->setValue(b, sizeof(b));
   }
 };
+class ScoreHistoryRead : public NimBLECharacteristicCallbacks {
+  void onRead(NimBLECharacteristic *c, NimBLEConnInfo &info) override {
+    uint8_t b[ScoreHistoryWire::Size];
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const bool allowed = connected && statusSubscribed && scopedStatusSubscribed &&
+                         blePeer.owner == info.getConnHandle() && !desktopActive() &&
+                         !suiteActive() && !managedHeld() && !core.lamp.mode;
+    ScoreHistoryWire::encode(b, core.scoreJournal, core.generation, allowed,
+                             allowed && classicCheckpointCurrentLocked());
+    xSemaphoreGive(lock);
+    c->setValue(b, sizeof(b));
+  }
+};
 class ConfigRead : public NimBLECharacteristicCallbacks {
   uint8_t kind;
 
@@ -391,6 +404,9 @@ bool setupBle() {
   // Append the new characteristic after the existing attribute declarations.
   scopedTx = service->createCharacteristic(ScopedBle::StatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   if (scopedTx) scopedTx->setCallbacks(new StatusRead());
+  auto history = service->createCharacteristic("91510020-19aa-4410-b503-74da6065c010",
+                                               NIMBLE_PROPERTY::READ, ScoreHistoryWire::Size);
+  if (history) history->setCallbacks(new ScoreHistoryRead());
   if (!server->start()) { quizLog("BLE ERROR GATT server start failed"); return false; }
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(SERVICE); /* NimBLE expects GAP connection mode, not an HCI advertising event

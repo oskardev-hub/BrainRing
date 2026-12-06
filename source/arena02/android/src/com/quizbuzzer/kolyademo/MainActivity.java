@@ -171,6 +171,9 @@ public class MainActivity extends Activity {
       }
 
       public void settings(byte[] p) { controllerEvents.settings(p); }
+      public void scoreHistoryChanged() {
+        if(!destroyed&&page==3&&root!=null&&mini!=null&&!journalStamp.equals(JournalScreen.stamp(MainActivity.this)))build();
+      }
       public void roster(TeamRosterState.Update u,boolean historical){teamExtension.receive(u,historical);}
 
       public void status(String value) {

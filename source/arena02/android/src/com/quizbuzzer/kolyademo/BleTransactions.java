@@ -181,6 +181,7 @@ final class BleTransactions {
     if (host.commands.size() >= 32)
       return false;
     boolean scoped = MiniBle.SCOPED_TX.equals(host.readIds[0]);
+    if(kind==7&&(!host.supportsScoreHistory()||host.scoreHistory==null||!host.scoreHistory.canUndo(host.boardSnapshot)))return false;
     byte[] command = MiniPacket.command(kind, team, host.boardSnapshot, scoped);
     if (command == null) return false;
     if (kind != 2 && kind != 4) {

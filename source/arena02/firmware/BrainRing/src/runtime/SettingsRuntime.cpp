@@ -130,8 +130,10 @@ void serviceSettings(bool allowSave) {
         quizLog("CLASSIC checkpoint failed; retry scheduled");
         return;
       }
+      xSemaphoreTake(lock, portMAX_DELAY);
       committedGame = pendingGame;
       committedRoster = pendingRoster;
+      xSemaphoreGive(lock);
       gameStored = true;
       gameRetry = false;
     }

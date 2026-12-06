@@ -141,7 +141,8 @@ void updateWifi(uint32_t now){
  }
  bool send=false;xSemaphoreTake(lock,portMAX_DELAY);if(replyPending&&connected&&blePeer.current(replyEpoch)&&!pendingAck&&!pendingReject){send=true;replyPending=false;}if(!connected||!blePeer.current(replyEpoch))replyPending=false;xSemaphoreGive(lock);
  if(send){uint8_t b[20]={0x67,4,replyKind};
-  if(replyKind==0){b[3]=state();b[4]=wifi.enabled;b[5]=wifi.ssidLen;IPAddress ip=online?WiFi.localIP():IPAddress(0u);for(int i=0;i<4;i++)b[6+i]=ip[i];b[10]=online?uint8_t(constrain(WiFi.RSSI()+128,0,255)):0;b[11]=count;b[12]=generation;b[13]=scanError?scanError:lastError;b[14]=0xa7;}
+  if(replyKind==0){b[3]=state();b[4]=wifi.enabled;b[5]=wifi.ssidLen;IPAddress ip=online?WiFi.localIP():IPAddress(0u);for(int i=0;i<4;i++)b[6+i]=ip[i];b[10]=online?uint8_t(constrain(WiFi.RSSI()+128,0,255)):0;b[11]=count;b[12]=generation;b[13]=scanError?scanError:lastError;b[14]=0xa7;b[15]=1; // Local browser public endpoint capability
+  }
   else if(replyKind==1){const Seen &n=networks[replyIndex];b[3]=replyIndex;b[4]=replyPart;b[5]=strlen(n.name);b[6]=uint8_t(n.rssi+128);b[7]=n.secure;size_t offset=replyPart*11;if(offset<b[5])memcpy(b+8,n.name+offset,min(size_t(11),size_t(b[5])-offset));}
   else{b[3]=replyPart;b[4]=wifi.ssidLen;size_t offset=replyPart*14;if(offset<wifi.ssidLen)memcpy(b+5,wifi.ssid+offset,min(size_t(14),size_t(wifi.ssidLen)-offset));}
   ControllerCore::checksum(b);

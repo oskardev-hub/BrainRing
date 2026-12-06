@@ -245,7 +245,7 @@ inline bool ControllerCore::accept(const uint8_t *p, size_t n, uint32_t now, int
       dirty = true;
     }
   } else if (p[0] == 0x55) {
-    if (p[2] > 6 || p[13] > 1 || (p[2] == 4 && p[3] > 1) || (p[2] == 2 && (p[3] >= teamCount || live.pin != 48)))
+    if (p[2] > 7 || (p[2] == 7 && p[13] != 1) || p[13] > 1 || (p[2] == 4 && p[3] > 1) || (p[2] == 2 && (p[3] >= teamCount || live.pin != 48)))
       return false;
     if (p[2] == 4)
       remoteEnabled = p[3] != 0;
@@ -263,7 +263,9 @@ inline bool ControllerCore::accept(const uint8_t *p, size_t n, uint32_t now, int
       }
       if (p[2] == 3 && live.phase != 7)
         return false;
-      if (p[2] == 6)
+      if (p[2] == 7) {
+        if (!undoLastScore(now)) return false;
+      } else if (p[2] == 6)
         skipQuestion(now);
       else if (p[2] == 5)
         finishGame(now);

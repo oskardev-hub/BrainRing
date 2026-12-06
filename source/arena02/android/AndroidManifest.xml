@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.quizbuzzer.kolyademo.arena.bletest" android:versionCode="499" android:versionName="0.2.16">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.quizbuzzer.kolyademo.arena.bletest" android:versionCode="501" android:versionName="0.2.16">
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>

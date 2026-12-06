@@ -6,7 +6,7 @@ import android.view.View;
 import android.widget.*;
 import java.nio.charset.StandardCharsets;
 final class WifiScreen {
- final MainActivity host;AlertDialog dialog,confirmation;EditText ssid,password;TextView status,feedback;LinearLayout list;Switch enabled;CheckBox openNetwork;View saveButton,scanButton,forgetButton;LinearLayout manual;TextView manualButton;boolean autoScan,resultsLoading,manualOpen;int scanRetries;
+ final MainActivity host;AlertDialog dialog,confirmation;EditText ssid,password;TextView status,feedback;LinearLayout list;Switch enabled;CheckBox openNetwork;View saveButton,scanButton,forgetButton,webButton;String webUrl="";LinearLayout manual;TextView manualButton;boolean autoScan,resultsLoading,manualOpen;int scanRetries;
  final byte[][] names=new byte[8][32];final int[] lengths=new int[8],parts=new int[8],rssis=new int[8];final boolean[] secured=new boolean[8],listed=new boolean[8];
  byte[]saved=new byte[32];String savedName="",submittedName="";boolean savedEnabled=false,submittedEnabled=false,haveStatus=false;long saveDeadline=0;int savedParts=0,savedLength=0,lastGeneration=-1,scanBaseline=-1;byte[][] pendingResults;long scanDeadline;boolean scanWhenReady=false,sawScanning=false;boolean scanRequested=false,editing=false,saving=false,applying=false;
  final Runnable poll=new Runnable(){public void run(){if(dialog!=null&&dialog.isShowing()){
@@ -26,7 +26,7 @@ final class WifiScreen {
  }}};
  int resultCount=0;
  void notice(String text){if(feedback!=null){host.put(feedback,text);feedback.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);}}
- void buttons(){boolean available=host.mini!=null&&host.mini.connected()&&!saving&&!scanRequested&&!scanWhenReady&&!resultsLoading;if(saveButton!=null)saveButton.setEnabled(available);if(forgetButton!=null){forgetButton.setVisibility(haveStatus&&savedParts==7&&!savedName.isEmpty()?View.VISIBLE:View.GONE);forgetButton.setEnabled(available);}if(scanButton!=null){scanButton.setEnabled(available);if(scanButton instanceof TextView)host.put((TextView)scanButton,scanRequested||scanWhenReady||resultsLoading?"Пошук мереж…":"Знайти мережі");}if(ssid!=null)ssid.setEnabled(!saving);if(password!=null)password.setEnabled(!saving&&(openNetwork==null||!openNetwork.isChecked()));if(enabled!=null)enabled.setEnabled(!saving);if(openNetwork!=null)openNetwork.setEnabled(!saving);}
+ void buttons(){boolean available=host.mini!=null&&host.mini.connected()&&!saving&&!scanRequested&&!scanWhenReady&&!resultsLoading;if(saveButton!=null)saveButton.setEnabled(available);if(webButton!=null){webButton.setVisibility(haveStatus&&!webUrl.isEmpty()?View.VISIBLE:View.GONE);webButton.setEnabled(haveStatus&&host.mini.connected()&&!webUrl.isEmpty());}if(forgetButton!=null){forgetButton.setVisibility(haveStatus&&savedParts==7&&!savedName.isEmpty()?View.VISIBLE:View.GONE);forgetButton.setEnabled(available);}if(scanButton!=null){scanButton.setEnabled(available);if(scanButton instanceof TextView)host.put((TextView)scanButton,scanRequested||scanWhenReady||resultsLoading?"Пошук мереж…":"Знайти мережі");}if(ssid!=null)ssid.setEnabled(!saving);if(password!=null)password.setEnabled(!saving&&(openNetwork==null||!openNetwork.isChecked()));if(enabled!=null)enabled.setEnabled(!saving);if(openNetwork!=null)openNetwork.setEnabled(!saving);}
  void confirmSave(){
   if(!saving||writesPending()||savedParts!=7||!haveStatus||!submittedName.equals(savedName)||submittedEnabled!=savedEnabled)return;
   saving=false;editing=false;applying=true;password.setText("");applying=false;notice("Налаштування збережено.");buttons();
@@ -37,10 +37,18 @@ final class WifiScreen {
  void pumpResults(){if(pendingResults!=null&&host.mini!=null&&host.mini.wifiCommands(pendingResults)){pendingResults=null;scanRequested=false;resultsLoading=true;notice("Отримуємо список мереж…");buttons();}}
  boolean send(byte[][]p){if(host.mini==null||!host.mini.wifiCommands(p)){notice("Bluetooth зайнятий або контролер не підключено. Повторіть після завершення передачі.");return false;}return true;}
  EditText field(LinearLayout box,String label,boolean secret){box.addView(host.text(label,13,host.MUTED));EditText f=new EditText(host);f.setSingleLine();f.setTextColor(host.INK);f.setInputType(secret?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);box.addView(f);return f;}
- void show(){if(!host.requireEsp())return;close();savedParts=0;savedLength=0;savedName="";haveStatus=false;resultCount=0;lastGeneration=-1;editing=false;scanRequested=false;saving=false;pendingResults=null;scanWhenReady=false;sawScanning=false;autoScan=true;resultsLoading=false;manualOpen=false;scanRetries=0;java.util.Arrays.fill(parts,0);java.util.Arrays.fill(listed,false);
+ void show(){if(!host.requireEsp())return;close();webUrl="";savedParts=0;savedLength=0;savedName="";haveStatus=false;resultCount=0;lastGeneration=-1;editing=false;scanRequested=false;saving=false;pendingResults=null;scanWhenReady=false;sawScanning=false;autoScan=true;resultsLoading=false;manualOpen=false;scanRetries=0;java.util.Arrays.fill(parts,0);java.util.Arrays.fill(listed,false);
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
   box.addView(host.text("Мережі 2,4 ГГц",13,host.MUTED));
   status=host.text("Перевіряємо підключення контролера…",13,host.ACC);box.addView(status);feedback=host.text("",12,host.MUTED);box.addView(feedback);feedback.setVisibility(View.GONE);
+  webButton=host.button("Адреса екрана гри",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){
+   if(!haveStatus||!host.mini.connected()||webUrl.isEmpty())return;
+   final String url=webUrl;
+   new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Екран гри в браузері")
+    .setMessage("Підключіть комп’ютер до тієї ж локальної мережі. Відкрийте "+url+" — інтернет не потрібен.")
+    .setNegativeButton("Копіювати",(d,w)->{android.content.ClipboardManager clip=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);if(clip!=null){clip.setPrimaryClip(android.content.ClipData.newPlainText("BrainRing",url));host.toast("Адресу скопійовано");}})
+    .setPositiveButton("Відкрити",(d,w)->{try{host.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)));}catch(Exception e){host.toast("Не вдалося відкрити браузер");}}).show();
+  }});box.addView(webButton);webButton.setVisibility(View.GONE);
   enabled=new Switch(host);enabled.setText("Підключатися до роутера");enabled.setTextColor(host.INK);enabled.setChecked(false);box.addView(enabled);host.gap(box,8);enabled.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton b,boolean checked){if(!applying)editing=true;}});
   manual=host.col();ssid=field(manual,"Назва мережі",false);password=field(manual,"Пароль мережі",true);password.setHint("Введіть пароль Wi-Fi");
   openNetwork=new CheckBox(host);openNetwork.setText("Мережа без пароля");manual.addView(openNetwork);openNetwork.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton b,boolean checked){password.setEnabled(!checked&&!saving);if(checked)password.setText("");}});
@@ -67,7 +75,7 @@ final class WifiScreen {
    String[]states={"Wi-Fi вимкнено","Немає з’єднання","Підключення до роутера…","Підключено","Не вдалося підключитися — перевірте мережу і пароль","Сканування мереж…"};
    String ip=(p[6]&255)+"."+(p[7]&255)+"."+(p[8]&255)+"."+(p[9]&255);
    status.setText((state==0?"Не підключено до роутера":states[state])+(state==3?"\nIP-адреса: "+ip+" · сигнал "+((p[10]&255)-128)+" dBm":""));
-   haveStatus=true;savedEnabled=p[4]!=0;if(!editing){applying=true;enabled.setChecked(savedEnabled);applying=false;}confirmSave();
+   webUrl=state==3&&p[15]==1&&!ip.equals("0.0.0.0")?"http://"+ip+"/arena/public":"";haveStatus=true;savedEnabled=p[4]!=0;if(!editing){applying=true;enabled.setChecked(savedEnabled);applying=false;}confirmSave();
    int gen=p[12]&255,count=p[11]&255;
    lastGeneration=gen;
    if(scanWhenReady){startScan();return;}
