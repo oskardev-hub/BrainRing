@@ -55,20 +55,25 @@ bool storeGame() {
   pendingGame.encode(data, pendingRoster);
   SettingsNvs nvs("brgame1");
   SettingsFiles files("/brainring-game-");
-  SettingsReplicas<ClassicProgress::Size, SettingsNvs, SettingsFiles> replicas(nvs, files);
+  ClassicProgressBackend<SettingsNvs> primary(nvs);
+  ClassicProgressBackend<SettingsFiles> secondary(files);
+  SettingsReplicas<ClassicProgress::Size, decltype(primary), decltype(secondary)> replicas(primary, secondary);
   return ClassicProgress::Journal::save(replicas, data);
 }
 }
 
 void restoreClassicProgress(uint32_t now) {
-  const ClassicProgress fresh = ClassicProgress::capture(core);
+  durableClassicReceipt = DurableClassicReceipt();
+  const ClassicProgress fresh = ClassicProgress::capture(core, durableClassicReceipt);
   gameStored = recoverGame = false;
   committedGame = fresh;
   committedRoster = ClassicProgress::roster(core);
   uint8_t data[ClassicProgress::Size];
   SettingsNvs nvs("brgame1");
   SettingsFiles files("/brainring-game-");
-  SettingsReplicas<ClassicProgress::Size, SettingsNvs, SettingsFiles> replicas(nvs, files);
+  ClassicProgressBackend<SettingsNvs> primary(nvs);
+  ClassicProgressBackend<SettingsFiles> secondary(files);
+  SettingsReplicas<ClassicProgress::Size, decltype(primary), decltype(secondary)> replicas(primary, secondary);
   ClassicProgress recovered;
   if (!ClassicProgress::Journal::load(replicas, data)) return;
   if (!recovered.decode(data, core)) {
@@ -76,6 +81,7 @@ void restoreClassicProgress(uint32_t now) {
     return;
   }
   recovered.restore(core, now);
+  durableClassicReceipt = recovered.receipt;
   committedGame = recovered;
   gameStored = true;
   recoverGame = !fresh.matches(recovered);
@@ -83,13 +89,17 @@ void restoreClassicProgress(uint32_t now) {
 }
 
 bool consumeClassicRecovery() {
-  const bool resume = recoverGame && ClassicProgress::capture(core).matches(committedGame);
+  const bool resume = recoverGame && ClassicProgress::capture(core, durableClassicReceipt).matches(committedGame);
   recoverGame = false;
   return resume;
 }
 
 bool classicCheckpointCurrentLocked() {
-  return (!work.busy() || !writeGame) && ClassicProgress::capture(core).matches(committedGame);
+  return (!work.busy() || !writeGame) && ClassicProgress::capture(core, durableClassicReceipt).matches(committedGame);
+}
+
+bool classicReceiptCurrentLocked() {
+  return durableClassicReceipt.matches(committedGame.receipt);
 }
 
 bool settingsWorkBusy() { return work.busy(); }
@@ -141,7 +151,7 @@ void serviceSettings(bool allowSave) {
   bool changed = false;
   uint32_t rosterId = committedRoster;
   if (classic && allowSave) {
-    current = ClassicProgress::capture(core);
+    current = ClassicProgress::capture(core, durableClassicReceipt);
     changed = !current.matches(committedGame);
     if (changed || (dirty && gameStored)) rosterId = ClassicProgress::roster(core);
     changed = changed || rosterId != committedRoster;

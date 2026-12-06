@@ -11,6 +11,7 @@ platform = r'''
 #include "HostGesture.h"
 #include "ClassicOperator.h"
 #include "PublicProjection.h"
+#include "DurableClassicReceipt.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -71,6 +72,8 @@ HostGesture hostGesture;
 ControllerCore core;
 bool hold = false;
 bool checkpointCurrent = true;
+bool receiptCurrent = true;
+bool classicReceiptCurrentLocked() { return receiptCurrent; }
 bool classicCheckpointCurrentLocked() { return checkpointCurrent; }
 bool buttonUpdate = false;
 bool routerTrafficAllowed() { return true; }
@@ -256,9 +259,22 @@ int main() {
   exchange(correct, 0);
   assert(!desktopActive() && core.scores[0] == 1 && core.question == 2);
   const auto eventCount = emitted;
+  receiptCurrent = false;
+  auto nextBeforeCommit = command(classicState(), Action::Open);
+  assert(exchange(nextBeforeCommit, Reply) == uint8_t(Result::Unavailable));
+  assert(core.live.phase == 0 && emitted == eventCount);
+  assert(send(8, 1) == 2 && !desktopActive());
+  // The exact request is still recognized after transport lease loss.
+  clockMs += 5001;
+  desktopLoop(clockMs);
+  assert(!active);
+  assert(send(0) == 0 && active);
   exchange(correct, 0);
   assert(emitted == eventCount && core.scores[0] == 1);
   checkpointCurrent = true;
+  receiptCurrent = true;
+  // Simulate boot change and volatile receipt loss, retaining the persisted receipt.
+  desktopBoot += 2; classicReceipt = ClassicOperator::Receipt();
   assert(exchange(correct, Reply) == uint8_t(Result::Accepted) && emitted == eventCount);
   auto altered = correct;
   altered[28] = uint8_t(Action::Wrong);

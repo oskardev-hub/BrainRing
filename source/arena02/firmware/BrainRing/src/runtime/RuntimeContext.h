@@ -89,6 +89,7 @@ void enterQuiz(uint32_t now);
 void restoreClassicProgress(uint32_t now);
 bool consumeClassicRecovery();
 bool classicCheckpointCurrentLocked();
+bool classicReceiptCurrentLocked();
 void event(uint8_t team, bool down, uint8_t token, uint8_t action);
 void pumpEvents();
 void processAudio(const AudioRequest&,uint32_t now);

@@ -56,6 +56,7 @@ uint32_t millis() { return clockMs; }
 
 namespace BrainRingRuntime {
 ControllerCore core;
+DurableClassicReceipt durableClassicReceipt;
 BlePeer blePeer;
 std::atomic<uint8_t> settingsState{0};
 bool connected = true, statusSubscribed = true, pendingAck = false;
@@ -92,7 +93,9 @@ static void stepStorage() {
 static ClassicProgress persisted(const ControllerCore &settings) {
   SettingsNvs nvs("brgame1");
   SettingsFiles files("/brainring-game-");
-  SettingsReplicas<ClassicProgress::Size, SettingsNvs, SettingsFiles> copies(nvs, files);
+  ClassicProgressBackend<SettingsNvs> primary(nvs);
+  ClassicProgressBackend<SettingsFiles> secondary(files);
+  SettingsReplicas<ClassicProgress::Size, decltype(primary), decltype(secondary)> copies(primary, secondary);
   uint8_t payload[ClassicProgress::Size]{};
   ClassicProgress value;
   assert(ClassicProgress::Journal::load(copies, payload));
@@ -120,6 +123,10 @@ int main() {
   assert(!scheduled && nvsSlots.empty() && fsSlots.empty());
 
   assert(core.button(false, 130) == 6);
+  uint8_t request[64] = {};
+  request[28] = 1; request[31] = 1; request[32] = 5;
+  durableClassicReceipt.record(7, 9, request);
+  assert(!classicReceiptCurrentLocked());
   acknowledge(11);
   serviceSettings(true);
   assert(scheduled && pendingAck && acknowledged.empty());
@@ -131,10 +138,13 @@ int main() {
   assert(classicCheckpointCurrentLocked());
   auto first = persisted(core);
   assert(first.question == 1 && first.phase == 4 && first.scores[0] == 1);
+  assert(first.receipt.matches(durableClassicReceipt) && classicReceiptCurrentLocked());
 
   // Simulate power loss leaving both copies of the inactive slot truncated.
   assert(core.button(false, 140) == 1 && core.button(false, 150) == 3);
   assert(core.press(1, 160) == 1 && core.button(true, 170) == 7);
+  request[28] = 2;
+  durableClassicReceipt.record(7, 10, request);
   acknowledge(12);
   serviceSettings(true);
   failNvs = failFiles = true;
@@ -142,6 +152,7 @@ int main() {
   serviceSettings(true);
   assert(acknowledged.size() == 1 && pendingAck);
   assert(persisted(core).matches(first));
+  assert(!classicReceiptCurrentLocked());
   serviceSettings(true);
   assert(!scheduled);
 
@@ -167,6 +178,8 @@ int main() {
   assert(core.live.team == 0 && !core.queueCount && core.openedAt == 0 && core.wonAt == 0);
   assert(core.scores[0] == 1 && core.scores[1] == -1 && core.attempts[1] == 1);
   assert(consumeClassicRecovery() && !consumeClassicRecovery());
+  assert(durableClassicReceipt.valid() && durableClassicReceipt.sequence == 10);
+  assert(classicReceiptCurrentLocked());
 
   // Restore never assigns old scores to a reordered or replaced roster.
   core = ControllerCore();
@@ -190,6 +203,23 @@ int main() {
   assert(show.live.phase == 7 && show.live.team == 1 && show.scores[0] == 1);
   assert(ClassicProgress::capture(show).matches(finished));
 
+  nvsSlots.clear(); fsSlots.clear(); failNvs = failFiles = false;
+  SettingsNvs legacyNvs("brgame1");
+  uint8_t oldPayload[ClassicProgress::LegacySize];
+  memcpy(oldPayload, encoded, sizeof(oldPayload));
+  memcpy(oldPayload, "BCP1", 4);
+  assert(ClassicProgress::LegacyJournal::save(legacyNvs, oldPayload));
+  core = ControllerCore();
+  restoreClassicProgress(clockMs);
+  assert(core.scores[0] == 1 && core.live.phase == 7);
+  assert(!durableClassicReceipt.valid());
+  request[28] = 6;
+  durableClassicReceipt.record(3, 1, request);
+  serviceSettings(true); stepStorage(); serviceSettings(true);
+  assert(persisted(core).receipt.sequence == 1);
+  uint8_t oldRecord[ClassicProgress::LegacyJournal::SIZE];
+  assert(legacyNvs.read(0, oldRecord, sizeof(oldRecord))); // prior slot survives migration
+  puts("PASS durable receipt and BCP1 migration");
   puts("PASS live classic checkpoint: delayed ACK, torn writes, replica recovery, reconnect, nonrunning timer and roster validation");
 }
 '''

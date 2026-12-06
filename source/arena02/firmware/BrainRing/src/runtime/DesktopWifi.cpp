@@ -1,8 +1,10 @@
 #include "RuntimeContext.h"
 #include "ClassicOperator.h"
 #include "PublicProjection.h"
+#include "DurableClassicReceipt.h"
 #include <WiFiUdp.h>
 namespace BrainRingRuntime {
+DurableClassicReceipt durableClassicReceipt;
 namespace {
 WiFiUDP desk;bool bound=false;std::atomic<bool> active{false};IPAddress owner;uint16_t ownerPort=0;uint32_t sid=0,lastSeq=0,touched=0,sent=0,desktopBoot=0,eventSequence=0;
 uint8_t resumeMode=0;uint32_t resumeGeneration=0,resumeColors[4]={};
@@ -37,6 +39,7 @@ struct DesktopRules {
 } rules;
 bool beginControl(){
  if(controlling)return true;
+ if(!classicReceiptCurrentLocked())return false;
  const bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;
  const bool resume=resumePending&&!core.lamp.mode&&sid==resumeSession&&uint32_t(millis()-resumeAt)<600000&&core.generation==resumeGeneration;
  if(!idle&&!resume)return false;
@@ -95,20 +98,34 @@ void classicRequest(const uint8_t *p, IPAddress ip, uint16_t port, uint32_t seq)
   const bool held = managedHeld();
   if (p[31] != Version)
     result = Result::Invalid;
-  else if (p[9] == Command && !classicReceipt.seen(seq, p, result)) {
-    if (get(p + 32) != desktopBoot)
-      result = Result::Stale;
-    else if (suiteActive() || controlling || core.lamp.mode)
+  else if (p[9] == Command && durableClassicReceipt.valid() &&
+           durableClassicReceipt.session == sid && seq == durableClassicReceipt.sequence) {
+    result = memcmp(durableClassicReceipt.body, p + 20, sizeof(durableClassicReceipt.body)) ?
+             Result::Conflict : Result::Accepted;
+  } else if (p[9] == Command && !classicReceipt.seen(seq, p, result)) {
+    // Do not overwrite an uncommitted receipt, even after a transport reconnect.
+    // This transient rejection is not cached: the client can retry.
+    if (!classicReceiptCurrentLocked()) {
       result = Result::Unavailable;
-    else if (!matches(core, p, get(p + 20)))
-      result = Result::Stale;
-    else {
-      token = core.live.roundToken;
-      team = core.live.team;
-      action = apply(core, Action(p[28]), now);
-      if (action < 0) result = Result::Invalid;
+    } else {
+      if (durableClassicReceipt.valid() && durableClassicReceipt.session == sid &&
+          int32_t(seq - durableClassicReceipt.sequence) <= 0)
+        result = Result::OutOfOrder;
+      else if (get(p + 32) != desktopBoot)
+        result = Result::Stale;
+      else if (suiteActive() || controlling || core.lamp.mode)
+        result = Result::Unavailable;
+      else if (!matches(core, p, get(p + 20)))
+        result = Result::Stale;
+      else {
+        token = core.live.roundToken;
+        team = core.live.team;
+        action = apply(core, Action(p[28]), now);
+        if (action < 0) result = Result::Invalid;
+        else durableClassicReceipt.record(sid, seq, p);
+      }
+      classicReceipt.record(seq, p, result);
     }
-    classicReceipt.record(seq, p, result);
   }
 
   const bool awaitingCheckpoint = p[9] == Command && result == Result::Accepted &&
