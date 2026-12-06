@@ -2,6 +2,7 @@
 #include "RuntimeEventDelivery.h"
 #include "BleSessionLease.h"
 #include "SettingsWork.h"
+#include "ScopedBle.h"
 #include "BlePressureRecovery.h"
 #if defined(USING_NIMBLE_ARDUINO_HEADERS)
 #include "nimble/porting/nimble/include/os/os_mbuf.h"
@@ -18,6 +19,10 @@ static void notificationInterval(NimBLEConnInfo &info){
 }
 
 static BleSessionLease lease;
+void bleSnapshot(uint8_t *packet, uint32_t now) {
+  if (scopedStatusSubscribed) ScopedBle::snapshot(core, packet, now);
+  else core.snapshot(packet, now);
+}
 static void touchPeer(NimBLEConnInfo &info){
  xSemaphoreTake(lock,portMAX_DELAY);
  if(blePeer.owner==info.getConnHandle())lease.touch(millis());
@@ -44,7 +49,7 @@ class Connection : public NimBLEServerCallbacks {
       notificationInterval(info);
       bleResetOutbox.store(true);
       connected = true;
-      statusSubscribed = false;
+      statusSubscribed = scopedStatusSubscribed = false;
       pendingReject = false;
       // Switch radio policy only after the application subscribes to status.
       pendingAck = false;
@@ -66,7 +71,7 @@ class Connection : public NimBLEServerCallbacks {
     xSemaphoreTake(lock, portMAX_DELAY);
     if (blePeer.disconnect(info.getConnHandle())) {
       connected = false;
-      statusSubscribed = false;
+      statusSubscribed = scopedStatusSubscribed = false;
       bleResetOutbox.store(true);
       pendingAck = pendingReject = false;
       linkChanged = true;
@@ -94,7 +99,7 @@ void serviceBleLink(uint32_t now){
  if(owner!=blePeer.owner||epoch!=blePeer.epoch){xSemaphoreGive(lock);return;}
  if(owner!=0xffff&&rc==BLE_HS_ENOTCONN){
    if(blePeer.disconnect(owner)){
-     connected=false;statusSubscribed=false;
+     connected=false;statusSubscribed=scopedStatusSubscribed=false;
      bleResetOutbox.store(true);pendingAck=pendingReject=false;
      linkChanged=true;reAdvertise=true;
    }
@@ -127,13 +132,19 @@ void serviceBleLink(uint32_t now){
  }
 }
 class StatusRead : public NimBLECharacteristicCallbacks {
-  void onSubscribe(NimBLECharacteristic *, NimBLEConnInfo &info, uint16_t value) override {
+  void onSubscribe(NimBLECharacteristic *characteristic, NimBLEConnInfo &info, uint16_t value) override {
     quizLog("BLE CCCD handle=%u value=%u", unsigned(info.getConnHandle()), unsigned(value));
     xSemaphoreTake(lock, portMAX_DELAY);
     if (blePeer.owner == info.getConnHandle()) {
       lease.touch(millis());
-      statusSubscribed=(value&1)!=0;
-      if(!statusSubscribed)bleResetOutbox.store(true);
+      const bool scoped = characteristic == scopedTx;
+      const bool enabled = (value & 1) != 0;
+      if (enabled || scoped == scopedStatusSubscribed) {
+        if (!enabled || !statusSubscribed || scoped != scopedStatusSubscribed)
+          bleResetOutbox.store(true);
+        statusSubscribed = enabled;
+        scopedStatusSubscribed = enabled && scoped;
+      }
     }
     xSemaphoreGive(lock);
   }
@@ -144,7 +155,9 @@ class StatusRead : public NimBLECharacteristicCallbacks {
     touchPeer(info);
     uint8_t b[20];
     xSemaphoreTake(lock, portMAX_DELAY);
-    core.snapshot(b, millis());
+    const uint32_t now = managedSnapshotTime(millis());
+    if (c == scopedTx) ScopedBle::snapshot(core, b, now);
+    else core.snapshot(b, now);
     xSemaphoreGive(lock);
     c->setValue(b, sizeof(b));
   }
@@ -236,7 +249,10 @@ void applyCoreCommand(const AudioRequest &request){
     bool wasLamp = core.lamp.mode;
     const uint8_t *packet = request.packet;
     bool layoutValid = !(desktopActive()||suiteActive()||managedHeld()||(sizeof(request.packet)==20&&packet[0]==0x6e&&((packet[2]==2&&!canResizeTeams(packet[3]))||(packet[2]==4&&!canRemoveTeam(packet[3])))));
-    accepted = layoutValid && core.accept(packet,sizeof(request.packet),receivedAt,&teamPress);
+    const bool retry = core.sequenceValid && CommandIngress::sequence(request) == core.lastSequence;
+    const bool commandValid = commandSession.receipt.permits(request, scopedStatusSubscribed, retry);
+    accepted = layoutValid && commandValid && core.accept(packet,sizeof(request.packet),receivedAt,&teamPress);
+    if (accepted) commandSession.receipt.remember(request);
     if (teamPress >= 0)
       recordIndicatorPress(packet[3], beforePhase == 0, core.question, receivedAt);
     if (accepted) {
@@ -372,6 +388,9 @@ bool setupBle() {
   auto profiles=service->createCharacteristic("91510016-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ);profiles->setCallbacks(new ProfilesRead());
   if(!setupSuiteBle())return false;
   auto updater=service->createCharacteristic("91510017-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ|NIMBLE_PROPERTY::WRITE,244);updater->setCallbacks(new FirmwareUpdate());
+  // Append the new characteristic after the existing attribute declarations.
+  scopedTx = service->createCharacteristic(ScopedBle::StatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  if (scopedTx) scopedTx->setCallbacks(new StatusRead());
   if (!server->start()) { quizLog("BLE ERROR GATT server start failed"); return false; }
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(SERVICE); /* NimBLE expects GAP connection mode, not an HCI advertising event

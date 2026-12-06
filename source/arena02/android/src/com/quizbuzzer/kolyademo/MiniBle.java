@@ -13,6 +13,7 @@ import java.util.*;
  */
 public final class MiniBle {
 
+  static final UUID SCOPED_TX = UUID.fromString("91510019-19aa-4410-b503-74da6065c010");
   public static final UUID SERVICE = UUID.fromString("91510001-19aa-4410-b503-74da6065c010"), RX = UUID.fromString("91510002-19aa-4410-b503-74da6065c010"), TX = UUID.fromString("91510003-19aa-4410-b503-74da6065c010"), CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
 
   public interface Listener {

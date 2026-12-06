@@ -95,7 +95,7 @@ final class BleTransactions {
       }
       return;
     }
-    int[] board = MiniPacket.snapshot(value);
+    int[] board = MiniPacket.snapshot(value, MiniBle.SCOPED_TX.equals(host.readIds[0]));
     if (board != null) {
       host.boardSnapshot = board.clone();
       host.ackTime = android.os.SystemClock.elapsedRealtime();
@@ -178,20 +178,16 @@ final class BleTransactions {
     if(host.ota!=null)return false;
     if (!host.ready)
       return false;
+    if (host.commands.size() >= 32)
+      return false;
+    boolean scoped = MiniBle.SCOPED_TX.equals(host.readIds[0]);
+    byte[] command = MiniPacket.command(kind, team, host.boardSnapshot, scoped);
+    if (command == null) return false;
     if (kind != 2 && kind != 4) {
       long now = android.os.SystemClock.elapsedRealtime();
       if (now - host.lastHostCommand < 800 || !host.commands.isEmpty() || host.awaitingAck && host.inFlightKind == 4)
         return false;
       host.lastHostCommand = now;
-    }
-    if (host.commands.size() >= 32)
-      return false;
-    byte[] command = MiniPacket.command(kind, team);
-    if (host.boardSnapshot != null) {
-      command[4] = (byte) host.boardSnapshot[2];
-      command[5] = (byte) host.boardSnapshot[0];
-      command[6] = (byte) host.boardSnapshot[1];
-      MiniPacket.checksum(command);
     }
     host.commands.addLast(command);
     host.flush();

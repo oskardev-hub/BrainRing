@@ -83,6 +83,41 @@ public final class MiniPacket {
     return new int[] { (b[2] & 255) | ((b[3] & 255) << 8), team, b[5], b[6] & 255, action };
   }
 
+  private static final int SNAPSHOT_FIELDS = 17;
+  private static final int SCOPED_SNAPSHOT_FIELDS = 19;
+
+  static int[] snapshot(byte[] b, boolean scoped) {
+    if (!scoped) return snapshot(b);
+    if (b == null || b.length != 20 || b[0] != 0x58) return null;
+
+    // Decode through the existing snapshot validator and preserve its UI indices.
+    byte[] legacy = new byte[20];
+    legacy[0] = 0x54;
+    legacy[1] = 4;
+    legacy[2] = (byte) (b[2] & 7);
+    legacy[3] = (byte) (b[3] & 63);
+    legacy[4] = b[1];
+    legacy[5] = (byte) (b[4] & 15);
+    legacy[6] = (byte) ((b[3] & 64) != 0 ? 48 : 10);
+    System.arraycopy(b, 5, legacy, 7, 5);
+    legacy[12] = (byte) ((b[3] & 255) >>> 7);
+    legacy[13] = b[10];
+    int queue = (b[11] & 255) | ((b[12] & 255) << 8) | ((b[13] & 255) << 16);
+    for (int i = 0; i < 4; ++i) {
+      int member = (queue >>> (6 * i)) & 63;
+      legacy[14 + i] = (byte) (member == 63 ? 255 : member);
+    }
+    legacy[18] = (byte) ((b[4] & 0xf0) | ((b[2] & 255) >>> 4));
+    legacy[19] = (byte) ((b[2] >>> 3) & 1);
+    int[] fields = snapshot(legacy);
+    if (fields == null) return null;
+
+    int[] full = java.util.Arrays.copyOf(fields, SCOPED_SNAPSHOT_FIELDS);
+    full[SNAPSHOT_FIELDS] = (b[16] & 255) | ((b[17] & 255) << 8) | ((b[18] & 255) << 16) | ((b[19] & 255) << 24);
+    full[SNAPSHOT_FIELDS + 1] = (b[14] & 255) | ((b[15] & 255) << 8);
+    return full;
+  }
+
   public static int[] snapshot(byte[] b) {
     if (b == null || b.length != 20 || b[0] != 0x54 || b[1] != 4 || b[2] < 0 || b[2] > 7 || (b[3] & 255) > Game.MAX_TEAMS || (b[6] != 10 && b[6] != 48) || (b[5] & 255) > 15 || (b[19] & 255) > 1)
       return null;
@@ -170,6 +205,27 @@ public final class MiniPacket {
     b[3] = (byte) team;
     checksum(b);
     return b;
+  }
+
+  static byte[] command(int kind, int team, int[] board, boolean scoped) {
+    if (scoped && kind != 4 && (board == null || board.length != SCOPED_SNAPSHOT_FIELDS))
+      return null;
+    byte[] result = command(kind, team);
+    if (board != null) {
+      result[4] = (byte) board[2];
+      result[5] = (byte) board[0];
+      result[6] = (byte) board[1];
+    }
+    if (scoped && kind != 4) {
+      int revision = board[SNAPSHOT_FIELDS];
+      int question = board[SNAPSHOT_FIELDS + 1];
+      for (int i = 0; i < 4; ++i) result[7 + i] = (byte) (revision >>> (8 * i));
+      result[11] = (byte) question;
+      result[12] = (byte) (question >>> 8);
+      result[13] = 1;
+    }
+    checksum(result);
+    return result;
   }
 
   public static int ack(byte[] b) {

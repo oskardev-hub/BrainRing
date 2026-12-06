@@ -118,6 +118,17 @@ inline void ControllerCore::config(uint8_t kind, uint8_t *b) const {
   checksum(b);
 }
 
+inline bool classicContextMatches(const ControllerCore &core, uint8_t token, uint8_t phase,
+                                  uint8_t team, bool verdict) {
+  const bool answerExpired = verdict && phase == 3 && core.live.phase == 6;
+  return token == core.live.roundToken && team == core.live.team &&
+         (phase == core.live.phase || answerExpired);
+}
+
+inline bool classicRevisionMatches(const ControllerCore &core, uint32_t generation, uint16_t question) {
+  return core.generation == generation && core.question == question;
+}
+
 inline bool ControllerCore::accept(const uint8_t *p, size_t n, uint32_t now, int *teamPress) {
   if (teamPress) *teamPress = -1;
   if (!p || n != 20 || p[1] != 4)
@@ -233,7 +244,7 @@ inline bool ControllerCore::accept(const uint8_t *p, size_t n, uint32_t now, int
       dirty = true;
     }
   } else if (p[0] == 0x55) {
-    if (p[2] > 6 || (p[2] == 4 && p[3] > 1) || (p[2] == 2 && (p[3] >= teamCount || live.pin != 48)))
+    if (p[2] > 6 || p[13] > 1 || (p[2] == 4 && p[3] > 1) || (p[2] == 2 && (p[3] >= teamCount || live.pin != 48)))
       return false;
     if (p[2] == 4)
       remoteEnabled = p[3] != 0;
@@ -242,10 +253,13 @@ inline bool ControllerCore::accept(const uint8_t *p, size_t n, uint32_t now, int
         return false;
       // A host decision may cross the answer deadline for the same team.
       // All other actions must still match the state shown when they were sent.
-      const bool judgingAfterTimeout = p[2] <= 1 && p[5] == 3 && live.phase == 6;
-      if (p[4] != live.roundToken || p[6] != live.team ||
-          (p[5] != live.phase && !judgingAfterTimeout))
-        return false;
+      if (!classicContextMatches(*this, p[4], p[5], p[6], p[2] <= 1)) return false;
+      if (p[13] == 1) {
+        const uint32_t revision = uint32_t(p[7]) | (uint32_t(p[8]) << 8) |
+                                  (uint32_t(p[9]) << 16) | (uint32_t(p[10]) << 24);
+        const uint16_t fullQuestion = uint16_t(p[11]) | (uint16_t(p[12]) << 8);
+        if (!classicRevisionMatches(*this, revision, fullQuestion)) return false;
+      }
       if (p[2] == 3 && live.phase != 7)
         return false;
       if (p[2] == 6)

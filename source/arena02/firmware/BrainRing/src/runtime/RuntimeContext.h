@@ -65,7 +65,9 @@ extern bool connected, reAdvertise, linkChanged, lampCommandPending, pendingReje
 extern uint8_t cachedSnapshot[20], requestedLampPower, requestedLampBrightness;
 extern uint16_t rejectedSequence, pendingSequence;
 extern uint32_t pendingAckEpoch, pendingRejectEpoch;
-extern NimBLECharacteristic *tx;
+extern NimBLECharacteristic *tx, *scopedTx;
+extern bool scopedStatusSubscribed;
+void bleSnapshot(uint8_t *packet, uint32_t now);
 extern Preferences preferences;
 extern std::atomic<uint8_t> settingsState; // 0 unknown, 1 restored, 2 verified save, 3 failure
 extern uint8_t outputPin, outputOrder;

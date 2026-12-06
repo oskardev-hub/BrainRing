@@ -1,26 +1,38 @@
+"""Run the focused Android BLE tests with the production transport and GATT fakes."""
 from pathlib import Path
-import subprocess,re,os,json
-r=Path(__file__).resolve().parent;b=r/'build/model-classes';b.mkdir(parents=True,exist_ok=True);jar=Path(os.environ.get('BR_TEST_DEPS',str(r/'test-deps')))/'android-all-15-robolectric-12650502.jar';src=r/'src/com/quizbuzzer/kolyademo'
-cpjar=os.pathsep.join(['/home/ubuntu/projects/keyora-pocket/tools/json.jar',str(jar)])
-files=[p for p in src.glob('*.java') if not re.search(r'import android\.(app|widget|view|graphics|media|net)',p.read_text()) and p.stem not in ['SoundImport','UiSpacing','GameRepository','PhoneOtaCatalog'] and 'MainActivity' not in p.read_text()]
-fakes=list((r/'test-ble-fakes').rglob('*.java'));tests=[r/'test'/'MiniBleTransportTest.java',r/'test'/'BleResources428Test.java']
-fixtures=r/'build/model-protocols';fixtures.mkdir(exist_ok=True)
-for name in ['WirelessScreen','TeamExtension']:
- text=(src/(name+'.java')).read_text();start=text.index('static boolean response');pos=text.index('{',start);level=1;end=pos+1
- while level:
-  if text[end]=='{':level+=1
-  elif text[end]=='}':level-=1
-  end+=1
- target=fixtures/(name+'.java');target.write_text('package com.quizbuzzer.kolyademo; final class '+name+'{'+text[start:end]+'}');files.append(target)
-subprocess.run(['java','com.sun.tools.javac.Main','-encoding','UTF-8','-cp',cpjar,'-d',str(b),*map(str,fakes+files+tests)],check=True)
-results=[]
-for p in tests:
- s=p.read_text()
- if p.stem!='BleResources428Test':continue
- pkg=re.search(r'package\s+([\w.]+)\s*;',s);name=(pkg[1]+'.' if pkg else '')+p.stem
- q=subprocess.run(['java','-cp',str(b)+os.pathsep+cpjar,name],capture_output=True,text=True)
- print(name,'EXIT',q.returncode,flush=True);print(q.stdout[-1200:],flush=True)
- if q.returncode:print(q.stderr[-3000:],flush=True)
- results.append({'test':name,'exit':q.returncode})
-(r/'build/model-results.json').write_text(json.dumps(results,indent=2));assert all(x['exit']==0 for x in results)
-print('ALL_MODEL_PROGRAMS_PASSED',len(results),flush=True)
+import json
+import os
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parent
+sdk = Path(os.environ.get(
+    "BR_ANDROID_API", Path.home() / "work/brainring-ota-priority-test7-20261127/android-37.jar"
+))
+deps = Path(os.environ.get("BR_TEST_DEPS", root / "test-deps"))
+runtime = deps / "android-all-15-robolectric-12650502.jar"
+json_jar = Path.home() / "projects/keyora-pocket/tools/json.jar"
+result_path = root / "build/model-results.json"
+result_path.parent.mkdir(parents=True, exist_ok=True)
+
+with tempfile.TemporaryDirectory() as directory:
+    production = Path(directory) / "production"
+    fakes = Path(directory) / "fakes"
+    sources = sorted((root / "src/com/quizbuzzer/kolyademo").glob("*.java"))
+    doubles = sorted((root / "test-ble-fakes").rglob("*.java"))
+    tests = [root / "test" / name for name in ["MiniBleTransportTest.java", "BleResources428Test.java"]]
+
+    # Use the real API to type-check the app. The GATT doubles shadow its Android
+    # classes only for the focused test, and need not implement unrelated APIs.
+    subprocess.run([
+        "javac", "-encoding", "UTF-8", "-classpath", str(sdk),
+        "-d", str(production), *map(str, sources),
+    ], check=True)
+    subprocess.run([
+        "javac", "-encoding", "UTF-8", "-classpath", os.pathsep.join(map(str, [production, sdk])),
+        "-d", str(fakes), *map(str, doubles + tests),
+    ], check=True)
+    classpath = os.pathsep.join(map(str, [fakes, production, json_jar, runtime]))
+    result = subprocess.run(["java", "-cp", classpath, "BleResources428Test"])
+    result_path.write_text(json.dumps([{"test": "BleResources428Test", "exit": result.returncode}], indent=2))
+    result.check_returncode()

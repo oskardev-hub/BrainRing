@@ -19,12 +19,9 @@ inline uint16_t get16(const uint8_t *p) {
 }
 
 inline bool matches(const ControllerCore &core, const uint8_t *p, uint32_t generation) {
-  const bool samePhase = core.live.phase == p[26];
   const bool verdict = p[28] == uint8_t(Action::Correct) || p[28] == uint8_t(Action::Wrong);
-  const bool answerExpired = verdict && p[26] == 3 && core.live.phase == 6;
-  return core.generation == generation && core.question == get16(p + 24) &&
-         core.live.team == p[27] && core.live.roundToken == p[29] &&
-         (samePhase || answerExpired);
+  return classicRevisionMatches(core, generation, get16(p + 24)) &&
+         classicContextMatches(core, p[29], p[26], p[27], verdict);
 }
 
 // Caller holds the runtime lock. The physical host and BLE still invoke the

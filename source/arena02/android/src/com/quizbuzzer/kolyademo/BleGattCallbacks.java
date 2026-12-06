@@ -123,9 +123,12 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.servicesRequested = false;
         host.serviceRefresh = false;
         BluetoothGattService service = source.getService(host.SERVICE);
-        BluetoothGattCharacteristic tx = service == null ? null : service.getCharacteristic(host.TX);
-        host.rx = service == null ? null : service.getCharacteristic(host.RX);
-        BluetoothGattDescriptor descriptor = tx == null ? null : tx.getDescriptor(host.CCCD);
+        BluetoothGattCharacteristic scoped = service == null ? null : service.getCharacteristic(MiniBle.SCOPED_TX);
+        boolean supportsScope = scoped != null && scoped.getDescriptor(MiniBle.CCCD) != null;
+        host.readIds[0] = supportsScope ? MiniBle.SCOPED_TX : MiniBle.TX;
+        BluetoothGattCharacteristic tx = supportsScope ? scoped : service == null ? null : service.getCharacteristic(MiniBle.TX);
+        host.rx = service == null ? null : service.getCharacteristic(MiniBle.RX);
+        BluetoothGattDescriptor descriptor = tx == null ? null : tx.getDescriptor(MiniBle.CCCD);
         if (code != 0) {
           host.connectionFailure(code);
           return;
@@ -222,7 +225,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.resourceReadRetries=0;
         host.busy = false;
         if (host.readStage == 0) {
-          int[] snapshot = MiniPacket.snapshot(value);
+          int[] snapshot = MiniPacket.snapshot(value, MiniBle.SCOPED_TX.equals(id));
           if (snapshot == null) {
             host.record("Invalid snapshot read · bytes=" + (value == null ? 0 : value.length));
             if (!host.ready && host.snapshotReadRetries++ < 1) {
@@ -410,7 +413,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
     host.h.post(new Runnable() {
 
       public void run() {
-        if (source == host.gatt && host.TX.equals(characteristic.getUuid()))
+        if (source == host.gatt && host.readIds[0].equals(characteristic.getUuid()))
           host.notifyAck(b);
       }
     });
@@ -422,7 +425,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
     host.h.post(new Runnable() {
 
       public void run() {
-        if (source == host.gatt && host.TX.equals(characteristic.getUuid()))
+        if (source == host.gatt && host.readIds[0].equals(characteristic.getUuid()))
           host.notifyAck(b);
       }
     });

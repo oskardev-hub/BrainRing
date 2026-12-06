@@ -21,7 +21,12 @@ for name in radio game_indicator options eco button_input_runtime button_radio_l
 done
 mkdir "$tmp/classes"
 "$jdk/javac" -source 8 -target 8 -encoding UTF-8 -cp "$api" -d "$tmp/classes" "$a"/src/com/quizbuzzer/kolyademo/*.java
-"$jdk/javac" -encoding UTF-8 -cp "$tmp/classes:$api" -d "$tmp/classes" "$a/test/ArchitecturePolicyTest.java" "$a/test/OperationLifecycleTest.java"
+"$jdk/javac" -encoding UTF-8 -cp "$tmp/classes:$api" -d "$tmp/classes" "$a/test/ArchitecturePolicyTest.java" "$a/test/OperationLifecycleTest.java" "$a/test/ScopedBlePacketTest.java"
 "$jdk/java" -cp "$tmp/classes:$api" com.quizbuzzer.kolyademo.ArchitecturePolicyTest
 "$jdk/java" -cp "$tmp/classes:$api" com.quizbuzzer.kolyademo.OperationLifecycleTest
+g++ -std=c++11 -O2 "$f/BrainRing/tests/scoped_ble_test.cpp" -o "$tmp/scoped-ble"
+"$tmp/scoped-ble"
+snapshot=$("$tmp/scoped-ble" snapshot)
+verdict=$("$jdk/java" -cp "$tmp/classes:$api" com.quizbuzzer.kolyademo.ScopedBlePacketTest "$snapshot")
+"$tmp/scoped-ble" "$verdict"
 printf 'PASS architecture smoke suite (not full release gate)\n'

@@ -67,7 +67,7 @@ void loop() {
     pollWireless(ignored,count,cancel,now);
     inputPulses.exchange(0,std::memory_order_relaxed);
     xSemaphoreTake(lock,portMAX_DELAY);
-    core.snapshot(cachedSnapshot,managedSnapshotTime(now));
+    bleSnapshot(cachedSnapshot,managedSnapshotTime(now));
     const uint32_t cfgEpoch=audioConfigEpoch;
     const bool cfg=audioConfigPending;audioConfigPending=false;
     const bool reject=pendingReject;const uint16_t rejected=rejectedSequence;const uint32_t epoch=pendingRejectEpoch;pendingReject=false;
@@ -320,7 +320,7 @@ void loop() {
     state.r = state.g = state.b = 180;
     state.effect = 0;
   }
-  core.snapshot(cachedSnapshot, millis());
+  bleSnapshot(cachedSnapshot, millis());
   xSemaphoreGive(lock);
   // Publish the live transition before flash journal writes, local LED output, or Wi-Fi maintenance.
   overlay();

@@ -123,7 +123,7 @@ final class BleHandshake {
     if (source != host.gatt || host.subscriptionWritePending)
       return;
     BluetoothGattService service = source.getService(host.SERVICE);
-    BluetoothGattCharacteristic tx = service == null ? null : service.getCharacteristic(host.TX);
+    BluetoothGattCharacteristic tx = service == null ? null : service.getCharacteristic(host.readIds[0]);
     BluetoothGattDescriptor descriptor = tx == null ? null : tx.getDescriptor(host.CCCD);
     if (descriptor == null) {
       host.connectionFailure(257);
@@ -185,6 +185,7 @@ final class BleHandshake {
     host.rx = null;
     java.util.Arrays.fill(host.initialSettings, null);
     host.boardSnapshot = null;
+    host.readIds[0] = MiniBle.TX;
     host.namesAvailable = false;
     host.commands.clear();
     Arrays.fill(host.newProfiles,null);Arrays.fill(host.lastProfiles,null);

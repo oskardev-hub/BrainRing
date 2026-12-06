@@ -261,6 +261,7 @@ final class BleRecovery {
     host.h.removeCallbacks(host.retryConnect);
     host.retryDevice = null;
     host.boardSnapshot = null;
+    host.readIds[0] = MiniBle.TX;
     host.namesAvailable = false;
     host.suiteAvailable = host.deviceMetadata = host.profilesAvailable = host.fastWrites = false;
     host.firmwareVersion = "";
