@@ -10,6 +10,7 @@ desktop = "\n".join(line for line in desktop.splitlines() if not line.startswith
 platform = r'''
 #include "HostGesture.h"
 #include "ClassicOperator.h"
+#include "PublicProjection.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -34,6 +35,8 @@ struct IPAddress {
 using Datagram = std::array<uint8_t, 64>;
 Datagram request{}, response{};
 bool requestPending = false;
+uint32_t requestIp = 42;
+uint16_t requestPort = 48539;
 struct WiFiUDP {
   bool begin(unsigned) { return true; }
   void stop() {}
@@ -45,13 +48,15 @@ struct WiFiUDP {
     memcpy(data, request.data(), size);
     requestPending = false;
   }
-  IPAddress remoteIP() { return IPAddress(42); }
-  uint16_t remotePort() { return 48539; }
+  IPAddress remoteIP() { return IPAddress(requestIp); }
+  uint16_t remotePort() { return requestPort; }
   void beginPacket(IPAddress, uint16_t) {}
   void write(const uint8_t *data, size_t size) {
     assert(size == response.size());
     // The periodic legacy status may follow the command reply in this loop.
-    if (response[8] != ClassicOperator::Reply || data[8] == ClassicOperator::Reply)
+    if (PublicProjection::hasMagic(data) ||
+        (!PublicProjection::hasMagic(response.data()) &&
+         (response[8] != ClassicOperator::Reply || data[8] == ClassicOperator::Reply)))
       memcpy(response.data(), data, size);
   }
   void endPacket() {}
@@ -153,11 +158,36 @@ void androidVerdict(bool wrong, uint8_t token, uint16_t seq, bool expected) {
   assert(core.accept(p, sizeof(p), ++clockMs) == expected);
 }
 
+Datagram publicFrame(uint8_t page) {
+  Datagram p{};
+  memcpy(p.data(), "BRPUB001", 8);
+  p[8] = PublicProjection::Request;
+  p[9] = PublicProjection::Version;
+  p[10] = page;
+  p[12] = 42;
+  return p;
+}
+void publicPoll(uint8_t page) {
+  auto p = publicFrame(page);
+  requestIp = 99; requestPort = 48540;
+  exchange(p, PublicProjection::Reply);
+  requestIp = 42; requestPort = 48539;
+  assert(PublicProjection::hasMagic(response.data()));
+  assert(response[10] == page && response[12] == 42);
+}
+void noPublicScores() {
+  assert(!(response[11] & 2));
+  for (unsigned i = 31; i < 63; ++i) assert(response[i] == 0);
+}
 int main() {
   core.lamp.mode = true;
   core.question = 8;
   core.scores[0] = 42;
   const auto generation = core.generation;
+  publicPoll(0);
+  assert(response[11] == 0 && !desktopActive() && !active);
+  noPublicScores();
+  for (unsigned i = 20; i < 63; ++i) assert(!response[i]);
   hold = true;
 
   assert(send(0) == 0 && !desktopActive());
@@ -193,8 +223,26 @@ int main() {
   core.waitSeconds = 30;
 
   const auto reading = classicState();
+  core.scores[17] = -1234; // never disclose hidden or inactive slots
+  const auto beforePoll = core.generation;
+  const auto lastTouch = touched;
+  const auto priorSession = sid;
+  publicPoll(0);
+  assert(response[11] == 1 && response[24] == uint8_t(core.question));
+  noPublicScores();
+  publicPoll(1);
+  noPublicScores();
+  assert(core.generation == beforePoll && touched == lastTouch && sid == priorSession);
+  auto badPublic = publicFrame(0);
+  badPublic[20] = 1; // reject unsolicited command data
+  exchange(badPublic, 0);
+  assert(!PublicProjection::hasMagic(response.data()));
+  core.scores[17] = 0;
   const auto open = command(reading, Action::Open);
   assert(exchange(open, Reply) == uint8_t(Result::Accepted) && core.live.phase == 2);
+  publicPoll(0);
+  assert(response[26] == 2 && ClassicOperator::get16(response.data() + 28) > 0);
+  noPublicScores();
   auto invalid = command(classicState(), Action::Correct);
   assert(exchange(invalid, Reply) == uint8_t(Result::Invalid));
   assert(core.press(0, ++clockMs) == 1);
@@ -247,6 +295,21 @@ int main() {
   desktopLoop(clockMs);
   assert(!desktopActive() && core.generation == revision && core.question == question);
   assert(core.scores[0] == 0 && core.scores[1] == 1);
+  core.lamp.mode = false;
+  core.resizeTeams(32);
+  core.scores[0] = -123;
+  core.scores[17] = 456;
+  core.finishGame(clockMs);
+  publicPoll(0);
+  assert(response[11] == 3 && response[30] == 32);
+  assert(ClassicOperator::get16(response.data() + 31) == uint16_t(-123));
+  publicPoll(1);
+  assert(ClassicOperator::get16(response.data() + 33) == 456);
+  hold = true;
+  publicPoll(1);
+  assert(response[11] == 0);
+  noPublicScores();
+  puts("PASS public read-only projection: hidden scores, final paging, maintenance and no session ownership");
   puts("PASS classic UDP and Android ordering, lost ACK and altered retry, timeout, HOLD, disconnect");
 }
 '''

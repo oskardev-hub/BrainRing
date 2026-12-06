@@ -13,6 +13,8 @@ compatible_layouts["73119bf355d53ba4528f2f433fe2647e"]="90581a45fe2fabcfcf4e4255
 compatible_layouts["6396a2d22b87d6b70329989486df3727"]="90581a45fe2fabcfcf4e4255d59ec8a5"
 # Desktop checkpoint serialization is unchanged by deferred classic receipts.
 compatible_layouts["47a69432438a3bdbdf1766a9fe95eab6"]="90581a45fe2fabcfcf4e4255d59ec8a5"
+# Public read-only requests change no checkpoint fields or import/export.
+compatible_layouts["9d366edf42889c03828caec9a2ed2f56"]="90581a45fe2fabcfcf4e4255d59ec8a5"
 abi=compatible_layouts.get(abi,abi)
 header=root/'CheckpointAbi.h' 
 content='#pragma once\n#define BRAINRING_CHECKPOINT_ABI "'+abi+'"\n'
