@@ -51,7 +51,13 @@ void IRAM_ATTR captureInput(void *bit) {
   inputPulses.fetch_or(uint32_t(reinterpret_cast<uintptr_t>(bit)), std::memory_order_relaxed);
 }
 void enterQuiz(uint32_t now) {
-  core.beginQuiz(now);
+  if (consumeClassicRecovery()) {
+    core.setLampMode(false, now);
+    core.inputBoundary(now);
+    if (core.live.phase == 7) core.resultsAt = now;
+  } else {
+    core.beginQuiz(now);
+  }
   core.remoteEnabled = connected;
 }
 } // namespace BrainRingRuntime

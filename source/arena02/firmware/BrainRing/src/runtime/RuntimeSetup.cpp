@@ -153,6 +153,7 @@ void setup() {
   loadExtraTeams();
   core.lamp.mode = true;
   core.lamp.changedAt = millis();
+  restoreClassicProgress(core.lamp.changedAt);
   configure(core.live);
   const uint8_t inputs[6] = {8, 9, 6, 7, RESET_PIN, BOOT_PIN};
   for (uint8_t i = 0; i < 6; i++)

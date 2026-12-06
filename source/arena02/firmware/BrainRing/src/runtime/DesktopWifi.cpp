@@ -99,6 +99,8 @@ void classicRequest(const uint8_t *p, IPAddress ip, uint16_t port, uint32_t seq)
     classicReceipt.record(seq, p, result);
   }
 
+  const bool awaitingCheckpoint = p[9] == Command && result == Result::Accepted &&
+                                  !classicCheckpointCurrentLocked();
   packet[10] = uint8_t(result);
   put(packet + 24, core.generation);
   packet[28] = uint8_t(core.question);
@@ -112,6 +114,9 @@ void classicRequest(const uint8_t *p, IPAddress ip, uint16_t port, uint32_t seq)
 
   if (action >= 0)
     event((action == 6 || action == 7) && team ? team - 1 : 255, false, token, action);
+  // The sender retries an identical command until the score is durable.
+  // Retaining the accepted receipt prevents repeating the mutation or event.
+  if (awaitingCheckpoint) return;
   for (int i = 0; i < 63; ++i) packet[63] ^= packet[i];
   desk.beginPacket(ip, port);
   desk.write(packet, sizeof(packet));

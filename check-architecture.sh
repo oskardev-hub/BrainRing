@@ -9,6 +9,7 @@ mkdir -p "$w/reports"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 python3 "$f/BrainRing/tests/network_runtime_test.py"
 python3 "$f/BrainRing/tests/desktop_runtime_test.py"
+python3 "$f/BrainRing/tests/classic_recovery_runtime_test.py"
 python3 "$f/WirelessCommon/tests/current_receiver_test.py"
 python3 "$f/WirelessCommon/tests/full_radio_runtime_test.py"
 for name in session_mode hold_deadline host_wiring false_start_boundary false_start_wake ble_epoch ble_peer button_bank mode_gate remote_team_press button_ota_evidence command_ingress settings_work settings_record settings_journal settings_replicas settings_storage input_arbitration audio_runtime sound_routing tone_melody lighting_projection radio_coordinator; do

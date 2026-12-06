@@ -65,6 +65,8 @@ Input host;
 HostGesture hostGesture;
 ControllerCore core;
 bool hold = false;
+bool checkpointCurrent = true;
+bool classicCheckpointCurrentLocked() { return checkpointCurrent; }
 bool buttonUpdate = false;
 bool routerTrafficAllowed() { return true; }
 bool managedHeld() { return hold; }
@@ -101,7 +103,12 @@ uint8_t exchange(Datagram packet, uint8_t kind) {
   response.fill(0);
   requestPending = true;
   desktopLoop(++clockMs);
-  assert(!requestPending && response[8] == kind);
+  assert(!requestPending);
+  if (!kind) {
+    assert(response[8] != ClassicOperator::Reply);
+    return 0;
+  }
+  assert(response[8] == kind);
   uint8_t checksum = 0;
   for (auto byte : response) checksum ^= byte;
   assert(!checksum);
@@ -197,9 +204,13 @@ int main() {
   classicState();
   clockMs += 2000;
   assert(core.tick(clockMs) == 5);
-  assert(exchange(correct, Reply) == uint8_t(Result::Accepted));
+  checkpointCurrent = false;
+  exchange(correct, 0);
   assert(!desktopActive() && core.scores[0] == 1 && core.question == 2);
   const auto eventCount = emitted;
+  exchange(correct, 0);
+  assert(emitted == eventCount && core.scores[0] == 1);
+  checkpointCurrent = true;
   assert(exchange(correct, Reply) == uint8_t(Result::Accepted) && emitted == eventCount);
   auto altered = correct;
   altered[28] = uint8_t(Action::Wrong);
