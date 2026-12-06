@@ -22,3 +22,7 @@ Stage 25–30 includes session/OTA ownership, recovery, abandoned activation rec
 
 ## Verification and limits
 Both PlatformIO builds succeeded, APK compiled and signature verified; APP image checksums/hashes valid, merged image APP bytes verified. Earlier Stage 30 native regression report: 75/75. No new physical hardware or Android device test. Embedded firmware sequence remains 2160037, but the bytes are not the signed OTA bundle for that sequence. These development firmware images are USB-only, not approved OTA images. Existing OTA catalogue and stable builds are unchanged. No Windows build exists in this source tree.
+
+## Archived signed firmware pair (2160037)
+
+`BrainRing_2160037_SIGNED_ARCHIVE.brota` contains the existing 2026-12-01 signed envelope and its exact lamp/button APP images. ECDSA signature and both SHA-256 image hashes verified using the controller trusted public key and Android production parser. Historical owner-authorized test package, not newly device-tested or a newer LAN501 build. Provided for archival/manual retrieval only, subject to normal device compatibility and monotonic version checks. This upload does not change the automatic OTA catalogue or approve the LAN501 USB candidate.
