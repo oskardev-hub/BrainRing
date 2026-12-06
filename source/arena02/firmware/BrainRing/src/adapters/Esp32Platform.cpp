@@ -4,6 +4,9 @@
 #include "Platform.h"
 #include "BackendHooks.h"
 #include "AudioHttp.h"
+#include "WebPublic.h"
+#include "ArenaPublicPage.h"
+namespace BrainRingRuntime { bool arenaPublicWeb(char *out); }
 #include <esp_task_wdt.h>
 #include "Lighting.h"
 
@@ -27,6 +30,23 @@ void begin(){
  #endif
  // The application mounts storage; WLED configuration and boot presets are not loaded.
  Lighting::begin();
+ // The application owns the HTTP server. WLED's legacy server is not started.
+ applicationServer.on("/arena/public",HTTP_GET,[](AsyncWebServerRequest *request){
+  auto *response=request->beginResponse_P(200,"text/html; charset=utf-8",
+    reinterpret_cast<const uint8_t *>(ARENA_PUBLIC_PAGE),sizeof(ARENA_PUBLIC_PAGE)-1);
+  response->addHeader("Cache-Control","no-store");
+  response->addHeader("X-Content-Type-Options","nosniff");
+  response->addHeader("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  request->send(response);
+ });
+ applicationServer.on("/arena/api/v1/public",HTTP_GET,[](AsyncWebServerRequest *request){
+  char frame[WebPublic::TextSize];
+  const bool ready=BrainRingRuntime::arenaPublicWeb(frame);
+  auto *response=request->beginResponse(ready?200:503,"text/plain; charset=utf-8",ready?frame:"unavailable");
+  response->addHeader("Cache-Control","no-store");
+  response->addHeader("X-Content-Type-Options","nosniff");
+  request->send(response);
+ });
  // Read-only controller identity for the authenticated PC session. No passwords.
  applicationServer.on("/br-desktop/info",HTTP_GET,[](AsyncWebServerRequest *request){
   if(!request->hasParam("sid") || !BrainRingRuntime::desktopOwned(request->client()->remoteIP(),
