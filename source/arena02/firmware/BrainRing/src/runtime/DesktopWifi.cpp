@@ -78,6 +78,35 @@ void publicRequest(const uint8_t *p, IPAddress ip, uint16_t port) {
   desk.write(packet, sizeof(packet));
   desk.endPacket();
 }
+void classicHistory(const uint8_t *p, IPAddress ip, uint16_t port, uint32_t seq) {
+  using namespace ClassicOperator;
+  uint8_t packet[64] = {};
+  memcpy(packet, "BRTST002", 8);
+  packet[8] = HistoryReply; packet[9] = Version; packet[11] = p[30];
+  put(packet + 12, seq); put(packet + 16, sid); put(packet + 20, desktopBoot);
+  xSemaphoreTake(lock, portMAX_DELAY);
+  Result result = Result::Accepted;
+  if (p[31] != Version || p[30] >= ScoreJournal::Capacity / 2) result = Result::Invalid;
+  else if (controlling || suiteActive() || core.lamp.mode) result = Result::Unavailable;
+  else {
+    put(packet + 24, core.generation);
+    const auto &history = core.scoreJournal;
+    packet[28] = history.count;
+    const unsigned start = p[30] * 2;
+    packet[29] = start;
+    uint8_t encoded[ScoreJournal::Size];
+    history.encode(encoded);
+    const unsigned count = start >= history.count ? 0 :
+                           (history.count - start >= 2 ? 2 : history.count - start);
+    packet[30] = count;
+    memcpy(packet + 31, encoded + 5 + start * ScoreJournal::EntrySize, count * ScoreJournal::EntrySize);
+    packet[59] = classicCheckpointCurrentLocked() ? 1 : 0;
+  }
+  packet[10] = uint8_t(result);
+  xSemaphoreGive(lock);
+  for (unsigned i = 0; i < 63; ++i) packet[63] ^= packet[i];
+  desk.beginPacket(ip, port); desk.write(packet, sizeof(packet)); desk.endPacket();
+}
 void classicRequest(const uint8_t *p, IPAddress ip, uint16_t port, uint32_t seq) {
   using namespace ClassicOperator;
   uint8_t packet[64] = {};
@@ -141,7 +170,7 @@ void classicRequest(const uint8_t *p, IPAddress ip, uint16_t port, uint32_t seq)
   core.snapshot(packet + 34, managedSnapshotTime(now));
   xSemaphoreGive(lock);
 
-  if (action >= 0)
+  if (action > 0)
     event((action == 6 || action == 7) && team ? team - 1 : 255, false, token, action);
   // The sender retries an identical command until the score is durable.
   // Retaining the accepted receipt prevents repeating the mutation or event.
@@ -205,7 +234,7 @@ void desktopLoop(uint32_t now){
  if(!desktopBoot)desktopBoot=esp_random()|1;if(active&&!managedHeld()&&uint32_t(now-touched)>5000)leave();
  if(!routerTrafficAllowed()){if(bound){desk.stop();bound=false;}if(active&&!managedHeld())leave();return;}if(!bound)bound=desk.begin(48539);if(!bound)return;
  for(int i=0;i<8;i++){int n=desk.parsePacket();if(!n)break;uint8_t p[64];IPAddress ip=desk.remoteIP();uint16_t port=desk.remotePort();if(n!=64){while(desk.available())desk.read();continue;}desk.read(p,64);if(PublicProjection::hasMagic(p)){publicRequest(p,ip,port);continue;}if(!valid(p))continue;if(p[8]==0){reply(ip,port,active?2:0);continue;}if(p[8]!=1)continue;
- uint32_t session=get(p+16),seq=get(p+12);uint8_t op=p[9];if(!session||!seq||op>ClassicOperator::Command)continue;
+ uint32_t session=get(p+16),seq=get(p+12);uint8_t op=p[9];if(!session||!seq||op>ClassicOperator::History)continue;
  // An existing session can acquire its transport again after DHCP/interface
  // changes. An unrelated session still cannot take over an active quiz.
  if(active&&op==0&&session==sid){xSemaphoreTake(lock,portMAX_DELAY);owner=ip;ownerPort=port;xSemaphoreGive(lock);}
@@ -219,6 +248,7 @@ void desktopLoop(uint32_t now){
   xSemaphoreGive(lock);
  }
  touched=now;uint32_t acknowledged=get(p+52);while(count&&int32_t(acknowledged-events[first].sequence)>=0){first=(first+1)%16;--count;}
+ if(op==ClassicOperator::History){classicHistory(p,ip,port,seq);continue;}
  if(op==ClassicOperator::Read||op==ClassicOperator::Command){
   classicRequest(p,ip,port,seq);
   continue;
@@ -236,7 +266,7 @@ void desktopLoop(uint32_t now){
  else if(op==11){if(p[28]>1)result=4;else{powerAware=true;gameRunning=p[28];if(!gameRunning){endControl(true);resumePending=false;}}}
  else if(!controlling&&op!=0&&op!=6&&op!=9){/* Idle transport cannot change the quiz. */}
  else if(op==8){uint16_t answer=p[31]|uint16_t(p[32])<<8;if(p[28]>4||p[29]>15||p[30]<1||p[30]>240||answer<1||answer>600)result=4;else{mode=p[28];mask=p[29];waitTime=p[30];answerTime=answer;core.waitSeconds=waitTime;core.answerSeconds=answerTime;core.activeMask=(mode==0||mode==3||mode==4)?0:mask;core.refreshMask();for(unsigned t=0;t<4;t++)core.colors[t]=(uint32_t(p[40+t*3])<<16)|(uint32_t(p[41+t*3])<<8)|p[42+t*3];}}
- else if(op==7){for(unsigned t=0;t<4;t++){int16_t score;memcpy(&score,p+20+t*2,2);core.scores[t]=constrain(score,-9999,9999);}}
+ else if(op==7){core.scoreJournal.clear();++core.generation;for(unsigned t=0;t<4;t++){int16_t score;memcpy(&score,p+20+t*2,2);core.scores[t]=constrain(score,-9999,9999);}}
  else if(op==1){core.reading(false,millis(),true);core.clearQueue();core.live.team=0;}
  else if(op==2&&mode&&core.live.phase==0){if(mode==3||mode==4){core.live.phase=2;core.live.scene=1;core.live.team=0;core.openedAt=now;core.cueActive=false;core.cueAt=0;}else core.button(false,now);}
  else if(op==3&&mode!=3&&mode!=4&&(core.live.phase==3||core.live.phase==6))core.button(false,now);

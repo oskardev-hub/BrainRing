@@ -6,12 +6,13 @@
 #include <string.h>
 #include "LampState.h"
 #include "EffectProfile.h"
+#include "ScoreJournal.h"
 #include "../../../WirelessCommon/Capacity.h"
 struct ControllerCore {
   static constexpr unsigned TEAMS=BrainRadio::TEAM_CAPACITY;
   uint8_t teamCount=4;
   ControllerCore(){for(unsigned i=4;i<TEAMS;i++){snprintf(teamNames[i],97,"Команда %u",i+1);static const uint32_t palette[]={0x008cff,0x00e5ff,0xff21c9,0xffb000,0x55ff55,0xa855ff,0xffffff,0xff5555};colors[i]=palette[i%8];}clearQueue();}
-  bool resizeTeams(unsigned n){if(n<1||n>TEAMS||(!lamp.mode&&live.phase!=0&&live.phase!=4&&live.phase!=7))return false;for(unsigned i=teamCount;i<n;i++)activeMask|=1u<<i;teamCount=n;if(n<32)activeMask&=(1u<<n)-1;if(!activeMask)activeMask=1;refreshMask();dirty=true;generation++;return true;}
+  bool resizeTeams(unsigned n){if(n<1||n>TEAMS||(!lamp.mode&&live.phase!=0&&live.phase!=4&&live.phase!=7))return false;if(n!=teamCount)scoreJournal.clear();for(unsigned i=teamCount;i<n;i++)activeMask|=1u<<i;teamCount=n;if(n<32)activeMask&=(1u<<n)-1;if(!activeMask)activeMask=1;refreshMask();dirty=true;generation++;return true;}
   static uint32_t removeMaskBit(uint32_t bits,unsigned i){
     const uint32_t low=i==0?0u:(1u<<i)-1u;
     return (bits&low)|(i==31?0u:((bits>>(i+1))<<i));
@@ -36,6 +37,7 @@ struct ControllerCore {
     queueCount=out;for(unsigned j=out;j<TEAMS;j++)queue[j]=255;
     if(live.team==index+1)setTeam(-1);else if(live.team>index+1)setTeam(live.team-2);
     if(cueTeam==int(index)){cueTeam=-1;cueActive=false;}else if(cueTeam>int(index))--cueTeam;
+    scoreJournal.clear();
     --teamCount;if(!activeMask)activeMask=1;refreshMask();dirty=true;++generation;return true;
   }
   char teamNames[TEAMS][97] = {"Команда 1", "Команда 2", "Команда 3", "Команда 4"};
@@ -212,7 +214,7 @@ struct ControllerCore {
       return;
     if (attempts[i] < 255)
       attempts[i]++;
-    scores[i] = scores[i] - wrongPenalty < -9999 ? -9999 : scores[i] - wrongPenalty;
+    changeScore(i, -int(wrongPenalty), ScoreJournal::Wrong);
     cueScene = 4;
     cueTeam = i;
     cueAt = now;
@@ -264,7 +266,7 @@ struct ControllerCore {
           refreshMask();
         }
         if (falseStartPoint)
-          scores[i] = scores[i] - falseStartPenalty < -9999 ? -9999 : scores[i] - falseStartPenalty;
+          changeScore(i, -int(falseStartPenalty), ScoreJournal::FalseStart);
       }
       if (cueActive && cueScene == 8 && uint32_t(now - cueAt) < 1500)
         return first ? 0 : -1;
@@ -318,7 +320,7 @@ struct ControllerCore {
         return 7;
       }
       if (i >= 0) {
-        scores[i] = scores[i] + points > 9999 ? 9999 : scores[i] + points;
+        changeScore(i, points, ScoreJournal::Correct);
         complete(3, i, now);
       }
       return 6;
@@ -423,6 +425,7 @@ struct ControllerCore {
     clearQueue();
   }
   void newGame(uint32_t now=0,bool timed=false) {
+    scoreJournal.clear();
     question = 1;
     resultsAt = 0;
     for (int i = 0; i < teamCount; i++)
@@ -482,6 +485,31 @@ struct ControllerCore {
   void config(uint8_t kind, uint8_t *b) const;
   bool accept(const uint8_t *p, size_t n, uint32_t now, int *teamPress = nullptr);
   void snapshot(uint8_t *b, uint32_t now = 0) const;
+  ScoreJournal scoreJournal; // appended after the 7112-byte previous core layout
+  void changeScore(unsigned team, int delta, ScoreJournal::Reason reason, uint32_t target = 0) {
+    if (team >= teamCount) return;
+    int value = int(scores[team]) + delta;
+    if (value < -9999) value = -9999;
+    if (value > 9999) value = 9999;
+    const int actual = value - scores[team];
+    if (!actual) return;
+    scores[team] = value;
+    scoreJournal.append(question, team, actual, reason, target);
+    ++generation;
+  }
+  // Score-only compensation, not replay of attempts or timers. Restrict to
+  // stable phases; a new score or roster change invalidates the shown revision.
+  bool undoLastScore(uint32_t now) {
+    if (lamp.mode || (live.phase != 0 && live.phase != 4 && live.phase != 7)) return false;
+    const auto *last = scoreJournal.lastUndoable();
+    if (!last || last->team >= teamCount) return false;
+    const auto e = *last;
+    const int value = int(scores[e.team]) - e.delta;
+    if (value < -9999 || value > 9999) return false;
+    changeScore(e.team, -int(e.delta), ScoreJournal::Compensation, e.id);
+    if (live.phase == 7) { setResultTeam(); resultsAt = now; }
+    return true;
+  }
 };
 
 // AI: end

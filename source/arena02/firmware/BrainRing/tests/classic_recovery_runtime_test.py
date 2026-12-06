@@ -138,6 +138,7 @@ int main() {
   assert(classicCheckpointCurrentLocked());
   auto first = persisted(core);
   assert(first.question == 1 && first.phase == 4 && first.scores[0] == 1);
+  assert(first.history.count == 1 && first.history.entries[0].reason == ScoreJournal::Correct);
   assert(first.receipt.matches(durableClassicReceipt) && classicReceiptCurrentLocked());
 
   // Simulate power loss leaving both copies of the inactive slot truncated.
@@ -179,6 +180,14 @@ int main() {
   assert(core.scores[0] == 1 && core.scores[1] == -1 && core.attempts[1] == 1);
   assert(consumeClassicRecovery() && !consumeClassicRecovery());
   assert(durableClassicReceipt.valid() && durableClassicReceipt.sequence == 10);
+  assert(core.scoreJournal.count == 2 && core.scoreJournal.entries[1].reason == ScoreJournal::Wrong);
+  core.lamp.mode = false;
+  assert(core.undoLastScore(clockMs) && core.scores[1] == 0);
+  serviceSettings(true); stepStorage(); serviceSettings(true);
+  core = ControllerCore(); restoreClassicProgress(clockMs);
+  assert(core.scores[1] == 0 && core.scoreJournal.count == 3 &&
+         core.scoreJournal.entries[2].reason == ScoreJournal::Compensation);
+  assert(!core.undoLastScore(clockMs));
   assert(classicReceiptCurrentLocked());
 
   // Restore never assigns old scores to a reordered or replaced roster.
@@ -219,7 +228,16 @@ int main() {
   assert(persisted(core).receipt.sequence == 1);
   uint8_t oldRecord[ClassicProgress::LegacyJournal::SIZE];
   assert(legacyNvs.read(0, oldRecord, sizeof(oldRecord))); // prior slot survives migration
-  puts("PASS durable receipt and BCP1 migration");
+  nvsSlots.clear(); fsSlots.clear();
+  uint8_t v2[ClassicProgress::V2Size];
+  memcpy(v2, encoded, sizeof(v2)); memcpy(v2, "BCP2", 4);
+  DurableClassicReceipt oldReceipt; oldReceipt.record(7, 12, request);
+  oldReceipt.encode(v2 + ClassicProgress::LegacySize);
+  assert(ClassicProgress::V2Journal::save(legacyNvs, v2));
+  core = ControllerCore(); restoreClassicProgress(clockMs);
+  assert(core.scores[0] == 1 && core.scoreJournal.count == 0 &&
+         durableClassicReceipt.sequence == 12);
+  puts("PASS durable receipt, journal compensation, BCP1/BCP2 migration");
   puts("PASS live classic checkpoint: delayed ACK, torn writes, replica recovery, reconnect, nonrunning timer and roster validation");
 }
 '''

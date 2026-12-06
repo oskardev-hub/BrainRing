@@ -7,9 +7,11 @@
 // timers are never restored from an earlier boot.
 struct ClassicProgress {
   static constexpr size_t LegacySize = 22 + 3 * ControllerCore::TEAMS;
-  static constexpr size_t Size = LegacySize + DurableClassicReceipt::Size;
+  static constexpr size_t V2Size = LegacySize + DurableClassicReceipt::Size;
+  static constexpr size_t Size = V2Size + ScoreJournal::Size;
   using Journal = SettingsJournal<Size>;
   using LegacyJournal = SettingsJournal<LegacySize>;
+  using V2Journal = SettingsJournal<V2Size>;
 
   uint16_t question = 1;
   uint8_t phase = 0, scene = 0, team = 0, count = 0;
@@ -17,11 +19,13 @@ struct ClassicProgress {
   int16_t scores[ControllerCore::TEAMS] = {};
   uint8_t attempts[ControllerCore::TEAMS] = {};
   DurableClassicReceipt receipt;
+  ScoreJournal history;
 
   static ClassicProgress capture(const ControllerCore &core, const DurableClassicReceipt &receipt = DurableClassicReceipt()) {
     ClassicProgress value;
     value.question = core.question;
     value.receipt = receipt;
+    value.history = core.scoreJournal;
     value.count = core.teamCount;
     if (core.live.phase == 4 || core.live.phase == 7) {
       value.phase = core.live.phase;
@@ -42,7 +46,7 @@ struct ClassicProgress {
 
   bool matches(const ClassicProgress &other) const {
     return question == other.question && phase == other.phase && scene == other.scene &&
-           team == other.team && count == other.count && seen == other.seen && receipt.matches(other.receipt) &&
+           team == other.team && count == other.count && seen == other.seen && receipt.matches(other.receipt) && history.matches(other.history) &&
            blocked == other.blocked && !memcmp(scores, other.scores, sizeof(scores)) &&
            !memcmp(attempts, other.attempts, sizeof(attempts));
   }
@@ -61,7 +65,7 @@ struct ClassicProgress {
   }
 
   void encode(uint8_t *data, uint32_t rosterId) const {
-    memcpy(data, "BCP2", 4);
+    memcpy(data, "BCP3", 4);
     data[4] = uint8_t(question);
     data[5] = uint8_t(question >> 8);
     data[6] = phase;
@@ -78,6 +82,7 @@ struct ClassicProgress {
     }
     memcpy(data + 22 + 2 * ControllerCore::TEAMS, attempts, sizeof(attempts));
     receipt.encode(data + LegacySize);
+    history.encode(data + V2Size);
   }
 
   bool decode(const uint8_t *data, const ControllerCore &core) {
@@ -87,7 +92,7 @@ struct ClassicProgress {
     value.scene = data[7];
     value.team = data[8];
     value.count = data[9];
-    if (memcmp(data, "BCP2", 4) || !value.count ||
+    if (memcmp(data, "BCP3", 4) || !value.count ||
         value.count > ControllerCore::TEAMS || value.count != core.teamCount ||
         Journal::number(data + 10) != roster(core) || value.team > value.count)
       return false;
@@ -110,7 +115,7 @@ struct ClassicProgress {
       value.scores[i] = int16_t(score);
       value.attempts[i] = tried;
     }
-    if (!value.receipt.decode(data + LegacySize)) return false;
+    if (!value.receipt.decode(data + LegacySize) || !value.history.decode(data + V2Size, value.count)) return false;
     *this = value;
     return true;
   }
@@ -119,6 +124,7 @@ struct ClassicProgress {
     core.question = question;
     core.reading(false, now, true);
     memcpy(core.scores, scores, sizeof(scores));
+    core.scoreJournal = history;
     memcpy(core.attempts, attempts, sizeof(attempts));
     core.falseStartSeenMask = seen;
     core.falseStartBlockedMask = blocked;
@@ -136,24 +142,29 @@ struct ClassicProgress {
   }
 };
 
-// Read old BCP1 slots in place, preserving their original generation. The next
-// commit writes BCP2 to the opposite slot; no separate migration transaction.
+// Read BCP1/BCP2 in place, preserving the journal generation. A normal
+// commit migrates to BCP3 in the opposite slot; never erase the prior copy.
 template<class Backend> struct ClassicProgressBackend {
   Backend &backend;
   explicit ClassicProgressBackend(Backend &b) : backend(b) {}
+  template<class Old> bool migrate(int slot, uint8_t *data, size_t size,
+                                   const char *magic, size_t payload) {
+    uint8_t old[Old::SIZE];
+    if (!backend.read(slot, old, sizeof(old)) || !Old::valid(old) ||
+        memcmp(old + 8, magic, 4)) return false;
+    memset(data, 0, size);
+    memcpy(data, old, 8 + payload);
+    memcpy(data + 8, "BCP3", 4);
+    ScoreJournal().encode(data + 8 + ClassicProgress::V2Size);
+    ClassicProgress::Journal::putNumber(data + size - 4, SettingsRecord::crc(data, size - 4));
+    return true;
+  }
   bool read(int slot, uint8_t *data, size_t size) {
     using Current = ClassicProgress::Journal;
-    using Legacy = ClassicProgress::LegacyJournal;
     if (size != Current::SIZE) return false;
     if (backend.read(slot, data, size) && Current::valid(data)) return true;
-    uint8_t old[Legacy::SIZE];
-    if (!backend.read(slot, old, sizeof(old)) || !Legacy::valid(old) ||
-        memcmp(old + 8, "BCP1", 4)) return false;
-    memset(data, 0, size);
-    memcpy(data, old, 8 + ClassicProgress::LegacySize);
-    memcpy(data + 8, "BCP2", 4);
-    Current::putNumber(data + size - 4, SettingsRecord::crc(data, size - 4));
-    return true;
+    return migrate<ClassicProgress::V2Journal>(slot, data, size, "BCP2", ClassicProgress::V2Size) ||
+           migrate<ClassicProgress::LegacyJournal>(slot, data, size, "BCP1", ClassicProgress::LegacySize);
   }
   bool write(int slot, const uint8_t *data, size_t size) {
     return backend.write(slot, data, size);

@@ -2,7 +2,7 @@ from pathlib import Path
 import hashlib
 Import('env')
 root=Path(env.subst('$PROJECT_DIR'))/'src/runtime'
-files=['ControllerCore.h','MiniState.h','LampState.h','EffectProfile.h','DesktopWifi.cpp','ManagedCheckpoint.h']
+files=['ControllerCore.h','ScoreJournal.h','MiniState.h','LampState.h','EffectProfile.h','DesktopWifi.cpp','ManagedCheckpoint.h']
 abi=hashlib.sha256(b''.join((root/name).read_bytes() for name in files)).hexdigest()[:32]
 # Exact reviewed equivalent layout: only methods added, no data members.
 # Unknown source changes retain their own ABI and are rejected.

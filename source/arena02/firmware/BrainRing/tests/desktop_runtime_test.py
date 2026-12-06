@@ -57,7 +57,8 @@ struct WiFiUDP {
     // The periodic legacy status may follow the command reply in this loop.
     if (PublicProjection::hasMagic(data) ||
         (!PublicProjection::hasMagic(response.data()) &&
-         (response[8] != ClassicOperator::Reply || data[8] == ClassicOperator::Reply)))
+         ((response[8] != ClassicOperator::Reply && response[8] != ClassicOperator::HistoryReply) ||
+          data[8] == ClassicOperator::Reply || data[8] == ClassicOperator::HistoryReply)))
       memcpy(response.data(), data, size);
   }
   void endPacket() {}
@@ -305,12 +306,28 @@ int main() {
   buttonUpdate = false;
   assert(exchange(command(scoped, Action::Correct), Reply) == 0 && core.scores[1] == 1);
 
+  auto history = frame(ClassicOperator::History);
+  history[31] = ClassicOperator::Version;
+  requestIp = 99; requestPort = 48540;
+  assert(exchange(history, 2) == 2); // unrelated peer gets legacy busy, not history
+  requestIp = 42; requestPort = 48539;
+  assert(exchange(history, ClassicOperator::HistoryReply) == 0);
+  assert(response[28] == 3 && response[30] == 2 && response[59] == 1);
+  assert(response[44] == ScoreJournal::Correct && response[58] == ScoreJournal::Wrong);
+  history[30] = 1;
+  assert(exchange(history, ClassicOperator::HistoryReply) == 0);
+  assert(response[30] == 1 && response[44] == ScoreJournal::Correct);
+  const auto undo = command(classicState(), Action::UndoScore);
+  assert(exchange(undo, Reply) == 0 && core.scores[1] == 0);
+  assert(core.scoreJournal.count == 4 && core.scoreJournal.entries[3].reason == ScoreJournal::Compensation);
+  assert(exchange(undo, Reply) == 0 && core.scoreJournal.count == 4);
+  assert(exchange(command(classicState(), Action::UndoScore), Reply) == uint8_t(Result::Invalid));
   const auto question = core.question;
   const auto revision = core.generation;
   clockMs += 5001;
   desktopLoop(clockMs);
   assert(!desktopActive() && core.generation == revision && core.question == question);
-  assert(core.scores[0] == 0 && core.scores[1] == 1);
+  assert(core.scores[0] == 0 && core.scores[1] == 0);
   core.lamp.mode = false;
   core.resizeTeams(32);
   core.scores[0] = -123;

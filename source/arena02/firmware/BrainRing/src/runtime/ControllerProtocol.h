@@ -51,6 +51,7 @@ inline bool ControllerCore::acceptName(const uint8_t *p) {
     nameDraft[team][length] = 0;
     if (!validName(nameDraft[team], length))
       return false;
+    if (strcmp(teamNames[team], nameDraft[team])) { scoreJournal.clear(); ++generation; }
     for (unsigned i = 0; i <= length; i++)
       teamNames[team][i] = nameDraft[team][i];
     dirty = true;

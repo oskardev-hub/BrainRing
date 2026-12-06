@@ -13,6 +13,9 @@ static constexpr char LEGACY_MARKER[]="BR_CHECKPOINT_ABI:adb9dffdc90cb224712ab5d
 // 2160029: exact same 7100-byte prefix and desktop checkpoint serialization.
 static constexpr char LEGACY29_MARKER[]="BR_CHECKPOINT_ABI:ee5c453aaaaa3223a127da03cf7f0ac4";
 static constexpr size_t LEGACY_BYTES=7100;
+static constexpr size_t PRE_JOURNAL_BYTES=7112;
+static constexpr char PRE_JOURNAL_ABI[]="90581a45fe2fabcfcf4e4255d59ec8a5";
+static_assert(offsetof(ControllerCore,scoreJournal)==PRE_JOURNAL_BYTES,"pre-journal prefix changed");
 static_assert(offsetof(ControllerCore,inputRound)==LEGACY_BYTES && offsetof(ControllerCore,question)==7098 && alignof(ControllerCore)==4,"legacy checkpoint prefix changed");
 struct Header {char magic[8];uint32_t bytes,captured,desktopBytes;char abi[33];uint8_t state;uint16_t reserved;uint32_t crc;};
 static ControllerCore saved;
@@ -29,7 +32,8 @@ inline bool read(){
      memcmp(header.magic,"BRGAME02",8)||header.state!=1||header.reserved||header.desktopBytes>sizeof(desktop))return false;
   const bool current=header.bytes==sizeof(saved)&&!memcmp(header.abi,BRAINRING_CHECKPOINT_ABI,33);
   const bool legacy=header.bytes==LEGACY_BYTES&&(!memcmp(header.abi,LEGACY_MARKER+18,33)||!memcmp(header.abi,LEGACY29_MARKER+18,33));
-  if((!current&&!legacy)||f.size()!=sizeof(Header)+header.bytes+header.desktopBytes)return false;
+  const bool preJournal=header.bytes==PRE_JOURNAL_BYTES&&!memcmp(header.abi,PRE_JOURNAL_ABI,33);
+  if((!current&&!legacy&&!preJournal)||f.size()!=sizeof(Header)+header.bytes+header.desktopBytes)return false;
   saved=ControllerCore();
   if(f.read(reinterpret_cast<uint8_t*>(&saved),header.bytes)!=header.bytes||f.read(desktop,header.desktopBytes)!=header.desktopBytes)return false;
   return header.crc==(crc(&header,offsetof(Header,crc))^crc(&saved,header.bytes)^crc(desktop,header.desktopBytes));

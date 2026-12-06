@@ -4,6 +4,7 @@
 namespace ClassicOperator {
 constexpr uint8_t Read = 14;
 constexpr uint8_t Command = 15;
+constexpr uint8_t History = 16, HistoryReply = 4;
 constexpr uint8_t Reply = 3;
 constexpr uint8_t Version = 1;
 
@@ -11,7 +12,7 @@ enum class Result : uint8_t {
   Accepted, Stale, Unavailable, Invalid, Conflict, OutOfOrder
 };
 enum class Action : uint8_t {
-  Open, Correct, Wrong, Next, Skip, Finish, Restart
+  Open, Correct, Wrong, Next, Skip, Finish, Restart, UndoScore
 };
 
 inline uint16_t get16(const uint8_t *p) {
@@ -50,6 +51,8 @@ inline int apply(ControllerCore &core, Action action, uint32_t now) {
       if (phase != 7) return -1;
       core.newGame(now, true);
       return 8;
+    case Action::UndoScore:
+      return core.undoLastScore(now) ? 0 : -1;
   }
   return -1;
 }
