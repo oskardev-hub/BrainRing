@@ -48,15 +48,8 @@ final class WirelessScreen {
 
   WirelessScreen(MainActivity host){this.host=host;}
   void reset(){closeWiredPull();cancelStageRead();pendingStyle=null;if(stageDialog!=null)stageDialog.dismiss();java.util.Arrays.fill(rows,null);java.util.Arrays.fill(options,null);java.util.Arrays.fill(rowAt,0);java.util.Arrays.fill(versions,null);java.util.Arrays.fill(versionAt,0);listed=false;rosterRequested=rosterResponse=false;rosterUntil=nextListRequest=0;state=0;slot=role=255;cancelRead();for(int i=0;i<labels.length;i++)updateLabel(i);updateEmpty();}
-  static boolean response(byte[] p){
-    if(p==null||p.length!=20||((p[0]&255)!=0x6b&&(p[0]&255)!=0x6d&&(p[0]&255)!=0x72&&(p[0]&255)!=0x6e)||p[1]!=4)return false;
-    int sum=0;for(byte b:p)sum^=b&255;
-    return sum==0&&((p[2]&255)<128||(p[2]&255)==255);
-  }
-  static byte[] packet(int kind,int slot,int role){
-    byte[] p=new byte[20];p[0]=0x6a;p[1]=4;p[2]=(byte)kind;p[3]=(byte)slot;p[4]=(byte)role;
-    for(int i=0;i<19;i++)p[19]^=p[i];return p;
-  }
+  static boolean response(byte[] p){return WirelessProtocol.response(p);}
+  static byte[] packet(int kind,int slot,int role){return WirelessProtocol.packet(kind,slot,role);}
   boolean send(int kind,int slot,int role){
     boolean ok=host.mini.wirelessCommand(packet(kind,slot,role));
     if(!ok)host.toast("Підключіть контролер або дочекайтесь завершення передачі");

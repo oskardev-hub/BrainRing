@@ -2,6 +2,7 @@
 #include "../../../WirelessCommon/DiagnosticRadio.h"
 #include "../../../WirelessCommon/ButtonVersion.h"
 #include "RuntimeContext.h"
+#include "TaskMemory.h"
 #include "RadioCoordinator.h"
 #include "ButtonOtaEvidence.h"
 #include "RoundInputGuard.h"
@@ -29,7 +30,9 @@ Preferences radioPrefs;
 ButtonRoster roster;
 ButtonOptions options[BrainRadio::BUTTON_CAPACITY];
 ButtonEffects buttonEffects[BrainRadio::BUTTON_CAPACITY];
-IndicatorStyle indicators[BUTTON_CAPACITY][StageCount];
+// Only the lamp task uses the saved style table. ESP-NOW callbacks enqueue frames.
+struct IndicatorTable { IndicatorStyle styles[BUTTON_CAPACITY][StageCount]; };
+TaskMemory::Object<IndicatorTable> indicatorTable;
 uint8_t indicatorCursor[BUTTON_CAPACITY]={};
 uint32_t indicatorSequence=0;
 struct IndicatorPress { uint32_t at=0; uint16_t question=0; uint8_t cue=StageCount; };
@@ -108,8 +111,9 @@ uint8_t storedPull(const uint8_t* mac){char key[14];pullKey(key,mac);return stor
 bool savePull(const uint8_t* mac,uint8_t mode){char key[14];pullKey(key,mac);mode=ButtonOptions::pullMode(mode);return storage&&radioPrefs.putUChar(key,mode)==1&&radioPrefs.getUChar(key,0)==mode;}
 void configReply(uint8_t i){if(i>=BrainRadio::BUTTON_CAPACITY)return;uint8_t p[20]={0x6d,4,i};memcpy(p+3,options[i].p,13);p[16]=inputMode;ControllerCore::checksum(p);if(connected&&tx)notifyFrame(p,20);}
 void sendIndicatorStyle(unsigned i,GameStage stage){
+ if(!indicatorTable)return;
  Packet p=make(BUTTON_CONFIG,bootId,0,roster.entries[i][6]-1,false,channel());
- indicators[i][stage].encode(p,stage);send(roster.entries[i],p);
+ indicatorTable->styles[i][stage].encode(p,stage);send(roster.entries[i],p);
 }
 void sendIndicatorState(unsigned i,uint32_t now){
  const uint8_t role=roster.entries[i][6]-1;
@@ -158,7 +162,8 @@ void sendOptions(unsigned i,bool ota=false,uint32_t code=0){if(i>=BrainRadio::BU
 }
 void indicatorReply(uint8_t i,uint8_t stage){
  uint8_t p[20]={0x6e,4,i,stage};
- memcpy(p+4,indicators[i][stage].bytes,8);
+ if(!indicatorTable)return;
+ memcpy(p+4,indicatorTable->styles[i][stage].bytes,8);
  ControllerCore::checksum(p);if(connected&&tx)notifyFrame(p,20);
 }
 void effectsReply(uint8_t i,uint8_t stage){
@@ -212,8 +217,12 @@ void initializeWireless(){
 #endif
  storage=radioPrefs.begin("br-radio375",false);uint8_t b[ButtonRoster::BYTES];size_t n=storage?radioPrefs.getBytesLength("roster"):0;if(n==sizeof(b)&&radioPrefs.getBytes("roster",b,sizeof(b))==sizeof(b))roster.decode(b,sizeof(b));else if(n==112){uint8_t old[112];if(radioPrefs.getBytes("roster",old,112)==112){memset(b,0,sizeof(b));bool valid=true;for(unsigned i=0;i<16;i++){if(old[i*7+6]>5){valid=false;break;}if(old[i*7+6]==5)old[i*7+6]=HOST_ROLE+1;memcpy(b+i*7,old+i*7,7);}if(valid)roster.decode(b,sizeof(b));}}
  for(unsigned i=0;i<BrainRadio::BUTTON_CAPACITY;i++){char key[8];snprintf(key,sizeof(key),"opt%u",i);uint8_t b[13];if(storage&&radioPrefs.getBytes(key,b,13)==13&&ButtonOptions::valid(b)){memcpy(options[i].p,b,13);customOptions[i]=true;}else if(roster.entries[i][6]==HOST_ROLE+1)options[i].p[1]=3;options[i].p[7]=roster.entries[i][6]?storedPull(roster.entries[i]):1;buttonEffects[i].inherit(options[i]);snprintf(key,sizeof(key),"fx%u",i);if(storage)buttonEffects[i].load(radioPrefs,key);}inputMode=radioPrefs.getUChar("input",2)==1?1:2;
- if(storage)for(unsigned slot=0;slot<BUTTON_CAPACITY;slot++)for(unsigned stage=0;stage<StageCount;stage++){
-  char key[12];indicatorKey(key,slot,stage);indicators[slot][stage].load(radioPrefs,key);
+ indicatorTable=TaskMemory::make<IndicatorTable>();
+ if(!indicatorTable)quizLog("RADIO indicator table: allocation failed");
+ if(storage&&indicatorTable)for(unsigned slot=0;slot<BUTTON_CAPACITY;slot++)for(unsigned stage=0;stage<StageCount;stage++){
+  IndicatorStyle style;
+  char key[12];indicatorKey(key,slot,stage);style.load(radioPrefs,key);
+  indicatorTable->styles[slot][stage]=style;
  }
  bootId=esp_random()|1;WiFi.mode(WIFI_STA);WiFi.setSleep(true);if(!wifiConfigured())esp_wifi_set_channel(6,WIFI_SECOND_CHAN_NONE);
 }
@@ -249,11 +258,11 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
  }
  case 11:case 12:{
   const uint8_t slot=p[3],stage=p[4];
-  ok=slot<BUTTON_CAPACITY&&stage<StageCount&&roster.entries[slot][6]&&roster.entries[slot][6]<=HOST_ROLE;
+  ok=indicatorTable&&slot<BUTTON_CAPACITY&&stage<StageCount&&roster.entries[slot][6]&&roster.entries[slot][6]<=HOST_ROLE;
   if(ok&&p[2]==11){
    IndicatorStyle next;memcpy(next.bytes,p+5,sizeof(next.bytes));char key[12];indicatorKey(key,slot,stage);
    ok=idle&&storage&&next.save(radioPrefs,key);
-   if(ok){indicators[slot][stage]=next;if(buttonReleases[slot]>=indicatorRelease)sendIndicatorStyle(slot,GameStage(stage));}
+   if(ok){indicatorTable->styles[slot][stage]=next;if(buttonReleases[slot]>=indicatorRelease)sendIndicatorStyle(slot,GameStage(stage));}
   }
   break;
  }

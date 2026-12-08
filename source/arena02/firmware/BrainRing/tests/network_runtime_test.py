@@ -43,6 +43,7 @@ struct Preferences{static std::vector<uint8_t> bytes;static bool fail;bool begin
 std::vector<uint8_t> Preferences::bytes;bool Preferences::fail=false;
 namespace BrainRingRuntime{
 struct AudioRequest{uint8_t packet[20];uint32_t epoch;};
+uint16_t operatorPairingCode(){return 1234;}
 ControllerCore core;BlePeer blePeer;bool connected=true,pendingAck=false,pendingReject=false;
 uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;
 struct TX{std::vector<uint8_t>last;void notify(const uint8_t*p,size_t n){last.assign(p,p+n);}}mockTX,*tx=&mockTX;

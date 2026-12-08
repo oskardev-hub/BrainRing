@@ -18,7 +18,7 @@ public class HelpPreviewTest {
   assertTrue("settings offers the full help",shows((View)a.root.getParent(),"Відкрити довідку"));
   HelpScreen s=HelpScreen.show(a);shadowIdle();assertNotNull(s);
   View w=s.dialog.getWindow().getDecorView();
-  assertTrue(shows(w,"Усе про BrainRing"));assertTrue(shows(w,"Безпека та догляд"));
+  assertTrue(shows(w,"Усе про Bible Arena"));assertTrue(shows(w,"Безпека та догляд"));
   capture(w,"01-home",360,800);
   final KnowledgeBase.Category cat=s.kb.categories.get(2);s.go(()->s.category(cat));shadowIdle();
   assertTrue(shows(w,cat.articles.get(0).title));capture(w,"02-category",360,800);
@@ -29,7 +29,7 @@ public class HelpPreviewTest {
   assertTrue(shows(w,"Заряд кнопки"));capture(w,"05-search",360,800);
   s.search.setText("щщщщщ");shadowIdle();assertTrue(shows(w,"Нічого не знайдено"));capture(w,"06-search-empty",360,800);
   s.up();shadowIdle();assertEquals("",s.search.getText().toString());
-  s.up();s.up();s.up();shadowIdle();assertTrue("back returns home",shows(w,"Усе про BrainRing"));
+  s.up();s.up();s.up();shadowIdle();assertTrue("back returns home",shows(w,"Усе про Bible Arena"));
   s.up();shadowIdle();assertFalse("back from home closes",s.dialog.isShowing());
   c.pause().stop().destroy();
  }

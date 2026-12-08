@@ -1,13 +1,16 @@
+#include <memory>
+#include <new>
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
 #include "SettingsWork.h"
+#include "TaskMemory.h"
 #include "ClassicProgress.h"
 
 namespace BrainRingRuntime {
 namespace {
 SettingsWork work;
-// Same two scratch objects as the former synchronous loop.
-ControllerCore saved, validation;
+// The loop owns the snapshot until the work ticket is published.
+TaskMemory::Object<ControllerCore> saved;
 ClassicProgress committedGame, pendingGame;
 uint32_t committedRoster = 0, pendingRoster = 0, retryGameAt = 0;
 bool gameStored = false, recoverGame = false, gameRetry = false;
@@ -35,16 +38,20 @@ bool sendResult(const SettingsWork::Ack &key, bool ok) {
 
 bool storeConfig() {
   static uint8_t record[SettingsRecord::SIZE];
-  SettingsRecord::encode(saved, record);
-  validation = saved;
-  validation.live.phase = 0;
-  validation.live.team = 0;
-  const bool valid = SettingsRecord::decode(record, sizeof(record), validation);
+  SettingsRecord::encode(*saved, record);
+  // The round-trip check copy lives only for this save (7 KB of heap, not static RAM).
+  auto check=TaskMemory::make<ControllerCore>(*saved);
+  bool valid = false;
+  if (check) {
+    check->live.phase = 0;
+    check->live.team = 0;
+    valid = SettingsRecord::decode(record, sizeof(record), *check);
+  }
   SettingsFiles files("/brainring-config-");
   SettingsNvs nvs("brconfig45");
   SettingsReplicas<SettingsRecord::SIZE, SettingsNvs, SettingsFiles> replicas(nvs, files);
   const bool stored = valid && SettingsJournal<SettingsRecord::SIZE>::save(replicas, record) &&
-                      saveExtraTeams(saved);
+                      saveExtraTeams(*saved);
   quizLog("SETTINGS worker=%s nvs=%u fs=%u seq=%u valid=%u", stored ? "PASS" : "FAIL",
           unsigned(replicas.primaryWritten), unsigned(replicas.secondaryWritten),
           unsigned(work.ack.sequence), unsigned(valid));
@@ -108,6 +115,7 @@ bool settingsWorkBusy() { return work.busy(); }
 
 void runSettingsWork() {
   const bool ok = (!writeConfig || storeConfig()) && (!writeGame || storeGame());
+  saved.reset();
   // Publish only after writes and read-back checks finish.
   work.complete(ok);
 }
@@ -169,8 +177,13 @@ void serviceSettings(bool allowSave) {
     writeConfig = dirty;
     writeGame = changed;
     if (writeConfig) {
-      saved = core;
-      desktopPersistentSettings(saved);
+      saved=TaskMemory::make<ControllerCore>(core);
+      if (!saved) {
+        settingsState=3;
+        xSemaphoreGive(lock);
+        return; // Keep the settings dirty and retry when memory is available.
+      }
+      desktopPersistentSettings(*saved);
       core.dirty = false;
     }
     if (writeGame) {
@@ -179,7 +192,7 @@ void serviceSettings(bool allowSave) {
     }
     work.begin(key);
     xSemaphoreGive(lock);
-    if (!scheduleSettingsWork()) work.complete(false);
+    if (!scheduleSettingsWork()) { saved.reset(); work.complete(false); }
     return;
   }
   xSemaphoreGive(lock);

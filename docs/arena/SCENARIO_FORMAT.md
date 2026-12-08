@@ -1,4 +1,4 @@
-# BrainRing Arena — scenario format `brainring.arena` v1
+# Bible Arena — scenario format `brainring.arena` v1
 
 This file is the complete specification. Give it (with an example from
 `examples/`) to a person or an AI tool to produce a game the lamp accepts.

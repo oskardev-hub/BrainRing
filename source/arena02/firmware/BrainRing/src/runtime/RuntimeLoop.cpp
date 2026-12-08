@@ -195,7 +195,10 @@ void loop() {
   auto hostChange=[&](bool down,uint32_t at){
     if(inputsBlocked||desktopHost(down,at)||lampMode||host.stable==down)return;
     host.raw=host.stable=down;host.changed=at;
-    xSemaphoreTake(lock,portMAX_DELAY);uint8_t token=core.live.roundToken,actor=core.live.team?core.live.team-1:255;int action=-1;
+    xSemaphoreTake(lock,portMAX_DELAY);
+    // During a button check the host button only ends the check (on release):
+    // it must not open the question the room is waiting for.
+    if(operatorCheckActive()){if(!down)operatorCheckEnd();hostGesture.active=false;xSemaphoreGive(lock);return;}uint8_t token=core.live.roundToken,actor=core.live.team?core.live.team-1:255;int action=-1;
     if(down)hostGesture.down(core,at);else action=hostGesture.release(core,at);
     xSemaphoreGive(lock);if(action==9)startup.confirm(2,0xa5);if(action>=0)event((action==6||action==7)?actor:255,false,token,action);
   };
@@ -205,7 +208,10 @@ void loop() {
       if(!e.down||inputsBlocked||lampMode)return;
       const uint8_t team=wiredTeam?e.id-InputTimeline::WiredTeamBase:e.id;
       int accepted;bool fs;uint8_t token;uint16_t question;
-      xSemaphoreTake(lock,portMAX_DELAY);fs=core.live.phase==0;token=core.live.roundToken;question=core.question;accepted=core.press(team,e.at);if(accepted>=0)recordIndicatorPress(team,fs,question,e.at);xSemaphoreGive(lock);
+      xSemaphoreTake(lock,portMAX_DELAY);
+      // Button check: the press is shown to the operator and the room, never played.
+      if(operatorCheckPress(team,e.at)){xSemaphoreGive(lock);quizLog("CHECK team=%u",unsigned(team));return;}
+      fs=core.live.phase==0;token=core.live.roundToken;question=core.question;accepted=core.press(team,e.at);if(accepted>=0)recordIndicatorPress(team,fs,question,e.at);xSemaphoreGive(lock);
       quizDiag(BrDiag::Input,question,token,team,accepted,wiredTeam?1:2);
       if(!wiredTeam)quizLog("GAME RADIO team=%u result=%d phase=%u token=%u",unsigned(team),accepted,unsigned(state.phase),unsigned(token));
       if(accepted>=0)event(team,true,token,fs?12:0);
@@ -239,7 +245,7 @@ void loop() {
     xSemaphoreTake(lock, portMAX_DELAY);
     const uint8_t token = core.live.roundToken;
     const uint8_t actor = core.live.team ? core.live.team - 1 : 255;
-    const int action = hostGesture.poll(core, now);
+    const int action = operatorCheckActive() ? -1 : hostGesture.poll(core, now);
     xSemaphoreGive(lock);
     if (action == 9)
       startup.confirm(2, 0xa5);
@@ -267,9 +273,10 @@ void loop() {
     } else {
       simulatedTeam = (simulatedTeam + 1) % 4;
       xSemaphoreTake(lock, portMAX_DELAY);
+      const bool checked = operatorCheckPress(simulatedTeam, now);
       const bool early = core.live.phase == 0;
       const uint8_t token = core.live.roundToken;
-      const int result = core.press(simulatedTeam, now);
+      const int result = checked ? -1 : core.press(simulatedTeam, now);
       if (result >= 0)
         recordIndicatorPress(simulatedTeam, early, core.question, now);
       xSemaphoreGive(lock);

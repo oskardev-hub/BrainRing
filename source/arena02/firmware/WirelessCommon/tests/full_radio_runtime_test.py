@@ -18,6 +18,7 @@ receiver_stub=receiver_stub.replace('int esp_now_send(const uint8_t*,const uint8
 receiver_stub=receiver_stub.replace('int esp_wifi_get_channel(uint8_t*c,int*s){*c=6;*s=0;return 0;}','extern int lampChannel;\nint esp_wifi_get_channel(uint8_t*c,int*s){*c=lampChannel;*s=0;return 0;}')
 # Internal linkage for emulated SDK globals/functions avoids cross-device aliases.
 receiver_source='\n'.join(l for l in (runtime/'WirelessRuntime.cpp').read_text().splitlines() if not l.startswith('#include'))
+receiver_source='#include "TaskMemory.h"\n'+receiver_source
 # Exercise the six diagnostic transport blocks using native mutex/queue adapters.
 receiver_source=receiver_source.replace('#ifdef ARDUINO','#if 1')
 receiver_stub=receiver_stub.replace('void xSemaphoreTake(int,int){} void xSemaphoreGive(int){}','int xSemaphoreTake(int,int){return 1;} void xSemaphoreGive(int){}\nusing SemaphoreHandle_t=void*;SemaphoreHandle_t xSemaphoreCreateMutex(){return (void*)1;}int xSemaphoreTake(SemaphoreHandle_t,int){return 1;}void xSemaphoreGive(SemaphoreHandle_t){}\nuint32_t quizDiagBootId(){return 111;}')

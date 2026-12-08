@@ -29,7 +29,7 @@ import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /**
- * The full BrainRing Arena console inside the app: the same web console the
+ * The full Bible Arena console inside the app: the same web console the
  * lamp serves, bundled in the APK (assets/arena), so it opens without a network
  * and always matches this app. The page talks to the lamp only through the
  * BRNative bridge:

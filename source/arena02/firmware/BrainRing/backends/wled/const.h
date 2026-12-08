@@ -632,7 +632,11 @@ static_assert(WLED_MAX_BUSSES <= 32, "WLED_MAX_BUSSES exceeds hard limit");
 #define TOUCH_THRESHOLD 32 // limit to recognize a touch, higher value means more sensitive
 
 // Size of buffer for API JSON object (increase for more segments)
-#ifdef ESP8266
+// BrainRing overrides it from platformio.ini: the WLED HTTP/WS JSON API is not
+// served, so only small local files (presets, optional ledmap) ever use it.
+#ifdef JSON_BUFFER_SIZE
+  // keep the build override
+#elif defined(ESP8266)
   #define JSON_BUFFER_SIZE 10240
 #else
   #if defined(CONFIG_IDF_TARGET_ESP32S2)

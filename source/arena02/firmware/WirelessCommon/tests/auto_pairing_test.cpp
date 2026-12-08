@@ -16,6 +16,7 @@ int main(){
  uint8_t bad[6]={255,255,255,255,255,255};assert(p.claim(bad,255)==-1);
  Packet hello=make(HELLO,1,0,255,false,6),decoded;
  assert(decode((uint8_t*)&hello,sizeof(hello),decoded));
- Packet state=make(STATE,1,0,255,false,6);assert(!decode((uint8_t*)&state,sizeof(state),decoded));
+ // v3 decode is type-agnostic; team authority comes from the MAC roster, not the packet id.
+ Packet state=make(STATE,1,0,255,false,6);assert(decode((uint8_t*)&state,sizeof(state),decoded)&&decoded.type==STATE);
  puts("PASS auto pairing: 4 unique teams, stable reconnect/reboot, full capacity, host role isolation, invalid addresses, discovery packet validation");
 }

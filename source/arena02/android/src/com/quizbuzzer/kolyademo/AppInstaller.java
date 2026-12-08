@@ -80,7 +80,7 @@ final class AppInstaller {
   final String result=error;main.post(new Runnable(){public void run(){
    if(context!=app||!job.current(id,ApkUpdateJob.Phase.DOWNLOAD))return;
    if(result!=null){fail(app,id,ApkUpdateJob.Phase.DOWNLOAD,result);return;}
-   job.move(id,ApkUpdateJob.Phase.DOWNLOAD,ApkUpdateJob.Phase.READY,"Оновлення завантажено. Відкрийте BrainRing для встановлення.");
+   job.move(id,ApkUpdateJob.Phase.DOWNLOAD,ApkUpdateJob.Phase.READY,"Оновлення завантажено. Відкрийте Bible Arena для встановлення.");
    publish(false);advance();releaseServiceIfIdle(app);
   }});
  }
@@ -112,13 +112,17 @@ final class AppInstaller {
  private static final class Api37 {
   static void validate(PackageManager pm,File apk,String own,long installed,AppUpdateCatalog release,Signature[] trusted)throws Exception{
    SigningInfo verified=PackageManager.getVerifiedSigningInfo(apk.getAbsolutePath(),SigningInfo.VERSION_SIGNING_BLOCK_V2);
-   checkSigners(trusted,verified.getApkContentsSigners());
+   checkSigners(trusted,verified==null?null:verified.getApkContentsSigners());
    final String ns="http://schemas.android.com/apk/res/android";
    String[] identity=pm.parseAndroidManifest(apk,parser->{
     try{
-     int event; do{event=parser.next();}while(event!=org.xmlpull.v1.XmlPullParser.START_TAG&&event!=org.xmlpull.v1.XmlPullParser.END_DOCUMENT);
+     int event=parser.getEventType();
+     while(event!=org.xmlpull.v1.XmlPullParser.START_TAG&&event!=org.xmlpull.v1.XmlPullParser.END_DOCUMENT)event=parser.next();
      if(event!=org.xmlpull.v1.XmlPullParser.START_TAG||!"manifest".equals(parser.getName()))return null;
-     int minor=parser.getAttributeIntValue(ns,"versionCode",-1),major=parser.getAttributeIntValue(ns,"versionCodeMajor",0);
+     android.util.AttributeSet attrs=android.util.Xml.asAttributeSet(parser);
+     int minor=attrs.getAttributeIntValue(ns,"versionCode",-1);
+     int major=attrs.getAttributeIntValue(ns,"versionCodeMajor",0);
+     if(minor==-1)return null;
      return new String[]{parser.getAttributeValue(null,"package"),Long.toString(((long)major<<32)|(minor&0xffffffffL)),parser.getAttributeValue(ns,"versionName")};
     }catch(Exception e){return null;}
    });
@@ -174,7 +178,7 @@ final class AppInstaller {
    Intent intent=new Intent(Intent.ACTION_VIEW);
    intent.setDataAndType(AppUpdateProvider.URI,"application/vnd.android.package-archive");
    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-   intent.setClipData(ClipData.newRawUri("BrainRing",AppUpdateProvider.URI));
+   intent.setClipData(ClipData.newRawUri("Bible Arena",AppUpdateProvider.URI));
    h.startActivity(intent);
    app.getSharedPreferences("demo",0).edit().remove(KEY).apply();
    job.move(s.id,s.phase,ApkUpdateJob.Phase.HANDED_OFF,"Підтвердіть встановлення в Android");

@@ -5,7 +5,10 @@
 #include "BackendHooks.h"
 #include "AudioHttp.h"
 #include "WebPublic.h"
-#include "ArenaPublicPage.h"
+#include "OperatorPages.h"
+#include "OperatorWeb.h"
+#include "ArenaHttp.h"
+#include "ArenaHttps.h"
 #include <ESPmDNS.h>
 namespace BrainRingRuntime { bool arenaPublicWeb(char *out); }
 #include <esp_task_wdt.h>
@@ -21,14 +24,17 @@ void NativePins::deallocateLedc(uint8_t at,uint8_t n){PinManager::deallocateLedc
 
 namespace Esp32Platform {
 static bool watched=false;
-static bool webMdns=false;
+static bool webMdns=false, httpsMdns=false;
 static IPAddress webMdnsIp;
 static uint32_t webMdnsAttempt=0;
 static void serviceWebDiscovery(bool updating) {
  const bool online=!updating && BrainRingRuntime::routerTrafficAllowed();
  const IPAddress ip=online?WiFi.localIP():IPAddress(0u);
  if(webMdns && (!online || ip!=webMdnsIp)) {
-  MDNS.end(); webMdns=false;
+  MDNS.end(); webMdns=httpsMdns=false;
+ }
+ if(webMdns && ArenaHttps::ready() && !httpsMdns) {
+  MDNS.addService("https","tcp",443); httpsMdns=true;
  }
  if(!online || webMdns) return;
  const uint32_t now=millis();
@@ -53,15 +59,46 @@ void begin(){
  #endif
  // The application mounts storage; WLED configuration and boot presets are not loaded.
  Lighting::begin();
+ ArenaHttps::begin();
  // The application owns the HTTP server. WLED's legacy server is not started.
- applicationServer.on("/arena/public",HTTP_GET,[](AsyncWebServerRequest *request){
-  auto *response=request->beginResponse_P(200,"text/html; charset=utf-8",
-    reinterpret_cast<const uint8_t *>(ARENA_PUBLIC_PAGE),sizeof(ARENA_PUBLIC_PAGE)-1);
-  response->addHeader("Cache-Control","no-store");
-  response->addHeader("X-Content-Type-Options","nosniff");
-  response->addHeader("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-  request->send(response);
- });
+ // Operator console and audience screen: static, gzip, served from flash.
+ auto page=[](const uint8_t *data,size_t size){
+  return [data,size](AsyncWebServerRequest *request){
+   auto *response=request->beginResponse_P(200,ArenaHttp::PageType,data,size);
+   response->addHeader("Content-Encoding","gzip");
+   response->addHeader("Cache-Control","no-store");
+   response->addHeader("X-Content-Type-Options","nosniff");
+   response->addHeader("Referrer-Policy","no-referrer");
+   response->addHeader("Content-Security-Policy",ArenaHttp::ContentPolicy);
+   request->send(response);
+  };
+ };
+ applicationServer.on("/arena/public",HTTP_GET,page(OPERATOR_PUBLIC_GZ,OPERATOR_PUBLIC_GZ_SIZE));
+ applicationServer.on("/arena",HTTP_GET,page(OPERATOR_CONSOLE_GZ,OPERATOR_CONSOLE_GZ_SIZE));
+ // Browser API v2. Bodies are small form-encoded fields; the reply is JSON.
+ auto api=[](OperatorWeb::Route route){
+  return [route](AsyncWebServerRequest *request){
+   String body;
+   for(size_t i=0;i<request->params();++i){
+    const AsyncWebParameter *p=request->getParam(i);
+    if(!p->isPost()||p->isFile())continue;
+    if(body.length())body+='&';
+    body+=p->name();body+='=';body+=p->value();
+   }
+   const String token=request->hasHeader("X-BR-Token")?request->header("X-BR-Token"):String();
+   const bool br=request->hasHeader("X-BrainRing")&&request->header("X-BrainRing")=="1";
+   const auto reply=ArenaHttp::render(route,token.c_str(),br,body.c_str());
+   AsyncWebServerResponse *response=request->beginResponse(reply.status,ArenaHttp::JsonType,String(reply.text()));
+   response->addHeader("Cache-Control","no-store");
+   response->addHeader("X-Content-Type-Options","nosniff");
+   request->send(response);
+  };
+ };
+ applicationServer.on("/arena/api/v2/public",HTTP_GET,api(OperatorWeb::Route::Public));
+ applicationServer.on("/arena/api/v2/state",HTTP_GET,api(OperatorWeb::Route::State));
+ applicationServer.on("/arena/api/v2/pair",HTTP_POST,api(OperatorWeb::Route::Pair));
+ applicationServer.on("/arena/api/v2/cmd",HTTP_POST,api(OperatorWeb::Route::Command));
+ applicationServer.on("/arena/api/v2/logout",HTTP_POST,api(OperatorWeb::Route::Logout));
  applicationServer.on("/arena/api/v1/public",HTTP_GET,[](AsyncWebServerRequest *request){
   char frame[WebPublic::TextSize];
   const bool ready=BrainRingRuntime::arenaPublicWeb(frame);
@@ -93,9 +130,6 @@ void begin(){
  applicationServer.on("/",HTTP_GET,[](AsyncWebServerRequest *request){
   request->redirect("/arena/public");
  });
- applicationServer.on("/arena",HTTP_GET,[](AsyncWebServerRequest *request){
-  request->redirect("/arena/public");
- });
  #ifdef BRAINRING_DIAGNOSTICS
  applicationServer.on("/quiz/log",HTTP_GET,[](AsyncWebServerRequest *request){request->send(200,"text/plain; charset=utf-8",quizLogText());});
  #endif
@@ -113,6 +147,8 @@ void poll(bool updating){
  if(watched)esp_task_wdt_reset();
  #endif
  quizLogPump();
+ const bool online=!updating && BrainRingRuntime::routerTrafficAllowed();
+ ArenaHttps::poll(online,updating);
  serviceWebDiscovery(updating);
  // No WLED lifecycle: playlists, presets, transitions and legacy input handlers
  // must not compete with the application for the strip or the Wi-Fi station.

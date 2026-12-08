@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.quizbuzzer.kolyademo.arena.bletest" android:versionCode="522" android:versionName="0.4.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.quizbuzzer.kolyademo.arena.bletest" android:versionCode="523" android:versionName="0.4.0">
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -18,7 +18,7 @@
 <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
 <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
 <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="33"/>
-<application android:hardwareAccelerated="true" android:label="BrainRing" android:icon="@drawable/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/AppTheme">
+<application android:hardwareAccelerated="true" android:label="Bible Arena" android:icon="@drawable/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/AppTheme">
 <activity android:name="com.quizbuzzer.kolyademo.MainActivity" android:exported="true" android:screenOrientation="portrait" android:configChanges="orientation|screenSize|keyboardHidden|uiMode"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 <service android:name="com.quizbuzzer.kolyademo.ConnectionService" android:exported="false" android:foregroundServiceType="connectedDevice|dataSync"/>
 <provider android:name="com.quizbuzzer.kolyademo.AppUpdateProvider" android:authorities="com.quizbuzzer.kolyademo.arena.bletest.updates" android:exported="false" android:grantUriPermissions="true"/>

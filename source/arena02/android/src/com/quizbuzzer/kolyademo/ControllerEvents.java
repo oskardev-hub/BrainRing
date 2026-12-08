@@ -8,7 +8,7 @@ final class ControllerEvents {
         if (host.destroyed || p == null || p.length < 2) return;
         int frameKind=p[0]&255;
         if (frameKind != 0x4e && frameKind != 0x4b && p.length != 20) return;
-        if(WirelessScreen.response(p)){host.wirelessScreen.receive(p);return;}
+        if(WirelessProtocol.response(p)){host.wirelessScreen.receive(p);return;}
         if (WifiSettings.response(p)) { host.wifiScreen.receive(p); return; }
         if (ArtNetSettings.response(p)) { host.artNetScreen.receive(p); return; }
         if (p != null && p.length == 20 && p[0] == 0x61) {

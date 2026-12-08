@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.UUID;
 /**
- * BrainRing Arena API over BLE (characteristic 91510021). The lamp treats the
+ * Bible Arena API over BLE (characteristic 91510021). The lamp treats the
  * current BLE owner as the trusted operator: it approves computers, revokes
  * them and mints the phone's own LAN token. One request at a time; the lane is
  * exclusive like FirmwareBleLink and holds MiniBle.busy only while a request is
@@ -38,7 +38,10 @@ final class ArenaTunnel {
  java.io.ByteArrayOutputStream reply=new java.io.ByteArrayOutputStream();int total=-1,status=0;long deadline;
  private ArenaTunnel(MiniBle h,Call call){host=h;session=h.gatt;c=session.getService(MiniBle.SERVICE).getCharacteristic(ID);this.call=call;request=call.bytes();}
 
- static boolean available(MiniBle h){return h.ready&&h.gatt!=null&&h.gatt.getService(MiniBle.SERVICE)!=null&&h.gatt.getService(MiniBle.SERVICE).getCharacteristic(ID)!=null;}
+ // Classic lamps expose 91510021 as a READ-only diagnostics page: only a writable
+ // characteristic is the Arena tunnel, otherwise polling would hit the link every few seconds.
+ static boolean available(MiniBle h){if(!h.ready||h.gatt==null)return false;android.bluetooth.BluetoothGattService s=h.gatt.getService(MiniBle.SERVICE);android.bluetooth.BluetoothGattCharacteristic c=s==null?null:s.getCharacteristic(ID);
+  return c!=null&&(c.getProperties()&(android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE|android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE))!=0;}
  static boolean idle(MiniBle h){return h.ota==null&&h.arena==null&&!h.busy&&!h.awaitingAck&&!h.pendingChanges()&&h.soundTransfer==null;}
  /** Queue a request; reply always arrives exactly once (status 0 = transport failure). */
  static void call(MiniBle h,String method,String path,String body,Reply r){

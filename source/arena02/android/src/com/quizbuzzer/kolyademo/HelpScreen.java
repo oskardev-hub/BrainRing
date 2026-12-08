@@ -115,7 +115,7 @@ final class HelpScreen {
  void home(){
   title.setText("Довідка");
   LinearLayout hero=host.card();
-  TextView h=host.text("Усе про BrainRing",22,host.INK);host.bold(h);hero.addView(h);host.gap(hero,6);
+  TextView h=host.text("Усе про Bible Arena",22,host.INK);host.bold(h);hero.addView(h);host.gap(hero,6);
   hero.addView(host.text(kb.size()+" статей · працює без інтернету · відповідає цій версії застосунку",13,host.MUTED));
   host.gap(hero,14);
   TextView ph=host.text("Часто шукають",13,host.ACC);host.bold(ph);hero.addView(ph);host.gap(hero,4);

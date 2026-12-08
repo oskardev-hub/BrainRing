@@ -13,6 +13,7 @@ fakes = r'''
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "SettingsReplicas.h"
 #include "SettingsWork.h"
+#include "TaskMemory.h"
 #include "BlePeer.h"
 #include <cassert>
 #include <cstdio>

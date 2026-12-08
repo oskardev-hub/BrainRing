@@ -21,7 +21,7 @@ final class BleTransactions {
 
   void notifyAck(byte[] value) {
     if(TeamRosterState.response(value)){host.listener.settings(value.clone());return;}
-    if (WirelessScreen.response(value)) { host.listener.settings(value.clone()); return; }
+    if (WirelessProtocol.response(value)) { host.listener.settings(value.clone()); return; }
     if (WifiSettings.response(value)) { host.listener.settings(value.clone()); return; }
     if (ArtNetSettings.response(value)) { host.listener.settings(value.clone()); return; }
     if (SoundSettings.read(value) != null) {

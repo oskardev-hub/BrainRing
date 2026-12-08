@@ -346,7 +346,7 @@ final class SettingsScreen {
     if (host.settingsSection == 1) { deviceView(); return; }
     if (host.settingsSection == 2) {
       LinearLayout full=host.card();
-      host.heading(full,"Довідка BrainRing","Кнопки, сценарії Arena, публічний екран, Wi‑Fi, оновлення, безпека акумуляторів. Пошук працює без інтернету.");
+      host.heading(full,"Довідка Bible Arena","Кнопки, сценарії Arena, публічний екран, Wi‑Fi, оновлення, безпека акумуляторів. Пошук працює без інтернету.");
       full.addView(host.button("Відкрити довідку",host.ACC,host.ON_ACC,v->HelpScreen.show(host)));
       settingsCard(full);
       DeviceScreen.addGuide(host, host.body);

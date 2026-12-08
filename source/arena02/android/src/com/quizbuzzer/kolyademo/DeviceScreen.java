@@ -29,7 +29,7 @@ final class DeviceScreen {
     tag.setVisibility(View.GONE);
     hero.setGravity(Gravity.CENTER_HORIZONTAL);
     hero.addView(new ConnectionArtwork(host),new LinearLayout.LayoutParams(host.dp(76),host.dp(76)));host.gap(hero,18);
-    TextView title=host.text(host.mini.active()?"Підключення":"Підключіть BrainRing",22,host.INK);
+    TextView title=host.text(host.mini.active()?"Підключення":"Підключіть Bible Arena",22,host.INK);
     title.setGravity(Gravity.CENTER);title.setTextSize(24);host.bold(title);hero.addView(title);host.gap(hero,8);
     TextView note=host.text(host.mini.active()?"Тримайте контролер поруч.":"Увімкніть контролер і оберіть його зі списку.",14,host.MUTED);note.setGravity(Gravity.CENTER);hero.addView(note);host.gap(hero,8);
     host.miniStatus=host.text(host.mini.active()&&host.mini.label().equals("Контролер не підключено")?"Шукаємо контролер…":host.mini.label(),12,host.MUTED);host.miniStatus.setGravity(Gravity.CENTER);hero.addView(host.miniStatus);host.miniStatus.setVisibility(host.mini.active()?View.VISIBLE:View.GONE);host.gap(hero,4);
@@ -39,11 +39,11 @@ final class DeviceScreen {
     host.addConnectionControls(hero);
     welcome.addView(hero);host.gap(welcome,6);
     LinearLayout steps=host.card();
-    connectionStep(steps,"01","Увімкніть контролер","Телефон підключається до BrainRing через Bluetooth.");
+    connectionStep(steps,"01","Увімкніть контролер","Телефон підключається до Bible Arena через Bluetooth.");
     host.gap(steps,12);
     connectionStep(steps,"02","Дозвольте пошук пристроїв","На Android 6–11 також потрібен дозвіл на геолокацію.");
     host.gap(steps,12);
-    connectionStep(steps,"03","Оберіть свій BrainRing","Інтернет та підключення до Wi-Fi не потрібні.");
+    connectionStep(steps,"03","Оберіть свою Bible Arena","Інтернет та підключення до Wi-Fi не потрібні.");
 
     steps.setVisibility(View.GONE);
     TextView help=host.textAction("Як підключити контролер",new View.OnClickListener(){public void onClick(View v){

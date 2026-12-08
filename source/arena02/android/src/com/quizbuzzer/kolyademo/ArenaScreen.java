@@ -5,7 +5,7 @@ import android.widget.*;
 import org.json.JSONArray;
 import org.json.JSONObject;
 /**
- * BrainRing Arena from the phone: approves computers that ask for access to the
+ * Bible Arena from the phone: approves computers that ask for access to the
  * lamp's web console (the lamp shows "Підтвердіть доступ через Android"),
  * lists and revokes trusted devices, and opens the console in this phone's
  * browser with a one-time ticket. Everything goes over the BLE tunnel; the lamp
@@ -72,7 +72,7 @@ final class ArenaScreen {
    android.app.PendingIntent pi=android.app.PendingIntent.getActivity(host,1,back,android.app.PendingIntent.FLAG_UPDATE_CURRENT|android.app.PendingIntent.FLAG_IMMUTABLE);
    android.app.Notification.Builder b=android.os.Build.VERSION.SDK_INT>=26?new android.app.Notification.Builder(host,ACCESS_CHANNEL):new android.app.Notification.Builder(host);
    b.setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("Запит доступу до пульта Arena")
-    .setContentText("«"+q.optString("name","Комп’ютер")+"» · код "+q.optInt("code")+". Відкрийте BrainRing, щоб дозволити чи відхилити.")
+    .setContentText("«"+q.optString("name","Комп’ютер")+"» · код "+q.optInt("code")+". Відкрийте Bible Arena, щоб дозволити чи відхилити.")
     .setContentIntent(pi).setAutoCancel(true).setCategory(android.app.Notification.CATEGORY_MESSAGE);
    if(android.os.Build.VERSION.SDK_INT<26)b.setPriority(android.app.Notification.PRIORITY_HIGH).setDefaults(android.app.Notification.DEFAULT_ALL);
    nm.notify(ACCESS_NOTIFICATION,b.build());
@@ -116,7 +116,8 @@ final class ArenaScreen {
   if(!host.requireEsp())return;
   askNotificationPermission();
   if(!ArenaTunnel.available(host.mini)){
-   new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("BrainRing Arena").setMessage("Прошивка лампи ще не підтримує Arena. Оновіть лампу до збірки Arena (USB) і підключіться знову.").setPositiveButton("Зрозуміло",null).show();return;
+   // This lamp serves the PC console over the local network (address + 4-digit code in Wi-Fi settings).
+   new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Пульт на комп’ютері").setMessage("Лампа відкриває пульт ведучого та екран для залу в браузері через локальну мережу. Підключіть лампу до роутера, а адресу й код підключення дивіться в розділі Wi‑Fi.").setNegativeButton("Закрити",null).setPositiveButton("Відкрити Wi‑Fi",(d,w)->host.wifiScreen.show()).show();return;
   }
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
   status=host.text("Зв’язуємося з лампою…",13,host.ACC);box.addView(status);host.gap(box,8);
@@ -183,6 +184,6 @@ final class ArenaScreen {
  void shareAddress(){
   final String url=address.isEmpty()?"http://brainring.local/arena":"http://"+address+"/arena";
   android.content.ClipboardManager clip=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-  if(clip!=null){clip.setPrimaryClip(android.content.ClipData.newPlainText("BrainRing Arena",url));host.toast("Скопійовано: "+url);}
+  if(clip!=null){clip.setPrimaryClip(android.content.ClipData.newPlainText("Bible Arena",url));host.toast("Скопійовано: "+url);}
  }
 }

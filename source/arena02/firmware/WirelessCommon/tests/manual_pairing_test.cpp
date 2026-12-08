@@ -31,12 +31,10 @@ int main(){
  assert(binding.save(button,m1,4,6));BrainRadio::ButtonBinding loaded;assert(loaded.load(button)&&loaded.id==4&&!memcmp(loaded.mac,m1,6));
  assert(loaded.save(button,m1,1,6));BrainRadio::ButtonBinding team;assert(team.load(button)&&team.id==1);
  button.data["binding"][5]^=1;assert(!binding.load(button));
- // Pulse is periodic and host is neutral white. Team color survives scaling.
- auto c=BrainRadio::buttonLed(1000,true,4,0,false,0,false);(void)c;
- auto peak=BrainRadio::buttonLed(1000,true,4,0,true,0,false);assert(peak && ((peak>>16)&255)==(peak&255));
+ // Team color survives scaling. Host light rendering is covered by HostLight (game_indicator_test).
  assert(BrainRadio::buttonLed(1000,true,0,0x00ff00,true,0,false)==0);
  auto teamColor=BrainRadio::buttonLed(1040,true,0,0x00ff00,true,0,false,true,1000);assert(teamColor&&!(teamColor&0xff00ff));
  assert(BrainRadio::buttonLed(2000,true,0,0x00ff00,true,0,false,true,1000)==0);
- puts("PASS manual map: reassignment, replacement, two-replica reboot/corruption/write failure, durable unpair, button binding CRC, team color and 2s host pulse");
+ puts("PASS manual map: reassignment, replacement, two-replica reboot/corruption/write failure, durable unpair, button binding CRC, team color");
  return 0;
 }

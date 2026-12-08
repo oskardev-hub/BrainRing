@@ -29,7 +29,7 @@ p.write_text(s)
 BR_VERSION
 cp AndroidManifest.xml build/AndroidManifest.xml
 if [[ "${BR_PREVIEW_BUILD:-0}" == 1 ]]; then
-  sed -i 's/package="com.quizbuzzer.kolyademo.arena"/package="com.quizbuzzer.kolyademo.arena.preview"/; s/android:label="BrainRing Arena"/android:label="BrainRing UI Preview"/' build/AndroidManifest.xml
+  sed -i 's/package="com.quizbuzzer.kolyademo.arena"/package="com.quizbuzzer.kolyademo.arena.preview"/; s/android:label="Bible Arena"/android:label="Bible Arena Preview"/' build/AndroidManifest.xml
 fi
 "$BR_BT/aapt2" compile --dir res -o build/res.zip
 "$BR_BT/aapt2" link --custom-package com.quizbuzzer.kolyademo --manifest build/AndroidManifest.xml -I "$BR_API" --java src -o build/base.apk build/res.zip

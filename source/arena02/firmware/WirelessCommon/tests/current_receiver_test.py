@@ -8,6 +8,7 @@ stub=r'''
 #include <cstdint>
 #define BRAINRING_FIXED_PIN 13
 #define BRAINRING_FIXED_COUNT 56
+#include "TaskMemory.h"
 #include "ControllerCore.h"
 #include "BlePeer.h"
 #include "WiredPull.h"
