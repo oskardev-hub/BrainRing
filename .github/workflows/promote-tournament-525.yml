@@ -1,0 +1,133 @@
+name: Promote BrainRing 525 and Tournament lamp on stable release
+on:
+  push:
+    branches: [release/promote-tournament-525]
+    paths: [.github/workflows/promote-tournament-525.yml]
+permissions:
+  contents: write
+concurrency:
+  group: brainring-stable-release
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.repository == 'oskardev-hub/BrainRing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.4.0-523
+      RID: '473346244'
+    steps:
+      - name: Verify release, hashes, Android signing identity and APP fit
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/brainring-backup" "$RUNNER_TEMP/brainring-promote"
+          cd "$RUNNER_TEMP/brainring-promote"
+          gh api "repos/$GH_REPO/releases/$RID" > old-release.json
+          cp old-release.json "$RUNNER_TEMP/brainring-backup/"
+          jq -e --arg tag "$TAG" '.tag_name==$tag and .draft==false and .prerelease==false' old-release.json >/dev/null
+          gh api "repos/$GH_REPO/releases/$RID/assets?per_page=100" > assets.json
+          get() {
+            local id="$1" name="$2" hash="$3" size="$4" out="$5"
+            jq -e --argjson id "$id" --arg n "$name" --arg h "sha256:$hash" --argjson b "$size" 'any(.[]; .id==$id and .name==$n and .digest==$h and .size==$b and .state=="uploaded")' assets.json >/dev/null
+            gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$id" > "$out"
+            printf '%s  %s\n' "$hash" "$out" | sha256sum -c
+          }
+          get 849195418 BrainRing.apk 406567dffdaf84ea24a8bf314c0fb8362d41d05bdaf2513186963e032c45673c 452332 "$RUNNER_TEMP/brainring-backup/BrainRing-523.apk"
+          get 849299618 Lamp_APP.bin 9a8c058f519f22dcd9017658967be372d1fa80d69f0bf9a5a770eabdaae79517 1686128 "$RUNNER_TEMP/brainring-backup/Lamp_APP-previous.bin"
+          get 849299605 Lamp_FULL.bin bc9da491c1f8faf6d7e8477cbd5d441d815f77af3ffa723499fb7c6054359e43 1751664 "$RUNNER_TEMP/brainring-backup/Lamp_FULL-previous.bin"
+          get 849299606 SHA256SUMS.txt 1c46e9aa3891b7818e211aceda320222459b989a21addb62bbcf675b1e97e885 402 "$RUNNER_TEMP/brainring-backup/SHA256SUMS-previous.txt"
+          get 851491313 BrainRing_Android_0.4.0_525_TEST_SIGNED.apk 32db5dff46e502d1822e8c98e65795de7802b471a64430e8e3df01d372598af1 505883 BrainRing.apk
+          get 851481938 Lamp_Tournament_USB_APP.bin cba2c926cf386bbbadc9c15620bc49a7f63fac69e8ded1f64d0aaba1d6e038fe 1728800 Lamp_APP.bin
+          get 851482195 Lamp_Tournament_USB_APP.bin.sha256 76201c2fd1b0e2ed0ffc79017d04a5b50238c126ffb7bbefcf9d4d348e3e6925 94 "$RUNNER_TEMP/brainring-backup/Tournament-original.sha256"
+          jq -e 'any(.[]; .id==849299604 and .name=="Button_APP.bin" and .digest=="sha256:d25b7fe7cea8d87387b315373952174a217b2d821fb08a9f1dabf5378c2f1a16") and any(.[]; .id==849299615 and .name=="Button_FULL.bin" and .digest=="sha256:28695b8551872c48f81a2f3728ecf2108e466bcca445588fd10bca4440207f07")' assets.json >/dev/null
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          signer="$(find "$sdk/build-tools" -name apksigner | sort -V | tail -1)"
+          aapt="$(find "$sdk/build-tools" -name aapt | sort -V | tail -1)"
+          test -x "$signer" && test -x "$aapt"
+          old="$RUNNER_TEMP/brainring-backup/BrainRing-523.apk"
+          "$signer" verify --print-certs "$old" > old.signer
+          "$signer" verify --print-certs BrainRing.apk > new.signer
+          grep -F 'certificate SHA-256 digest:' old.signer > old.sha
+          grep -F 'certificate SHA-256 digest:' new.signer > new.sha
+          diff -u old.sha new.sha
+          old_pkg="$("$aapt" dump badging "$old" | awk '/^package: / {print; exit}')"
+          apk_pkg="$("$aapt" dump badging BrainRing.apk | awk '/^package: / {print; exit}')"
+          [[ "$old_pkg" == *"name='com.quizbuzzer.kolyademo.arena.bletest' versionCode='523'"* ]]
+          [[ "$apk_pkg" == *"name='com.quizbuzzer.kolyademo.arena.bletest' versionCode='525'"* ]]
+          test "$(od -An -tx1 -N1 Lamp_APP.bin | tr -d ' ')" = e9
+          test "$(stat -c %s Lamp_APP.bin)" -le 1769472
+          {
+            sha256sum BrainRing.apk Lamp_APP.bin
+            printf '%s  Button_APP.bin\n' d25b7fe7cea8d87387b315373952174a217b2d821fb08a9f1dabf5378c2f1a16
+            printf '%s  Button_FULL.bin\n' 28695b8551872c48f81a2f3728ecf2108e466bcca445588fd10bca4440207f07
+          } > SHA256SUMS.txt
+      - name: Preserve old downloads before changing the release
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BrainRing-previous-release-backup
+          path: ${{ runner.temp }}/brainring-backup/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Replace stable downloads and verify the visible assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/brainring-promote"
+          endpoint="repos/$GH_REPO/releases/assets"
+          list="repos/$GH_REPO/releases/$RID/assets?per_page=100"
+          gh api "$list" > current.json
+          jq -e --slurpfile old assets.json 'map({id,name,digest}) | sort_by(.id) == ($old[0] | map({id,name,digest}) | sort_by(.id))' current.json >/dev/null
+          rename() { gh api -X PATCH "$endpoint/$1" -f "name=$2" >/dev/null; }
+          phase=stage
+          rollback() {
+            local rc=$?
+            if [[ "$phase" == stage ]]; then
+              set +e
+              gh api "$list" | jq -r --argjson old 849299606 '.[] | select(.name == "SHA256SUMS.txt" and .id != $old) | .id' | while read -r id; do gh api -X DELETE "$endpoint/$id"; done
+              rename 851491313 BrainRing_Android_0.4.0_525_TEST_SIGNED.apk
+              rename 851481938 Lamp_Tournament_USB_APP.bin
+              rename 849195418 BrainRing.apk
+              rename 849299618 Lamp_APP.bin
+              rename 849299606 SHA256SUMS.txt
+              jq '{name,body}' old-release.json | gh api -X PATCH "repos/$GH_REPO/releases/$RID" --input - >/dev/null
+            fi
+            exit "$rc"
+          }
+          trap rollback ERR
+          rename 849195418 .previous-BrainRing-523.apk
+          rename 849299618 .previous-Lamp_APP.bin
+          rename 849299606 .previous-SHA256SUMS.txt
+          rename 851491313 BrainRing.apk
+          rename 851481938 Lamp_APP.bin
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GH_REPO"
+          sums_hash="$(sha256sum SHA256SUMS.txt | cut -d ' ' -f1)"
+          gh api "$list" | jq -e --arg h "sha256:$sums_hash" 'any(.[]; .id==851491313 and .name=="BrainRing.apk") and any(.[]; .id==851481938 and .name=="Lamp_APP.bin") and any(.[]; .name=="SHA256SUMS.txt" and .digest==$h)' >/dev/null
+          cat > release-notes.md <<'EOF'
+          ## BrainRing Arena — актуальные загрузки
+
+          **Android 0.4.0 (525)** · **Лампа 2160046, редакция Bible Arena Tournament**.
+
+          - **BrainRing.apk** — основное Android-приложение; пакет и сертификат подписи совпадают с 523.
+          - **Lamp_APP.bin** — основная USB-прошивка лампы. Это APP для ESP32-S3FH4R2 с совпадающей разметкой BrainRing 4 МБ, адрес 0x10000. Не FULL и не OTA.
+          - **Button_APP.bin / Button_FULL.bin** — прежние USB-образы кнопок; не требуется обновлять кнопки вместе с лампой.
+          - **SHA256SUMS.txt** — контрольные суммы файлов выше.
+
+          Это основной набор для загрузки; не размещаем отдельные экспериментальные варианты рядом с ним. На реальном комплекте результат не подтверждён. OTA не изменялась.
+
+          [Исходники Tournament для лампы](https://github.com/oskardev-hub/BrainRing/tree/2e0ff897fb975e2e413f247ae9c4efd1cc2578a7). GitHub автоматически показывает архивы исторического тега; они не являются исходниками этого BIN.
+          EOF
+          gh release edit "$TAG" --title "BrainRing Arena — актуальные загрузки" --notes-file release-notes.md --repo "$GH_REPO"
+          phase=cleanup
+          for id in 849195418 849299618 849299605 849299606 851482195; do
+            gh api -X DELETE "$endpoint/$id"
+          done
+          gh api "$list" | jq -e --arg h "sha256:$sums_hash" '
+            (map(.name)|sort)==["BrainRing.apk","Button_APP.bin","Button_FULL.bin","Lamp_APP.bin","SHA256SUMS.txt"]
+            and any(.[]; .id==851491313 and .name=="BrainRing.apk" and .digest=="sha256:32db5dff46e502d1822e8c98e65795de7802b471a64430e8e3df01d372598af1")
+            and any(.[]; .id==851481938 and .name=="Lamp_APP.bin" and .digest=="sha256:cba2c926cf386bbbadc9c15620bc49a7f63fac69e8ded1f64d0aaba1d6e038fe")
+            and any(.[]; .name=="SHA256SUMS.txt" and .digest==$h)
+          ' >/dev/null
+          trap - ERR
