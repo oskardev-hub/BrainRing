@@ -1,0 +1,121 @@
+name: Replace the stable Android APK with signed version 525
+on:
+  push:
+    branches: [release/promote-tournament-525]
+    paths: [.github/workflows/promote-signed-apk-525.yml]
+permissions:
+  contents: write
+concurrency:
+  group: brainring-stable-release
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.repository == 'oskardev-hub/BrainRing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.4.0-523
+      RID: '473346244'
+      APK_SHA: 3cd3f21593c26292005491616647225404af780544024cf91bb634da0fef12d3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the APK and make a rollback copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/br525" "$RUNNER_TEMP/br525-backup"
+          cd "$RUNNER_TEMP/br525"
+          gh api "repos/$GH_REPO/releases/$RID" > old.json
+          cp old.json "$RUNNER_TEMP/br525-backup/release-metadata.json"
+          jq -e --arg tag "$TAG" '.tag_name==$tag and .draft==false and .prerelease==false' old.json >/dev/null
+          endpoint="repos/$GH_REPO/releases/assets"
+          jq -e '(.assets|map({id,name})|sort_by(.id)) == ([{id:849195418,name:"BrainRing.apk"},{id:849299604,name:"Button_APP.bin"},{id:849299615,name:"Button_FULL.bin"},{id:851481938,name:"Lamp_APP.bin"},{id:851491313,name:"BrainRing_Android_0.4.0_525_TEST_SIGNED.apk"},{id:852274201,name:"SHA256SUMS.txt"}]|sort_by(.id))' old.json >/dev/null
+          get() {
+            gh api -H 'Accept: application/octet-stream' "$endpoint/$1" > "$2"
+            printf '%s  %s\n' "$3" "$2" | sha256sum -c
+          }
+          backup="$RUNNER_TEMP/br525-backup"
+          get 849195418 "$backup/BrainRing-523.apk" 406567dffdaf84ea24a8bf314c0fb8362d41d05bdaf2513186963e032c45673c
+          get 851491313 "$backup/BrainRing-525-incompatible-signature.apk" 32db5dff46e502d1822e8c98e65795de7802b471a64430e8e3df01d372598af1
+          get 852274201 "$backup/SHA256SUMS-previous.txt" 73e9ab79a0ea16e5a7fdc5be2f77db6aaf282d5e891a4ac48ed7da38a5f43dbc
+          cp "$GITHUB_WORKSPACE/artifacts/bible-arena/BrainRing_Android_0.4.0_525_RELEASE.apk" apk525-next.apk
+          printf '%s  %s\n' "$APK_SHA" apk525-next.apk | sha256sum -c
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          signer="$(find "$sdk/build-tools" -name apksigner | sort -V | tail -1)"
+          aapt="$(find "$sdk/build-tools" -name aapt | sort -V | tail -1)"
+          test -x "$signer" && test -x "$aapt"
+          "$signer" verify --print-certs "$backup/BrainRing-523.apk" > old.signer
+          "$signer" verify --print-certs apk525-next.apk > new.signer
+          grep 'certificate SHA-256 digest:' old.signer > old.sha
+          grep 'certificate SHA-256 digest:' new.signer > new.sha
+          diff -u old.sha new.sha
+          "$aapt" dump badging apk525-next.apk > apk.txt
+          grep -F "package: name='com.quizbuzzer.kolyademo.arena.bletest' versionCode='525'" apk.txt
+          {
+            printf '%s  BrainRing.apk\n' "$APK_SHA"
+            printf '%s  Lamp_APP.bin\n' cba2c926cf386bbbadc9c15620bc49a7f63fac69e8ded1f64d0aaba1d6e038fe
+            printf '%s  Button_APP.bin\n' d25b7fe7cea8d87387b315373952174a217b2d821fb08a9f1dabf5378c2f1a16
+            printf '%s  Button_FULL.bin\n' 28695b8551872c48f81a2f3728ecf2108e466bcca445588fd10bca4440207f07
+          } > sums525-next.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BrainRing-Android-previous-release-backup
+          path: ${{ runner.temp }}/br525-backup/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Replace old APK and verify the stable downloads before removing superseded files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/br525"
+          endpoint="repos/$GH_REPO/releases/assets"
+          list="repos/$GH_REPO/releases/$RID/assets?per_page=100"
+          gh api "$list" > current.json
+          jq -e --slurpfile old old.json '(map({id,name,digest})|sort_by(.id))==($old[0].assets|map({id,name,digest})|sort_by(.id))' current.json >/dev/null
+          rename() { gh api -X PATCH "$endpoint/$1" -f "name=$2" >/dev/null; }
+          stage=1
+          rollback() {
+            local rc=$?
+            if [[ "$stage" == 1 ]]; then
+              set +e
+              gh api "$list" | jq -r '.[] | select(.id!=849195418 and .id!=852274201 and (.name=="BrainRing.apk" or .name=="SHA256SUMS.txt" or .name=="apk525-next.apk" or .name=="sums525-next.txt")) | .id' | while read -r id; do gh api -X DELETE "$endpoint/$id"; done
+              rename 849195418 BrainRing.apk
+              rename 852274201 SHA256SUMS.txt
+              jq '{name,body}' old.json | gh api -X PATCH "repos/$GH_REPO/releases/$RID" --input - >/dev/null
+            fi
+            exit "$rc"
+          }
+          trap rollback ERR
+          gh release upload "$TAG" apk525-next.apk sums525-next.txt --repo "$GH_REPO"
+          sums_hash="$(sha256sum sums525-next.txt | cut -d ' ' -f1)"
+          gh api "$list" > staged.json
+          apk_id="$(jq -er --arg h "sha256:$APK_SHA" '.[]|select(.name=="apk525-next.apk" and .digest==$h and .state=="uploaded")|.id' staged.json)"
+          sums_id="$(jq -er --arg h "sha256:$sums_hash" '.[]|select(.name=="sums525-next.txt" and .digest==$h and .state=="uploaded")|.id' staged.json)"
+          rename 849195418 previous-523.apk
+          rename 852274201 previous-SHA256SUMS.txt
+          rename "$apk_id" BrainRing.apk
+          rename "$sums_id" SHA256SUMS.txt
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          text = json.loads(Path("old.json").read_text())["body"]
+          text = text.replace("Android 0.4.0 (523)", "Android 0.4.0 (525)")
+          text = text.replace("версия 523; Android не заменён.", "версия 525, со штатной подписью для обновления поверх 523.")
+          assert "Android 0.4.0 (525)" in text and "поверх 523" in text
+          Path("new-notes.md").write_text(text)
+          PY
+          gh release edit "$TAG" --notes-file new-notes.md --repo "$GH_REPO"
+          gh api "$list" | jq -e --arg apk "sha256:$APK_SHA" --arg sum "sha256:$sums_hash" 'any(.[]; .name=="BrainRing.apk" and .digest==$apk) and any(.[]; .name=="SHA256SUMS.txt" and .digest==$sum)' >/dev/null
+          stage=0
+          for id in 849195418 851491313 852274201; do gh api -X DELETE "$endpoint/$id"; done
+          gh api "$list" | jq -e --arg apk "sha256:$APK_SHA" --arg sum "sha256:$sums_hash" '
+            (map(.name)|sort)==["BrainRing.apk","Button_APP.bin","Button_FULL.bin","Lamp_APP.bin","SHA256SUMS.txt"]
+            and any(.[]; .name=="BrainRing.apk" and .digest==$apk)
+            and any(.[]; .id==851481938 and .name=="Lamp_APP.bin" and .digest=="sha256:cba2c926cf386bbbadc9c15620bc49a7f63fac69e8ded1f64d0aaba1d6e038fe")
+            and any(.[]; .name=="SHA256SUMS.txt" and .digest==$sum)
+          ' >/dev/null
+          trap - ERR
