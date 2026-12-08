@@ -26,22 +26,47 @@ The reply uses kind 3, with version at 9, result at 10, echoed opcode at 11 and 
 
 Result values in order are accepted, stale, unavailable, invalid, conflicting reuse of the sequence, and out of order. Receipts retain the most recent result for the current network session until a newer action arrives. A replay returns that result plus the current snapshot. If a receipt is missing, the client retransmits the exact same datagram. After a timeout the operator can refresh and decide again. A verdict may cross the answer deadline for the same attempt. The existing legacy desktop application continues using its original control mode.
 
-## Browser-first desktop
+## Browser console and hall screen
 
-The owner chose the local web client as the primary desktop. On a compatible
-lamp connected to the organizers’ existing LAN, try
-`http://brainring.local/` or open the numeric address shown in the Android Wi-Fi settings,
-`http://<controller-ip>/arena/public` in a browser. No Node/Electron installation
-is needed for this page. It is currently the classic public projector only:
-no operator controls, scenario/media editor or Arena reveal flow yet. It
-uses the read-only /arena/api/v1/public endpoint (two BRPUB001 pages captured
-atomically; 256 lowercase hex characters). It does not acquire a UDP lease
-or send game mutations. It blanks on loss of communication and redacts
-scores until the controller's final result. See ADR-09 for the complete
-browser-first design. Run the cross-language decoder fixture:
+The lamp serves the operator console at `http://<controller-ip>/arena` (4-digit
+pairing code) and the read-only hall screen at `/arena/public`, both over the
+organizers' LAN (API v2). The address and code are shown in Android: Settings →
+Wi‑Fi → «Пульт на комп’ютері та екран залу». No internet, no lamp hotspot, no
+HTTPS on the lamp.
 
-```sh
-bash check-web-public.sh
-```
+### Bible Arena Local (recommended for a projector)
 
-The mDNS name is a convenience alias for a single controller, not a guarantee on guest/segmented networks. Use the numeric IP if discovery fails. No normal gameplay hotspot is required.
+`local/` is a small loopback-only helper for Windows and macOS. It serves the
+lamp's pages at `http://localhost:8742`, a secure context in Chrome, so the
+console can use the Window Management permission to open the hall screen as a
+separate fullscreen window on the projector. Nothing to install besides
+Chrome; no terminal, certificates or Chrome flags.
+
+1. Windows: unzip `BibleArenaLocal-Windows-<ver>.zip`, run `BibleArenaLocal.exe`.
+   macOS: unzip `BibleArenaLocal-Mac-<ver>.zip`, move the app to Applications,
+   first launch with right-click → Open. The binaries are unsigned, so
+   SmartScreen/Gatekeeper ask once (see `ПРОЧИТАЙ-*.txt` in each archive).
+2. Chrome opens the console. Enter the lamp address once (saved in
+   the user config folder, `BibleArena/lamp.txt`), then the code.
+3. Extend the displays (Win+P → Extend; macOS: Displays, mirroring off).
+4. Press «Екран для залу» and allow «Manage windows on all displays». With
+   several external screens the console asks which one and remembers it.
+   If Chrome wants a separate click for fullscreen, the stage shows a large
+   «На весь екран» button.
+
+Fallback (permission denied, no second screen detected, popup blocked): the
+console explains why and the hall window opens normally; drag it to the
+projector and press «На весь екран» or F. Without the helper,
+`http://<controller-ip>/arena` works the same, but the hall window must always
+be moved manually (plain-HTTP pages cannot use Window Management).
+
+The helper accepts only loopback connections, checks `Host` (DNS rebinding)
+and `Origin`/`Sec-Fetch-Site` on its own `/local/*` forms, and proxies only to
+the configured lamp. Media for Biblegram is sent from the console window to the
+hall window inside the browser (BroadcastChannel); it never goes through the
+lamp. The hall screen receives only the public projection: no answers, hidden
+scores, queue, tokens or console data.
+
+Build (Go 1.22+, zip): `cd local && bash build.sh` → `dist/*.zip` and
+`SHA256SUMS.txt`. Tests: `go test ./...`. Simulated end-to-end check:
+`firmware/BrainRing/tools/lamp-sim/stage_e2e.cjs`.

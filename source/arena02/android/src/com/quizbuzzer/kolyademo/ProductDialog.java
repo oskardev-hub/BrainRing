@@ -60,6 +60,8 @@ public final class ProductDialog {
       // AlertDialog.onCreate installs its default WRAP_CONTENT layout. Finish
       // creation, final placement and control sizing before WindowManager attach.
       dialog.create();
+      // Product rule: a stray tap outside never closes a dialog; Back and the buttons still do.
+      dialog.setCanceledOnTouchOutside(false);
       configureWindow(dialog);
       polish(dialog);
       WeatherTheme theme=WeatherTheme.of(getContext());

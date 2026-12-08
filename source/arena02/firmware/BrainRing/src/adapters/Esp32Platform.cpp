@@ -5,7 +5,8 @@
 #include "BackendHooks.h"
 #include "AudioHttp.h"
 #include "WebPublic.h"
-#include "ArenaPublicPage.h"
+#include "OperatorPages.h"
+#include "OperatorWeb.h"
 #include <ESPmDNS.h>
 namespace BrainRingRuntime { bool arenaPublicWeb(char *out); }
 #include <esp_task_wdt.h>
@@ -54,14 +55,55 @@ void begin(){
  // The application mounts storage; WLED configuration and boot presets are not loaded.
  Lighting::begin();
  // The application owns the HTTP server. WLED's legacy server is not started.
- applicationServer.on("/arena/public",HTTP_GET,[](AsyncWebServerRequest *request){
-  auto *response=request->beginResponse_P(200,"text/html; charset=utf-8",
-    reinterpret_cast<const uint8_t *>(ARENA_PUBLIC_PAGE),sizeof(ARENA_PUBLIC_PAGE)-1);
-  response->addHeader("Cache-Control","no-store");
-  response->addHeader("X-Content-Type-Options","nosniff");
-  response->addHeader("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-  request->send(response);
- });
+ // Operator console and audience screen: static, gzip, served from flash.
+ auto page=[](const uint8_t *data,size_t size){
+  return [data,size](AsyncWebServerRequest *request){
+   auto *response=request->beginResponse_P(200,"text/html; charset=utf-8",data,size);
+   response->addHeader("Content-Encoding","gzip");
+   response->addHeader("Cache-Control","no-store");
+   response->addHeader("X-Content-Type-Options","nosniff");
+   response->addHeader("Referrer-Policy","no-referrer");
+   response->addHeader("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+   request->send(response);
+  };
+ };
+ applicationServer.on("/arena/public",HTTP_GET,page(OPERATOR_PUBLIC_GZ,OPERATOR_PUBLIC_GZ_SIZE));
+ applicationServer.on("/arena",HTTP_GET,page(OPERATOR_CONSOLE_GZ,OPERATOR_CONSOLE_GZ_SIZE));
+ // Browser API v2. Bodies are small form-encoded fields; the reply is JSON.
+ auto api=[](OperatorWeb::Route route){
+  return [route](AsyncWebServerRequest *request){
+   String body;
+   for(size_t i=0;i<request->params();++i){
+    const AsyncWebParameter *p=request->getParam(i);
+    if(!p->isPost()||p->isFile())continue;
+    if(body.length())body+='&';
+    body+=p->name();body+='=';body+=p->value();
+   }
+   const String token=request->hasHeader("X-BR-Token")?request->header("X-BR-Token"):String();
+   const bool br=request->hasHeader("X-BrainRing")&&request->header("X-BrainRing")=="1";
+   // Read-only polls start with a small buffer; only a large roster needs the full one.
+   const bool poll=route==OperatorWeb::Route::Public||route==OperatorWeb::Route::State;
+   size_t cap=poll?OperatorWeb::PollReply:OperatorWeb::MaxReply;
+   char *out=static_cast<char*>(malloc(cap));
+   if(!out){request->send(503,"application/json","{\"res\":\"memory\"}");return;}
+   OperatorWeb::Reply reply=BrainRingRuntime::operatorWeb(route,token.c_str(),br,body.c_str(),out,cap);
+   if(poll&&reply.status==500){
+    free(out);cap=OperatorWeb::MaxReply;out=static_cast<char*>(malloc(cap));
+    if(!out){request->send(503,"application/json","{\"res\":\"memory\"}");return;}
+    reply=BrainRingRuntime::operatorWeb(route,token.c_str(),br,body.c_str(),out,cap);
+   }
+   AsyncWebServerResponse *response=request->beginResponse(reply.status,"application/json; charset=utf-8",String(out));
+   free(out);
+   response->addHeader("Cache-Control","no-store");
+   response->addHeader("X-Content-Type-Options","nosniff");
+   request->send(response);
+  };
+ };
+ applicationServer.on("/arena/api/v2/public",HTTP_GET,api(OperatorWeb::Route::Public));
+ applicationServer.on("/arena/api/v2/state",HTTP_GET,api(OperatorWeb::Route::State));
+ applicationServer.on("/arena/api/v2/pair",HTTP_POST,api(OperatorWeb::Route::Pair));
+ applicationServer.on("/arena/api/v2/cmd",HTTP_POST,api(OperatorWeb::Route::Command));
+ applicationServer.on("/arena/api/v2/logout",HTTP_POST,api(OperatorWeb::Route::Logout));
  applicationServer.on("/arena/api/v1/public",HTTP_GET,[](AsyncWebServerRequest *request){
   char frame[WebPublic::TextSize];
   const bool ready=BrainRingRuntime::arenaPublicWeb(frame);
@@ -91,9 +133,6 @@ void begin(){
   request->send(200,"application/json; charset=utf-8",info);
  });
  applicationServer.on("/",HTTP_GET,[](AsyncWebServerRequest *request){
-  request->redirect("/arena/public");
- });
- applicationServer.on("/arena",HTTP_GET,[](AsyncWebServerRequest *request){
   request->redirect("/arena/public");
  });
  #ifdef BRAINRING_DIAGNOSTICS

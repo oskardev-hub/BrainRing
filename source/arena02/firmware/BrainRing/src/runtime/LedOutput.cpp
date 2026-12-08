@@ -13,9 +13,14 @@ void overlay(){
  // WLED still executes serially on the Arduino loop. Capture only the
  // display model under the lock, never give the backend the mutable core.
  const uint32_t now=managedSnapshotTime(millis());
- xSemaphoreTake(lock,portMAX_DELAY);const auto view=LightingProjection::capture(core,now);xSemaphoreGive(lock);
+ uint32_t checkColor=0;
+ xSemaphoreTake(lock,portMAX_DELAY);auto view=LightingProjection::capture(core,now);const bool check=operatorCheckFlash(now,checkColor);xSemaphoreGive(lock);
  configure(view.frame);
- bool reset=lastAnimation!=view.frame.animationKey||lastGeneration!=view.generation||lastScene!=int(view.scene)||lastMode!=int(view.lamp);
+ // Button check: the lamp shows the colour of the team that just pressed.
+ if(check){view.color=checkColor;view.effect=0;view.profile=EffectProfile();view.profile.flags=0;view.profile.brightness=100;view.profile.palette=0;view.scene=12;}
+ static bool lastCheck=false;
+ bool reset=lastAnimation!=view.frame.animationKey||lastGeneration!=view.generation||lastScene!=int(view.scene)||lastMode!=int(view.lamp)||lastCheck!=check;
+ lastCheck=check;
  lastAnimation=view.frame.animationKey;lastGeneration=view.generation;lastScene=view.scene;lastMode=view.lamp;
  Lighting::render({view.profile,view.effect,view.color,view.on,reset,artNetFixtureCount()});
 }

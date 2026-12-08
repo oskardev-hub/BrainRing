@@ -1,4 +1,4 @@
-# BrainRing Arena 2.0 progress — V5
+# Bible Arena 2.0 progress — V5
 Full contract/product status: REQUIREMENTS_MATRIX_2_0.md.
 Earlier R1.1–R1.5 evidence: V2-MIGRATION.md.
 Do not turn a completed subtest into a completed contract.

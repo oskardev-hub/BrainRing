@@ -324,7 +324,7 @@ Controller architecture IN_PROGRESS; no complete architectural gate VERIFIED.
 
 ## Active source line
 
-BrainRing Arena Work continues from the verified Stage 30 source. The earlier V5 entries above describe the historical V5 line. The Work acceptance register records current behaviour and verification.
+Bible Arena Work continues from the verified Stage 30 source. The earlier V5 entries above describe the historical V5 line. The Work acceptance register records current behaviour and verification.
 
 ## Work P1 (2026-12-06)
 - Ported the HostGesture timestamp fix and regression from f282dc8. Confirmed the Stage 30 control and the original patch parent contained identical gesture and test files. The new regression fails on Stage 30 before the patch and passes after it. Hold deadlines use the existing wrap-safe elapsed helper, and a stale release cannot become a tap or verdict. The host wiring and hold tests run in the architecture smoke suite, which passed. No physical test or publication in this checkpoint.

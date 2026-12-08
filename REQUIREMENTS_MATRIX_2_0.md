@@ -1,4 +1,4 @@
-# BrainRing Arena 2.0 — requirements matrix
+# Bible Arena 2.0 — requirements matrix
 Source: BrainRing_Arena_2_0_MASTER_ARCHITECTURE_V5.md, §6.3, §13, appendix A §3.4.
 Baseline: R1.5 (main 89242d0939664daf2cb24495d909e20db4b78c67).
 Status of full contract, not percentage of lines or tests. NOT_DONE includes partial implementation.

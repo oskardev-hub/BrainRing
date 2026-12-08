@@ -129,6 +129,11 @@ void initializeWiredPull();
 bool wiredInputs();
 int wirelessEvents(BrainRadio::InputEvent*);
 void recordIndicatorPress(uint8_t team, bool early, uint16_t question, uint32_t now);
+// Button check from the browser console (OperatorWeb.cpp). Caller holds `lock`.
+bool operatorCheckPress(uint8_t team, uint32_t now);
+bool operatorCheckActive();
+void operatorCheckEnd();
+bool operatorCheckFlash(uint32_t now, uint32_t &color);
 void processWirelessRequest(const AudioRequest &, uint32_t);
 uint8_t pollWireless(uint8_t *, int &, bool &, uint32_t);
 void updateWifi(uint32_t now);

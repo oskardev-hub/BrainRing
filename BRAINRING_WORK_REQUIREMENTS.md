@@ -1,4 +1,4 @@
-# BrainRing Arena Work — baseline and requirements
+# Bible Arena Work — baseline and requirements
 Date: 2026-12-06
 
 ## Source and verification

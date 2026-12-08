@@ -40,6 +40,8 @@ public final class ArenaTunnelTest {
   }
  }
  public static void main(String[]args){
+  // 0) Classic firmware exposes the same UUID as a read-only diagnostics page: not a tunnel.
+  {Env r=new Env();check(ArenaTunnel.available(r.h),"writable 91510021 is the Arena tunnel");r.c.properties=android.bluetooth.BluetoothGattCharacteristic.PROPERTY_READ;check(!ArenaTunnel.available(r.h),"read-only 91510021 (classic diagnostics) is not used as a tunnel");}
   // 1) Small request, large reply spanning several reads.
   Env e=new Env();final String[] got={null};final int[] code={-1};
   StringBuilder big=new StringBuilder("{\"devices\":[");for(int i=0;i<60;i++)big.append("{\"id\":").append(i).append(",\"name\":\"Комп’ютер ").append(i).append("\"},");big.append("{}]}");

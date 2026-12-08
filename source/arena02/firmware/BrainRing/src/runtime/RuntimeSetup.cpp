@@ -1,4 +1,5 @@
 #include "RuntimeContext.h"
+#include "OperatorWeb.h"
 
 extern "C" bool verifyRollbackLater(){return true;}
 
@@ -168,6 +169,7 @@ void setup() {
                        FALLING);
   initializeArtNet();
   initializeWifi();
+  operatorBegin();
   initializeWireless();
   initializeAudio();
   startBle();

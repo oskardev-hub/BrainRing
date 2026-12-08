@@ -1,9 +1,0 @@
-tunnel: edd55a86-358c-43ef-a3c9-dab97dec0b13
-credentials-file: /home/ubuntu/.cloudflared/edd55a86-358c-43ef-a3c9-dab97dec0b13.json
-ingress:
-  - hostname: brainring-ota.oskarpp.pp.ua
-    service: https://127.0.0.1:48742
-    originRequest:
-      originServerName: 89.168.79.90
-      caPool: /home/ubuntu/bots/brainring-ota/public-ca.pem
-  - service: http_status:404

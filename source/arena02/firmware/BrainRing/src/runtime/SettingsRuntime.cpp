@@ -1,3 +1,5 @@
+#include <memory>
+#include <new>
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
 #include "SettingsWork.h"
@@ -7,7 +9,7 @@ namespace BrainRingRuntime {
 namespace {
 SettingsWork work;
 // Same two scratch objects as the former synchronous loop.
-ControllerCore saved, validation;
+ControllerCore saved;
 ClassicProgress committedGame, pendingGame;
 uint32_t committedRoster = 0, pendingRoster = 0, retryGameAt = 0;
 bool gameStored = false, recoverGame = false, gameRetry = false;
@@ -36,10 +38,14 @@ bool sendResult(const SettingsWork::Ack &key, bool ok) {
 bool storeConfig() {
   static uint8_t record[SettingsRecord::SIZE];
   SettingsRecord::encode(saved, record);
-  validation = saved;
-  validation.live.phase = 0;
-  validation.live.team = 0;
-  const bool valid = SettingsRecord::decode(record, sizeof(record), validation);
+  // The round-trip check copy lives only for this save (7 KB of heap, not static RAM).
+  std::unique_ptr<ControllerCore> check(new (std::nothrow) ControllerCore(saved));
+  bool valid = false;
+  if (check) {
+    check->live.phase = 0;
+    check->live.team = 0;
+    valid = SettingsRecord::decode(record, sizeof(record), *check);
+  }
   SettingsFiles files("/brainring-config-");
   SettingsNvs nvs("brconfig45");
   SettingsReplicas<SettingsRecord::SIZE, SettingsNvs, SettingsFiles> replicas(nvs, files);
