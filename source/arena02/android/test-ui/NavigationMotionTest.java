@@ -13,7 +13,7 @@ public class NavigationMotionTest {
   a.goPage(0);assertEquals(visible,a.navigationBackground.from,.001f);a.navigationBackground.animator.end();assertEquals(0,a.navigationBackground.position,.001f);
  }
  @Test public void headerBelongsToScrollableContentAndEdgesFade(){
-  TextView title=ActivitySmokeTest.findText(a.root,"Гра");assertNotNull(title);View ancestor=title;boolean inScroll=false;while(ancestor.getParent() instanceof View){ancestor=(View)ancestor.getParent();if(ancestor==a.mainScroll)inScroll=true;}assertTrue(inScroll);assertFalse(a.mainScroll.isVerticalFadingEdgeEnabled());assertTrue(a.root.getParent() instanceof PanelChrome);assertEquals(a.dp(20),((PanelChrome)a.root.getParent()).topDepth());assertEquals(a.dp(40),((PanelChrome)a.root.getParent()).bottomDepth());
+  TextView title=ActivitySmokeTest.findText(a.root,"Гра");assertNotNull(title);View ancestor=title;boolean inScroll=false;while(ancestor.getParent() instanceof View){ancestor=(View)ancestor.getParent();if(ancestor==a.mainScroll)inScroll=true;}assertTrue(inScroll);assertTrue(a.mainScroll.isVerticalFadingEdgeEnabled());assertTrue(a.root.getParent() instanceof PanelChrome);assertEquals(a.dp(20),a.mainScroll.getVerticalFadingEdgeLength());assertEquals(0,a.mainScroll.getSolidColor());assertSame(a.navigationBackground,a.root.getChildAt(a.root.getChildCount()-1).getBackground());
  }
  @Test public void leavingScreenStopsSelectionAndRestoresReadableContent(){a.goPage(2);NavCapsuleDrawable nav=a.navigationBackground;c.pause();assertEquals(2,nav.position,.001f);assertNull(nav.animator);assertEquals(1,a.body.getAlpha(),.001f);}
 }

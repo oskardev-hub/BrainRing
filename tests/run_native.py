@@ -221,9 +221,9 @@ def run():
                 marker=('BR_CHECKPOINT_ABI:'+abi).encode();b[1100:1100+len(marker)]=marker
             p.write_bytes(b);images.append(p)
         proof=d/'proof.json';proof.write_text(json.dumps(dict(schema=1,decision='device-tested',tester='native fixture',lamp_device='SIMULATED',button_device='SIMULATED',tested_at='fixture',notes='Not hardware evidence; isolated key never enters production',checks={x:True for x in gate.REQUIRED_TESTS},**gate.inspect(source,*images))))
-        envelope=d/'manifest.bin';gate.approve(source,*images,proof,private,2160037,envelope)
-        gate.approve(source,*images,proof,private,2160038,d/'next-manifest.bin')
-        gate.approve(source,*images,proof,private,2160036,d/'old-manifest.bin')
+        envelope=d/'manifest.bin';gate.approve(source,*images,proof,private,2160045,envelope)
+        gate.approve(source,*images,proof,private,2160046,d/'next-manifest.bin')
+        gate.approve(source,*images,proof,private,2160044,d/'old-manifest.bin')
         shutil.copy2(images[0],d/'lamp.bin');shutil.copy2(images[1],d/'button.bin')
         cpp=d/'test.cpp';cpp.write_text(MAIN);binary=d/'native'
         subprocess.run(['g++','-std=c++17','-Wno-deprecated-declarations','-fsanitize=undefined','-fno-sanitize-recover=all','-I'+str(inc),str(cpp),'-lcrypto','-o',str(binary)],check=True)

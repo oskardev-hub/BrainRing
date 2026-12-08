@@ -36,6 +36,7 @@ final class BleHandshake {
     BluetoothGattService service = source.getService(host.SERVICE);
     BluetoothGattCharacteristic c = service == null ? null : service.getCharacteristic(host.readIds[host.readStage]);
     try {
+      if(c==null&&host.readStage>=13){if(host.readStage==13)host.diagnosticAvailable=false;else host.buttonDiagnosticAvailable=false;host.endDiagnostic("Controller diagnostic characteristic unavailable");host.busy=false;return;}
       if (c == null) {
         host.disconnect();
         host.status("Не вдалося прочитати налаштування: " + host.readStage + " · спробуйте підключитися знову");
@@ -50,6 +51,7 @@ final class BleHandshake {
       }
       host.readGate.cancel();
       host.record("ANDROID rejected read start · field=" + host.readStage);
+      if(host.readStage>=13){host.busy=false;host.readStartFailures=0;host.endDiagnostic("Diagnostic read not queued");return;}
       if (++host.readStartFailures > 2) {
         host.connectionFailure(257);
         return;

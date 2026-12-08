@@ -14,7 +14,9 @@ static constexpr char LEGACY_MARKER[]="BR_CHECKPOINT_ABI:adb9dffdc90cb224712ab5d
 static constexpr char LEGACY29_MARKER[]="BR_CHECKPOINT_ABI:ee5c453aaaaa3223a127da03cf7f0ac4";
 static constexpr size_t LEGACY_BYTES=7100;
 static constexpr size_t PRE_JOURNAL_BYTES=7112;
-static constexpr char PRE_JOURNAL_ABI[]="90581a45fe2fabcfcf4e4255d59ec8a5";
+// Advertise this exact supported import ABI to the older updater.
+static constexpr char PRE_JOURNAL_MARKER[]="BR_CHECKPOINT_ABI:90581a45fe2fabcfcf4e4255d59ec8a5";
+static constexpr const char* PRE_JOURNAL_ABI=PRE_JOURNAL_MARKER+18;
 static_assert(offsetof(ControllerCore,scoreJournal)==PRE_JOURNAL_BYTES,"pre-journal prefix changed");
 static_assert(offsetof(ControllerCore,inputRound)==LEGACY_BYTES && offsetof(ControllerCore,question)==7098 && alignof(ControllerCore)==4,"legacy checkpoint prefix changed");
 struct Header {char magic[8];uint32_t bytes,captured,desktopBytes;char abi[33];uint8_t state;uint16_t reserved;uint32_t crc;};

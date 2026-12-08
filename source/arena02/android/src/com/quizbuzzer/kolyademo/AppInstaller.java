@@ -88,11 +88,43 @@ final class AppInstaller {
  @SuppressWarnings("deprecation")
  static void validate(Context h,File apk,AppUpdateCatalog release)throws Exception{
   PackageManager pm=h.getPackageManager();int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
-  PackageInfo installed=pm.getPackageInfo(h.getPackageName(),flags),next=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
-  if(next==null||!h.getPackageName().equals(next.packageName)||next.versionCode!=release.code||next.versionCode<=installed.versionCode||!release.version.equals(next.versionName))throw new IOException("APK не є новішою версією BrainRing");
-  Signature[] a=Build.VERSION.SDK_INT>=28?(installed.signingInfo==null?null:installed.signingInfo.getApkContentsSigners()):installed.signatures;
-  Signature[] b=Build.VERSION.SDK_INT>=28?(next.signingInfo==null?null:next.signingInfo.getApkContentsSigners()):next.signatures;
-  if(a==null||b==null||a.length==0||!new HashSet<Signature>(Arrays.asList(a)).equals(new HashSet<Signature>(Arrays.asList(b))))throw new IOException("Підпис APK не збігається з установленим застосунком");
+  PackageInfo installed=pm.getPackageInfo(h.getPackageName(),flags);
+  long installedCode=Build.VERSION.SDK_INT>=28?installed.getLongVersionCode():installed.versionCode;
+  Signature[] trusted=Build.VERSION.SDK_INT>=28?(installed.signingInfo==null?null:installed.signingInfo.getApkContentsSigners()):installed.signatures;
+  PackageInfo next=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
+  if(next!=null){
+   long code=Build.VERSION.SDK_INT>=28?next.getLongVersionCode():next.versionCode;
+   ApkIdentity.check(h.getPackageName(),installedCode,release.code,release.version,next.packageName,code,next.versionName);
+   Signature[] signers=Build.VERSION.SDK_INT>=28?(next.signingInfo==null?null:next.signingInfo.getApkContentsSigners()):next.signatures;
+   if(signers!=null&&signers.length>0){checkSigners(trusted,signers);return;}
+  }
+  // Android 17: archive parsing and certificate extraction are distinct public APIs.
+  // Fall back only when archive information/certificates are unavailable, never on a mismatch.
+  if(Build.VERSION.SDK_INT>=37){
+   try{Api37.validate(pm,apk,h.getPackageName(),installedCode,release,trusted);return;}
+   catch(LinkageError|UnsupportedOperationException e){throw new IOException("Android не надав API перевірки APK",e);}
+  }
+  throw new IOException(next==null?"Android не зміг прочитати APK":"Android не надав підпис APK");
+ }
+ private static void checkSigners(Signature[] expected,Signature[] actual)throws IOException{
+  if(expected==null||actual==null||expected.length==0||actual.length==0||!new HashSet<Signature>(Arrays.asList(expected)).equals(new HashSet<Signature>(Arrays.asList(actual))))throw new IOException("Підпис APK не збігається з установленим застосунком");
+ }
+ private static final class Api37 {
+  static void validate(PackageManager pm,File apk,String own,long installed,AppUpdateCatalog release,Signature[] trusted)throws Exception{
+   SigningInfo verified=PackageManager.getVerifiedSigningInfo(apk.getAbsolutePath(),SigningInfo.VERSION_SIGNING_BLOCK_V2);
+   checkSigners(trusted,verified.getApkContentsSigners());
+   final String ns="http://schemas.android.com/apk/res/android";
+   String[] identity=pm.parseAndroidManifest(apk,parser->{
+    try{
+     int event; do{event=parser.next();}while(event!=org.xmlpull.v1.XmlPullParser.START_TAG&&event!=org.xmlpull.v1.XmlPullParser.END_DOCUMENT);
+     if(event!=org.xmlpull.v1.XmlPullParser.START_TAG||!"manifest".equals(parser.getName()))return null;
+     int minor=parser.getAttributeIntValue(ns,"versionCode",-1),major=parser.getAttributeIntValue(ns,"versionCodeMajor",0);
+     return new String[]{parser.getAttributeValue(null,"package"),Long.toString(((long)major<<32)|(minor&0xffffffffL)),parser.getAttributeValue(ns,"versionName")};
+    }catch(Exception e){return null;}
+   });
+   if(identity==null)throw new IOException("Android не зміг прочитати маніфест APK");
+   ApkIdentity.check(own,installed,release.code,release.version,identity[0],Long.parseLong(identity[1]),identity[2]);
+  }
  }
  static void verifyCached(Context h,File apk,AppUpdateCatalog release)throws Exception{
   if(!apk.isFile()||apk.length()<=0||apk.length()>MAX_BYTES)throw new IOException("Файл оновлення відсутній або пошкоджений");

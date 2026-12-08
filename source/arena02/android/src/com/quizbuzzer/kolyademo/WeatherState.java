@@ -13,6 +13,16 @@ final class WeatherState {
  }
  static float clamp(float x,float lo,float hi){return Float.isNaN(x)||Float.isInfinite(x)?lo:Math.max(lo,Math.min(hi,x));}
  static boolean autumn(double lat,int month){return lat>=0?month>=9&&month<=11:month>=3&&month<=5;}
+ /** Dec-Feb: calm snow all the time, whatever the real weather is. Outside winter the live weather applies again. */
+ static boolean winter(int month){return month==12||month<=2;}
+ static int monthOverride=0; // tests only
+ static int month(){return monthOverride>0?monthOverride:Calendar.getInstance().get(Calendar.MONTH)+1;}
+ static boolean winter(){return winter(month());}
+ static WeatherState seasonal(WeatherState s,int month){
+  if(!winter(month))return s;
+  return new WeatherState(SNOW,s.day,false,.6f,Math.min(s.wind,6),Math.min(s.gust,10),s.direction,Math.max(s.cloud,.35f),true,0,0);
+ }
+ static WeatherState seasonal(WeatherState s){return seasonal(s,month());}
  static WeatherState fallback(){int h=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);return new WeatherState(CLEAR,h>=7&&h<19,false,0,0,0,0,0,false,0,0);}
  static WeatherState parse(String json,double lat)throws Exception{
   JSONObject root=new JSONObject(json),c=root.getJSONObject("current");int code=c.getInt("weather_code"),day=c.getInt("is_day");

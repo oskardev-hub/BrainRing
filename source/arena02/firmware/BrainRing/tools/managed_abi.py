@@ -19,6 +19,8 @@ compatible_layouts["9d366edf42889c03828caec9a2ed2f56"]="90581a45fe2fabcfcf4e4255
 compatible_layouts["5a6772e3274901151a9e95afc247f25f"]="90581a45fe2fabcfcf4e4255d59ec8a5"
 # Score history wire encoder changes no stored layout.
 compatible_layouts["de614f0a606221af5bbb63933b7b8b12"]="f9a821cbe058278576eb9b98daffe74d"
+# Import marker spelling only; stored layout and codec are unchanged.
+compatible_layouts["bb91f810442ab305f67bf9347caa7ffc"]="f9a821cbe058278576eb9b98daffe74d"
 abi=compatible_layouts.get(abi,abi)
 header=root/'CheckpointAbi.h' 
 content='#pragma once\n#define BRAINRING_CHECKPOINT_ABI "'+abi+'"\n'

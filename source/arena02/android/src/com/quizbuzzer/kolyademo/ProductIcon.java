@@ -97,6 +97,17 @@ public final class ProductIcon extends View {
         c.drawRect(8,8,16,16,p);c.drawLine(12,3,12,8,p);c.drawLine(12,16,12,21,p);c.drawLine(3,12,8,12,p);c.drawLine(16,12,21,12,p);break;
       case 14:
         c.drawArc(3,3,21,21,-75,305,false,p);path.moveTo(21,3);path.lineTo(21,9);path.lineTo(15,9);c.drawPath(path,p);break;
+      case 15: // help
+        c.drawCircle(12,12,9.5f,p);path.moveTo(9.2f,9.4f);path.cubicTo(9.4f,6.2f,14.8f,6.2f,14.8f,9.4f);path.cubicTo(14.8f,11.6f,12,11.8f,12,14.2f);c.drawPath(path,p);
+        p.setStyle(Paint.Style.FILL);c.drawCircle(12,17.4f,1.1f,p);break;
+      case 16: // shield
+        path.moveTo(12,2.5f);path.lineTo(20,5.5f);path.lineTo(20,11);path.cubicTo(20,16,16.5f,19.5f,12,21.5f);path.cubicTo(7.5f,19.5f,4,16,4,11);path.lineTo(4,5.5f);path.close();c.drawPath(path,p);
+        path.reset();path.moveTo(8.5f,12);path.lineTo(11,14.5f);path.lineTo(15.5f,9.5f);c.drawPath(path,p);break;
+      case 17: // screen
+        c.drawRoundRect(2.5f,4,21.5f,16.5f,2,2,p);c.drawLine(12,16.5f,12,20,p);c.drawLine(8,20,16,20,p);break;
+      case 18: // warning
+        path.moveTo(12,3);path.lineTo(22,20);path.lineTo(2,20);path.close();c.drawPath(path,p);c.drawLine(12,9.5f,12,14,p);
+        p.setStyle(Paint.Style.FILL);c.drawCircle(12,17,1,p);break;
       case TRASH:
         c.drawLine(4, 6, 20, 6, p);
         c.drawLine(9, 3, 15, 3, p);

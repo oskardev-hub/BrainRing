@@ -1,8 +1,12 @@
+#include "../../../WirelessCommon/DiagnosticEvent.h"
+#include "../../../WirelessCommon/DiagnosticRadio.h"
 #include "../../../WirelessCommon/ButtonVersion.h"
 #include "RuntimeContext.h"
 #include "RadioCoordinator.h"
 #include "ButtonOtaEvidence.h"
 #include "RoundInputGuard.h"
+#include "WiredPull.h"
+#include <driver/gpio.h>
 #include "FeedbackCadence.h"
 #include "../../../WirelessCommon/ButtonRoster.h"
 #include "../../../WirelessCommon/ButtonEffects.h"
@@ -15,6 +19,10 @@ namespace {
 using namespace BrainRadio;
 struct Rx {uint8_t mac[6];Packet p;uint32_t at;bool legacy=false;};
 QueueHandle_t inbox=nullptr;
+#ifdef ARDUINO
+struct DiagnosticRx{uint8_t mac[6],bytes[BrDiag::RadioMax];uint16_t size;};QueueHandle_t diagnosticInbox=nullptr;SemaphoreHandle_t diagnosticLock=nullptr;
+BrDiag::Relay diagnosticRelay;BrDiag::Cursor buttonExportCursor;uint32_t diagnosticEpoch=0,diagnosticAt=0,diagnosticSent=0,diagnosticTag=0;uint8_t diagnosticSlot=255;bool diagnosticActive=false;std::atomic<uint32_t> diagnosticDrops{0};
+#endif
 std::atomic<uint32_t> droppedRx{0};
 uint32_t totalDroppedRx=0;
 Preferences radioPrefs;
@@ -28,6 +36,17 @@ struct IndicatorPress { uint32_t at=0; uint16_t question=0; uint8_t cue=StageCou
 IndicatorPress indicatorPresses[ControllerCore::TEAMS];
 void indicatorKey(char* key,unsigned slot,unsigned stage){snprintf(key,12,"gi%u_%u",slot,stage);}
 bool effectCapable[BrainRadio::BUTTON_CAPACITY]={};uint8_t inputMode=2;
+uint8_t wiredPull=WiredPull::Off;
+bool applyWiredPull(uint8_t mode){
+ const gpio_pull_mode_t pull=mode==WiredPull::Up?GPIO_PULLUP_ONLY:GPIO_FLOATING;
+ bool ok=true;for(uint8_t pin:BUTTON_PINS)ok=(gpio_set_pull_mode(gpio_num_t(pin),pull)==ESP_OK)&&ok;
+ return (gpio_set_pull_mode(gpio_num_t(RESET_PIN),pull)==ESP_OK)&&ok;
+}
+bool owner(uint32_t epoch);
+uint8_t pullReplyFrame[20]={};uint32_t pullReplyEpoch=0;bool pullReplyPending=false;
+void servicePullReply(){if(pullReplyPending){if(!owner(pullReplyEpoch)||notifyFrame(pullReplyFrame,20,pullReplyEpoch))pullReplyPending=false;}}
+void wiredPullReply(const AudioRequest&r,uint8_t result){uint8_t p[20]={0x6b,4,255};p[14]=WiredPull::Marker;p[15]=wiredPull;p[3]=result;p[4]=r.packet[4];p[5]=r.packet[5];ControllerCore::checksum(p);memcpy(pullReplyFrame,p,20);pullReplyEpoch=r.epoch;pullReplyPending=true;servicePullReply();}
+
 InputEvent hostEdges[64];int hostCount=0;uint32_t lastOptions[BrainRadio::BUTTON_CAPACITY]={};bool configConfirmed[BrainRadio::BUTTON_CAPACITY]={};uint32_t otaEpoch[BrainRadio::BUTTON_CAPACITY]={};bool customOptions[BrainRadio::BUTTON_CAPACITY]={};uint32_t otaCode[BrainRadio::BUTTON_CAPACITY]={},otaUntil[BrainRadio::BUTTON_CAPACITY]={},otaSent[BrainRadio::BUTTON_CAPACITY]={};
 Slot sessions[ButtonRoster::CAPACITY];
 bool releaseRequired[ButtonRoster::CAPACITY]={};
@@ -55,7 +74,11 @@ const uint8_t broadcast[6]={255,255,255,255,255,255};
 uint8_t channel(){uint8_t c=6;wifi_second_chan_t s;esp_wifi_get_channel(&c,&s);return c;}
 bool peer(const uint8_t*m){static uint8_t cache[17][6]={};static uint32_t used[17]={};static unsigned cursor=0;bool broad=!memcmp(m,broadcast,6);if(esp_now_is_peer_exist(m)){for(unsigned i=0;i<17;i++)if(!memcmp(cache[i],m,6))used[i]=millis();return true;}if(!broad){unsigned pick=cursor++%17;if(used[pick])esp_now_del_peer(cache[pick]);memcpy(cache[pick],m,6);used[pick]=millis()|1;}esp_now_peer_info_t p={};memcpy(p.peer_addr,m,6);p.ifidx=WIFI_IF_STA;return esp_now_add_peer(&p)==ESP_OK;}
 void send(const uint8_t*m,Packet p){seal(p);if(peer(m)&&esp_now_send(m,(uint8_t*)&p,sizeof(p))==ESP_ERR_ESPNOW_NOT_INIT)ready=false;}
-void receive(const uint8_t*m,const uint8_t*b,int n){if(managedReceive(m,b,n)||suiteReceive(m,b,n))return;Rx r;
+void receive(const uint8_t*m,const uint8_t*b,int n){if(managedReceive(m,b,n)||suiteReceive(m,b,n))return;
+#ifdef ARDUINO
+ if(n>=4&&BrDiag::radioMagic(b,n)){if(n>=int(BrDiag::RadioHeader)&&n<=int(BrDiag::RadioMax)&&diagnosticInbox){DiagnosticRx d={};memcpy(d.mac,m,6);memcpy(d.bytes,b,n);d.size=n;if(xQueueSend(diagnosticInbox,&d,0)!=pdTRUE)diagnosticDrops.fetch_add(1);}return;}
+#endif
+ Rx r;
  if(!decode(b,n,r.p)){if(n!=sizeof(Packet))return;memcpy(&r.p,b,n);if(r.p.version!=2||r.p.id>4&&r.p.id!=255||r.p.crc!=checksum(r.p))return;r.legacy=true;r.p.version=3;seal(r.p);if(!decode((const uint8_t*)&r.p,n,r.p))return;}
  if(r.p.type!=HELLO&&r.p.type!=STATE&&r.p.type!=CLAIM)return;memcpy(r.mac,m,6);r.at=millis();if(inbox&&xQueueSend(inbox,&r,0)!=pdTRUE)droppedRx.fetch_add(1,std::memory_order_relaxed);}
 void legacyFeedback(const Rx&r,uint8_t role){Packet p=make(ACK,r.p.boot,r.p.sequence,role==HOST_ROLE?4:role,r.p.down,channel(),false);p.version=2;p.token=r.p.token;p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;seal(p);if(peer(r.mac))esp_now_send(r.mac,(uint8_t*)&p,sizeof(p));}
@@ -177,8 +200,17 @@ void status(uint8_t index,uint32_t now){
 }
 // Central runs NimBLE: IDF 4.4 requires MIN_MODEM even during ESP-NOW recovery.
 // This is modem coexistence, not deep sleep of the controller.
+void initializeWiredPull(){
+ wiredPull=WiredPull::sanitize(preferences.getUChar("wiredPull",WiredPull::Off));
+ if(!applyWiredPull(wiredPull)){wiredPull=WiredPull::Off;applyWiredPull(wiredPull);}
+ quizLog("WIRED PULL mode=%u",unsigned(wiredPull));
+}
 void initializeWireless(){
- inbox=xQueueCreate(64,sizeof(Rx));storage=radioPrefs.begin("br-radio375",false);uint8_t b[ButtonRoster::BYTES];size_t n=storage?radioPrefs.getBytesLength("roster"):0;if(n==sizeof(b)&&radioPrefs.getBytes("roster",b,sizeof(b))==sizeof(b))roster.decode(b,sizeof(b));else if(n==112){uint8_t old[112];if(radioPrefs.getBytes("roster",old,112)==112){memset(b,0,sizeof(b));bool valid=true;for(unsigned i=0;i<16;i++){if(old[i*7+6]>5){valid=false;break;}if(old[i*7+6]==5)old[i*7+6]=HOST_ROLE+1;memcpy(b+i*7,old+i*7,7);}if(valid)roster.decode(b,sizeof(b));}}
+ inbox=xQueueCreate(64,sizeof(Rx));
+#ifdef ARDUINO
+ diagnosticInbox=xQueueCreate(2,sizeof(DiagnosticRx));diagnosticLock=xSemaphoreCreateMutex();
+#endif
+ storage=radioPrefs.begin("br-radio375",false);uint8_t b[ButtonRoster::BYTES];size_t n=storage?radioPrefs.getBytesLength("roster"):0;if(n==sizeof(b)&&radioPrefs.getBytes("roster",b,sizeof(b))==sizeof(b))roster.decode(b,sizeof(b));else if(n==112){uint8_t old[112];if(radioPrefs.getBytes("roster",old,112)==112){memset(b,0,sizeof(b));bool valid=true;for(unsigned i=0;i<16;i++){if(old[i*7+6]>5){valid=false;break;}if(old[i*7+6]==5)old[i*7+6]=HOST_ROLE+1;memcpy(b+i*7,old+i*7,7);}if(valid)roster.decode(b,sizeof(b));}}
  for(unsigned i=0;i<BrainRadio::BUTTON_CAPACITY;i++){char key[8];snprintf(key,sizeof(key),"opt%u",i);uint8_t b[13];if(storage&&radioPrefs.getBytes(key,b,13)==13&&ButtonOptions::valid(b)){memcpy(options[i].p,b,13);customOptions[i]=true;}else if(roster.entries[i][6]==HOST_ROLE+1)options[i].p[1]=3;options[i].p[7]=roster.entries[i][6]?storedPull(roster.entries[i]):1;buttonEffects[i].inherit(options[i]);snprintf(key,sizeof(key),"fx%u",i);if(storage)buttonEffects[i].load(radioPrefs,key);}inputMode=radioPrefs.getUChar("input",2)==1?1:2;
  if(storage)for(unsigned slot=0;slot<BUTTON_CAPACITY;slot++)for(unsigned stage=0;stage<StageCount;stage++){
   char key[12];indicatorKey(key,slot,stage);indicators[slot][stage].load(radioPrefs,key);
@@ -188,8 +220,23 @@ void initializeWireless(){
 void processWirelessRequest(const AudioRequest&r,uint32_t now){
  const uint8_t*p=r.packet;uint8_t sum=0;for(int i=0;i<20;i++)sum^=p[i];uint16_t seq=p[17]|uint16_t(p[18])<<8;
  xSemaphoreTake(lock,portMAX_DELAY);bool current=blePeer.current(r.epoch),duplicate=core.sequenceValid&&seq==core.lastSequence,ordered=!core.sequenceValid||int16_t(seq-core.lastSequence)>=0,idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;xSemaphoreGive(lock);
- if(!current)return;bool ok=p[0]==0x6a&&p[1]==4&&!sum&&ordered&&p[2]<=12&&(!suiteActive()||p[2]==0||p[2]==6||p[2]==8||p[2]==10||p[2]==12);
+ if(!current)return;uint8_t pullResult=WiredPull::Success;bool ok=p[0]==0x6a&&p[1]==4&&!sum&&ordered&&p[2]<=BrDiag::CollectOp&&(!suiteActive()||p[2]==0||p[2]==6||p[2]==8||p[2]==10||p[2]==12);
  if(ok&&!duplicate)switch(p[2]){
+ case BrDiag::CollectOp:{
+#ifdef ARDUINO
+  const uint8_t slot=p[3];ok=idle&&!managedHeld()&&!managedLocalWifi()&&slot<BUTTON_CAPACITY&&roster.entries[slot][6]&&sessions[slot].bound&&buttonReleases[slot]>=BrDiag::RadioRelease&&uint32_t(now-sessions[slot].seen)<600&&diagnosticLock&&diagnosticInbox;
+  if(ok){if(xSemaphoreTake(diagnosticLock,0)!=pdTRUE){ok=false;break;}diagnosticSlot=slot;diagnosticEpoch=r.epoch;diagnosticTag=BrDiag::get32(p+4);diagnosticAt=now;diagnosticSent=now-1500;diagnosticActive=true;diagnosticRelay.reset(esp_random()|1,sessions[slot].boot);buttonExportCursor=BrDiag::Cursor();xSemaphoreGive(diagnosticLock);}
+#else
+  ok=false;
+#endif
+  break;}
+ case WiredPull::Read:break;
+ case WiredPull::Write:{
+  ok=idle&&WiredPull::valid(p[3]);if(!idle)pullResult=WiredPull::Busy;else if(!ok)pullResult=WiredPull::Invalid;
+  if(ok){const uint8_t old=wiredPull;ok=WiredPull::change(wiredPull,p[3],[](uint8_t v){return preferences.putUChar("wiredPull",v)==1&&preferences.getUChar("wiredPull",255)==v;},applyWiredPull);
+   if(!ok)pullResult=WiredPull::Failed;
+   if(ok&&old!=wiredPull){inputPulses.fetch_and(~uint32_t(0x1f),std::memory_order_relaxed);if(inputMode==1){modeGate.consume=true;modeGate.releasing=false;}quizLog("WIRED PULL mode=%u",unsigned(wiredPull));}
+  }break;}
  case 4:{ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6]&&ButtonOptions::valid(p+4)&&(ButtonOptions::pullMode(p[11])==options[p[3]].pull()||buttonReleases[p[3]]>=ButtonOptions::pullRelease)&&((p[5]<=7&&p[6]<=7&&p[7]<=7)||buttonReleases[p[3]]>=2160028);if(ok){char key[8];snprintf(key,sizeof(key),"opt%u",p[3]);uint8_t check[13],legacy[13];memcpy(legacy,p+4,13);legacy[7]=1;ok=storage&&radioPrefs.putBytes(key,legacy,13)==13&&radioPrefs.getBytes(key,check,13)==13&&!memcmp(check,legacy,13);if(ok&&ButtonOptions::pullMode(p[11])!=options[p[3]].pull())ok=savePull(roster.entries[p[3]],p[11]);if(ok){memcpy(options[p[3]].p,p+4,13);options[p[3]].p[7]=ButtonOptions::pullMode(p[11]);if(!buttonEffects[p[3]].enabled)buttonEffects[p[3]].inherit(options[p[3]]);customOptions[p[3]]=true;configConfirmed[p[3]]=false;sendOptions(p[3]);}}break;}
  case 9:{
   ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY&&p[4]<3&&p[9]<=1&&(p[5]<=7||buttonReleases[p[3]]>=2160028)&&roster.entries[p[3]][6]&&roster.entries[p[3]][6]<=core.teamCount;
@@ -221,10 +268,11 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
  case 3:{ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY;if(ok){ButtonRoster next=roster;memset(next.entries[p[3]],0,7);ok=save(next);if(ok){bool held=anyHostDown();if(roster.entries[p[3]][6]){feedback(roster.entries[p[3]],255,nullptr,0,128);esp_now_del_peer(roster.entries[p[3]]);}otaCode[p[3]]=0;roster=next;sessions[p[3]]=Slot();clearBattery(p[3]);if(held&&!anyHostDown())hostResetPending=true;hostExpired=true;pairState=6;pairToken=0;}}break;}
  }
  xSemaphoreTake(lock,portMAX_DELAY);if(blePeer.current(r.epoch)){if(ok){core.lastSequence=seq;core.sequenceValid=true;pendingSequence=seq;pendingAckEpoch=r.epoch;pendingAck=true;}else{rejectedSequence=seq;pendingRejectEpoch=r.epoch;pendingReject=true;}}xSemaphoreGive(lock);
+ quizDiag(BrDiag::CommandResult,r.epoch,seq,p[0],ok?0:3,p[2]);
  if(ok&&(p[2]==6||p[2]==4))configReply(p[3]);
  if(ok&&(p[2]==9||p[2]==10))effectsReply(p[3],p[4]);
  if(ok&&(p[2]==11||p[2]==12))indicatorReply(p[3],p[4]);
- status(p[2]==0?p[3]:pairSlot,now);
+ if(p[2]==WiredPull::Read||p[2]==WiredPull::Write)wiredPullReply(r,ok?WiredPull::Success:pullResult==WiredPull::Success?WiredPull::Invalid:pullResult);else status(p[2]==0?p[3]:pairSlot,now);
 }
 // A lost edge makes the current receive batch ambiguous. Cancel host
 // gestures and require neutral contact before admitting new game inputs.
@@ -239,7 +287,7 @@ static bool recoverRadioOverflow(){
  return true;
 }
 uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
- count=0;hostCount=0;cancelHost=false;if(!inbox)return 0;
+ count=0;hostCount=0;cancelHost=false;servicePullReply();if(!inbox)return 0;
  if(recoverRadioOverflow()){cancelHost=true;return 0;}
  bool resetHost=hostResetPending;hostResetPending=false;
  // Freeze the input gate for this receive batch. A successful CLAIM can
@@ -324,6 +372,7 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
    continue;
   }
   const bool edge=changed==2&&!suppressed;
+  if(changed==2)quizDiag(BrDiag::RadioEdge,r.p.boot,r.p.sequence,role,r.p.down,edge);
   if(changed==2&&r.p.down)quizLog("RADIO DOWN slot=%d role=%u edge=%u input=%u pairing=%u updating=%u release=%u admitted=%u",slot,unsigned(role),unsigned(edge),unsigned(inputMode),unsigned(pairToken!=0),unsigned(updating),unsigned(releaseRequired[slot]),unsigned(managedGameplayAllowed(r.mac)));
   if(edge&&role<ControllerCore::TEAMS&&hostCount<64)
    hostEdges[hostCount++]={role,bool(r.p.down),r.at};
@@ -359,8 +408,26 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
    return true;
  });
  static uint32_t lastStatus=0;if(connected&&uint32_t(now-lastStatus)>=100){lastStatus=now;for(unsigned scan=0;scan<BrainRadio::BUTTON_CAPACITY;scan++){uint8_t i=statusIndex++%BrainRadio::BUTTON_CAPACITY;if(roster.entries[i][6]){status(i,now);break;}}}
+#ifdef ARDUINO
+ if(diagnosticLock&&xSemaphoreTake(diagnosticLock,0)==pdTRUE){
+  if(diagnosticActive){xSemaphoreTake(lock,portMAX_DELAY);bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;bool stillOwner=connected&&blePeer.current(diagnosticEpoch);xSemaphoreGive(lock);const bool valid=idle&&stillOwner&&!updating&&!pairToken&&diagnosticSlot<BUTTON_CAPACITY&&sessions[diagnosticSlot].bound&&sessions[diagnosticSlot].boot==diagnosticRelay.wireBoot;
+   if(!valid||uint32_t(now-diagnosticAt)>=6500||diagnosticRelay.conflict){diagnosticActive=false;}
+   else {DiagnosticRx d;for(int i=0;i<2&&xQueueReceive(diagnosticInbox,&d,0)==pdTRUE;i++){if(!memcmp(d.mac,roster.entries[diagnosticSlot],6))diagnosticRelay.accept(d.bytes,d.size);}
+    if(diagnosticRelay.complete())diagnosticActive=false;
+    else if(uint32_t(now-diagnosticSent)>=1500){diagnosticSent=now;Packet request=make(BUTTON_CONFIG,bootId,diagnosticRelay.token,roster.entries[diagnosticSlot][6]-1,false,channel());request.flags=BrDiag::Request;send(roster.entries[diagnosticSlot],request);}
+   }
+  }
+  xSemaphoreGive(diagnosticLock);
+ }
+#endif
  if(inputMode==1){count=hostCount=0;mask=0;}
  return mask;
+}
+size_t buttonDiagnosticPage(uint8_t*out,uint32_t epoch,uint32_t now,bool idle){
+#ifdef ARDUINO
+ if(idle&&diagnosticLock&&xSemaphoreTake(diagnosticLock,0)==pdTRUE){if(epoch==diagnosticEpoch&&diagnosticSlot<BUTTON_CAPACITY&&!diagnosticActive&&diagnosticRelay.complete()){size_t n=BrDiag::page(out,buttonExportCursor,epoch,now,quizDiagBootId(),diagnosticRelay.total,0,[](uint32_t i,char&role,uint32_t&boot,BrDiag::Event&e){return BrDiag::decodeRecord(diagnosticRelay.records[i],role,boot,e);});BrDiag::put32(out+24,diagnosticTag);xSemaphoreGive(diagnosticLock);return n;}xSemaphoreGive(diagnosticLock);}
+#endif
+ BrDiag::header(out,0,0,0,0,BrDiag::PageBusy|BrDiag::PageEnd,0);return BrDiag::Header;
 }
 bool radioInputsMuted(){return radioMuted;}
 uint8_t inputSourceMode(){return inputMode;}

@@ -10,6 +10,10 @@ stub=r'''
 #define BRAINRING_FIXED_COUNT 56
 #include "ControllerCore.h"
 #include "BlePeer.h"
+#include "WiredPull.h"
+#include "DiagnosticRadio.h"
+template<class... T> void quizDiag(T...){}
+#include "ModeGate.h"
 #include <cstdio>
 #include <cstring>
 #include <atomic>
@@ -23,6 +27,9 @@ uint32_t clockMs=1000; uint32_t millis(){return clockMs;}
 #define ESP_OK 0
 #define ESP_ERR_ESPNOW_NOT_INIT -1
 using esp_err_t=int;
+using gpio_num_t=int;enum gpio_pull_mode_t{GPIO_PULLUP_ONLY,GPIO_FLOATING};
+std::map<int,gpio_pull_mode_t> gpioModes;
+int gpio_set_pull_mode(int pin,gpio_pull_mode_t mode){gpioModes[pin]=mode;return ESP_OK;}
 #define WIFI_OFF 0
 #define WIFI_STA 1
 #define WIFI_AP_STA 3
@@ -72,8 +79,8 @@ bool managedGameplayAllowed(const uint8_t*){return true;}
 bool managedNewBinding(const uint8_t*){return true;}
 bool managedLocalWifi(){return false;}bool managedButtonWifi(){return false;}
 bool desktopAllowsButtonWake(){return true;}
-bool notifyFrame(const uint8_t*p,size_t n){txObject.notify(p,n);return true;}
-bool suiteReceive(const uint8_t*,const uint8_t*,int){return false;}bool maintenance=false;bool suiteActive(){return maintenance;}bool startSuiteUpdate(uint32_t){return true;}bool wifiConfigured(){return false;}struct AudioRequest{uint8_t packet[20];uint32_t epoch;};bool pendingAck=false,pendingReject=false;uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;bool otaActive(){return false;}void otaSetup(){}void otaLoop(uint32_t){}bool otaReceive(const uint8_t*,const uint8_t*,int){return false;}int otaCalls=0;bool otaControl(const uint8_t*,uint8_t,const uint8_t [5][6]){++otaCalls;return false;}bool prepareRadioCoexistence(){WiFi.setSleep(true);return true;}std::atomic<uint8_t> bleStartupState{2};bool connected=true;Tx *tx=&txObject;int lock=0;ControllerCore core;BlePeer blePeer;std::atomic<uint32_t> inputPulses{0};}
+bool notifyFrame(const uint8_t*p,size_t n,uint32_t epoch=0xffffffff){txObject.notify(p,n);return true;}
+bool suiteReceive(const uint8_t*,const uint8_t*,int){return false;}bool maintenance=false;bool suiteActive(){return maintenance;}bool startSuiteUpdate(uint32_t){return true;}bool wifiConfigured(){return false;}struct AudioRequest{uint8_t packet[20];uint32_t epoch;};bool pendingAck=false,pendingReject=false;uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;bool otaActive(){return false;}void otaSetup(){}void otaLoop(uint32_t){}bool otaReceive(const uint8_t*,const uint8_t*,int){return false;}int otaCalls=0;bool otaControl(const uint8_t*,uint8_t,const uint8_t [5][6]){++otaCalls;return false;}bool prepareRadioCoexistence(){WiFi.setSleep(true);return true;}std::atomic<uint8_t> bleStartupState{2};bool connected=true;Tx *tx=&txObject;int lock=0;ControllerCore core;BlePeer blePeer;Preferences preferences;ModeGate modeGate;const uint8_t BUTTON_PINS[4]={8,9,6,7};const uint8_t RESET_PIN=2;std::atomic<uint32_t> inputPulses{0};}
 #include "ButtonRoster.h"
 #include "ButtonOptions.h"
 #include "QuizFeedback.h"
@@ -93,7 +100,15 @@ uint8_t poll(){return pollWireless(teams,count,cancel,clockMs);}
 void feed(Packet p){seal(p);cb(mac,(const uint8_t*)&p,sizeof(p));poll();}
 void expectEdge(bool down,unsigned role){InputEvent events[64];int n=wirelessEvents(events);assert(n==1&&events[0].down==down&&events[0].id==role);}
 int main(){
- blePeer.connect(7);initializeWireless();poll();assert(cb);inputMode=2;core.lamp.mode=false;core.live.phase=2;
+ blePeer.connect(7);initializeWiredPull();initializeWireless();poll();assert(cb);
+ // Exercise the actual firmware handler, persisted GPIO state and correlated reply.
+ auto pullRequest=[&](uint8_t op,uint8_t mode,uint16_t seq,uint8_t token){AudioRequest r={};r.epoch=blePeer.epoch;r.packet[0]=0x6a;r.packet[1]=4;r.packet[2]=op;r.packet[3]=mode;r.packet[4]=token;r.packet[17]=seq&255;r.packet[18]=seq>>8;ControllerCore::checksum(r.packet);processWirelessRequest(r,clockMs);assert(txObject.status.size()==20);assert(txObject.status[14]==WiredPull::Marker&&txObject.status[4]==token);};
+ core.lamp.mode=true;pullRequest(13,1,1,17);assert(txObject.status[3]==1&&txObject.status[15]==1&&preferences.getUChar("wiredPull",0)==1&&gpioModes[8]==GPIO_PULLUP_ONLY);
+ initializeWiredPull();assert(wiredPull==1&&gpioModes[2]==GPIO_PULLUP_ONLY);
+ core.lamp.mode=false;core.live.phase=2;pullRequest(13,0,2,18);assert(txObject.status[3]==2&&txObject.status[15]==1);
+ pullRequest(14,0,3,19);assert(txObject.status[3]==1&&txObject.status[15]==1);
+ core.live.phase=4;pullRequest(13,0,4,20);assert(txObject.status[3]==1&&txObject.status[15]==0&&preferences.getUChar("wiredPull",1)==0&&gpioModes[8]==GPIO_FLOATING);
+ puts("PASS actual pull command handler: on, reboot restore, busy rejection, correlated read, off");inputMode=2;core.lamp.mode=false;core.live.phase=2;
  assert(roster.bind(0,mac,0));feed(make(HELLO,9,0,0,false,6));
  ButtonContact contact;ButtonDelivery delivery;contact.reset(false,clockMs);
  assert(contact.sample(true,clockMs));clockMs+=2;assert(contact.commit(clockMs));

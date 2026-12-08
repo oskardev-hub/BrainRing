@@ -1,12 +1,15 @@
+#include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
 #if defined(ARDUINO)
 #include <esp_wifi.h>
+#include <errno.h>
 #endif
 #include "../../../WirelessCommon/StagedOta.h"
 #include "ManagedCheckpoint.h"
 #include "ManagedDeployment.h"
 #include "SettingsWork.h"
 #include "RadioCoordinator.h"
+#include "LocalOtaWire.h"
 
 // A deployment must supply a real HTTPS origin and CA. No insecure fallback,
 // secret URL, speculative public endpoint or test release is built in.
@@ -17,7 +20,7 @@
 #define BRAINRING_UPDATE_CA ""
 #endif
 #ifndef BRAINRING_RELEASE_SEQUENCE
-#define BRAINRING_RELEASE_SEQUENCE 2160037
+#define BRAINRING_RELEASE_SEQUENCE 2160045
 #endif
 namespace BrainRingRuntime {
 namespace {
@@ -141,15 +144,67 @@ bool localIdle(){
   bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;
   xSemaphoreGive(lock);return idle&&!desktopActive();
 }
+// A single OTA worker owns these counters. Do not log data, credentials or tokens.
+#if defined(ARDUINO)
+const char* downloadName(uint8_t e){switch(e){case 0:return "OK";case DE_CONNECT:return "CONNECT";case DE_HTTP:return "HTTP";case DE_LENGTH:return "LENGTH";case DE_READ:return "TCP_READ";case DE_SIGNATURE:return "SIGNATURE";case DE_SEQUENCE:return "SEQUENCE";case DE_STAGE:return "STAGE";case DE_WRITE:return "FLASH_WRITE";case DE_VERIFY:return "VERIFY";case DE_ABI:return "ABI";case DE_CANCEL:return "CANCEL";case DE_TIMEOUT:return "TIMEOUT";case 35:return "WIFI_JOIN";case 36:return "AUTH_OR_ACCEPT_TIMEOUT";default:return "OTHER";}}
+uint32_t localReadCalls=0,localEmptyReads=0,localLastByteAt=0;
+const char* localReadReason="none";
+void localReadDiagnostic(const char*reason,size_t partial,size_t requested,int lastRead,int savedErrno,int fd){
+ localReadReason=reason;
+ quizLog("DBG OTA READ_FAIL reason=%s committed=%lu partial=%u/%u read=%d errno=%d fd=%d",reason,(unsigned long)progress.load(),unsigned(partial),unsigned(requested),lastRead,savedErrno,fd);
+ quizLog("DBG OTA READ_MEM wifi=%d rssi=%d heap=%u largest=%u min=%u empty=%lu calls=%lu",int(WiFi.status()),int(WiFi.RSSI()),unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),(unsigned long)localEmptyReads,(unsigned long)localReadCalls);
+}
+#endif
+#if defined(ARDUINO)
+uint32_t localHeapFree(){return heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);}
+uint32_t localHeapLargest(){return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);}
+#else
+uint32_t localHeapFreeProbe=65536,localHeapLargestProbe=65536;
+uint32_t localHeapFree(){return localHeapFreeProbe;}
+uint32_t localHeapLargest(){return localHeapLargestProbe;}
+#endif
+// Credit flow (LocalOtaWire.h): grant KiB to the phone only as flash writes
+// complete and as the heap can absorb Wi-Fi RX frames for them.
+bool sendLocalCredits(WiFiClient&client,uint32_t&granted,uint32_t written,uint32_t total){
+  const uint32_t n=LocalOtaWire::grant(granted,written,total,LocalOtaWire::window(localHeapFree(),localHeapLargest()));
+  if(!n)return true;
+  uint8_t credits[LocalOtaWire::MaxWindow];memset(credits,LocalOtaWire::Credit,n);
+  if(client.write(credits,n)!=n)return false;
+  granted+=n;return true;
+}
 bool readLocal(WiFiClient&client,uint8_t*data,size_t n){
   size_t at=0;uint32_t last=millis();
   while(at<n&&!cancelDownload&&localIdle()){
-    if(!client.connected()&&!client.available())return false;
+    const bool online=client.connected();
+    if(!online&&!client.available()){
+#if defined(ARDUINO)
+      const int e=errno;localReadDiagnostic("socket_closed",at,n,0,e,client.fd());
+#endif
+      return false;
+    }
+#if defined(ARDUINO)
+    const int fdBefore=client.fd();errno=0;
+#endif
     int got=client.read(data+at,n-at);
-    if(got>0){at+=got;last=millis();}
-    else if(uint32_t(millis()-last)>10000)return false;
+#if defined(ARDUINO)
+    const int readErrno=errno;++localReadCalls;if(got<=0)++localEmptyReads;
+#endif
+    if(got>0){at+=got;last=millis();
+#if defined(ARDUINO)
+      localLastByteAt=last;
+#endif
+    }
+    else if(uint32_t(millis()-last)>10000){
+#if defined(ARDUINO)
+      localReadDiagnostic("no_data_10s",at,n,got,readErrno,fdBefore);
+#endif
+      return false;
+    }
     else vTaskDelay(2);
   }
+#if defined(ARDUINO)
+  if(at!=n)localReadDiagnostic(cancelDownload?"cancel_flag":"game_not_idle",at,n,0,0,client.fd());
+#endif
   return at==n;
 }
 void fetchLocalOnce(){
@@ -160,19 +215,31 @@ void fetchLocalOnce(){
   memcpy(ssid,localConfig+2,sl);memcpy(password,localConfig+34,pl);memcpy(token,localConfig+97,16);
   memset(localConfig,0,sizeof(localConfig));localConfigSize=0;
   uint8_t error=0;state=MU_LOCAL_JOIN;progress=0;lastError=0;fastDiagnostic("phone_wifi_join");
+#if defined(ARDUINO)
+  localReadCalls=localEmptyReads=0;localLastByteAt=millis();localReadReason="none";
+  quizLog("DBG OTA START release=%lu role=%u expected=%lu",(unsigned long)candidate.manifest.release,unsigned(role),(unsigned long)(role==1?candidate.manifest.lampSize:candidate.manifest.buttonSize));
+#endif
   WiFi.disconnect(false,false);WiFi.begin(ssid,password);memset(password,0,sizeof(password));
   uint32_t began=millis();
   while(WiFi.status()!=WL_CONNECTED&&!cancelDownload&&localIdle()&&uint32_t(millis()-began)<25000)vTaskDelay(100);
   if(cancelDownload||!localIdle())error=DE_CANCEL;
   else if(WiFi.status()!=WL_CONNECTED)error=35;
-  WiFiServer server(48743);WiFiClient client;bool authenticated=false;
+  WiFiServer server(48743);WiFiClient client;bool authenticated=false,credit=false;
   if(!error){
     IPAddress ip=WiFi.localIP();uint32_t address=0;
     for(unsigned i=0;i<4;i++)address|=uint32_t(ip[i])<<(8*i);
     localAddress=address;server.begin();state=MU_LOCAL_WAIT;began=millis();fastDiagnostic("phone_wifi_listen");
     while(!cancelDownload&&localIdle()&&uint32_t(millis()-began)<30000){
       client=server.available();
-      if(client){uint8_t supplied[16];if(readLocal(client,supplied,sizeof(supplied))&&!memcmp(supplied,token,sizeof(token))){authenticated=true;break;}client.stop();}
+      if(client){
+        // Legacy clients send the bare token; credit clients prefix it with Hello.
+        uint8_t supplied[16],tail[4];const bool got=readLocal(client,supplied,sizeof(supplied));
+        if(got&&!memcmp(supplied,token,sizeof(token)))authenticated=true;
+        else if(got&&LocalOtaWire::hello(supplied)&&readLocal(client,tail,sizeof(tail))&&LocalOtaWire::helloToken(supplied,tail,token))authenticated=credit=true;
+        memset(supplied,0,sizeof(supplied));memset(tail,0,sizeof(tail));
+        if(authenticated)break;
+        client.stop();
+      }
       vTaskDelay(20);
     }
     memset(token,0,sizeof(token));
@@ -184,19 +251,47 @@ void fetchLocalOnce(){
   if(!error){fastDiagnostic("phone_flash_begin");staged=cache.begin(candidate,role);if(!staged)error=DE_STAGE;}
   if(!error){
     verifiedCache=false;state=MU_DOWNLOADING;progress=0;
-    const uint8_t ready[2]={0xa5,0};client.write(ready,sizeof(ready));
+    const uint8_t ready[2]={LocalOtaWire::Ready,0};const size_t readyWritten=client.write(ready,sizeof(ready));
+    const uint32_t expected=role==1?candidate.manifest.lampSize:candidate.manifest.buttonSize,totalBlocks=LocalOtaWire::blocks(expected);
+    uint32_t granted=0;
+    if(credit&&!sendLocalCredits(client,granted,0,totalBlocks))error=DE_READ;
+#if defined(ARDUINO)
+    quizLog("DBG OTA READY sent=%u/2 mode=%s granted=%lu heap=%u largest=%u wifi=%d rssi=%d",unsigned(readyWritten),credit?"credit":"legacy",(unsigned long)granted,unsigned(localHeapFree()),unsigned(localHeapLargest()),int(WiFi.status()),int(WiFi.RSSI()));
+    uint32_t lastReport=millis(),lastBytes=0,maxFlashMs=0;
+#endif
     uint8_t block[1024];uint32_t at=0,size=role==1?candidate.manifest.lampSize:candidate.manifest.buttonSize;began=millis();
     while(at<size&&!error){
       if(cancelDownload||!localIdle()){error=DE_CANCEL;break;}
       if(uint32_t(millis()-began)>180000){error=DE_TIMEOUT;break;}
       unsigned count=std::min<uint32_t>(sizeof(block),size-at);
       if(!readLocal(client,block,count)){error=cancelDownload||!localIdle()?DE_CANCEL:DE_READ;break;}
+#if defined(ARDUINO)
+      const uint32_t flashAt=millis();
+#endif
       if(!cache.write(at,block,count)){error=DE_WRITE;break;}
-      at+=count;progress=at;vTaskDelay(1);
+      at+=count;progress=at;
+      if(credit&&!sendLocalCredits(client,granted,LocalOtaWire::blocks(at),totalBlocks)){
+#if defined(ARDUINO)
+        localReadReason="credit_write";
+#endif
+        error=DE_READ;break;
+      }
+#if defined(ARDUINO)
+      const uint32_t now=millis();const uint32_t flashMs=now-flashAt;if(flashMs>maxFlashMs)maxFlashMs=flashMs;
+      if(uint32_t(now-lastReport)>=2000||at==size){
+        quizLog("DBG OTA PROGRESS granted=%lu bytes=%lu/%lu KiBps=%lu flashMax=%lu readAge=%lu heap=%u largest=%u wifi=%d rssi=%d",(unsigned long)granted,(unsigned long)at,(unsigned long)size,(unsigned long)((uint64_t(at-lastBytes)*1000)/std::max<uint32_t>(1,now-lastReport)/1024),(unsigned long)maxFlashMs,(unsigned long)(now-localLastByteAt),unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),int(WiFi.status()),int(WiFi.RSSI()));
+        lastReport=now;lastBytes=at;maxFlashMs=0;
+      }
+#endif
+      vTaskDelay(1);
     }
     if(!error&&!cache.finish())error=DE_VERIFY;
     if(!error&&role==1&&!ManagedCheckpoint::compatibleImage(cache.partition(),size))error=DE_ABI;
   }
+#if defined(ARDUINO)
+  quizDiag(BrDiag::Ota,candidate.manifest.release,role,error,int32_t(progress.load()),int(WiFi.status()));
+  quizLog("DBG OTA RESULT code=%u name=%s cause=%s bytes=%lu wifi=%d rssi=%d auth=%u stage=%u cancel=%u",unsigned(error),downloadName(error),localReadReason,(unsigned long)progress.load(),int(WiFi.status()),int(WiFi.RSSI()),unsigned(authenticated),unsigned(staged),unsigned(cancelDownload.load()));
+#endif
   if(error&&staged){if(!cache.discard())error=DE_STAGE;}
   if(!error){release=candidate;verifiedCache=true;}
 #if defined(ARDUINO)
@@ -208,7 +303,11 @@ void fetchLocalOnce(){
     unsigned(uxTaskGetStackHighWaterMark(nullptr)),int(WiFi.status()));
 #endif
   // Send a final result on the authenticated TCP connection, even without BLE.
-  if(authenticated){const uint8_t result[2]={0xa6,error};client.write(result,sizeof(result));}
+  if(authenticated){const uint8_t result[2]={0xa6,error};const size_t written=client.write(result,sizeof(result));
+#if defined(ARDUINO)
+    quizLog("DBG OTA FINAL_ACK bytes=%u/2 code=%u",unsigned(written),unsigned(error));
+#endif
+  }
   client.stop();server.stop();WiFi.disconnect(false,false);localAddress=0;
   lastError=error;state=error?MU_ERROR:MU_READY;
   radioCoordinator().finish(phoneRadioTicket,true);localActive=false;worker=false;

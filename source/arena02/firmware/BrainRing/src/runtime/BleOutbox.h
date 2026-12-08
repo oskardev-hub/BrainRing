@@ -10,13 +10,13 @@ struct BleOutbox {
  static bool telemetry(uint8_t op){return op==0x54||op==0x58||op==0x70||op==0x6b||op==0x72;}
  bool push(const uint8_t*p,size_t n,uint32_t epoch){
   if(!p||!n||n>20)return false;
-  bool replaceable=telemetry(p[0]);
-  if(replaceable)for(unsigned i=0;i<count;i++)if(items[i].epoch==epoch&&items[i].bytes[0]==p[0]&&(p[0]==0x54||p[0]==0x58||items[i].bytes[2]==p[2])){memcpy(items[i].bytes,p,n);items[i].size=n;return true;}
+  bool replaceable=telemetry(p[0])&&!(p[0]==0x6b&&n==20&&p[2]==255&&p[14]==0xa7);
+  if(replaceable)for(unsigned i=0;i<count;i++)if(items[i].epoch==epoch&&items[i].bytes[0]==p[0]&&!(p[0]==0x6b&&items[i].size==20&&items[i].bytes[2]==255&&items[i].bytes[14]==0xa7)&&(p[0]==0x54||p[0]==0x58||items[i].bytes[2]==p[2])){memcpy(items[i].bytes,p,n);items[i].size=n;return true;}
   // Android retries a command when its ACK is delayed. Retain one identical
   // ACK/rejection per session so retries cannot consume every reserved slot.
   if(p[0]==0x41||p[0]==0x45)for(unsigned i=0;i<count;i++)
    if(items[i].epoch==epoch&&items[i].size==n&&!memcmp(items[i].bytes,p,n))return true;
-  bool urgent=p[0]==0x41||p[0]==0x45||p[0]==0x50;
+  bool urgent=p[0]==0x41||p[0]==0x45||p[0]==0x50||(p[0]==0x6b&&n==20&&p[2]==255&&p[14]==0xa7);
   if(count>=(urgent?32u:24u))return false;
   Item &v=items[count++];memcpy(v.bytes,p,n);v.size=n;v.epoch=epoch;v.urgent=urgent;return true;
  }

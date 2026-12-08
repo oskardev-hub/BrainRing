@@ -91,9 +91,15 @@ final class LocalWifiUpdater {
  int recoveryAttempts=0,launchRetries=0,percent=0;int lastOp=0,confirmedMeta=0;long bleReadyUntil=0;
  long busySince=0;int busyOp=0;
  volatile Socket socket;Thread network;
- final Object flowLock=new Object();boolean flashReady=false;long acknowledgedBytes=0;
- static final int TCP_BUFFER=65536;
+ final Object flowLock=new Object();boolean flashReady=false;volatile long acknowledgedBytes=0;
+ static final int TCP_BUFFER=8192;
+ static final int TCP_CHUNK=4096;
+ static final int TCP_BYTES_PER_SECOND=20480;
  long transferStart=0;
+ volatile long sentBytes=0;
+ long lastDebugPoll=0;
+ void debug(String msg){if(Looper.myLooper()==Looper.getMainLooper())mini.otaDebug("role="+role+" "+msg);else work.post(()->mini.otaDebug("role="+role+" "+msg));}
+
  boolean tcpVerified=false,buttonCacheSatisfied=false;long resumeNextConnect=0;
  void flashProgress(long bytes){
   synchronized(flowLock){flashReady=true;acknowledgedBytes=Math.max(acknowledgedBytes,bytes);flowLock.notifyAll();}
@@ -258,13 +264,14 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
 
  void hotspot(){
   if(!current()||(!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Контролер не готовий до оновлення");return;}
+  debug("hotspot_start installed="+installed+" target="+SignedFirmwareFile.word(file.envelope,12)+" bytes="+image().length);
   stage(20,"Створюємо тимчасову точку Wi-Fi…");hotspotPending=true;
   work.postDelayed(deadline,25000);
   WifiManager wifi=(WifiManager)app.getSystemService(Context.WIFI_SERVICE);
   if(wifi==null){finish("Wi-Fi недоступний");return;}
   try{wifi.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback(){
    @Override public void onStarted(WifiManager.LocalOnlyHotspotReservation r){
-    if(!current()){r.close();return;}hotspotPending=false;reservation=r;work.removeCallbacks(deadline);
+    if(!current()){r.close();return;}hotspotPending=false;reservation=r;work.removeCallbacks(deadline);debug("hotspot_started");
     try{
      String ssid,password;
      if(Build.VERSION.SDK_INT>=30){SoftApConfiguration c=r.getSoftApConfiguration();ssid=c.getSsid();password=c.getPassphrase();}
@@ -272,8 +279,8 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
      token=new byte[16];new SecureRandom().nextBytes(token);config=encodeConfig(ssid,password,token);if(hotspotStatus!=null){hotspotStatus.setText("Точку Wi-Fi створено: "+ssid+"\nОчікуємо підключення контролера");hotspotStatus.setVisibility(android.view.View.VISIBLE);}waitForBle();
     }catch(Exception e){finish("Не вдалося створити захищену мережу: "+e.getMessage());}
    }
-   @Override public void onFailed(int reason){if(current())finish("Тимчасова точка недоступна (код "+reason+"). Вимкніть іншу активну точку доступу й повторіть.");}
-   @Override public void onStopped(){if(current()&&!tcpVerified)finish("Тимчасову точку Wi-Fi зупинено");}
+   @Override public void onFailed(int reason){debug("hotspot_failed code="+reason);if(current())finish("Тимчасова точка недоступна (код "+reason+"). Вимкніть іншу активну точку доступу й повторіть.");}
+   @Override public void onStopped(){debug("hotspot_stopped verified="+tcpVerified);if(current()&&!tcpVerified)finish("Тимчасову точку Wi-Fi зупинено");}
   },work);}catch(Exception e){finish("Не вдалося запустити локальну мережу: "+e.getMessage());}
  }
  static byte[] encodeConfig(String ssid,String password,byte[] token){
@@ -446,6 +453,8 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   commandBusy=true;link.exchange(17,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] s){
    commandBusy=false;if(!current())return;
    int state=(s[5]&255)-16;
+   long debugNow=now();if(debugNow-lastDebugPoll>=2000||(s[4]&255)!=0||state==5){lastDebugPoll=debugNow;debug("controller state="+state+" status="+(s[4]&255)+" error="+(s[7]&255)+" confirmed="+acknowledgedBytes+" sent="+sentBytes+" mtu="+mini.negotiatedMtu);}
+
    if(!started&&(state==12||state==13||state==2)){started=true;work.removeCallbacks(deadline);work.postDelayed(deadline,240000);}
    if((s[4]&255)!=0||state==5){
     int error=s[7]&255;
@@ -483,22 +492,27 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
    try{
     InetAddress addr=InetAddress.getByAddress(ip);if(!addr.isSiteLocalAddress()||addr.isLoopbackAddress())throw new IOException("Некоректна локальна адреса");
     Socket s=new Socket();socket=s;if(closed){s.close();return;}
-    s.setSendBufferSize(TCP_BUFFER);s.connect(new InetSocketAddress(addr,48743),10000);s.setTcpNoDelay(true);
+    s.setSendBufferSize(TCP_BUFFER);debug("tcp_connect_start requestedBuffer="+TCP_BUFFER);s.connect(new InetSocketAddress(addr,48743),10000);s.setTcpNoDelay(true);debug("tcp_connected sendBuffer="+s.getSendBufferSize()+" receiveBuffer="+s.getReceiveBufferSize());
     OutputStream out=s.getOutputStream();out.write(token);out.flush();
     // Wait for actual flash readiness once. TCP receive-window backpressure
-    // regulates the stream thereafter; BLE status is telemetry, not a data gate.
+    // regulates the stream thereafter. Limit sender bursts as well; BLE
+    // status remains telemetry so a transient GATT outage cannot deadlock TCP.
     if(independentTcp()){
      s.setSoTimeout(30000);int error=tcpResponse(s.getInputStream(),0xa5);
-     if(error!=0)throw new IOException(ManagedUpdateScreen.errorText(error));
+     debug("tcp_ready code="+error);if(error!=0)throw new IOException(ManagedUpdateScreen.errorText(error));
     }else if(!awaitFlashReady())return;
     byte[] payload=image();
+    long lastReport=SystemClock.elapsedRealtime(),lastBytes=0;
+    debug("tcp_pacing chunk="+TCP_CHUNK+" rate="+TCP_BYTES_PER_SECOND);
     for(int a=0;a<payload.length&&!closed;){
-     int n=Math.min(16384,payload.length-a);out.write(payload,a,n);a+=n;
+     int n=Math.min(TCP_CHUNK,payload.length-a);long begin=SystemClock.elapsedRealtime();out.write(payload,a,n);a+=n;sentBytes=a;long end=SystemClock.elapsedRealtime();
+     if(a<payload.length){long wait=OtaSendPacing.delayMs(n,end-begin,TCP_BYTES_PER_SECOND);if(wait>0)Thread.sleep(wait);}
+     if(end-lastReport>=2000||a==payload.length){debug("tcp_write bytes="+a+"/"+payload.length+" KiBps="+((a-lastBytes)*1000/Math.max(1,end-lastReport)/1024)+" lastWriteMs="+(end-begin));lastReport=end;lastBytes=a;}
     }
     if(closed)return;
     out.flush();
     if(independentTcp()){
-     s.setSoTimeout(45000);int error=tcpResponse(s.getInputStream(),0xa6);
+     s.setSoTimeout(45000);debug("tcp_wait_final sent="+sentBytes);int error=tcpResponse(s.getInputStream(),0xa6);debug("tcp_final code="+error);
      if(error!=0)throw new IOException(ManagedUpdateScreen.errorText(error));
      work.post(new Runnable(){public void run(){tcpFinished();}});return;
     }
@@ -506,12 +520,14 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
     // Keep the legacy socket alive until the final BLE verification or cleanup.
     synchronized(flowLock){while(!closed)flowLock.wait(500);}
 
-   }catch(final Exception e){work.post(new Runnable(){public void run(){if(current()){String why=e.getMessage();stage(percent,"Передавання перервано; перевіряємо стан лампи…");work.postDelayed(new Runnable(){public void run(){if(current())finish("Локальне Wi-Fi: "+why);}},2500);}}});}
+   }catch(final Exception e){debug("tcp_failure type="+e.getClass().getSimpleName()+" sent="+sentBytes+" confirmed="+acknowledgedBytes);work.post(new Runnable(){public void run(){if(current()){String why=e.getMessage();stage(percent,"Передавання перервано; перевіряємо стан лампи…");work.postDelayed(new Runnable(){public void run(){if(current())finish("Локальне Wi-Fi: "+why);}},2500);}}});}
    finally{Socket s=socket;if(s!=null)try{s.close();}catch(IOException ignored){}}
   }},"br-local-image");network.start();
  }
  void finish(String why){
   if(closed)return;
+  mini.diag(DiagnosticJournal.OTA,file==null?0:SignedFirmwareFile.word(file.envelope,12),role,why==null?0:1,(int)acknowledgedBytes);
+  debug("finish failed="+(why!=null)+" sent="+sentBytes+" confirmed="+acknowledgedBytes+" tcpVerified="+tcpVerified);
   MainActivity host=ui();boolean own=UpdateCoordinator.owns(ticket);boolean pinned=retained();
   closed=true;synchronized(flowLock){flowLock.notifyAll();}
   hotspotPending=false;work.removeCallbacksAndMessages(null);

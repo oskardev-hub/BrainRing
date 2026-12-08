@@ -1,0 +1,723 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://brainring.local/arena/scenario.schema.json",
+ "title": "BrainRing Arena scenario package (brainring.arena v1)",
+ "description": "Structural schema. Semantic checks (unique ids, board cells, size limits 96 KB / 300 questions) are done by tools/arena_pack.py, the web editor and the lamp. See SCENARIO_FORMAT.md.",
+ "type": "object",
+ "required": [
+  "format",
+  "version",
+  "id",
+  "blocks"
+ ],
+ "properties": {
+  "format": {
+   "const": "brainring.arena"
+  },
+  "version": {
+   "const": 1
+  },
+  "id": {
+   "type": "string",
+   "pattern": "^[A-Za-z0-9_.-]{1,15}$"
+  },
+  "title": {
+   "type": "string"
+  },
+  "language": {
+   "type": "string"
+  },
+  "author": {
+   "type": "string"
+  },
+  "description": {
+   "type": "string"
+  },
+  "rules": {
+   "type": "object",
+   "description": "Rule overrides; package -> block -> question, nearest wins. Unknown rules are ignored with a warning.",
+   "properties": {
+    "buzzer": {
+     "type": "boolean"
+    },
+    "falseStart": {
+     "enum": [
+      "ignore",
+      "block",
+      "penalty",
+      "block+penalty"
+     ]
+    },
+    "falseStartPenalty": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9999
+    },
+    "captureSeconds": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 255
+    },
+    "answerSeconds": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 3600
+    },
+    "writeSeconds": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 3600
+    },
+    "attempts": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 20
+    },
+    "circles": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 10
+    },
+    "queue": {
+     "type": "boolean"
+    },
+    "wrong": {
+     "oneOf": [
+      {
+       "enum": [
+        "none",
+        "price"
+       ]
+      },
+      {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 9999
+      }
+     ]
+    },
+    "correct": {
+     "oneOf": [
+      {
+       "enum": [
+        "price"
+       ]
+      },
+      {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 9999
+      }
+     ]
+    },
+    "cascadeResetAttempts": {
+     "type": "boolean"
+    },
+    "cascadeRestartTimer": {
+     "type": "boolean"
+    },
+    "numericTie": {
+     "enum": [
+      "all",
+      "none"
+     ]
+    },
+    "chooser": {
+     "enum": [
+      "host",
+      "lastCorrect",
+      "rotate"
+     ]
+    },
+    "reveal": {
+     "enum": [
+      "onSelect",
+      "onOpen",
+      "manual"
+     ]
+    },
+    "wrongEndsQuestion": {
+     "type": "boolean"
+    }
+   }
+  },
+  "teams": {
+   "type": "array",
+   "maxItems": 32,
+   "items": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+     },
+     "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+     }
+    }
+   }
+  },
+  "abilities": {
+   "type": "array",
+   "maxItems": 12,
+   "items": {
+    "type": "object",
+    "required": [
+     "id"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,15}$"
+     },
+     "title": {
+      "type": "string"
+     },
+     "effect": {
+      "enum": [
+       "manual",
+       "multiplier",
+       "shield",
+       "extraAttempt",
+       "extraTime",
+       "consult",
+       "bonus"
+      ]
+     },
+     "value": {
+      "type": "integer",
+      "minimum": -9999,
+      "maximum": 9999
+     },
+     "cost": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9999
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 99
+     },
+     "grant": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 99
+     },
+     "types": {
+      "type": "array",
+      "items": {
+       "enum": [
+        "buzzer",
+        "cascade",
+        "written",
+        "numeric",
+        "auction",
+        "manual",
+        "info"
+       ]
+      }
+     },
+     "public": {
+      "type": "boolean"
+     }
+    }
+   }
+  },
+  "blocks": {
+   "type": "array",
+   "minItems": 1,
+   "maxItems": 24,
+   "items": {
+    "type": "object",
+    "required": [
+     "id"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,15}$"
+     },
+     "title": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "sequence",
+       "board",
+       "info"
+      ]
+     },
+     "columns": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+       "type": "string"
+      }
+     },
+     "rows": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+       "type": "integer",
+       "minimum": -9999,
+       "maximum": 9999
+      }
+     },
+     "rules": {
+      "type": "object",
+      "description": "Rule overrides; package -> block -> question, nearest wins. Unknown rules are ignored with a warning.",
+      "properties": {
+       "buzzer": {
+        "type": "boolean"
+       },
+       "falseStart": {
+        "enum": [
+         "ignore",
+         "block",
+         "penalty",
+         "block+penalty"
+        ]
+       },
+       "falseStartPenalty": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9999
+       },
+       "captureSeconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+       },
+       "answerSeconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600
+       },
+       "writeSeconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600
+       },
+       "attempts": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 20
+       },
+       "circles": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+       },
+       "queue": {
+        "type": "boolean"
+       },
+       "wrong": {
+        "oneOf": [
+         {
+          "enum": [
+           "none",
+           "price"
+          ]
+         },
+         {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999
+         }
+        ]
+       },
+       "correct": {
+        "oneOf": [
+         {
+          "enum": [
+           "price"
+          ]
+         },
+         {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999
+         }
+        ]
+       },
+       "cascadeResetAttempts": {
+        "type": "boolean"
+       },
+       "cascadeRestartTimer": {
+        "type": "boolean"
+       },
+       "numericTie": {
+        "enum": [
+         "all",
+         "none"
+        ]
+       },
+       "chooser": {
+        "enum": [
+         "host",
+         "lastCorrect",
+         "rotate"
+        ]
+       },
+       "reveal": {
+        "enum": [
+         "onSelect",
+         "onOpen",
+         "manual"
+        ]
+       },
+       "wrongEndsQuestion": {
+        "type": "boolean"
+       }
+      }
+     },
+     "questions": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "id"
+       ],
+       "properties": {
+        "id": {
+         "type": "string",
+         "pattern": "^[A-Za-z0-9_.-]{1,15}$"
+        },
+        "type": {
+         "enum": [
+          "buzzer",
+          "cascade",
+          "written",
+          "numeric",
+          "auction",
+          "manual",
+          "info"
+         ]
+        },
+        "title": {
+         "type": "string"
+        },
+        "category": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "answer": {
+         "type": "string"
+        },
+        "notes": {
+         "type": "string"
+        },
+        "props": {
+         "type": "string"
+        },
+        "price": {
+         "type": "integer",
+         "minimum": -9999,
+         "maximum": 9999
+        },
+        "col": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 11
+        },
+        "row": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 15
+        },
+        "media": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "required": [
+           "type"
+          ],
+          "properties": {
+           "type": {
+            "enum": [
+             "image",
+             "audio",
+             "video",
+             "text"
+            ]
+           },
+           "src": {
+            "type": "string"
+           },
+           "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+           },
+           "show": {
+            "enum": [
+             "question",
+             "answer",
+             "host"
+            ]
+           },
+           "alt": {
+            "type": "string"
+           }
+          },
+          "anyOf": [
+           {
+            "required": [
+             "src"
+            ]
+           },
+           {
+            "required": [
+             "sha256"
+            ]
+           }
+          ]
+         }
+        },
+        "rules": {
+         "type": "object",
+         "description": "Rule overrides; package -> block -> question, nearest wins. Unknown rules are ignored with a warning.",
+         "properties": {
+          "buzzer": {
+           "type": "boolean"
+          },
+          "falseStart": {
+           "enum": [
+            "ignore",
+            "block",
+            "penalty",
+            "block+penalty"
+           ]
+          },
+          "falseStartPenalty": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9999
+          },
+          "captureSeconds": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 255
+          },
+          "answerSeconds": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 3600
+          },
+          "writeSeconds": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 3600
+          },
+          "attempts": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 20
+          },
+          "circles": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 10
+          },
+          "queue": {
+           "type": "boolean"
+          },
+          "wrong": {
+           "oneOf": [
+            {
+             "enum": [
+              "none",
+              "price"
+             ]
+            },
+            {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 9999
+            }
+           ]
+          },
+          "correct": {
+           "oneOf": [
+            {
+             "enum": [
+              "price"
+             ]
+            },
+            {
+             "type": "integer",
+             "minimum": 0,
+             "maximum": 9999
+            }
+           ]
+          },
+          "cascadeResetAttempts": {
+           "type": "boolean"
+          },
+          "cascadeRestartTimer": {
+           "type": "boolean"
+          },
+          "numericTie": {
+           "enum": [
+            "all",
+            "none"
+           ]
+          },
+          "chooser": {
+           "enum": [
+            "host",
+            "lastCorrect",
+            "rotate"
+           ]
+          },
+          "reveal": {
+           "enum": [
+            "onSelect",
+            "onOpen",
+            "manual"
+           ]
+          },
+          "wrongEndsQuestion": {
+           "type": "boolean"
+          }
+         }
+        },
+        "clues": {
+         "type": "array",
+         "minItems": 2,
+         "maxItems": 8,
+         "items": {
+          "type": "object",
+          "properties": {
+           "text": {
+            "type": "string"
+           },
+           "price": {
+            "type": "integer",
+            "minimum": -9999,
+            "maximum": 9999
+           }
+          }
+         }
+        },
+        "target": {
+         "type": "number"
+        },
+        "awards": {
+         "type": "array",
+         "maxItems": 4,
+         "items": {
+          "type": "integer",
+          "minimum": -9999,
+          "maximum": 9999
+         }
+        },
+        "auction": {
+         "type": "object",
+         "properties": {
+          "stake": {
+           "enum": [
+            "points",
+            "count"
+           ]
+          },
+          "win": {
+           "enum": [
+            "bid",
+            "price",
+            "price+bid"
+           ]
+          },
+          "min": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9999
+          },
+          "max": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9999
+          },
+          "lose": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9999
+          }
+         }
+        }
+       },
+       "allOf": [
+        {
+         "if": {
+          "properties": {
+           "type": {
+            "const": "cascade"
+           }
+          },
+          "required": [
+           "type"
+          ]
+         },
+         "then": {
+          "required": [
+           "clues"
+          ]
+         }
+        },
+        {
+         "if": {
+          "properties": {
+           "type": {
+            "const": "numeric"
+           }
+          },
+          "required": [
+           "type"
+          ]
+         },
+         "then": {
+          "required": [
+           "target"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    },
+    "allOf": [
+     {
+      "if": {
+       "properties": {
+        "kind": {
+         "const": "board"
+        }
+       },
+       "required": [
+        "kind"
+       ]
+      },
+      "then": {
+       "required": [
+        "columns",
+        "rows"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "ext": {
+   "description": "Free-form data for other tools; kept, never executed."
+  }
+ }
+}

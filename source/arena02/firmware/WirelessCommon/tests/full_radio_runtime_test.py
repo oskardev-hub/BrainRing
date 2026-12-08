@@ -18,6 +18,10 @@ receiver_stub=receiver_stub.replace('int esp_now_send(const uint8_t*,const uint8
 receiver_stub=receiver_stub.replace('int esp_wifi_get_channel(uint8_t*c,int*s){*c=6;*s=0;return 0;}','extern int lampChannel;\nint esp_wifi_get_channel(uint8_t*c,int*s){*c=lampChannel;*s=0;return 0;}')
 # Internal linkage for emulated SDK globals/functions avoids cross-device aliases.
 receiver_source='\n'.join(l for l in (runtime/'WirelessRuntime.cpp').read_text().splitlines() if not l.startswith('#include'))
+# Exercise the six diagnostic transport blocks using native mutex/queue adapters.
+receiver_source=receiver_source.replace('#ifdef ARDUINO','#if 1')
+receiver_stub=receiver_stub.replace('void xSemaphoreTake(int,int){} void xSemaphoreGive(int){}','int xSemaphoreTake(int,int){return 1;} void xSemaphoreGive(int){}\nusing SemaphoreHandle_t=void*;SemaphoreHandle_t xSemaphoreCreateMutex(){return (void*)1;}int xSemaphoreTake(SemaphoreHandle_t,int){return 1;}void xSemaphoreGive(SemaphoreHandle_t){}\nuint32_t quizDiagBootId(){return 111;}')
+receiver_stub=receiver_stub.replace('bool managedLocalWifi(){return false;}','bool managedHeld(){return false;}bool managedLocalWifi(){return false;}')
 # Keep shared types at global scope; separate receiver SDK and runtime symbols
 # from the sender SDK using compiler symbol visibility at source level.
 receiver_stub=receiver_stub.replace('extern uint32_t tick; uint32_t millis(){return tick;}','uint32_t clockMs=1000; uint32_t millis(){return clockMs;}')
@@ -48,6 +52,11 @@ void receiverStart(const uint8_t*mac,uint32_t now){
 void toReceiver(const uint8_t*mac,const uint8_t*data,size_t n){cb(mac,data,n);}
 void receiverChannel(int c){lampChannel=c;}
 void receiverMaintenance(bool value){maintenance=value;}
+void receiverIdle(bool value){core.live.phase=value?0:2;}
+bool beginDiagnostic(uint32_t now){AudioRequest r={};r.epoch=blePeer.epoch;r.packet[0]=0x6a;r.packet[1]=4;r.packet[2]=BrDiag::CollectOp;r.packet[3]=0;BrDiag::put32(r.packet+4,12345);r.packet[17]=uint8_t(core.lastSequence+1);ControllerCore::checksum(r.packet);processWirelessRequest(r,now);return diagnosticActive;}
+bool capturedDiagnostic(){return diagnosticRelay.complete()&&!diagnosticActive;}
+unsigned capturedRecords(){uint8_t page[BrDiag::PageMax];unsigned count=0;for(int i=0;i<6;i++){size_t n=buttonDiagnosticPage(page,blePeer.epoch,clockMs,true);assert(n>=BrDiag::Header&&!(page[20]&BrDiag::PageBusy)&&BrDiag::get32(page+24)==12345);count+=page[21];if(page[20]&BrDiag::PageEnd)return count;}assert(false);return 0;}
+
 unsigned receiverPresses(){return accepted;}
 unsigned receiverCancels(){return cancels;}
 unsigned receiverUps(){return ups;}
@@ -70,6 +79,7 @@ void receiverTick(uint32_t);
 void toReceiver(const uint8_t*,const uint8_t*,size_t);
 void receiverChannel(int);
 void receiverMaintenance(bool);
+void receiverIdle(bool);bool beginDiagnostic(uint32_t);bool capturedDiagnostic();unsigned capturedRecords();
 unsigned receiverPresses();unsigned receiverCancels();unsigned receiverUps();bool receiverDown();
 bool suppressCallbacks=false,dropAcks=false;
 int esp_now_send(const uint8_t*dest,const uint8_t*b,size_t len){
@@ -95,6 +105,7 @@ source=source.replace('#include "OtaBootHealth.h"','namespace BrainOta {struct B
 source=source.replace('#include "ButtonOta.h"','namespace ButtonOta {bool active=false;void setup(){}void setSource(const uint8_t*){}bool receive(const uint8_t*,const uint8_t*,int){return false;}void loop(uint32_t){}}')
 source=source.replace('#include "WifiUpdate.h"','namespace WifiUpdate {bool active=false;void recover(){}void begin(uint32_t){}void loop(uint32_t){}}')
 source='\n'.join(l for l in source.splitlines() if not l.startswith('#include'))
+source='#include "DiagnosticRetention.h"\n#include "DiagnosticRadio.h"\n#define RTC_NOINIT_ATTR\n#define ESP_RST_POWERON 1\n'+source
 main=r'''
 void runFor(unsigned ms){uint32_t until=tick+ms;while(tick<until&&!sleeping)loop();}
 void tap(){levels[10]=0;runFor(15);levels[10]=1;runFor(250);}
@@ -108,6 +119,9 @@ int main(){
  for(unsigned i=0;i<10;i++)tap();
  assert(receiverPresses()==count+11&&receiverUps()==release+11&&!receiverDown());
  ackDropEvery=dropEvery=0;
+ // Read real retained button ring via request, radio pages and controller export.
+ receiverIdle(true);runFor(800);count=receiverPresses();assert(beginDiagnostic(tick));runFor(6500);assert(capturedDiagnostic());assert(capturedRecords()>0&&receiverPresses()==count);receiverIdle(false);runFor(300);assert(!beginDiagnostic(tick));tap();assert(receiverPresses()==count+1);
+ puts("PASS production diagnostic relay request, actual button loop, lamp page and active-question rejection");
  // Real sender timeout and re-handshake after callback failure.
  suppressCallbacks=true;runFor(500);suppressCallbacks=false;runFor(1800);assert(joined);
  count=receiverPresses();tap();assert(receiverPresses()==count+1);

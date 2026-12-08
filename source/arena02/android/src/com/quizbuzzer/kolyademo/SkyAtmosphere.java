@@ -30,21 +30,10 @@ final class SkyAtmosphere {
  void draw(Canvas c,int w,int h,float day,float cloud,float rain,float snow,float fog,float clear,float autumn,float density,float wet,float bow,float known){
   float dim=WeatherState.clamp(cloud*.72f+rain*.4f,0,1),sun=day*(1-dim),night=1-day;
   // No aurora or unrelated colored patches; one diffuse source of light.
-  glow(c,w*.76f,h*.14f,w*.78f,h*.34f,WeatherBackdrop.color(0xffa0b4c5,0xfff9e3bd,day),36+sun*115+night*18*(1-dim));
-  if(known>0&&cloud>0){for(int i=0;i<3;i++){float ww=w*(1.50f+i*.42f),hh=h*(.20f+i*.06f);float drift=(float)Math.sin(time*.026+i*2.3)*w*.12f+(float)Math.sin(offset*.0008f)*w*.08f;float x=-ww*.33f+drift+(i%2)*w*.32f;float y=h*(.035f+i*.14f);p.setAlpha((int)(known*dim*(95+day*65-i*10)));cloudRect.set(x,y,x+ww,y+hh);c.drawBitmap(cloudTexture,null,cloudRect,p);}}
+  if(!WeatherState.winter())glow(c,w*.76f,h*.14f,w*.78f,h*.34f,WeatherBackdrop.color(0xffa0b4c5,0xfff9e3bd,day),36+sun*115+night*18*(1-dim));
+ // Cloud texture bands removed: they read as a hard-edged strip under the status bar.
   // Soft natural rainbow, an artistic indication of possible conditions, not a forecast of an observed rainbow.
   if(bow>0){c.save();float r=w*.87f,cx=w*.76f,cy=h*.52f;int[] colors=RAINBOW;p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w*.013f);for(int i=0;i<colors.length;i++){float rr=r-i*w*.011f;p.setColor(colors[i]);p.setAlpha((int)(bow*104));c.drawArc(cx-rr,cy-rr,cx+rr,cy+rr,195,140,false,p);}p.setStyle(Paint.Style.FILL);c.restore();}
-  // The horizon is an atmospheric depth plane, not a drawn mountain landscape.
-  float groundY=h*.81f;
-  int mid=WeatherBackdrop.color(0xff15232b,0xff536c62,day),low=WeatherBackdrop.color(0xff09161d,0xff263e38,day);
-  if(horizon==null||horizonHeight!=h||horizonMid!=mid||horizonLow!=low){horizon=new LinearGradient(0,groundY-h*.13f,0,h,new int[]{0,mid,low},new float[]{0,.58f,1},Shader.TileMode.CLAMP);horizonHeight=h;horizonMid=mid;horizonLow=low;}p.setShader(horizon);
-  p.setAlpha(160);c.drawRect(0,groundY-h*.13f,w,h,p);p.setShader(null);
-  if(wet>0||rain>0){float damp=Math.max(wet,rain*.8f);for(int i=0;i<bx.length;i++){float x=bx[i]*w,y=h*(.80f+.075f*(by[i]-.60f));float radius=br[i]*density;float a=damp*(.20f+night*.80f);
-   glow(c,x,y,radius*2.8f,radius*2.1f,0xffe7c18f,a*65);
-   glow(c,x,y+radius*3,radius*1.3f,radius*7.8f,0xffd4b390,a*35);
-  }
-   glow(c,w*.57f,h*.91f,w*.68f,h*.13f,WeatherBackdrop.color(0xffc0a489,0xffb4cbd0,day),damp*32);
-  }
-  if(fog>0){glow(c,w*.3f,h*.52f,w*1.4f,h*.19f,0xffc3cfd3,fog*110);glow(c,w*.75f,h*.75f,w*1.5f,h*.17f,0xffc3cfd3,fog*95);}
+  // No horizon, ground reflections or edge overlays: one uninterrupted sky.
  }
 }

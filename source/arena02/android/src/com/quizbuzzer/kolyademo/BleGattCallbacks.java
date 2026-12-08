@@ -84,6 +84,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           }
           return;
         }
+        host.diag(DiagnosticJournal.LINK,0,code,state,(int)(android.os.SystemClock.elapsedRealtime()-host.attemptAt));
         host.record("ANDROID GATT=" + System.identityHashCode(source) + " callback status=" + code + " state=" + state + " elapsed=" + (android.os.SystemClock.elapsedRealtime() - host.attemptAt) + "ms");
         if (state == BluetoothProfile.STATE_DISCONNECTED)
           host.nativeDisconnected = true;
@@ -93,7 +94,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         }
         if (state == BluetoothProfile.STATE_CONNECTED && !host.physicalConnected)
           try {
-            host.physicalConnected = true;
+            host.syncStartedAt=0;host.physicalConnected = true;
             try{host.record("HANDSHAKE PRIORITY HIGH requested="+source.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH));}
             catch(RuntimeException ignored){host.record("HANDSHAKE priority unavailable; continue");}
             host.h.removeCallbacks(host.connectTimeout);
@@ -142,6 +143,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.deviceMetadata = service.getCharacteristic(host.readIds[10]) != null;
         host.profilesAvailable=service.getCharacteristic(host.readIds[11])!=null;
         host.scoreHistoryAvailable=supportsScope&&service.getCharacteristic(host.readIds[12])!=null;
+        host.diagnosticAvailable=service.getCharacteristic(host.readIds[13])!=null;host.buttonDiagnosticAvailable=service.getCharacteristic(host.readIds[14])!=null;
         host.namesAvailable = true;
         for (int i = 6; i < 10; i++) if (service.getCharacteristic(host.readIds[i]) == null)
           host.namesAvailable = false;
@@ -199,6 +201,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
 
       public void run() {
         if(source==host.gatt&&FirmwareBleLink.ID.equals(id)){if(host.ota!=null)host.ota.readDone(value,code);return;}
+        if(ArenaTunnel.ID.equals(id)){if(source==host.gatt&&host.arena!=null)host.arena.readDone(value,code);return;}
         if (source != host.gatt || !host.readGate.complete(id))
           return;
         host.busy = false;
@@ -207,6 +210,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           return;
         }
         host.record("ATT READ field="+host.readStage+" id="+id+" status="+code+" bytes="+(value==null?-1:value.length)+" mtu="+host.negotiatedMtu+" elapsed="+(android.os.SystemClock.elapsedRealtime()-host.operationAt)+"ms");
+        if(host.readStage>=13){host.resourceReadRetries=0;host.ackTime=android.os.SystemClock.elapsedRealtime();host.receiveDiagnostic(value,code);host.flush();return;}
         if(host.readStage==12){
           host.scoreHistory=code==0?ControllerScoreHistory.decode(value):null;
           host.resourceReadRetries=0;
@@ -262,6 +266,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.metadataUnavailable=false;host.metadataRetryAt=0;
           String metadataText = new String(value, java.nio.charset.StandardCharsets.UTF_8);
           host.record("ESP metadata · " + metadataText);
+          try{org.json.JSONObject metadata=new org.json.JSONObject(metadataText);host.bindDiagnosticPeer(metadata.optLong("diagBoot",-1),metadata.optLong("diagEpoch",-1));}catch(org.json.JSONException ignored){}
           String key = "\"quizVersion\":\"";
           int start = metadataText.indexOf(key);
           host.suiteAvailable=metadataText.contains("\"suiteUpdate\":true");
@@ -356,7 +361,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.hydrating = false;
           host.listener.hydrationComplete();
           host.step("готово");
-          host.record("HANDSHAKE total="+(android.os.SystemClock.elapsedRealtime()-host.attemptAt)+"ms");
+          long end=android.os.SystemClock.elapsedRealtime();boolean resync=host.syncStartedAt!=0;long elapsed=end-(resync?host.syncStartedAt:host.attemptAt);host.syncStartedAt=0;host.diag(DiagnosticJournal.SYNC,0,resync?3:2,(int)elapsed,0);host.record((resync?"RESYNC":"HANDSHAKE")+" total="+elapsed+"ms");
           try{source.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED);}catch(RuntimeException ignored){}
           host.h.removeCallbacks(host.connectTimeout);
           host.status(host.metadataUnavailable ? "Підключено · дані пристрою тимчасово недоступні" : "Контролер підключено");
@@ -380,6 +385,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
 
       public void run() {
         if(source==host.gatt&&FirmwareBleLink.ID.equals(characteristic.getUuid())){if(host.ota!=null)host.ota.wrote(code);return;}
+        if(ArenaTunnel.ID.equals(characteristic.getUuid())){if(source==host.gatt&&host.arena!=null)host.arena.wrote(code);return;}
         if (source != host.gatt || !host.writePending || !host.RX.equals(characteristic.getUuid()))
           return;
         host.writePending = false;

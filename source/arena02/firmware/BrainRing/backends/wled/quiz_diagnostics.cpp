@@ -2,6 +2,11 @@
 #include "quiz_diagnostics.h"
 #ifdef BRAINRING_DIAGNOSTICS
 #include <cstdarg>
+#include <atomic>
+#include "../../../WirelessCommon/DiagnosticEvent.h"
+#include "../../../WirelessCommon/DiagnosticPage.h"
+#include "../../../WirelessCommon/DiagnosticRetention.h"
+#include <esp_attr.h>
 #include <esp_partition.h>
 #include <esp_littlefs.h>
 #include <esp_flash.h>
@@ -13,11 +18,17 @@ char history[LOG_LINES][LOG_WIDTH] = {};
 SemaphoreHandle_t logLock = nullptr;
 uint32_t written = 0, serialNext = 0, lost = 0;
 size_t serialOffset = 0;
+uint32_t diagBoot=0;std::atomic<uint32_t> contention{0};
+BrDiag::Cursor exportCursor;RTC_NOINIT_ATTR BrDiag::Retained retained;
 }
 bool quizFsReady = false;
 bool quizFilesystemReady() { return quizFsReady; }
 void quizLogInit() {
   logLock = xSemaphoreCreateMutex();
+  diagBoot=esp_random()|1;
+  if(esp_reset_reason()==ESP_RST_POWERON)retained.clear();
+  retained.replay([](char role,uint32_t boot,const BrDiag::Event&e){char line[112];BrDiag::format(line,sizeof(line),role,boot,e);quizLog("%s",line);});
+  quizDiag(BrDiag::Boot,0,0,int(esp_reset_reason()),0,0);
   Serial0.begin(115200);
   Serial.setDebugOutput(true);
   quizLog("BOOT %s sdk=%s reset=%d flash=%u", WLED_RELEASE_NAME, ESP.getSdkVersion(), int(esp_reset_reason()), unsigned(ESP.getFlashChipSize()));
@@ -33,11 +44,19 @@ void quizLog(const char *format, ...) {
   int prefix = snprintf(line, sizeof(line), "%lu ", (unsigned long)millis());
   va_list args; va_start(args, format);
   vsnprintf(line + prefix, sizeof(line) - prefix, format, args); va_end(args);
-  if (!logLock || xSemaphoreTake(logLock, 0) != pdTRUE) return;
+  if (!logLock || xSemaphoreTake(logLock, 0) != pdTRUE) {contention.fetch_add(1,std::memory_order_relaxed);return;}
   memcpy(history[written % LOG_LINES], line, sizeof(line));
   history[written % LOG_LINES][LOG_WIDTH - 1] = 0;
   written++;
   xSemaphoreGive(logLock);
+}
+uint32_t quizDiagBootId(){return diagBoot;}
+void quizDiag(uint8_t code,uint32_t epoch,uint32_t seq,int32_t a,int32_t b,int32_t c){BrDiag::Event e={millis(),epoch,seq,code,a,b,c};char line[112];BrDiag::format(line,sizeof(line),'L',diagBoot,e);if(BrDiag::important(e)&&logLock&&xSemaphoreTake(logLock,0)==pdTRUE){retained.save('L',diagBoot,e);xSemaphoreGive(logLock);}quizLog("%s",line);}
+size_t quizDiagPage(uint8_t*out,uint32_t epoch,uint32_t now,bool idle){
+ if(!idle||!logLock||xSemaphoreTake(logLock,0)!=pdTRUE){BrDiag::header(out,diagBoot,0,0,0,BrDiag::PageBusy|BrDiag::PageEnd,0);return BrDiag::Header;}
+ uint32_t oldest=written>LOG_LINES?written-LOG_LINES:0;
+ size_t n=BrDiag::page(out,exportCursor,epoch,now,diagBoot,written,oldest,[](uint32_t i,char&role,uint32_t&id,BrDiag::Event&e){const char*p=strstr(history[i%LOG_LINES],"BRD1 ");if(!p)return false;unsigned long boot,ms,epoch,seq;unsigned code;long a,b,c;if(sscanf(p,"BRD1 %c %lu %lu %lu %lu %u %ld %ld %ld",&role,&boot,&ms,&epoch,&seq,&code,&a,&b,&c)!=9||role!='L'||!boot||code<1||code>15)return false;id=uint32_t(boot);e={uint32_t(ms),uint32_t(epoch),uint32_t(seq),uint8_t(code),int32_t(a),int32_t(b),int32_t(c)};return true;});
+ xSemaphoreGive(logLock);return n;
 }
 // Drain only available serial space; an unplugged USB cable cannot stall the quiz.
 void quizLogPump() {
@@ -62,10 +81,10 @@ void quizLogPump() {
 String quizLogText() {
   String text; text.reserve(LOG_LINES * LOG_WIDTH);
   if (!logLock || xSemaphoreTake(logLock, pdMS_TO_TICKS(20)) != pdTRUE) return F("diagnostic log busy\n");
-  text += F("BrainRing Arena 0.2.9; USB CDC/UART0 115200; ring log\n");
+  text += F("BrainRing diagnostics BRD1; USB CDC/UART0 115200; ring log\n");
   uint32_t first = written > LOG_LINES ? written - LOG_LINES : 0;
-  for (uint32_t i = first; i < written; i++) { text += history[i % LOG_LINES]; text += '\n'; }
-  text += F("serial overwritten lines="); text += lost; text += '\n';
+  for (uint32_t i = first; i < written; i++) { if(strstr(history[i % LOG_LINES]," BRD1 "))continue;text += history[i % LOG_LINES]; text += '\n'; }
+  text += F("serial overwritten lines="); text += lost; text += F(" contention=");text += contention.load();text += F(" written=");text += written;text += '\n';
   xSemaphoreGive(logLock);
   return text;
 }

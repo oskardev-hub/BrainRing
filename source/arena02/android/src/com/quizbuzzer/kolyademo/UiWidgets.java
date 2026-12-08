@@ -105,7 +105,7 @@ final class UiWidgets {
     LinearLayout l = host.col();
     int padding=host.dp(UiSpacing.card(host));
     l.setPadding(padding,padding,padding,padding);
-    l.setBackground(host.shape(host.WHITE, 22, host.LINE));l.setElevation(host.dp(3));
+    l.setBackground(host.shape(host.WHITE, 22, host.LINE));l.setElevation(0);
     return l;
   }
 

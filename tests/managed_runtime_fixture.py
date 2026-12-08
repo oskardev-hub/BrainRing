@@ -97,10 +97,10 @@ void ackManaged(uint8_t status=0,uint32_t at=0,bool wrong=false){auto p=outgoing
 void step(){clockMs+=100;managedLoop(clockMs);}
 void init(){
  auto lamp=load("lamp.bin");memcpy(parts[0].bytes.data(),lamp.data(),lamp.size());
- remote["https://ota.fixture/v2/releases/2160037/manifest.bin"]=load("manifest.bin");
+ remote["https://ota.fixture/v2/releases/2160045/manifest.bin"]=load("manifest.bin");
  remote["https://ota.fixture/v2/current/manifest.bin"]=load("manifest.bin");
- remote["https://ota.fixture/v2/releases/2160037/button.bin"]=load("button.bin");
- remote["https://ota.fixture/v2/releases/2160037/lamp.bin"]=lamp;
+ remote["https://ota.fixture/v2/releases/2160045/button.bin"]=load("button.bin");
+ remote["https://ota.fixture/v2/releases/2160045/lamp.bin"]=lamp;
  managedLoop(clockMs);
 }
 void newNode(){nextDiscovery=clockMs+9999999;uint8_t mac[6]={2,3,4,5,6,7};assert(managedNewBinding(mac));std::array<uint8_t,6>m;memcpy(m.data(),mac,6);roster.push_back(m);assert(managedGameplayAllowed(mac));}
@@ -141,18 +141,18 @@ int main(int argc,char**argv){
  else if(test=="cache_existing_and_new_nodes"){
   std::array<uint8_t,6>first={2,3,4,5,6,7},second={2,3,4,5,6,8};roster.push_back(first);prepareCache();assert(managedCommand(23)==0);managedLoop(clockMs);
   assert(waiting&&!memcmp(target,first.data(),6));authorizeManaged();ackManaged();step();assert(managedGameplayAllowed(first.data()));
-  assert(managedNewBinding(second.data()));roster.push_back(second);assert(managedCommand(23)==0);step();assert(waiting&&!memcmp(target,second.data(),6));authorizeManaged();ackManaged();step();assert(managedGameplayAllowed(second.data())&&matchingButtonCache()&&rosterRelease==2160037);
+  assert(managedNewBinding(second.data()));roster.push_back(second);assert(managedCommand(23)==0);step();assert(waiting&&!memcmp(target,second.data(),6));authorizeManaged();ackManaged();step();assert(managedGameplayAllowed(second.data())&&matchingButtonCache()&&rosterRelease==2160045);
  }
  else if(test=="returning_older_node"){
   newNode();prepare();authorizeManaged();ackManaged();step();assert(!waiting&&!BrainRingRuntime::pending(roster[0].data()));
   reportedVersion=2160012;clockMs+=1100;assert(managedCommand(23)==0);managedLoop(clockMs);assert(waiting&&outgoing.type==AUTHORIZE);
   authorizeManaged();ackManaged();step();assert(!waiting&&!BrainRingRuntime::pending(roster[0].data()));
-  reportedVersion=2160037;clockMs+=1100;managedLoop(clockMs);assert(!waiting);
+  reportedVersion=2160045;clockMs+=1100;managedLoop(clockMs);assert(!waiting);
  }
  else if(test=="newer_node_not_downgraded"){
-  newNode();reportedVersion=2160038;prepareCache();managedLoop(clockMs);
+  newNode();reportedVersion=2160046;prepareCache();managedLoop(clockMs);
   assert(!waiting&&!BrainRingRuntime::pending(roster[0].data())&&matchingButtonCache());
-  reportedVersion=2160037;memcpy(pendingNodes[0].mac,roster[0].data(),6);pendingNodes[0].pending=1;
+  reportedVersion=2160045;memcpy(pendingNodes[0].mac,roster[0].data(),6);pendingNodes[0].pending=1;
   clockMs+=1100;managedLoop(clockMs);assert(!waiting&&!BrainRingRuntime::pending(roster[0].data()));
 
  }
@@ -170,26 +170,26 @@ int main(int argc,char**argv){
   newNode();std::array<uint8_t,6> second={2,3,4,5,6,8};roster.push_back(second);
   prepareCache();managedLoop(clockMs);assert(!waiting);
   clockMs+=61000;managedLoop(clockMs);assert(!waiting);
-  assert(managedSelectButtons(second.data(),2160038)==6&&!waiting);
-  nodePower=false;assert(managedSelectButtons(second.data(),2160037)==13&&!waiting);nodePower=true;
-  assert(managedSelectButtons(second.data(),2160037)==0);step();assert(waiting&&!memcmp(target,second.data(),6));
+  assert(managedSelectButtons(second.data(),2160046)==6&&!waiting);
+  nodePower=false;assert(managedSelectButtons(second.data(),2160045)==13&&!waiting);nodePower=true;
+  assert(managedSelectButtons(second.data(),2160045)==0);step();assert(waiting&&!memcmp(target,second.data(),6));
   authorizeManaged();ackManaged();step();assert(!waiting&&managedGameplayAllowed(roster[0].data()));
   clockMs+=61000;managedLoop(clockMs);assert(!waiting);
-  assert(managedSelectButtons(roster[0].data(),2160037)==0);step();assert(waiting);
+  assert(managedSelectButtons(roster[0].data(),2160045)==0);step();assert(waiting);
   failNode();clockMs+=61000;managedLoop(clockMs);assert(!waiting);
-  assert(managedSelectButtons(roster[0].data(),2160037)==0);
+  assert(managedSelectButtons(roster[0].data(),2160045)==0);
   initialized=false;step();clockMs+=61000;managedLoop(clockMs);assert(!waiting);
  }
  else if(test=="independent_button_release"){
-  prepareCache();assert(managedButtonCacheRelease()==2160037);
+  prepareCache();assert(managedButtonCacheRelease()==2160045);
   localMetadata(false,false,false,2);peerBytes.assign(16,0x42);auto button=load("button.bin");peerBytes.insert(peerBytes.end(),button.begin(),button.end());
   assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();
-  assert(matchingButtonCache()&&managedButtonCacheRelease()==2160038&&selected==running);
-  managedLoop(clockMs);assert(rosterRelease==2160038);
+  assert(matchingButtonCache()&&managedButtonCacheRelease()==2160046&&selected==running);
+  managedLoop(clockMs);assert(rosterRelease==2160046);
   localMetadata(true,false,false,2);assert(managedUpload(40,nullptr,0,1)==6&&!worker);
   assert(managedUpload(37,nullptr,0,1)==0);
   initialized=false;verifiedCache=false;managedLoop(clockMs);
-  assert(managedButtonCacheRelease()==2160038&&selected==running);
+  assert(managedButtonCacheRelease()==2160046&&selected==running);
  }
  else if(test=="cache_wrong_running_image"){parts[0].bytes[5000]^=1;localMetadata(true,false,false,2);assert(managedUpload(40,nullptr,0,1)==6&&!worker&&lastError==38);}
  else if(test=="cache_corruption"){localMetadata(true,false,false,2);peerBytes.assign(16,0x42);auto image=load("button.bin");image[5000]^=1;peerBytes.insert(peerBytes.end(),image.begin(),image.end());assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();assert(lastError==DE_VERIFY&&!matchingButtonCache()&&selected==running);}
@@ -288,6 +288,33 @@ int main(int argc,char**argv){
   uint8_t role=1;assert(managedUpload(38,&role,1,1)==0);connected=false;statusSubscribed=false;blePeer.epoch++;managedLoop(clockMs);
   assert(!uploading&&!worker&&lastError==12);
  }
+ else if(test=="local_wifi_credit_ok"||test=="local_wifi_credit_low_heap"){
+  // Credit client: Hello + token. Every image byte the lamp consumes must have been granted first.
+  const bool low=test=="local_wifi_credit_low_heap";if(low){localHeapFreeProbe=4524;localHeapLargestProbe=1908;}
+  localMetadata();peerBytes.assign(LocalOtaWire::Hello,LocalOtaWire::Hello+4);peerBytes.insert(peerBytes.end(),16,0x42);
+  auto lamp=load("lamp.bin");peerBytes.insert(peerBytes.end(),lamp.begin(),lamp.end());
+  static size_t maxOutstanding;maxOutstanding=0;
+  peerReadHook=[](size_t at){
+    if(at<=20)return;size_t credits=0;for(size_t i=2;i<peerReply.size();i++)if(peerReply[i]==LocalOtaWire::Credit)credits++;
+    assert(peerReply.size()>=2&&peerReply[0]==LocalOtaWire::Ready&&peerReply[1]==0);
+    const size_t consumed=at-20;assert(consumed<=credits*LocalOtaWire::Block);
+    const size_t outstanding=credits-(consumed-1)/LocalOtaWire::Block;if(outstanding>maxOutstanding)maxOutstanding=outstanding;
+  };
+  assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();peerReadHook=nullptr;
+  assert(!worker&&state==MU_READY&&verifiedCache&&lastError==0&&cache.verify()&&selected==running);
+  const size_t blocks=LocalOtaWire::blocks(lamp.size());
+  assert(peerReply.size()==2+blocks+2&&peerReply[0]==LocalOtaWire::Ready&&peerReply[1]==0);
+  for(size_t i=0;i<blocks;i++)assert(peerReply[2+i]==LocalOtaWire::Credit);
+  assert(peerReply[2+blocks]==LocalOtaWire::Result&&peerReply[3+blocks]==0);
+  assert(maxOutstanding==(low?1u:size_t(LocalOtaWire::MaxWindow)));
+  localHeapFreeProbe=localHeapLargestProbe=65536;
+ }
+ else if(test=="local_wifi_credit_bad_token"){
+  localMetadata();peerBytes.assign(LocalOtaWire::Hello,LocalOtaWire::Hello+4);peerBytes.insert(peerBytes.end(),16,0x41);
+  auto lamp=load("lamp.bin");peerBytes.insert(peerBytes.end(),lamp.begin(),lamp.end());
+  assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();
+  assert(lastError==36&&state==MU_ERROR&&!managedLocalWifi()&&cache.status().state==0&&selected==running&&peerReply.empty());
+ }
  else if(test=="local_wifi_bad_token"){localMetadata();peerBytes.assign(16,0x41);assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();assert(lastError==36&&state==MU_ERROR&&!managedLocalWifi()&&cache.status().state==0&&selected==running);}
  else if(test=="local_wifi_bad_signature"){localMetadata(false,true);assert(managedUpload(40,nullptr,0,1)==6&&!worker&&lastError==DE_SIGNATURE&&cache.status().state==0);}
  else if(test=="local_wifi_old_release"){localMetadata(true);assert(managedUpload(40,nullptr,0,1)==6&&!worker&&lastError==DE_SEQUENCE);}
@@ -373,8 +400,8 @@ def run(root, d, include, prelude):
     prefix=prelude.split('#include "ButtonOta.h"')[0].replace('constexpr uint8_t HOST_ROLE=32;','')
     cpp=d/'managed.cpp';cpp.write_text(prefix+MAIN);binary=d/'managed'
     subprocess.run(['g++','-std=c++17','-Wno-deprecated-declarations','-fsanitize=undefined','-fno-sanitize-recover=all','-I'+str(common),'-I'+str(runtime),str(cpp),'-lcrypto','-o',str(binary)],check=True)
-    cases=['existing_not_automatic','new_node','lost_install_ack','legacy_migration','timeout_restores_v3_gameplay','new_node_empty_catalogue','new_node_game_active','legacy_modes_disabled','cache_existing_and_new_nodes','returning_older_node','newer_node_not_downgraded','status_telemetry','cache_wrong_release','independent_button_release','manual_selection_only','cache_wrong_running_image','cache_corruption','cache_persists_offline','fast_offer_validation','fast_tcp_owns_transfer','finalize_timeout_restores_gameplay','obsolete_stage_recovery','nvs_failure_blocks_binding','checkpoint_preserves_actor_timer','checkpoint_migrate_2160032','checkpoint_migrate_2160029','checkpoint_migrate_pre_journal','checkpoint_corruption_holds','checkpoint_desktop_import_failure','checkpoint_local_resume_without_radio_health','checkpoint_storage_failure','pc_active_rejected','concurrent_update_rejected','two_phase_activation','checkpoint_usb_replacement','checkpoint_boot_rollback','unknown_layout_rejected','remove_middle_team','remove_guards','local_wifi_ok','local_wifi_ble_disconnect','button_cache_ble_disconnect','local_wifi_midstream_ble_disconnect','local_wifi_midstream_explicit_cancel','metadata_disconnect_rejected','local_wifi_bad_token','local_wifi_bad_signature','local_wifi_old_release','local_wifi_bad_config','local_wifi_join_failure','local_wifi_truncated','local_wifi_corruption','local_wifi_busy_game','local_wifi_cancel']
-    required=['existing_not_automatic', 'new_node', 'lost_install_ack', 'legacy_migration', 'timeout_restores_v3_gameplay', 'new_node_empty_catalogue', 'new_node_game_active', 'legacy_modes_disabled', 'cache_existing_and_new_nodes', 'cache_wrong_release', 'cache_wrong_running_image', 'cache_corruption', 'cache_persists_offline', 'fast_offer_validation', 'nvs_failure_blocks_binding', 'checkpoint_preserves_actor_timer', 'checkpoint_corruption_holds', 'checkpoint_desktop_import_failure', 'checkpoint_local_resume_without_radio_health', 'checkpoint_storage_failure', 'pc_active_rejected', 'concurrent_update_rejected', 'two_phase_activation', 'checkpoint_usb_replacement', 'checkpoint_boot_rollback', 'unknown_layout_rejected', 'remove_middle_team', 'remove_guards', 'local_wifi_ok', 'local_wifi_bad_token', 'local_wifi_bad_signature', 'local_wifi_old_release', 'local_wifi_bad_config', 'local_wifi_join_failure', 'local_wifi_truncated', 'local_wifi_corruption', 'local_wifi_busy_game', 'local_wifi_cancel']
+    cases=['existing_not_automatic','new_node','lost_install_ack','legacy_migration','timeout_restores_v3_gameplay','new_node_empty_catalogue','new_node_game_active','legacy_modes_disabled','cache_existing_and_new_nodes','returning_older_node','newer_node_not_downgraded','status_telemetry','cache_wrong_release','independent_button_release','manual_selection_only','cache_wrong_running_image','cache_corruption','cache_persists_offline','fast_offer_validation','fast_tcp_owns_transfer','finalize_timeout_restores_gameplay','obsolete_stage_recovery','nvs_failure_blocks_binding','checkpoint_preserves_actor_timer','checkpoint_migrate_2160032','checkpoint_migrate_2160029','checkpoint_migrate_pre_journal','checkpoint_corruption_holds','checkpoint_desktop_import_failure','checkpoint_local_resume_without_radio_health','checkpoint_storage_failure','pc_active_rejected','concurrent_update_rejected','two_phase_activation','checkpoint_usb_replacement','checkpoint_boot_rollback','unknown_layout_rejected','remove_middle_team','remove_guards','local_wifi_ok','local_wifi_ble_disconnect','button_cache_ble_disconnect','local_wifi_midstream_ble_disconnect','local_wifi_midstream_explicit_cancel','metadata_disconnect_rejected','local_wifi_bad_token','local_wifi_credit_ok','local_wifi_credit_low_heap','local_wifi_credit_bad_token','local_wifi_bad_signature','local_wifi_old_release','local_wifi_bad_config','local_wifi_join_failure','local_wifi_truncated','local_wifi_corruption','local_wifi_busy_game','local_wifi_cancel']
+    required=['existing_not_automatic', 'new_node', 'lost_install_ack', 'legacy_migration', 'timeout_restores_v3_gameplay', 'new_node_empty_catalogue', 'new_node_game_active', 'legacy_modes_disabled', 'cache_existing_and_new_nodes', 'cache_wrong_release', 'cache_wrong_running_image', 'cache_corruption', 'cache_persists_offline', 'fast_offer_validation', 'nvs_failure_blocks_binding', 'checkpoint_preserves_actor_timer', 'checkpoint_corruption_holds', 'checkpoint_desktop_import_failure', 'checkpoint_local_resume_without_radio_health', 'checkpoint_storage_failure', 'pc_active_rejected', 'concurrent_update_rejected', 'two_phase_activation', 'checkpoint_usb_replacement', 'checkpoint_boot_rollback', 'unknown_layout_rejected', 'remove_middle_team', 'remove_guards', 'local_wifi_ok', 'local_wifi_bad_token', 'local_wifi_credit_ok', 'local_wifi_credit_low_heap', 'local_wifi_credit_bad_token', 'local_wifi_bad_signature', 'local_wifi_old_release', 'local_wifi_bad_config', 'local_wifi_join_failure', 'local_wifi_truncated', 'local_wifi_corruption', 'local_wifi_busy_game', 'local_wifi_cancel']
     assert set(required)<=set(cases)
     for case in required:subprocess.run([str(binary),case],check=True,cwd=d)
     print('Actual managed runtime/checkpoint, simulated HTTP/flash/NVS, UBSan:',len(required),'passed')

@@ -40,7 +40,14 @@ final class SettingsScreen {
       if(i<2)lp.rightMargin=host.dp(4);
       tabs.addView(tab, lp);
     }
-    host.root.addView(tabs,Math.max(0,host.root.indexOfChild(host.mainScroll)),new LinearLayout.LayoutParams(-1,-2));
+    // «?» opens the full offline knowledge base.
+    ProductIcon help=new ProductIcon(host,15,host.ACC);int pad=host.dp(12);help.setPadding(pad,pad,pad,pad);
+    android.widget.FrameLayout helpBox=new android.widget.FrameLayout(host);helpBox.addView(help,new android.widget.FrameLayout.LayoutParams(host.dp(24),host.dp(24),android.view.Gravity.CENTER));
+    helpBox.setContentDescription("Довідка");helpBox.setFocusable(true);
+    helpBox.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff),null,host.shape(0xffffffff,14,0)));
+    helpBox.setOnClickListener(v->HelpScreen.show(host));Motion.press(helpBox);
+    LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(host.dp(48),host.dp(48));hp.leftMargin=host.dp(4);tabs.addView(helpBox,hp);
+    host.body.addView(tabs,Math.min(2,host.body.getChildCount()),new LinearLayout.LayoutParams(-1,-2));host.body.addView(new android.view.View(host),Math.min(3,host.body.getChildCount()),new LinearLayout.LayoutParams(-1,host.dp(12)));
     host.body.setPadding(0,host.dp(12),0,host.dp(16));
   }
 
@@ -55,7 +62,7 @@ final class SettingsScreen {
     box.setPadding(host.dp(12),host.dp(12),host.dp(12),host.dp(12));
 
     LinearLayout samples=host.row();for(int i=0;i<Math.min(4,host.game.teamCount);i++){View dot=new View(host);dot.setBackground(host.shape(host.game.colors[i],8,0));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,host.dp(24),1);lp.rightMargin=host.dp(6);samples.addView(dot,lp);}host.gap(box,8);box.addView(samples);
-    box.addView(host.text("Зразки кольорів команд",12,host.MUTED));
+    box.addView(host.text("Кольори команд (змінюються на вкладці «Команди»)",12,host.MUTED));
     host.gap(box, 12);
     final Spinner effect = new Spinner(host);
     effect.setAdapter(host.choices(new String[] { "Постійне світло", "Плавне дихання", "Плавна пробіжка" }));
@@ -338,6 +345,10 @@ final class SettingsScreen {
     }
     if (host.settingsSection == 1) { deviceView(); return; }
     if (host.settingsSection == 2) {
+      LinearLayout full=host.card();
+      host.heading(full,"Довідка BrainRing","Кнопки, сценарії Arena, публічний екран, Wi‑Fi, оновлення, безпека акумуляторів. Пошук працює без інтернету.");
+      full.addView(host.button("Відкрити довідку",host.ACC,host.ON_ACC,v->HelpScreen.show(host)));
+      settingsCard(full);
       DeviceScreen.addGuide(host, host.body);
       TextView credit=host.text("Погодні дані: Open-Meteo (CC BY 4.0)",11,host.MUTED);
       credit.setAutoLinkMask(android.text.util.Linkify.WEB_URLS);credit.setText("Погодні дані: https://open-meteo.com (CC BY 4.0)");
@@ -433,8 +444,6 @@ final class SettingsScreen {
     if (host.settingsSection == 0) {
       host.saveHint = host.text("", 12, host.MUTED);
       host.saveHint.setGravity(Gravity.CENTER);
-      host.root.addView(host.saveHint);
-      host.gap(host.root, 6);
       host.rulesSave = host.button("Зберегти", host.ACC, host.ON_ACC, new View.OnClickListener() {
 
         public void onClick(View v) {
@@ -442,7 +451,6 @@ final class SettingsScreen {
             host.build();
         }
       });
-      host.root.addView(host.rulesSave);
       host.draftStatus();
     }
   }
@@ -454,11 +462,11 @@ final class SettingsScreen {
     if(!host.mini.connected())summary.addView(host.button("Підключити контролер",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){host.selectPage(0);}}));
     else {TextView version=host.text("Контролер · "+SoftwareUpdateScreen.installedVersion(host.mini.firmwareVersion),14,UiPalette.SUCCESS);host.bold(version);summary.addView(version);}
     host.body.addView(summary);host.gap(host.body,6);
-    String[] titles={"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Історія гри","Оновлення ПЗ"};
-    String[] notes={"","","","","","","",""};
-    int[] icons={7,9,10,11,12,13,3,14};
+    String[] titles={"Безпроводові кнопки","Wi-Fi","Arena · сценарії, табло, ПК","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Історія гри","Оновлення ПЗ"};
+    String[] notes={"","","Пульт сценаріїв, другий екран, доступ комп’ютерів","","","","","",""};
+    int[] icons={7,9,9,10,11,12,13,3,14};
     String[] groups={"Підключення","Світло та звук","Історія та оновлення"};
-    int[] starts={0,2,6,8};
+    int[] starts={0,3,7,9};
     for(int g=0;g<groups.length;g++){
       LinearLayout device=host.card();
       TextView groupTitle=host.text(groups[g],14,host.MUTED);
@@ -467,14 +475,22 @@ final class SettingsScreen {
       for(int i=starts[g];i<starts[g+1];i++){
         final int action=i;
         host.actionRow(device,icons[i],titles[i],notes[i],new View.OnClickListener(){public void onClick(View v){
-          switch(action){case 0:host.wirelessScreen.show();break;case 1:host.wifiScreen.show();break;case 2:host.ledOptions(true);break;case 3:host.indicatorOptions();break;case 4:host.soundUi.show();break;case 5:host.artNetScreen.show();break;case 6:host.selectPage(3);break;default:SoftwareUpdateScreen.show(host);}
+          switch(action){case 0:host.wirelessScreen.show();break;case 1:host.wifiScreen.show();break;case 2:host.arenaScreen.show();break;case 3:host.ledOptions(true);break;case 4:host.indicatorOptions();break;case 5:host.soundUi.show();break;case 6:host.artNetScreen.show();break;case 7:host.selectPage(3);break;default:SoftwareUpdateScreen.show(host);}
         }});
+        if(i==0){host.divider(device);host.actionRow(device,7,"Дротові входи світильника","Підтяжка GPIO",v->host.wirelessScreen.showWiredPull());}
         if(i+1<starts[g+1])host.divider(device);
       }
+      if(g==groups.length-1){host.divider(device);host.actionRow(device,14,"Діагностика · DEBUG","Журнал гри, системи та контролера",v->showDebug());}
       host.body.addView(device);host.gap(host.body,8);
     }
   }
 
+  void showDebug(){
+    android.widget.ScrollView scroll=new android.widget.ScrollView(host);TextView log=host.text(host.mini.diagnostics(),11,host.INK);log.setTypeface(android.graphics.Typeface.MONOSPACE);log.setTextIsSelectable(true);log.setPadding(host.dp(12),host.dp(10),host.dp(12),host.dp(10));scroll.addView(log);
+    android.app.AlertDialog d=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Діагностика · DEBUG").setView(scroll).setNegativeButton("Закрити",null).setNeutralButton("Зчитати лампу",null).setPositiveButton("Копіювати",(dialog,w)->{android.content.ClipboardManager c=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);if(c!=null){c.setPrimaryClip(android.content.ClipData.newPlainText("BrainRing debug",host.mini.diagnostics()));host.toast("Діагностику скопійовано");}}).show();
+    if(host.mini.diagnosticRequested){d.getButton(-3).setEnabled(false);host.handler.post(new Runnable(){public void run(){if(!d.isShowing())return;if(host.mini.diagnosticRequested){host.handler.postDelayed(this,500);return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(true);}});}
+    d.getButton(-3).setOnClickListener(v->{if(!host.mini.collectDiagnostic()){host.toast("Потрібен підключений контролер з BRD1 та MTU ≥ 247");return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(false);host.handler.post(new Runnable(){public void run(){if(!d.isShowing())return;if(host.mini.diagnosticRequested){host.handler.postDelayed(this,500);return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(true);}});});
+  }
   boolean validRules() {
     int[] values = { host.dSeconds, host.dAttempts, host.dPoints, host.dWrong, host.dQuestions, host.dTarget, host.dWait, host.dFalsePenalty }, minimum = { 5, 0, 1, 0, 0, 0, 0, 1 }, maximum = { 300, 255, 20, 20, 500, 9999, 120, 20 };
     boolean valid = true;

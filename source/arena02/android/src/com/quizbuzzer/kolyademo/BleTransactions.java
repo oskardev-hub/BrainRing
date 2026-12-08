@@ -30,6 +30,8 @@ final class BleTransactions {
     }
     int rejected = MiniPacket.nack(value);
     if (rejected >= 0) {
+      if(host.awaitingAck&&rejected==host.lastSent&&host.inFlight!=null&&host.inFlight[0]==0x6a&&host.inFlight[2]==15&&host.diagnosticRequested)host.endDiagnostic("Button capture command rejected; wake button and finish active question");
+      host.diag(DiagnosticJournal.RESULT,rejected,host.inFlight==null?-1:host.inFlight[0]&255,value[4]&255,host.inFlight==null?-1:host.inFlight[2]&255);
       if(host.awaitingAck&&rejected==host.lastSent)host.checkpointProbeRequested=true;
       if (value[4] == 2 && host.awaitingAck && rejected == host.lastSent) {
         host.record("ESP storage failure · seq=" + rejected + " · BLE remains connected");
@@ -150,6 +152,7 @@ final class BleTransactions {
           }
         }
       }
+      host.diag(DiagnosticJournal.RESULT,seq,host.inFlight==null?-1:host.inFlight[0]&255,0,(int)(android.os.SystemClock.elapsedRealtime()-host.lastWrite));
       host.record("ESP ACK · seq=" + seq + " latency=" + (android.os.SystemClock.elapsedRealtime() - host.lastWrite) + "ms");
       host.awaitingAck = false;
       host.retries = 0;
@@ -165,6 +168,7 @@ final class BleTransactions {
     if (host.gatt == null || host.busy)
       return;
     host.refreshAfterWrite = false;
+    host.syncStartedAt=android.os.SystemClock.elapsedRealtime();host.diag(DiagnosticJournal.SYNC,0,1,0,0);
     host.ready = false;
     java.util.Arrays.fill(host.initialSettings, null);
     host.status("Перечитуємо налаштування пристрою…");
@@ -335,6 +339,7 @@ final class BleTransactions {
   void startWrite() {
     if (!host.ready || host.gatt == null || host.rx == null || host.sentPayload == null)
       return;
+    host.diag(DiagnosticJournal.SEND,host.lastSent,host.inFlight==null?-1:host.inFlight[0]&255,host.inFlight==null?-1:host.inFlight[2]&255,host.commands.size());
     host.step("запис пакета " + host.inFlightKind + " · seq=" + host.lastSent);
     host.writePending = true;
     host.busy = true;

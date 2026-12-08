@@ -245,6 +245,8 @@ final class BleRecovery {
   void disconnect() {
     FirmwareBleLink interrupted=host.ota;
     if(interrupted!=null)host.ota=null;
+    ArenaTunnel arenaLane=host.arena;
+    if(arenaLane!=null){host.arena=null;host.busy=false;}
     host.recoveryFinished();
     host.hadReadySession = false;
     host.recoveryRounds = 0;
@@ -323,6 +325,8 @@ final class BleRecovery {
     }
     host.status("Контролер не підключено");
     if(interrupted!=null)interrupted.disconnected();
+    if(arenaLane!=null)arenaLane.disconnected();
+    host.h.removeCallbacks(host.arenaPump);ArenaTunnel.dropQueued(host);
   }
 
   void close() {

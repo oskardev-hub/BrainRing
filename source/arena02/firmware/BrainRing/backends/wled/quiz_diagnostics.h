@@ -4,12 +4,14 @@
 void quizLogInit();
 void quizLog(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void quizLogPump();
+void quizDiag(uint8_t code,uint32_t epoch,uint32_t seq,int32_t a,int32_t b,int32_t c);
 String quizLogText();
 bool quizMountFilesystem();
 #else
 inline void quizLogInit() {}
 inline void quizLog(const char *, ...) {}
 inline void quizLogPump() {}
+inline void quizDiag(uint8_t,uint32_t,uint32_t,int32_t,int32_t,int32_t) {}
 #endif
 // AI: end
 

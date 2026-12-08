@@ -9,6 +9,9 @@
 #include <cstring>
 
 void quizLog(const char *fmt,...);
+void quizDiag(uint8_t,uint32_t,uint32_t,int32_t,int32_t,int32_t);
+uint32_t quizDiagBootId();
+size_t quizDiagPage(uint8_t*out,uint32_t epoch,uint32_t now,bool idle);
 bool quizFilesystemReady();
 // Hardware allocation is provided by the selected platform adapter.
 struct NativePins {

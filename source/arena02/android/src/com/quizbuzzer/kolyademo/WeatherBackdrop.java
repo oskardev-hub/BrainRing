@@ -9,12 +9,12 @@ final class WeatherBackdrop extends View {
  static final int MAX=190, LEAF=7, WIND=8, STAR=9;
  static final class Particle {float x,y,z,angle,phase,alpha,dx,dy;int kind=-1;}
  final Particle[] pool=new Particle[MAX];final Random random=new Random();final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
- final SkyAtmosphere sky=new SkyAtmosphere();final Path leaf=new Path();WeatherState state=WeatherState.fallback();boolean active,obscured;long last;long lastPalette=-1000,lastMotionCheck=-1000;boolean motionAllowed=true;float time,day,cloud,wx,wy,precip;float atmosphere,season,wetGround,bow,known;final float[] tone=new float[7];
+ final SkyAtmosphere sky=new SkyAtmosphere();final Path leaf=new Path();WeatherState state=WeatherState.seasonal(WeatherState.fallback());boolean active,obscured;long last;long lastPalette=-1000,lastMotionCheck=-1000;boolean motionAllowed=true;float time,day,cloud,wx,wy,precip;float atmosphere,season,wetGround,bow,known;final float[] tone=new float[7];
  final int[] seen=new int[10],targets=new int[10];final RadialGradient mist=new RadialGradient(0,0,1,new int[]{0x1ca6c0cd,0x00a6c0cd},null,Shader.TileMode.CLAMP);float density;int width,height;int topColor,bottomColor;LinearGradient gradient;
  WeatherBackdrop(Context c){super(c);density=getResources().getDisplayMetrics().density;for(int i=0;i<MAX;i++)pool[i]=new Particle();day=state.day?1:0;known=state.known?1:0;tone[state.kind]=1;season=state.autumn?1:0;setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);setClickable(false);setFocusable(false);FrameRatePolicy.decorative(this);
   leaf.moveTo(-5,0);leaf.cubicTo(-3,-4,3,-4,5,0);leaf.cubicTo(3,4,-3,3,-5,0);leaf.close();
  }
- void setWeather(WeatherState s){state=s;invalidate();}
+ void setWeather(WeatherState s){state=WeatherState.seasonal(s);invalidate();}
  void obscured(boolean value){if(obscured==value)return;obscured=value;last=0;invalidate();}
  void running(boolean on){active=on;last=0;lastMotionCheck=-1000;invalidate();}
  @Override protected void onSizeChanged(int w,int h,int ow,int oh){width=w;height=h;gradient=null;for(Particle p:pool){p.kind=-1;p.alpha=0;}}
@@ -49,6 +49,7 @@ final class WeatherBackdrop extends View {
   top=color(top,0xff526678,ice*.72f);bottom=color(bottom,0xff3a4b55,ice*.72f);
   top=color(top,0xff526166,fog*.85f);bottom=color(bottom,0xff49595a,fog*.8f);
   top=color(top,0xff677a80,wetGround*day*.23f);bottom=color(bottom,0xff304b40,wetGround*day*.30f);
+  if(WeatherState.winter()){top=color(0xff14243b,0xff293f5a,day);bottom=color(0xff0c192c,0xff142439,day);}
   int hue=color(0xffb5c5d2,0xffd7e4e5,day);hue=color(hue,0xffaac8d3,wet);hue=color(hue,0xffdce9ee,ice);hue=color(hue,0xffc4d2cd,fog);
   hue=color(hue,0xffd8d2b9,wetGround*day*.55f);
   float shine=.5f+.5f*(float)Math.sin(time*.18f);
@@ -69,7 +70,13 @@ final class WeatherBackdrop extends View {
   for(Particle p:pool){if(p.kind<0||p.alpha<.02f)continue;float a=p.alpha*p.z;paint.setStrokeWidth(Math.max(.45f,p.z*.85f)*density);
    switch(p.kind){
     case WeatherState.RAIN:case WeatherState.STORM:paint.setColor(Color.argb((int)Math.min(140,87*a),170,211,238));c.drawLine(p.x,p.y,p.x-p.dx*.075f*density,p.y-p.dy*.075f*density,paint);break;
-    case WeatherState.SNOW:case WeatherState.HAIL:paint.setColor(Color.argb((int)Math.min(200,132*a),225,242,255));c.drawCircle(p.x,p.y,(p.kind==WeatherState.SNOW?2.1f:1.4f)*p.z*density,paint);break;
+    case WeatherState.SNOW:{float al=Math.min(1,p.alpha)*(.35f+.5f*Math.min(1,p.z));
+     if(p.z>1.18f){float r=(3.2f+(p.z-1.18f)*7f)*density;paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeWidth(.9f*density);paint.setColor(Color.argb((int)(150*al),236,245,255));
+      c.save();c.translate(p.x,p.y);c.rotate(p.angle);for(int k=0;k<6;k++){c.drawLine(0,0,0,-r,paint);c.drawLine(0,-r*.55f,r*.28f,-r*.78f,paint);c.drawLine(0,-r*.55f,-r*.28f,-r*.78f,paint);c.rotate(60);}c.restore();}
+     else if(p.z>.8f){paint.setColor(Color.argb((int)(150*al),240,247,255));c.drawCircle(p.x,p.y,(1.1f+p.z*.9f)*density,paint);}
+     else{paint.setColor(Color.argb((int)(85*al),220,235,250));c.drawCircle(p.x,p.y,(.7f+p.z*.6f)*density,paint);}
+     break;}
+    case WeatherState.HAIL:paint.setColor(Color.argb((int)Math.min(200,132*a),225,242,255));c.drawCircle(p.x,p.y,1.4f*p.z*density,paint);break;
     case LEAF:c.save();c.translate(p.x,p.y);c.rotate(p.angle);c.scale(p.z*density,p.z*density);paint.setColor(Color.argb((int)Math.min(195,130*a),201,142,65));c.drawPath(leaf,paint);c.restore();break;
     case WIND:paint.setColor(Color.argb((int)Math.min(85,45*a),192,220,223));c.drawLine(p.x,p.y,p.x-p.dx*.24f*density,p.y-p.dy*.24f*density,paint);break;
     case STAR:paint.setColor(Color.argb((int)(p.alpha*(55+35*Math.sin(time*.48+p.phase))),203,222,233));c.drawCircle(p.x,p.y,.9f*p.z*density,paint);break;

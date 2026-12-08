@@ -1,3 +1,4 @@
+#include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
 #include "InputTimeline.h"
 #include "SettingsWork.h"
@@ -21,6 +22,7 @@ void loop() {
   static Input wiredHost;
   static bool radioHost=false,wiredHostDown=false,wasWired=true,wasMaintenance=false;
   static uint8_t previousInputMode=0;
+  static uint32_t diagGeneration=UINT32_MAX;static uint8_t diagPhase=255,diagTeam=255;
   const auto cancelHost=[]{
     host=Input();
     hostGesture=HostGesture();
@@ -35,6 +37,8 @@ void loop() {
     bool healthLink = connected;
     xSemaphoreGive(lock);
     quizLog("HEALTH BLE startup=%u link=%u heap=%u stackMin=%u fs=%u/%u commandDrop=%u inputOverflow=%u maxLoopGapMs=%u", unsigned(bleStartupState.load()), unsigned(healthLink), unsigned(ESP.getFreeHeap()), unsigned(uxTaskGetStackHighWaterMark(nullptr)), unsigned(LittleFS.usedBytes()), unsigned(LittleFS.totalBytes()),unsigned(commandOverflow.load()),unsigned(inputOverflow),unsigned(maxLoopGap));
+    quizLog("DBG HEALTH internal=%u largest=%u minInternal=%u wifi=%d rssi=%d inputMode=%u gpioMask=%u",unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),int(WiFi.status()),int(WiFi.RSSI()),unsigned(inputSourceMode()),unsigned((digitalRead(BUTTON_PINS[0])?1:0)|(digitalRead(BUTTON_PINS[1])?2:0)|(digitalRead(BUTTON_PINS[2])?4:0)|(digitalRead(BUTTON_PINS[3])?8:0)|(digitalRead(RESET_PIN)?16:0)));
+    quizDiag(BrDiag::Health,0,0,int32_t(ESP.getFreeHeap()),int32_t(maxLoopGap),int32_t(commandOverflow.load()));
     maxLoopGap=0;
   }
   bool sessionEnded;
@@ -202,6 +206,7 @@ void loop() {
       const uint8_t team=wiredTeam?e.id-InputTimeline::WiredTeamBase:e.id;
       int accepted;bool fs;uint8_t token;uint16_t question;
       xSemaphoreTake(lock,portMAX_DELAY);fs=core.live.phase==0;token=core.live.roundToken;question=core.question;accepted=core.press(team,e.at);if(accepted>=0)recordIndicatorPress(team,fs,question,e.at);xSemaphoreGive(lock);
+      quizDiag(BrDiag::Input,question,token,team,accepted,wiredTeam?1:2);
       if(!wiredTeam)quizLog("GAME RADIO team=%u result=%d phase=%u token=%u",unsigned(team),accepted,unsigned(state.phase),unsigned(token));
       if(accepted>=0)event(team,true,token,fs?12:0);
     }else{
@@ -295,11 +300,11 @@ void loop() {
   timerAction = waitForDebounce?0:core.tick(now);
   if(timerAction)inputs.clear();
   xSemaphoreGive(lock);
-  if(timerAction)event(255,false,oldToken,timerAction);
+  if(timerAction){quizDiag(BrDiag::Input,0,oldToken,255,timerAction,3);event(255,false,oldToken,timerAction);}
   // Do not let a queued BLE command jump ahead of a latched wired edge
   // whose contact is still being debounced, or a deferred radio edge.
   now=millis();
-  if(inputs.permitsRemote(candidate,now))processCommands(now);
+  processCommands(now,!inputs.permitsRemote(candidate,now));
   xSemaphoreTake(lock,portMAX_DELAY);
   now=millis();
   deferredGeneration=core.generation;
@@ -322,6 +327,7 @@ void loop() {
   }
   bleSnapshot(cachedSnapshot, millis());
   xSemaphoreGive(lock);
+  if(diagGeneration!=deferredGeneration||diagPhase!=state.phase||diagTeam!=state.team){diagGeneration=deferredGeneration;diagPhase=state.phase;diagTeam=state.team;quizDiag(BrDiag::GameState,deferredGeneration,state.roundToken,state.phase,state.team,lampMode);}
   // Publish the live transition before flash journal writes, local LED output, or Wi-Fi maintenance.
   overlay();
   updateArtNet(audioState, lampMode, now);

@@ -1,3 +1,4 @@
+#include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
 #include "SoundAudio.h"
 #include "AudioHttp.h"
@@ -78,6 +79,7 @@ void processAudio(const AudioRequest &incoming,uint32_t now) {
     }
   }
   xSemaphoreGive(lock);
+  quizDiag(BrDiag::CommandResult,request.epoch,sequence,p[0],ok?0:3,p[2]);
 }
 static AudioHttpResponse audioHttp(bool hasId, const String &raw) {
   if(hasId) {

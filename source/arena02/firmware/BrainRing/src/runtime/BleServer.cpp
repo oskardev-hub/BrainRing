@@ -1,3 +1,5 @@
+#include "../../../WirelessCommon/DiagnosticEvent.h"
+#include "../../../WirelessCommon/DiagnosticPage.h"
 #include "RuntimeContext.h"
 #include "RuntimeEventDelivery.h"
 #include "BleSessionLease.h"
@@ -104,13 +106,15 @@ void serviceBleLink(uint32_t now){
      linkChanged=true;reAdvertise=true;
    }
  }
- const bool terminate=owner!=0xffff&&rc==0&&lease.expired(millis(),statusSubscribed,managedLocalWifi()||managedHeld());
+ const bool subscribed=statusSubscribed,maintenance=managedLocalWifi()||managedHeld();
+ const uint32_t leaseAge=millis()-lease.last;
+ const bool terminate=owner!=0xffff&&rc==0&&lease.expired(millis(),subscribed,maintenance);
  const bool empty=blePeer.owner==0xffff;
  xSemaphoreGive(lock);
  if(terminate&&uint32_t(now-lastTerminate)>=2000){
    lastTerminate=now;
    // Do not release the logical owner until GAP confirms disconnection.
-   quizLog("BLE stale session: terminate handle=%u",unsigned(owner));
+   quizLog("DBG BLE lease expired handle=%u subscribed=%u ageMs=%lu maintenance=%u",unsigned(owner),unsigned(subscribed),(unsigned long)leaseAge,unsigned(maintenance));
    server->disconnect(owner);
  }
  // Recover a stuck host only outside OTA/checkpoint work; no ESP restart,
@@ -212,8 +216,19 @@ class MetadataRead : public NimBLECharacteristicCallbacks {
       "\",\"quizVersion\":\"" + String(WLED_RELEASE_NAME) + "\",\"wifiSta\":" + (sta ? "true" : "false") +
       ",\"wifiConfigured\":" + (wifiConfigured() ? "true" : "false") +
       ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"settingsState\":" + String(unsigned(settingsState.load())) + "}";
+    // Only the subscribed current BLE owner receives a diagnostic session map.
+    xSemaphoreTake(lock,portMAX_DELAY);const bool diagOwner=connected&&statusSubscribed&&blePeer.owner==info.getConnHandle();const uint32_t diagEpoch=blePeer.epoch;xSemaphoreGive(lock);
+    if(diagOwner&&value.endsWith("}")){value.remove(value.length()-1);value+=",\"diagBoot\":"+String(quizDiagBootId())+",\"diagEpoch\":"+String(diagEpoch)+"}";}
     c->setValue((uint8_t *)value.c_str(), value.length());
   }
+};
+class DiagnosticRead : public NimBLECharacteristicCallbacks {
+ bool button;public: explicit DiagnosticRead(bool b=false):button(b){}
+ void onRead(NimBLECharacteristic*c,NimBLEConnInfo&info)override{
+  xSemaphoreTake(lock,portMAX_DELAY);const bool owner=connected&&statusSubscribed&&blePeer.owner==info.getConnHandle();const uint32_t epoch=blePeer.epoch;const bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;xSemaphoreGive(lock);
+  uint8_t page[BrDiag::PageMax];size_t n=BrDiag::Header;
+  if(!owner){BrDiag::header(page,0,0,0,0,BrDiag::PageBusy|BrDiag::PageEnd,0);}else{touchPeer(info);bool safe=idle&&!suiteActive()&&!managedHeld()&&!managedLocalWifi();n=button?buttonDiagnosticPage(page,epoch,millis(),safe):quizDiagPage(page,epoch,millis(),safe);}c->setValue(page,n);
+ }
 };
 class ProfilesRead : public NimBLECharacteristicCallbacks {
  void onRead(NimBLECharacteristic*c,NimBLEConnInfo&info)override{
@@ -283,7 +298,9 @@ void applyCoreCommand(const AudioRequest &request){
     bool remoteAction = accepted && sizeof(request.packet) == 20 && packet[0] == 0x55 &&
                         (packet[2] <= 1 || packet[2] == 3 || packet[2] == 5 || packet[2] == 6) &&
                         (beforePhase != core.live.phase || beforeGeneration != core.generation);
+    const uint8_t afterPhase=core.live.phase;
     xSemaphoreGive(lock);
+    quizDiag(BrDiag::CommandResult,request.epoch,CommandIngress::sequence(request),packet[0],accepted?0:!layoutValid?1:!commandValid?2:3,afterPhase);
     if(accepted&&sizeof(request.packet)==20&&packet[0]==0x6e&&packet[2]==0)requestTeamInfo(packet[3]);
     if (teamPress >= 0)
       eventForSession(packet[3],true,beforeToken,beforePhase==0?12:0,request.epoch);
@@ -300,7 +317,7 @@ void applyCoreCommand(const AudioRequest &request){
     }
  
 }
-void processCommands(uint32_t now){
+void processCommands(uint32_t now,bool settingsOnly){
  reconcileCommandSession();
  AudioRequest request;
  // Drain stale epochs without consuming the active session's one-command budget.
@@ -308,7 +325,9 @@ void processCommands(uint32_t now){
   xSemaphoreTake(lock,portMAX_DELAY);
   bool blocked=pendingAck||pendingReject;
   xSemaphoreGive(lock);
-  if(blocked||sharedWorkBusy()||!commandQueue||xQueueReceive(commandQueue,&request,0)!=pdTRUE)return;
+  if(blocked||sharedWorkBusy()||!commandQueue)return;
+  if(settingsOnly){if(xQueuePeek(commandQueue,&request,0)!=pdTRUE)return;if(request.packet[0]!=0x6a||(request.packet[2]!=13&&request.packet[2]!=14))return;}
+  if(xQueueReceive(commandQueue,&request,0)!=pdTRUE)return;
   xSemaphoreTake(lock,portMAX_DELAY);
   reconcileLocked();
   bool current=CommandIngress::current(request,blePeer,connected);
@@ -320,7 +339,8 @@ void processCommands(uint32_t now){
   }
   xSemaphoreGive(lock);
   if(!current)continue;
-  if((held&&!CommandIngress::allowedWhileHeld(request))||unsafeStartup)return;
+  quizDiag(BrDiag::CommandSend,request.epoch,CommandIngress::sequence(request),request.packet[0],request.packet[2],0);
+  if((held&&!CommandIngress::allowedWhileHeld(request))||unsafeStartup){quizDiag(BrDiag::CommandResult,request.epoch,CommandIngress::sequence(request),request.packet[0],4,0);return;}
   if(CommandIngress::auxiliary(request.packet[0]))processAudio(request,now);
   else applyCoreCommand(request);
   return;
@@ -407,6 +427,8 @@ bool setupBle() {
   auto history = service->createCharacteristic("91510020-19aa-4410-b503-74da6065c010",
                                                NIMBLE_PROPERTY::READ, ScoreHistoryWire::Size);
   if (history) history->setCallbacks(new ScoreHistoryRead());
+  auto diag=service->createCharacteristic("91510021-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ,BrDiag::PageMax);if(diag)diag->setCallbacks(new DiagnosticRead());
+  auto buttonDiag=service->createCharacteristic("91510022-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ,BrDiag::PageMax);if(buttonDiag)buttonDiag->setCallbacks(new DiagnosticRead(true));
   if (!server->start()) { quizLog("BLE ERROR GATT server start failed"); return false; }
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(SERVICE); /* NimBLE expects GAP connection mode, not an HCI advertising event

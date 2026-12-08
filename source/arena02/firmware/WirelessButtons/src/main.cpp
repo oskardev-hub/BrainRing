@@ -16,9 +16,20 @@
 #include "RadioProtocol.h"
 #include "ButtonVersion.h"
 #ifndef BRAINRING_BUTTON_RELEASE
-#define BRAINRING_BUTTON_RELEASE 2160037u
+#define BRAINRING_BUTTON_RELEASE 2160045u
 #endif
 #include "ButtonBinding.h"
+#include "DiagnosticEvent.h"
+#include "DiagnosticRetention.h"
+#include "DiagnosticRadio.h"
+namespace {RTC_NOINIT_ATTR BrDiag::Retained buttonRetained;BrDiag::Ring<24> diagRing;uint32_t diagBoot=0;char diagLine[112]={};size_t diagAt=0,diagLen=0;uint32_t diagLost=0,diagWritten=0,diagSerialNext=0;uint8_t radioSnapshot[BrDiag::RecordsMax][BrDiag::Record];uint8_t radioCount=0,radioOffset=0;uint32_t radioToken=0,radioBoot=0,radioDeadline=0,radioAt=0;bool radioSending=false;BrDiag::Retained::Entry replayEntries[8];uint8_t replayCount=0,replayAt=0;
+void bd(uint8_t code,uint32_t epoch,uint32_t seq,int32_t a,int32_t b,int32_t c){BrDiag::Event e={millis(),epoch,seq,code,a,b,c};diagRing.push(e);++diagWritten;if(BrDiag::important(e))buttonRetained.save('B',diagBoot,e);}
+void bdPump(){
+#ifdef ARDUINO
+if(!Serial.isPlugged())return;int avail=Serial.availableForWrite();if(avail<=0)return;if(diagAt==diagLen){BrDiag::Event e;uint32_t eventBoot=diagBoot;char eventRole='B';if(replayAt<replayCount){if(!BrDiag::decodeRecord(replayEntries[replayAt++].bytes,eventRole,eventBoot,e))return;}else if(diagRing.lost!=diagLost){diagLost=diagRing.lost;e={millis(),0,0,BrDiag::Queue,int32_t(diagLost),0,0};}else{uint32_t oldest=diagWritten-diagRing.count;if(int32_t(oldest-diagSerialNext)>0)diagSerialNext=oldest;if(diagSerialNext==diagWritten)return;e=diagRing.items[(diagRing.head+uint32_t(diagSerialNext-oldest))%24];++diagSerialNext;}int n=BrDiag::format(diagLine,sizeof(diagLine),eventRole,eventBoot,e);if(n<0||n>=int(sizeof(diagLine)-1))return;diagLine[n]='\n';diagLen=n+1;diagAt=0;}size_t n=diagLen-diagAt;if(n>size_t(avail))n=avail;if(n>48)n=48;diagAt+=Serial.write((const uint8_t*)diagLine+diagAt,n);
+#endif
+}
+}
 #include "ButtonLed.h"
 #include "HostLight.h"
 #include "ButtonPower.h"
@@ -371,6 +382,7 @@ bool peer(const uint8_t *mac){
   return esp_now_add_peer(&p)==ESP_OK;
 }
 void dropLink(uint32_t now,const char *reason="queue_full"){
+  if(joined)bd(BrDiag::Link,bootId,seq,1,int32_t(now-lastAckRx),lastSendError);
   if(joined)Serial.printf("LINK LOST reason=%s channel=%u ackAge=%lu beaconAge=%lu txOK=%lu txFail=%lu sendErr=%d\n",
     reason,unsigned(savedChannel),(unsigned long)(now-lastAckRx),(unsigned long)(now-lastBeaconRx),
     (unsigned long)radioLane.good.load(),(unsigned long)radioLane.failed.load(),lastSendError);
@@ -433,6 +445,11 @@ void process(const Rx &r,uint32_t now){
     if(!joined||buttonId>HOST_ROLE||r.p.id!=buttonId)return;
     if(receiverBootKnown&&r.p.boot!=receiverBoot)return;
     if(r.p.flags==1){if(!activeQuestion()&&!contact.stable()&&!delivery.count()&&batteryPercent(batteryMv)>=20){delivery.reset();contact.suppress();WifiUpdate::begin(r.p.token);if(WifiUpdate::active){Packet status=make(STATE,bootId,++seq,buttonId,false,savedChannel);status.flags=16;seal(status);submit(receiver,status,now);}}return;}
+    if(r.p.flags==BrDiag::Request){
+      if(activeQuestion()||contact.busy()||inputRecovering||!r.p.sequence||!receiverBootKnown)return;
+      if(radioToken!=r.p.sequence||radioBoot!=bootId){radioToken=r.p.sequence;radioBoot=bootId;radioCount=0;for(unsigned i=0;i<replayCount;i++)memcpy(radioSnapshot[radioCount++],replayEntries[i].bytes,BrDiag::Record);for(unsigned i=0;i<diagRing.count;i++)BrDiag::encodeRecord(radioSnapshot[radioCount++],'B',diagBoot,diagRing.items[(diagRing.head+i)%24]);}
+      radioOffset=0;radioDeadline=now+3000;radioAt=now;radioSending=true;return;
+    }
     if(r.p.flags==indicatorStatePacket){
       if(indicatorState.receive(r.p,now)){
         indicatorLinked=true;radioColor=indicatorState.color;lastContact=now;ledDirty=true;
@@ -555,6 +572,7 @@ void process(const Rx &r,uint32_t now){
     }else if(!wakeRejected&&buttonId<HOST_ROLE&&r.p.down&&teamPulse.start(now,quiz&&!(radioFlags&(2|4|16|32)))){
       ledAction=true;ledActionAt=now;ledDirty=true;
     }
+    bd(BrDiag::RadioAck,r.p.boot,r.p.sequence,r.p.down,int32_t(now-delivery.pending.first),wakeRejected);
     Serial.printf("ACK %s seq=%lu rtt=%lu ms\n",r.p.down?"DOWN":"UP",(unsigned long)r.p.sequence,(unsigned long)(now-delivery.pending.first));
     if(wakeState(delivery.pending.p))wakeReplaySequence=0;
     delivery.completeEdge(r.p);
@@ -567,7 +585,7 @@ void queueEdge(bool down,uint32_t now){
   if(pairToken&&uint32_t(now-pairAt)>600)pairToken=0;
   if(pairToken&&!down)return;
   if(!pairToken&&buttonId==255)return;
-  if(!delivery.push({++seq,now,down,pairToken?CLAIM:STATE,pairToken,contactRoundBeacon}))recoverInput(now,"queue_full");
+  if(!delivery.push({++seq,now,down,pairToken?CLAIM:STATE,pairToken,contactRoundBeacon}))recoverInput(now,"queue_full");else bd(BrDiag::RadioEdge,bootId,seq,buttonId,down,delivery.count());
 }
 void flushWakePress(uint32_t now){
   wakePress.contact(buttonDown());
@@ -719,6 +737,7 @@ bool sleepQuietly(bool protection){
 void sleepBattery(){
   // Cut off the game/USB/OTA runtime. An asserted charger input can wake
   // immediately into a clean indicator-only boot with the protection latch set.
+  bd(BrDiag::Power,bootId,seq,batteryMv,0,1);
   lastCutoffMv=batteryMv;++protectionSleeps;
   stopButtonHardware();sleepQuietly(true);
 }
@@ -784,6 +803,10 @@ bool beginChargeOnly(){
   return true;
 }
 void setup(){
+  diagBoot=esp_random()|1;
+  if(esp_reset_reason()==ESP_RST_POWERON)buttonRetained.clear();
+  replayAt=replayCount=0;buttonRetained.replay([](char role,uint32_t boot,const BrDiag::Event&e){BrDiag::encodeRecord(replayEntries[replayCount++].bytes,role,boot,e);});
+  bd(BrDiag::Boot,0,0,int(esp_reset_reason()),int(esp_sleep_get_wakeup_cause()),BRAINRING_BUTTON_RELEASE);
   setCpuFrequencyMhz(80);
   // GPIO11 was latched LOW in the RTC domain during deep sleep. Release only
   // this pad before restoring its digital output; leave the LED data route alone.
@@ -814,6 +837,7 @@ void setup(){
   startActiveRuntime(pressWake);
 }
 void loop(){
+  bdPump();
   if(!runtimeReady&&!chargeOnly){
     sampleBattery();
     if(beginChargeOnly())return;
@@ -829,7 +853,7 @@ void loop(){
   const ChargeState charge=readChargeStatus();
   if(chargeRuntime.cutoff(now,criticalBattery,chargeOnly,chargeProtectionBlocked)){sleepBattery();return;}
   const bool chargeChanged=chargeIndicator.poll(now,charge);
-  if(chargeChanged)ledDirty=true;
+  if(chargeChanged){ledDirty=true;bd(BrDiag::Power,bootId,0,batteryMv,int(charge),criticalBattery);}
   if(chargeOnly){
     const bool down=buttonDown();
     if(chargeRuntime.activate(criticalBattery,down,Serial.isPlugged())){
@@ -863,20 +887,21 @@ void loop(){
   static bool otaWasActive=false;
   ButtonOta::loop(now);now=millis();
   if(ButtonOta::active){
-    if(!otaWasActive){suspendGameInput(now);discardGameInbox();}
+    if(!otaWasActive){bd(BrDiag::Ota,bootId,seq,1,batteryMv,0);suspendGameInput(now);discardGameInbox();}
     if(chargeIndicator.visible())updateLed(now);
     else renderOtaRainbow(now,!otaWasActive||chargeChanged);
     otaWasActive=true;
     powerPolicy.touch();lastActivity=now;delay(1);return;
   }
   if(otaWasActive){
-    otaWasActive=false;discardGameInbox();suspendGameInput(now);
+    bd(BrDiag::Ota,bootId,seq,0,batteryMv,0);otaWasActive=false;discardGameInbox();suspendGameInput(now);
     dropLink(now,"ota_return");ledDirty=true;ledOverride=true;
   }
   if(rxOverflow.exchange(false)){discardGameInbox();if(joined)recoverInput(now,"rx_queue_overflow");else dropLink(now,"rx_queue_overflow");}
   Rx r;
   for(int n=0;inbox&&n<32&&xQueueReceive(inbox,&r,0)==pdTRUE;++n)process(r,now);
   if(joined&&uint32_t(now-lastContact)>600)dropLink(now,"no_beacons_or_acks");
+  static uint32_t diagHealthAt=0;if(uint32_t(now-diagHealthAt)>=5000){diagHealthAt=now;bd(BrDiag::Health,bootId,seq,batteryMv,ESP.getFreeHeap(),rxDrops.load());}
   if(Serial.isPlugged()&&joined&&uint32_t(now-lastLog)>=3000){
     lastLog=now;
     Serial.printf("LINK OK channel=%u ack=%lu beacon=%lu hbMiss=%lu txOK=%lu txFail=%lu sendErr=%d mv=%u reported=%u critical=%u rxDrop=%lu lateTx=%lu\n",
@@ -895,6 +920,7 @@ void loop(){
   bool down=buttonDown();
   if(contact.sample(down,now)){if(down)contactRoundBeacon=latestRoundBeacon;lastActivity=now;powerPolicy.touch();}
   if(contact.commit(now)){
+    bd(BrDiag::Input,bootId,seq,buttonId,contact.stable(),delivery.count());
     lastActivity=now;
     if(contact.stable()&&!assignedLink()){sampleBattery();if(criticalBattery){sleepBattery();return;}batteryIndicator.start(now);ledDirty=true;}
     uint8_t role=buttonId==255&&binding.valid?binding.id:buttonId;
@@ -912,6 +938,8 @@ void loop(){
     }else{batteryIndicator.start(now);ledDirty=true;}
   }
   serviceTransmit(now);serviceSearch(now);updateLed(now);
+  if(radioSending){if(!joined||radioBoot!=bootId||activeQuestion()||contact.busy()||int32_t(now-radioDeadline)>=0){radioSending=false;}else if(!delivery.pending.active&&!delivery.count()&&!radioTxBusy()&&uint32_t(now-radioAt)>=100){uint8_t bytes[BrDiag::RadioMax];size_t n=BrDiag::radioFrame(bytes,radioToken,radioBoot,radioOffset,radioCount,radioSnapshot);radioAt=now;if(submitRaw(receiver,bytes,n,now)==ESP_OK){radioOffset+=bytes[14];if(radioOffset>=radioCount)radioSending=false;}}}
+
   const bool pairing=pairToken&&uint32_t(now-pairAt)<600;
   const bool bootVerifying=bootPendingAtStart&&!bootHealth.ready&&uint32_t(now-otaBootAt)<15000;
   const bool indicatorPlaying = assignedLink() && indicatorState.valid &&

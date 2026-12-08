@@ -1,3 +1,4 @@
+#include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
 #include "SettingsWork.h"
 #include "ClassicProgress.h"
@@ -47,6 +48,7 @@ bool storeConfig() {
   quizLog("SETTINGS worker=%s nvs=%u fs=%u seq=%u valid=%u", stored ? "PASS" : "FAIL",
           unsigned(replicas.primaryWritten), unsigned(replicas.secondaryWritten),
           unsigned(work.ack.sequence), unsigned(valid));
+  quizDiag(BrDiag::Storage,0,work.ack.sequence,stored,replicas.primaryWritten,replicas.secondaryWritten);
   return stored;
 }
 

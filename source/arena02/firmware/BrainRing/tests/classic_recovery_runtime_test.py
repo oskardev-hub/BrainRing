@@ -10,6 +10,7 @@ implementation = "\n".join(line for line in implementation.splitlines() if not l
 
 fakes = r'''
 #include "ClassicProgress.h"
+#include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "SettingsReplicas.h"
 #include "SettingsWork.h"
 #include "BlePeer.h"
@@ -51,6 +52,7 @@ constexpr int lock = 0, portMAX_DELAY = 0;
 void xSemaphoreTake(int, int) {}
 void xSemaphoreGive(int) {}
 void quizLog(const char *, ...) {}
+void quizDiag(uint8_t,uint32_t,uint32_t,int32_t,int32_t,int32_t) {}
 uint32_t clockMs = 100;
 uint32_t millis() { return clockMs; }
 

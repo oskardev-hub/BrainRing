@@ -1,7 +1,7 @@
 from pathlib import Path
 import subprocess,re,os,json
 r=Path(__file__).resolve().parent;b=r/'build/model-classes';b.mkdir(parents=True,exist_ok=True);jar=Path(os.environ.get('BR_TEST_DEPS',str(r/'test-deps')))/'android-all-15-robolectric-12650502.jar';src=r/'src/com/quizbuzzer/kolyademo'
-cpjar=os.pathsep.join(['/home/ubuntu/projects/keyora-pocket/tools/json.jar',str(jar)])
+cpjar=os.pathsep.join([os.environ.get('BR_JSON_JAR','/home/ubuntu/projects/keyora-pocket/tools/json.jar'),str(jar)])
 files=[p for p in src.glob('*.java') if not re.search(r'import android\.(app|widget|view|graphics|media|net)',p.read_text()) and p.stem not in ['SoundImport','UiSpacing','GameRepository'] and 'MainActivity' not in p.read_text()]
 fakes=list((r/'test-ble-fakes').rglob('*.java'));tests=list((r/'test').glob('*.java'))
 fixtures=r/'build/model-protocols';fixtures.mkdir(exist_ok=True)

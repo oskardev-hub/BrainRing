@@ -134,12 +134,19 @@ public final class MiniBle {
 
   int[] boardSnapshot;
   boolean scoreHistoryAvailable, scoreHistoryRequested;
+  boolean diagnosticAvailable,buttonDiagnosticAvailable,diagnosticRequested;int diagnosticField=13,diagnosticTarget=-1;final DiagnosticArchive diagnosticArchive=new DiagnosticArchive();long diagnosticDeadline,diagnosticNotBefore;DiagnosticCapture diagnosticCapture;String controllerDiagnostic="Not requested";
+  boolean collectDiagnostic(){if(!ready||!diagnosticAvailable||negotiatedMtu<247||ota!=null||diagnosticRequested)return false;diagnosticField=13;diagnosticTarget=-1;diagnosticNotBefore=0;diagnosticCapture=new DiagnosticCapture();diagnosticRequested=true;diagnosticDeadline=android.os.SystemClock.elapsedRealtime()+45000;controllerDiagnostic="Reading controller snapshot…";return true;}
+  boolean collectButtonDiagnostic(int slot){if(!ready||!buttonDiagnosticAvailable||negotiatedMtu<247||ota!=null||diagnosticRequested||slot<0||slot>=128||pendingChanges())return false;
+    int tag=new java.security.SecureRandom().nextInt();if(tag==0)tag=1;byte[] request=WirelessScreen.packet(15,slot,0);for(int i=0;i<4;i++)request[4+i]=(byte)(tag>>>(8*i));MiniPacket.checksum(request);if(!wirelessCommand(request))return false;diagnosticField=14;diagnosticTarget=slot;diagnosticCapture=new DiagnosticCapture(tag&0xffffffffL);diagnosticRequested=true;long now=android.os.SystemClock.elapsedRealtime();diagnosticNotBefore=now+7500;diagnosticDeadline=now+45000;controllerDiagnostic="Reading button slot "+(slot+1)+" via controller…";return true;}
+  void endDiagnostic(String why){diagnosticRequested=false;controllerDiagnostic=why+"\n"+(diagnosticCapture==null?"":diagnosticCapture.report());diagnosticArchive.put(diagnosticTarget,controllerDiagnostic);diagnosticCapture=null;}
+  void receiveDiagnostic(byte[] data,int code){if(!diagnosticRequested||diagnosticCapture==null)return;if(code!=0||!diagnosticCapture.accept(data)){endDiagnostic("Controller snapshot rejected/busy/interrupted");return;}if(diagnosticCapture.done())endDiagnostic("Controller snapshot read");}
+
   ControllerScoreHistory scoreHistory;
   long scoreHistoryPollAt;
   boolean supportsScoreHistory(){return ready&&scoreHistoryAvailable&&SCOPED_TX.equals(readIds[0]);}
   void requestScoreHistory(){if(supportsScoreHistory())scoreHistoryRequested=true;}
   void cancelScoreHistoryRequest(){scoreHistoryRequested=false;}
-  void resetScoreHistory(){scoreHistoryAvailable=false;scoreHistoryRequested=false;scoreHistory=null;scoreHistoryPollAt=0;}
+  void resetScoreHistory(){diagnosticAvailable=buttonDiagnosticAvailable=false;if(diagnosticRequested)endDiagnostic("Disconnected during capture");scoreHistoryAvailable=false;scoreHistoryRequested=false;scoreHistory=null;scoreHistoryPollAt=0;}
   boolean undoScore(ControllerScoreHistory displayed,int[] board){
     if(!supportsScoreHistory()||pendingChanges()||displayed==null||scoreHistory!=displayed||
        board==null||!Arrays.equals(board,boardSnapshot)||!displayed.canUndo(boardSnapshot))return false;
@@ -156,6 +163,7 @@ public final class MiniBle {
 
   final ArrayDeque<String> trace = new ArrayDeque<String>();
   final ArrayDeque<String> connectionTrace = new ArrayDeque<String>();
+  final ArrayDeque<String> otaDebugTrace = new ArrayDeque<String>();
 
   public String reconnectAddress() {
     try {
@@ -186,13 +194,25 @@ public final class MiniBle {
     return ready && namesAvailable;
   }
 
+  final DiagnosticJournal diagnosticJournal=new DiagnosticJournal(512,android.os.SystemClock.elapsedRealtime());
+  long syncStartedAt=0,diagnosticPeerBoot=-1,diagnosticPeerEpoch=-1,diagnosticPeerGeneration=-1;
+  void bindDiagnosticPeer(long boot,long epoch){if(boot<1||boot>0xffffffffL||epoch<0||epoch>0xffffffffL)return;if(diagnosticPeerBoot==boot&&diagnosticPeerEpoch==epoch&&diagnosticPeerGeneration==connectionGeneration)return;diagnosticPeerBoot=boot;diagnosticPeerEpoch=epoch;diagnosticPeerGeneration=connectionGeneration;diag(DiagnosticJournal.LINK,boot,100,(int)epoch,0); }
+  android.content.SharedPreferences diagnosticPrefs;String previousFaults="";boolean faultWritePending;
+  final Runnable saveDiagnosticFaults=()->{faultWritePending=false;if(diagnosticPrefs!=null){String faults=diagnosticJournal.faults();if(!faults.isEmpty())diagnosticPrefs.edit().putString("faults",faults).apply();}};
+  void diag(int code,long seq,int a,int b,int c){diagnosticJournal.add(android.os.SystemClock.elapsedRealtime(),connectionGeneration,seq,code,a,b,c);if(DiagnosticJournal.critical(code,a,b,c)&&diagnosticPrefs!=null&&!faultWritePending){faultWritePending=true;h.postDelayed(saveDiagnosticFaults,500);}}
   public String diagnostics() {
     StringBuilder b = new StringBuilder(android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " · BrainRing " + BuildInfo.VERSION + " · Android " + android.os.Build.VERSION.RELEASE + " · SDK " + android.os.Build.VERSION.SDK_INT + " · build=" + android.os.Build.DISPLAY + " · patch=" + android.os.Build.VERSION.SECURITY_PATCH + " · profile=" + (compatibilityMode ? (adaptiveConnection ? "compatible" : "legacy-compatible") : "standard") + "\n");
     b.append("\n=== CONNECTION HISTORY (preserved separately) ===\n");
     for (String line : connectionTrace) b.append(line).append('\n');
+    b.append("\n=== OTA DEBUG ===\n");
+    for(String line:otaDebugTrace)b.append(line).append('\n');
+    b.append("\n=== STRUCTURED EVENTS BRD1 ===\n").append(diagnosticJournal.export());
+    b.append("\n=== PREVIOUS SESSION CRITICAL EVENTS ===\n").append(previousFaults);
+    b.append("\n=== CAPTURE STATUS ===\n").append(diagnosticRequested?controllerDiagnostic:"Idle").append('\n');
+    b.append("\n=== DEVICE CAPTURES (latest per target) ===\n").append(diagnosticArchive.export());
     b.append("\n=== RECENT OPERATIONS ===\n");
     for (String line : trace) b.append(line).append('\n');
-    return b.toString();
+    return b.toString().replaceAll("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}","[device]");
   }
 
   void step(String value) {
@@ -200,6 +220,11 @@ public final class MiniBle {
     record(value);
   }
 
+  void otaDebug(String value){
+    if(otaDebugTrace.size()>=256)otaDebugTrace.removeFirst();
+    String line=android.os.SystemClock.elapsedRealtime()+" · session="+connectionGeneration+" · "+value;
+    otaDebugTrace.addLast(line);android.util.Log.d("BrainRingOTA",line);
+  }
   void record(String value) {
     if (trace.size() >= 400)
       trace.removeFirst();
@@ -253,7 +278,7 @@ public final class MiniBle {
 
   int readStage;
 
-  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010"), UUID.fromString("91510020-19aa-4410-b503-74da6065c010") };
+  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010"), UUID.fromString("91510020-19aa-4410-b503-74da6065c010"), UUID.fromString("91510021-19aa-4410-b503-74da6065c010"), UUID.fromString("91510022-19aa-4410-b503-74da6065c010") };
 
   boolean ready, busy, scanning, awaitingAck;
 
@@ -325,6 +350,7 @@ public final class MiniBle {
   public MiniBle(Context c, Listener l) {
     context = c;
     listener = l;
+    diagnosticPrefs=c.getSharedPreferences("br-diag-private",Context.MODE_PRIVATE);previousFaults=diagnosticPrefs.getString("faults","");if(previousFaults.length()>7000)previousFaults="";
     try {
       android.content.IntentFilter filter = new android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
       if (android.os.Build.VERSION.SDK_INT >= 33)
@@ -616,6 +642,9 @@ public final class MiniBle {
     }
   };
 
+  ArenaTunnel arena;
+  final java.util.ArrayDeque<ArenaTunnel.Call> arenaCalls=new java.util.ArrayDeque<>();
+  final Runnable arenaPump=new Runnable(){public void run(){ArenaTunnel.pump(MiniBle.this);}};
   byte[] lastBody;
 
   final Runnable flushLater = new Runnable() {
@@ -650,7 +679,8 @@ public final class MiniBle {
         } else if (ready && foregroundAllowed) {
           boolean writeQueued = flush();
           if (!writeQueued && !busy && !awaitingAck) {
-            if(scoreHistoryRequested&&supportsScoreHistory()&&now>=scoreHistoryPollAt){
+            if(diagnosticRequested&&now>=diagnosticDeadline)endDiagnostic("Capture deadline");
+            if(diagnosticRequested&&now>=diagnosticNotBefore&&readStage!=diagnosticField){readStage=diagnosticField;}else if(scoreHistoryRequested&&supportsScoreHistory()&&now>=scoreHistoryPollAt){
               scoreHistoryRequested=false;scoreHistoryPollAt=now+2000;readStage=12;
             } else if (readStage == 4)
               readStage = 5;
@@ -683,6 +713,7 @@ public final class MiniBle {
   }
 
   public void close() {
+    h.removeCallbacks(saveDiagnosticFaults);saveDiagnosticFaults.run();
     bleRecovery.close();
   }
 

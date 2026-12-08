@@ -16,6 +16,14 @@ final class WirelessScreen {
   final long[] versionAt=new long[128];
   final TextView[] labels=new TextView[128];
   AlertDialog dialog, optionsDialog, stageDialog;
+  private AlertDialog wiredPullDialog;
+  private TextView wiredPullStatus;
+  private Spinner wiredPullChoice;
+  private int wiredPullConfirmed=-1,wiredPullPending=-1;
+  private Runnable wiredPullTimeout;
+  private int wiredPullToken=0,wiredPullRetries=0;
+  static final int WIRED_PULL_RELEASE=2160041;
+
   private int stageSlot=-1, stageIndex=-1;
   private Runnable stageTimeout;
   private byte[] pendingStyle;
@@ -39,7 +47,7 @@ final class WirelessScreen {
   private boolean rosterRequested,rosterResponse;
 
   WirelessScreen(MainActivity host){this.host=host;}
-  void reset(){cancelStageRead();pendingStyle=null;if(stageDialog!=null)stageDialog.dismiss();java.util.Arrays.fill(rows,null);java.util.Arrays.fill(options,null);java.util.Arrays.fill(rowAt,0);java.util.Arrays.fill(versions,null);java.util.Arrays.fill(versionAt,0);listed=false;rosterRequested=rosterResponse=false;rosterUntil=nextListRequest=0;state=0;slot=role=255;cancelRead();for(int i=0;i<labels.length;i++)updateLabel(i);updateEmpty();}
+  void reset(){closeWiredPull();cancelStageRead();pendingStyle=null;if(stageDialog!=null)stageDialog.dismiss();java.util.Arrays.fill(rows,null);java.util.Arrays.fill(options,null);java.util.Arrays.fill(rowAt,0);java.util.Arrays.fill(versions,null);java.util.Arrays.fill(versionAt,0);listed=false;rosterRequested=rosterResponse=false;rosterUntil=nextListRequest=0;state=0;slot=role=255;cancelRead();for(int i=0;i<labels.length;i++)updateLabel(i);updateEmpty();}
   static boolean response(byte[] p){
     if(p==null||p.length!=20||((p[0]&255)!=0x6b&&(p[0]&255)!=0x6d&&(p[0]&255)!=0x72&&(p[0]&255)!=0x6e)||p[1]!=4)return false;
     int sum=0;for(byte b:p)sum^=b&255;
@@ -95,6 +103,7 @@ final class WirelessScreen {
   }
   void receive(byte[] p){
     if(host.destroyed||!response(p))return;
+    if((p[0]&255)==0x6b&&(p[2]&255)==255&&(p[14]&255)==0xa7){receiveWiredPull(p);return;}
     if((p[0]&255)==0x6e){
       receiveStyle(p);
       return;
@@ -130,6 +139,35 @@ final class WirelessScreen {
       cancelPair.setVisibility(state==1?View.VISIBLE:View.GONE);
       if(readProgress!=null)readProgress.busy(awaiting>=0||state==1);
     }
+  }
+  private void clearWiredPullTimeout(){if(wiredPullTimeout!=null)host.handler.removeCallbacks(wiredPullTimeout);wiredPullTimeout=null;}
+  private void closeWiredPull(){clearWiredPullTimeout();wiredPullPending=-1;wiredPullConfirmed=-1;AlertDialog d=wiredPullDialog;wiredPullDialog=null;if(d!=null)d.dismiss();}
+  private void receiveWiredPull(byte[] p){
+    int mode=p[15]&255,result=p[3]&255,token=(p[4]&255)|((p[5]&255)<<8);
+    if(mode>1||token!=wiredPullToken||wiredPullDialog==null||!wiredPullDialog.isShowing()||!host.mini.connected())return;
+    boolean mismatch=wiredPullPending>=0&&mode!=wiredPullPending;clearWiredPullTimeout();wiredPullPending=-1;wiredPullConfirmed=mode;
+    wiredPullChoice.setSelection(mode);wiredPullChoice.setEnabled(true);wiredPullDialog.getButton(-1).setEnabled(true);wiredPullDialog.getButton(-3).setEnabled(true);
+    String state=mode==1?"увімкнено":"вимкнено";
+    host.put(wiredPullStatus,result==2?"Завершіть поточне питання. Стан: "+state:result==3?"Помилка запису на контролері. Стан: "+state:result!=1||mismatch?"Зміну не підтверджено. Стан: "+state:"Підтверджено контролером: "+state);
+  }
+  private void requestWiredPull(final int mode){wiredPullPending=mode;wiredPullRetries=0;sendWiredPull(mode);}
+  private void sendWiredPull(final int mode){
+    if(wiredPullDialog==null)return;clearWiredPullTimeout();wiredPullChoice.setEnabled(false);wiredPullDialog.getButton(-1).setEnabled(false);wiredPullDialog.getButton(-3).setEnabled(false);
+    host.put(wiredPullStatus,mode<0?"Читаємо стан контролера…":"Зберігаємо…");
+    wiredPullToken=(wiredPullToken+1)&65535;byte[] p=packet(mode<0?14:13,Math.max(0,mode),0);p[4]=(byte)wiredPullToken;p[5]=(byte)(wiredPullToken>>8);MiniPacket.checksum(p);
+    boolean sent=host.mini.wirelessCommand(p);
+    wiredPullTimeout=()->{if(wiredPullDialog==null)return;if(wiredPullRetries++<2&&host.mini.connected()){sendWiredPull(-1);return;}wiredPullPending=-1;wiredPullConfirmed=-1;wiredPullDialog.getButton(-3).setEnabled(true);host.put(wiredPullStatus,"Контролер не відповів · перевірте зв’язок");};host.handler.postDelayed(wiredPullTimeout,sent?4500:1200);
+  }
+  void showWiredPull(){
+    if(!host.requireEsp())return;
+    if(PhoneOtaCatalog.installed(host.mini.firmwareVersion)<WIRED_PULL_RELEASE){host.toast("Потрібне ПЗ світильника 2160041 або новіше");return;}
+    closeWiredPull();LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
+    wiredPullStatus=host.text("Читаємо стан контролера…",14,host.MUTED);box.addView(wiredPullStatus);host.gap(box,8);
+    wiredPullChoice=new Spinner(host);wiredPullChoice.setAdapter(host.choices(new String[]{"Вимкнено","До плюса (3,3 В)"}));box.addView(wiredPullChoice);host.gap(box,8);
+    box.addView(host.text("GPIO 8, 9, 6, 7 і 2. Натискання — LOW. Без підтяжки потрібен стабільний зовнішній рівень. Змінюйте між питаннями.",12,host.MUTED));
+    final AlertDialog shown=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Підтяжка входів світильника").setView(box).setNegativeButton("Закрити",null).setNeutralButton("Оновити",null).setPositiveButton("Зберегти",null).create();wiredPullDialog=shown;
+    shown.setOnDismissListener(d->{if(wiredPullDialog==shown){wiredPullDialog=null;clearWiredPullTimeout();wiredPullPending=wiredPullConfirmed=-1;}});
+    ProductDialog.onShow(shown,d->{shown.getButton(-1).setOnClickListener(v->{if(wiredPullConfirmed>=0)requestWiredPull(wiredPullChoice.getSelectedItemPosition());});shown.getButton(-3).setOnClickListener(v->requestWiredPull(-1));requestWiredPull(-1);});shown.show();
   }
   void updateLabel(int i){
     TextView label=labels[i];if(label==null)return;
@@ -362,8 +400,8 @@ final class WirelessScreen {
   }
   void buttonMenu(final int i){
     if(rows[i]==null)return;
-    new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Кнопка "+(i+1)+" · "+roleName(rows[i][6]&255)).setItems(new String[]{"Налаштування кнопки","Змінити роль / замінити","Відв’язати"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){
-      if(which==0)openOptions(i);else if(which==1)chooseRole(i);else new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Відв’язати кнопку?").setMessage("Кнопку можна буде додати знову.").setNegativeButton("Скасувати",null).setPositiveButton("Відв’язати",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){send(3,i,0);}}).show();
+    new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Кнопка "+(i+1)+" · "+roleName(rows[i][6]&255)).setItems(new String[]{"Налаштування кнопки","Змінити роль / замінити","Діагностика кнопки","Відв’язати"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){
+      if(which==0)openOptions(i);else if(which==1)chooseRole(i);else if(which==2){if(host.mini.collectButtonDiagnostic(i))host.showDiagnostics();else host.toast("Потрібна активна кнопка та нове ПЗ контролера");}else new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Відв’язати кнопку?").setMessage("Кнопку можна буде додати знову.").setNegativeButton("Скасувати",null).setPositiveButton("Відв’язати",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){send(3,i,0);}}).show();
     }}).show();
   }
   void requestRoster(){
@@ -403,10 +441,11 @@ final class WirelessScreen {
     host.handler.postDelayed(refresh,1000);
   }
   void transportStatus(String value){
+    if(wiredPullDialog!=null&&!host.mini.linkEstablished())closeWiredPull();
     if (pendingOptionSlot >= 0 && (!host.mini.linkEstablished() || value.contains("не прийняв") || value.startsWith("Не вдалося"))) {
       clearOptionSave();
       host.toast("Збереження не підтверджено. Введені параметри залишено");
     }
     if(dialog!=null&&dialog.isShowing()){updateEmpty();if(!host.mini.connected()){rosterRequested=rosterResponse=false;nextListRequest=0;cancelRead();cancelStageRead();pendingStyle=null;if(stageDialog!=null)stageDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);if(readProgress!=null)readProgress.busy(false);host.put(pairing,"Контролер не підключено");}}}
-  void close(){clearOptionSave();cancelRead();cancelStageRead();if(stageDialog!=null)stageDialog.dismiss();if(refresh!=null)host.handler.removeCallbacks(refresh);refresh=null;if(optionsDialog!=null)optionsDialog.dismiss();optionsDialog=null;if(dialog!=null)dialog.dismiss();dialog=null;}
+  void close(){closeWiredPull();clearOptionSave();cancelRead();cancelStageRead();if(stageDialog!=null)stageDialog.dismiss();if(refresh!=null)host.handler.removeCallbacks(refresh);refresh=null;if(optionsDialog!=null)optionsDialog.dismiss();optionsDialog=null;if(dialog!=null)dialog.dismiss();dialog=null;}
 }

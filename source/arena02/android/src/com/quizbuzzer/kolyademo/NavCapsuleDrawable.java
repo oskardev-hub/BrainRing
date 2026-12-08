@@ -41,7 +41,7 @@ final class NavCapsuleDrawable extends Drawable implements View.OnAttachStateCha
   float pad=6*density,slot=(b.width()-pad*2)/3;
   boolean geometry=!cachedBounds.equals(getBounds());
   if(theme!=null){
-   int[] bc=theme.gradient(UiPalette.SURFACE,false),pc=theme.gradient(UiPalette.SOFT,false);
+   int[] bc=theme.gradient(UiPalette.SURFACE,true),pc=theme.gradient(UiPalette.SOFT,true);
    if(baseShader==null||geometry||!java.util.Arrays.equals(bc,baseColors)){
     baseColors=bc;baseShader=new LinearGradient(b.left,b.top,b.right,b.bottom,bc,null,Shader.TileMode.CLAMP);
    }

@@ -26,6 +26,8 @@ public class MainActivity extends Activity {
 
   final LampScreen lampScreen = new LampScreen(this);
   final WifiScreen wifiScreen = new WifiScreen(this);
+  final ArenaScreen arenaScreen = new ArenaScreen(this);
+  final ArenaConsole arenaConsole = new ArenaConsole(this);
   final ArtNetScreen artNetScreen = new ArtNetScreen(this);
   LightSettings lamp = new LightSettings();
 
@@ -408,27 +410,26 @@ public class MainActivity extends Activity {
     }
     // Retain the Activity window rather than replacing it on every tab/status change.
     if(root==null){
-      root=col();root.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+      root=new FloatingPageLayout(this);root.setBackgroundColor(android.graphics.Color.TRANSPARENT);
       FrameLayout chrome=new PanelChrome(this);chrome.setBackgroundColor(BG);
       weather.backdrop=new WeatherBackdrop(this);chrome.addView(weather.backdrop,new FrameLayout.LayoutParams(-1,-1));
       chrome.addView(root,new FrameLayout.LayoutParams(-1,-1));
       setContentView(chrome);
       chrome.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener(){public android.view.WindowInsets onApplyWindowInsets(View v,android.view.WindowInsets insets){
-        // Explicit top padding keeps the header below icons/camera, while chrome
-        // paints the same background behind both transparent system bars.
+        // Safe insets affect content spacing and fixed controls only.
         int l=insets.getSystemWindowInsetLeft(),t=insets.getSystemWindowInsetTop(),r=insets.getSystemWindowInsetRight(),b=insets.getSystemWindowInsetBottom();
         if(Build.VERSION.SDK_INT>=30){android.graphics.Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());l=safe.left;t=safe.top;r=safe.right;b=Math.max(safe.bottom,insets.getInsets(WindowInsets.Type.ime()).bottom);}
-        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)root.getLayoutParams();
-        if(lp.leftMargin!=l||lp.topMargin!=t||lp.rightMargin!=r||lp.bottomMargin!=b){lp.setMargins(l,t,r,b);root.setLayoutParams(lp);}
+        ((FloatingPageLayout)root).insets(l,t,r,b);
         v.setPadding(0,0,0,0);
         return insets;
       }});
       chrome.requestApplyInsets();
+      root.getViewTreeObserver().addOnGlobalLayoutListener(()->{if(WeatherState.winter())Winter.decorate(root);});
     } else {
       teamScreen.cancelDrag();
       Motion.stopTree(root);root.removeAllViews();
     }
-    root.setPadding(dp(UiSpacing.outer(this)),dp(12),dp(UiSpacing.outer(this)),dp(8));
+    ((FloatingPageLayout)root).configure(dp(UiSpacing.outer(this)),dp(12),dp(8));
     root.setClipToPadding(false);
     LinearLayout header = row(), left = col();
     TextView brand = text(new String[] { "Гра", "Команди", "Налаштування", "Історія" }[page], getResources().getConfiguration().fontScale>1.3f?22:32, INK);
@@ -453,25 +454,20 @@ public class MainActivity extends Activity {
     scroll.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
     scroll.requestFocus();
     scroll.setVerticalScrollBarEnabled(false);
-    scroll.setVerticalFadingEdgeEnabled(false);
     scroll.setClipToPadding(true);
-    scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+    scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
     body = col();
-    if (page == 1 || page == 2 || page == 3) {
-      if(page==1)teamScreen.attachDropTarget(header);
-      root.addView(header);
-      gap(root, 16);
-    } else {
-      body.addView(header);
-      gap(body, 16);
-    }
+    if(page==1)teamScreen.attachDropTarget(header);
+    // The title (and settings tabs) scroll with the content; nothing is pinned to the screen top.
+    body.addView(header);
+    gap(body, 16);
     body.setPadding(0, 0, 0, dp(8));
     scroll.addView(body);
     // Restore before first paint; a posted restore shows the top before jumping back.
     scroll.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
       public boolean onPreDraw(){scroll.getViewTreeObserver().removeOnPreDrawListener(this);scroll.scrollTo(0,restoreY);return true;}
     });
-    root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    root.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
     if (page == 0)
       roundView();
     else if (page == 1)
@@ -532,17 +528,18 @@ public class MainActivity extends Activity {
       root.addView(decisionRow,verdictLayout);
     }
     if(rulesSave!=null){
-      if(saveHint!=null){root.removeView(saveHint);saveBar.addView(saveHint);gap(saveBar,6);}
-      root.removeView(rulesSave);saveBar.addView(rulesSave);
-      root.addView(saveBar,new LinearLayout.LayoutParams(-1,-2));gap(root,8);
+      if(saveHint!=null){LinearLayout.LayoutParams hintLp=new LinearLayout.LayoutParams(-1,-2);hintLp.bottomMargin=dp(6);saveBar.addView(saveHint,hintLp);}
+      saveBar.addView(rulesSave);
+      LinearLayout.LayoutParams saveLp=new LinearLayout.LayoutParams(-1,-2);saveLp.bottomMargin=dp(8);root.addView(saveBar,saveLp);
     }
     root.addView(nav,new LinearLayout.LayoutParams(-1,-2));
-    body.setPadding(0,dp(page==0?20:PanelChrome.TOP_DP),0,dp(PanelChrome.BOTTOM_DP));
+    body.setPadding(0,0,0,dp(8));
     ProductDialog.controls(root);
     ProductDialog.controls(saveBar);
     render();
     sceneFocus.refresh();
     animateNextPage = false;
+    if(WeatherState.winter())Winter.decorate(root);
   }
 
   void selectPage(final int target) {
@@ -727,7 +724,21 @@ public class MainActivity extends Activity {
     if(old!=game.phase)save(false);
   }
 
+  private android.view.Window.OnFrameMetricsAvailableListener frameDiagnostics;
+  private void startFrameDiagnostics(){
+    if(android.os.Build.VERSION.SDK_INT<24||frameDiagnostics!=null)return;
+    final FrameDiagnosticSample sample=new FrameDiagnosticSample();
+    final long[] cpu={android.os.Process.getElapsedCpuTime(),android.os.SystemClock.elapsedRealtime()};
+    frameDiagnostics=(window,metrics,dropped)->{if(!foreground||destroyed||mini==null)return;
+      FrameDiagnosticSample.Report report=sample.record(android.os.SystemClock.elapsedRealtime(),metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION),dropped);
+      if(report!=null){mini.diag(DiagnosticJournal.UI,0,report.frames,report.slow,report.maxMs);mini.diag(DiagnosticJournal.UI,1,report.elapsedMs,report.dropped,0);long t=android.os.SystemClock.elapsedRealtime(),used=android.os.Process.getElapsedCpuTime();mini.diag(DiagnosticJournal.HEALTH,2,(int)(used-cpu[0]),(int)(t-cpu[1]),0);cpu[0]=used;cpu[1]=t;}
+    };
+    try{getWindow().addOnFrameMetricsAvailableListener(frameDiagnostics,handler);}catch(RuntimeException ignored){frameDiagnostics=null;}
+  }
+  private void stopFrameDiagnostics(){if(android.os.Build.VERSION.SDK_INT>=24&&frameDiagnostics!=null){try{getWindow().removeOnFrameMetricsAvailableListener(frameDiagnostics);}catch(RuntimeException ignored){}frameDiagnostics=null;}}
+  private int diagPhase=-1,diagRound=-1;
   void render() {
+    if(mini!=null&&(diagPhase!=game.phase||diagRound!=game.round)){diagPhase=game.phase;diagRound=game.round;mini.diag(DiagnosticJournal.GAME,diagRound,diagPhase,remoteMode?1:0,0);}
     if(connectionProgress!=null)connectionProgress.busy(mini!=null&&mini.active()&&!mini.connected());
     quizGameScreen.render();
   }
@@ -1000,6 +1011,7 @@ public class MainActivity extends Activity {
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if(arenaConsole.result(request,result,data))return;
     if(request==AppInstaller.PERMISSION_REQUEST){AppInstaller.permissionResult(this);return;}
     if(request==SignedFirmwareUploader.PICK){SignedFirmwareUploader.result(this,result,data);return;}
     if(request==SuiteUpdater.PICK){SuiteUpdater.fileResult(this,result,data);return;}
@@ -1101,6 +1113,7 @@ public class MainActivity extends Activity {
         return;
       recoverKnownController();
       tickSession();
+      arenaScreen.tick();
       render();
       if (now() - lastSaved >= 2000 && (game.phase == Game.WON || game.phase == Game.OPEN))
         save(false);
@@ -1114,6 +1127,8 @@ public class MainActivity extends Activity {
     if(sessionLease==null||!sessionLease.repository.owns(sessionLease)){finish();return;}
     FrameRatePolicy.window(getWindow());
     foreground = true;
+    startFrameDiagnostics();
+    arenaScreen.foregrounded();
     weather.resume();
     LocalWifiUpdater.attach(this);
     ManagedUpdateScreen.attach(this);
@@ -1164,6 +1179,8 @@ public class MainActivity extends Activity {
     boolean ownsSession=sessionLease.repository.owns(sessionLease);
     if(ownsSession&&(mini.connected()||AppInstaller.needsService()||otaTransferActive()))ConnectionService.start(this);
     foreground = false;
+    stopFrameDiagnostics();
+    arenaScreen.backgrounded();
 
     weather.pause();
     otaNotice.stop();
@@ -1184,6 +1201,8 @@ public class MainActivity extends Activity {
     boolean ownsSession=sessionLease!=null&&sessionLease.repository.owns(sessionLease);
     if(ownsSession||localMode)save(true);
     destroyed = true;
+    stopFrameDiagnostics();
+    arenaConsole.destroy();
     AppInstaller.detach(this);
     boolean handoff=ownsSession&&(LocalWifiUpdater.retained(this)||ManagedUpdateScreen.retained(this)||SignedFirmwareUploader.retained(this)||!isFinishing()&&!localMode&&!UpdateLane.firmwareBusy(this));
     otaNotice.detachPlan();
@@ -1273,6 +1292,7 @@ public class MainActivity extends Activity {
   final WirelessScreen wirelessScreen = new WirelessScreen(this);
   private final TeamScreen teamScreen = new TeamScreen(this);
 
+  void showDiagnostics(){settingsScreen.showDebug();}
   private final SettingsScreen settingsScreen = new SettingsScreen(this);
 
   private final DeviceScreen deviceScreen = new DeviceScreen(this);
