@@ -1,0 +1,33 @@
+name: Add tournament APK 525 to existing release
+on:
+  push:
+    branches: [release/tournament-apk-525]
+    paths: [.github/workflows/publish-tournament-apk-525.yml]
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify and add APK without replacing stable assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          file='artifacts/bible-arena/BrainRing_Android_0.4.0_525_TEST_SIGNED.apk'
+          name='BrainRing_Android_0.4.0_525_TEST_SIGNED.apk'
+          hash='32db5dff46e502d1822e8c98e65795de7802b471a64430e8e3df01d372598af1'
+          test "$(stat -c %s "$file")" = '505883'
+          printf '%s  %s\n' "$hash" "$file" | sha256sum --check
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/473346244")"
+          jq -e '.tag_name == "v0.4.0-523" and .draft == false' <<< "$release" >/dev/null
+          if ! jq -e --arg name "$name" '.assets | any(.name == $name)' <<< "$release" >/dev/null; then
+            gh release upload v0.4.0-523 "$file" --repo "$GITHUB_REPOSITORY"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/473346244/assets" --paginate |
+            jq -e --arg name "$name" --arg digest "sha256:$hash" 'any(.name == $name and .digest == $digest and .size == 505883 and .state == "uploaded")'
