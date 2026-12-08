@@ -130,7 +130,7 @@ final class ArenaScreen {
   box.addView(host.text("Комп’ютер відкриває http://brainring.local/arena (або IP лампи), натискає «Запросити доступ», а цей телефон підтверджує. "
    +"Втрачено телефон: підключіть інший Android до лампи — Bluetooth-власник лампи довірений автоматично. Без телефона: утримуйте BOOT на лампі 3 с, щоб підтвердити найновіший запит.",12,host.MUTED));
   ScrollView scroll=new ScrollView(host);scroll.addView(box);
-  dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Arena · сценарії та комп’ютери").setView(scroll).setPositiveButton("Готово",null).create();
+  dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Arena · турнір та комп’ютери").setView(scroll).setPositiveButton("Готово",null).create();
   dialog.show();refresh();
  }
  void refresh(){

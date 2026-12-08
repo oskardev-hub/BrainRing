@@ -172,7 +172,7 @@ final class HelpScreen {
   if(hits.isEmpty()){
    LinearLayout box=host.card();
    TextView h=host.text("Нічого не знайдено",17,host.INK);host.bold(h);box.addView(h);host.gap(box,6);
-   box.addView(host.text("Спробуйте інше слово: «кнопка», «Wi‑Fi», «заряд», «сценарій», «екран».",14,host.MUTED));
+   box.addView(host.text("Спробуйте інше слово: «кнопка», «Wi‑Fi», «заряд», «турнір», «екран».",14,host.MUTED));
    content.addView(box);return;
   }
   content.addView(host.text(hits.size()==1?"1 стаття":hits.size()+" статей",13,host.MUTED));host.gap(content,8);

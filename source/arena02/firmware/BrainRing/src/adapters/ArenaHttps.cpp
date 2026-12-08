@@ -66,7 +66,8 @@ const char *statusLine(int status) {
 }
 esp_err_t api(httpd_req_t *req) {
   if (!allowed.load()) return unavailable(req);
-  char form[256]={};
+  // Tournament setup commands carry UTF-8 names (percent-encoded) and rule sets.
+  char form[768]={};
   if (req->content_len >= sizeof(form) || (req->method==HTTP_GET && req->content_len))
     return reply(req,"413 Payload Too Large",ArenaHttp::JsonType,"{}");
   for (size_t at=0;at<req->content_len;) {

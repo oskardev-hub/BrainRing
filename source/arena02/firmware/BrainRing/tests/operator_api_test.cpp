@@ -158,11 +158,11 @@ int main() {
     ControllerCore c; State st; c.newGame(1, true);
     assert(c.resizeTeams(8));
     for (unsigned i = 0; i < 8; ++i) snprintf(c.teamNames[i], 97, "Команда «Світло світу» %u", i + 1);
-    Flags f; f.heapFree = 123456; f.heapLargest = 65536; f.heapMin = 100000;
+    Flags f; f.heapFree = 123456; f.heapLargest = 65536; f.heapMin = 100000; f.psramFree = 2000000; f.psramLargest = 1900000;
     static char b[9216];
     Out o1(b, sizeof b); publicState(o1, st, c, 0, f); const size_t pubLen = o1.len;
     Out o2(b, sizeof b); operatorState(o2, st, c, 0, f); const size_t opLen = o2.len;
-    assert(std::string(b).find("\"heap\":{\"free\":123456,\"largest\":65536,\"min\":100000}") != std::string::npos);
+    assert(std::string(b).find("\"heap\":{\"free\":123456,\"largest\":65536,\"min\":100000,\"psram\":2000000,\"psramLargest\":1900000}") != std::string::npos);
     printf("8 teams with long names: public %zu B, operator %zu B\n", pubLen, opLen);
     assert(pubLen < 2560 && opLen < 2560);
     assert(c.resizeTeams(32));

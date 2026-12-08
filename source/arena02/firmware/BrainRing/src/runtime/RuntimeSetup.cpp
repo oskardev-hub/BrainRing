@@ -162,6 +162,7 @@ void setup() {
   core.lamp.mode = true;
   core.lamp.changedAt = millis();
   restoreClassicProgress(core.lamp.changedAt);
+  restoreArenaProgress(core.lamp.changedAt);
   configure(core.live);
   initializeWiredPull();
   const uint8_t inputs[6] = {8, 9, 6, 7, RESET_PIN, BOOT_PIN};

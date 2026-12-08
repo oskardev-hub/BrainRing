@@ -1,5 +1,6 @@
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
+#include "OperatorWeb.h"
 #include "InputTimeline.h"
 #include "SettingsWork.h"
 
@@ -37,7 +38,7 @@ void loop() {
     bool healthLink = connected;
     xSemaphoreGive(lock);
     quizLog("HEALTH BLE startup=%u link=%u heap=%u stackMin=%u fs=%u/%u commandDrop=%u inputOverflow=%u maxLoopGapMs=%u", unsigned(bleStartupState.load()), unsigned(healthLink), unsigned(ESP.getFreeHeap()), unsigned(uxTaskGetStackHighWaterMark(nullptr)), unsigned(LittleFS.usedBytes()), unsigned(LittleFS.totalBytes()),unsigned(commandOverflow.load()),unsigned(inputOverflow),unsigned(maxLoopGap));
-    quizLog("DBG HEALTH internal=%u largest=%u minInternal=%u wifi=%d rssi=%d inputMode=%u gpioMask=%u",unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),int(WiFi.status()),int(WiFi.RSSI()),unsigned(inputSourceMode()),unsigned((digitalRead(BUTTON_PINS[0])?1:0)|(digitalRead(BUTTON_PINS[1])?2:0)|(digitalRead(BUTTON_PINS[2])?4:0)|(digitalRead(BUTTON_PINS[3])?8:0)|(digitalRead(RESET_PIN)?16:0)));
+    quizLog("DBG HEALTH internal=%u largest=%u minInternal=%u psram=%u psramLargest=%u wifi=%d rssi=%d inputMode=%u gpioMask=%u",unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),int(WiFi.status()),int(WiFi.RSSI()),unsigned(inputSourceMode()),unsigned((digitalRead(BUTTON_PINS[0])?1:0)|(digitalRead(BUTTON_PINS[1])?2:0)|(digitalRead(BUTTON_PINS[2])?4:0)|(digitalRead(BUTTON_PINS[3])?8:0)|(digitalRead(RESET_PIN)?16:0)));
     quizDiag(BrDiag::Health,0,0,int32_t(ESP.getFreeHeap()),int32_t(maxLoopGap),int32_t(commandOverflow.load()));
     maxLoopGap=0;
   }
@@ -306,6 +307,7 @@ void loop() {
       uint32_t(now-core.openedAt)<core.waitSeconds*1000UL+30;
   timerAction = waitForDebounce?0:core.tick(now);
   if(timerAction)inputs.clear();
+  operatorArenaSync(now); // the tournament follows every controller and timer
   xSemaphoreGive(lock);
   if(timerAction){quizDiag(BrDiag::Input,0,oldToken,255,timerAction,3);event(255,false,oldToken,timerAction);}
   // Do not let a queued BLE command jump ahead of a latched wired edge

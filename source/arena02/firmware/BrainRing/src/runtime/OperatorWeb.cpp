@@ -17,14 +17,47 @@ OperatorApi::Flags flagsLocked() {
   f.boot = opBoot;
   f.maintenance = suiteActive();
   f.available = !f.maintenance && !desktopActive();
-  f.durable = classicCheckpointCurrentLocked();
+  f.durable = classicCheckpointCurrentLocked() && operatorArenaCurrentLocked();
   f.heapFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   f.heapLargest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   f.heapMin = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  f.psramFree = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  f.psramLargest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
   return f;
 }
 bool take() { return lock && xSemaphoreTake(lock, pdMS_TO_TICKS(30)) == pdTRUE; }
+// Tournament record: what is in flash now (signature of revision + scores).
+uint32_t arenaCommitted = 0;
+bool arenaStoredActive = false;
+uint32_t arenaSignature() {
+  uint32_t h = op.arena.rev * 2654435761u;
+  for (unsigned i = 0; i < core.teamCount && i < Arena::MaxTeams; ++i) { h ^= uint16_t(core.scores[i]); h *= 16777619u; }
+  return h ^ op.arena.stage;
+}
 } // namespace
+
+// Called by the loop with the lock held, after inputs and timers.
+void operatorArenaSync(uint32_t now) { OperatorApi::arenaSync(op, core, now); }
+bool operatorArenaActive() { return Arena::active(op.arena); }
+// The tournament never replaces the saved classic rules.
+void operatorArenaClassicRules(ControllerCore &copy) { if (Arena::active(op.arena)) Arena::classicRules(op.arena, copy); }
+bool operatorArenaCurrentLocked() {
+  return (!Arena::active(op.arena) && !arenaStoredActive) || arenaSignature() == arenaCommitted;
+}
+bool operatorArenaPendingLocked(uint8_t *record, uint32_t &signature) {
+  if (operatorArenaCurrentLocked()) return false;
+  Arena::capture(op.arena, core);
+  Arena::encode(op.arena, record);
+  signature = arenaSignature();
+  return true;
+}
+void operatorArenaStored(uint32_t signature, bool active) { arenaCommitted = signature; arenaStoredActive = active; }
+bool operatorArenaRestore(const uint8_t *record, uint32_t now) {
+  if (!Arena::decode(op.arena, record, core, now)) return false;
+  arenaStoredActive = Arena::active(op.arena);
+  arenaCommitted = arenaSignature();
+  return true;
+}
 
 void operatorBegin() {
   opBoot = esp_random() | 1;
@@ -60,6 +93,7 @@ OperatorWeb::Reply operatorWeb(OperatorWeb::Route route, const char *token, bool
   int action = -1; uint8_t team = 0, roundToken = 0;
   switch (route) {
     case OperatorWeb::Route::Public:
+      arenaSync(op, core, now);
       publicState(o, op, core, now, flagsLocked());
       break;
     case OperatorWeb::Route::Pair: {
@@ -73,17 +107,10 @@ OperatorWeb::Reply operatorWeb(OperatorWeb::Route route, const char *token, bool
     }
     default: {
       if (!op.access.authorized(token, millis())) { reply.status = 401; o.raw("{\"res\":\"auth\"}"); break; }
-      if (route == OperatorWeb::Route::State) { operatorState(o, op, core, now, flagsLocked()); break; }
+      if (route == OperatorWeb::Route::State) { arenaSync(op, core, now); operatorState(o, op, core, now, flagsLocked()); break; }
       if (route == OperatorWeb::Route::Logout) { op.access.logout(token); o.raw("{}"); break; }
-      View v; uint32_t n = 0, x = 0; char cid[24] = {}, name[24] = {};
-      field(body, "cid", cid, sizeof cid); field(body, "op", name, sizeof name); number(body, "n", n);
-      if (number(body, "g", x)) v.g = x;
-      if (number(body, "q", x)) v.q = uint16_t(x);
-      if (number(body, "ph", x)) v.ph = uint8_t(x);
-      if (number(body, "tm", x)) v.tm = uint8_t(x);
-      if (number(body, "tk", x)) v.tk = uint8_t(x);
       const Flags f = flagsLocked();
-      const Outcome result = command(op, core, cid, n, parseOp(name), v, f.available, now, runtimeQuizEntry);
+      const Outcome result = request(op, core, body, f.available, now, randomWord, runtimeQuizEntry);
       if (result.result == Result::Accepted) { action = result.action; team = result.team; roundToken = result.token; }
       const bool ok = result.result == Result::Accepted || result.result == Result::Duplicate;
       o.raw("{\"ok\":"); o.boolean(ok); o.raw(",\"res\":\""); o.raw(resultName(result.result)); o.raw("\",\"state\":");

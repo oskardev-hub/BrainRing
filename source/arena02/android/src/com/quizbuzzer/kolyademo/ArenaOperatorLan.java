@@ -28,7 +28,7 @@ final class ArenaOperatorLan {
  static boolean allowed(boolean audience,String method,String path,String token,String body) {
   if(path==null||token==null||body==null||(!token.isEmpty()&&!token.matches("[0-9a-f]{32}")))return false;
   if("GET".equals(method))return body.isEmpty()&&(path.equals(API+"public")||( !audience&&path.equals(API+"state")));
-  return !audience&&"POST".equals(method)&&body.length()<=255&&body.matches("[A-Za-z0-9_.~*%&=+!()'\\-]*")&&
+  return !audience&&"POST".equals(method)&&body.length()<=767&&body.matches("[A-Za-z0-9_.~*%&=+!()'\\-]*")&&
    (path.equals(API+"pair")||path.equals(API+"cmd")||path.equals(API+"logout"));
  }
  static Reply call(String ip,boolean audience,String method,String path,String token,String body)throws IOException {

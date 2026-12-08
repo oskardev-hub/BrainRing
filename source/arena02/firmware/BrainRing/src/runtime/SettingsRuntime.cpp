@@ -5,6 +5,8 @@
 #include "SettingsWork.h"
 #include "TaskMemory.h"
 #include "ClassicProgress.h"
+#include "ArenaTournament.h"
+#include "OperatorWeb.h"
 
 namespace BrainRingRuntime {
 namespace {
@@ -14,7 +16,11 @@ TaskMemory::Object<ControllerCore> saved;
 ClassicProgress committedGame, pendingGame;
 uint32_t committedRoster = 0, pendingRoster = 0, retryGameAt = 0;
 bool gameStored = false, recoverGame = false, gameRetry = false;
-bool writeConfig = false, writeGame = false;
+bool writeConfig = false, writeGame = false, writeArena = false;
+// Bible Arena tournament record, captured under the lock, written by the worker.
+uint8_t pendingArena[Arena::RecordSize];
+uint32_t pendingArenaSignature = 0;
+using ArenaJournal = SettingsJournal<Arena::RecordSize>;
 
 bool sendResult(const SettingsWork::Ack &key, bool ok) {
   if (!key.present) return true;
@@ -59,6 +65,15 @@ bool storeConfig() {
   return stored;
 }
 
+bool storeArena() {
+  SettingsNvs nvs("brarena1");
+  SettingsFiles files("/brainring-arena-");
+  SettingsReplicas<Arena::RecordSize, SettingsNvs, SettingsFiles> replicas(nvs, files);
+  const bool ok = ArenaJournal::save(replicas, pendingArena);
+  quizLog("ARENA record=%s nvs=%u fs=%u", ok ? "PASS" : "FAIL", unsigned(replicas.primaryWritten), unsigned(replicas.secondaryWritten));
+  return ok;
+}
+
 bool storeGame() {
   uint8_t data[ClassicProgress::Size];
   pendingGame.encode(data, pendingRoster);
@@ -97,6 +112,18 @@ void restoreClassicProgress(uint32_t now) {
   quizLog("CLASSIC recovery: question=%u phase=%u", unsigned(recovered.question), unsigned(recovered.phase));
 }
 
+// After restoreClassicProgress: the tournament (stage, board, cards, stakes,
+// receipts) and its scores. A different roster is never given these scores.
+void restoreArenaProgress(uint32_t now) {
+  SettingsNvs nvs("brarena1");
+  SettingsFiles files("/brainring-arena-");
+  SettingsReplicas<Arena::RecordSize, SettingsNvs, SettingsFiles> replicas(nvs, files);
+  static uint8_t data[Arena::RecordSize];
+  if (!ArenaJournal::load(replicas, data)) return;
+  const bool ok = operatorArenaRestore(data, now);
+  quizLog("ARENA recovery: %s", ok ? (operatorArenaActive() ? "tournament restored" : "template restored") : "incompatible roster or record");
+}
+
 bool consumeClassicRecovery() {
   const bool resume = recoverGame && ClassicProgress::capture(core, durableClassicReceipt).matches(committedGame);
   recoverGame = false;
@@ -114,7 +141,7 @@ bool classicReceiptCurrentLocked() {
 bool settingsWorkBusy() { return work.busy(); }
 
 void runSettingsWork() {
-  const bool ok = (!writeConfig || storeConfig()) && (!writeGame || storeGame());
+  const bool ok = (!writeConfig || storeConfig()) && (!writeGame || storeGame()) && (!writeArena || storeArena());
   saved.reset();
   // Publish only after writes and read-back checks finish.
   work.complete(ok);
@@ -147,6 +174,12 @@ void serviceSettings(bool allowSave) {
       gameStored = true;
       gameRetry = false;
     }
+    if (writeArena && ok) {
+      Arena::Game stored; memcpy(&stored, pendingArena, sizeof stored);
+      xSemaphoreTake(lock, portMAX_DELAY);
+      operatorArenaStored(pendingArenaSignature, Arena::active(stored));
+      xSemaphoreGive(lock);
+    }
     if (sendResult(work.ack, ok)) work.retire();
     return;
   }
@@ -169,13 +202,18 @@ void serviceSettings(bool allowSave) {
     changed = changed || rosterId != committedRoster;
   }
 
-  if (allowSave && (dirty || changed)) {
+  uint32_t arenaSignature = 0;
+  const bool arena = allowSave && operatorArenaPendingLocked(pendingArena, arenaSignature);
+
+  if (allowSave && (dirty || changed || arena)) {
     if (!settingsWorkerAvailable() || (changed && gameRetry && int32_t(millis() - retryGameAt) < 0)) {
       xSemaphoreGive(lock);
       return;
     }
     writeConfig = dirty;
     writeGame = changed;
+    writeArena = arena;
+    pendingArenaSignature = arenaSignature;
     if (writeConfig) {
       saved=TaskMemory::make<ControllerCore>(core);
       if (!saved) {
@@ -184,6 +222,7 @@ void serviceSettings(bool allowSave) {
         return; // Keep the settings dirty and retry when memory is available.
       }
       desktopPersistentSettings(*saved);
+      operatorArenaClassicRules(*saved); // the tournament never replaces the classic rules
       core.dirty = false;
     }
     if (writeGame) {

@@ -208,7 +208,50 @@ footer .sep{flex:1}
 .ask label{display:flex;gap:10px;align-items:center;color:var(--muted);font-size:14px;margin:-6px 0 18px}
 .ask ol{margin:0 0 20px;padding-left:20px;color:#cfd0e6;line-height:1.6}
 .ask ol b{color:#fff}
+
+/* Bible Arena tournament */
+body.arena .stage{grid-template-rows:auto auto minmax(0,1fr)}
+body.arena main{overflow:hidden}
+#apanel{display:flex;flex-direction:column;gap:14px;overflow:auto;min-height:0;padding-bottom:6px}
+#apanel:empty{display:none}
+#apanel.wait button{pointer-events:none;opacity:.55}
+.apart{padding:0 0 14px;overflow:visible}
+.apart .panelhead span{font-size:12.5px;color:var(--muted)}
+.arow2{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:4px 18px}
+.arow2>span,.arow2>small{color:var(--muted);font-size:13px}
+.arow2 .hbtn.active{--c:#3ddc97}
+.agrid{display:grid;gap:6px;padding:8px 18px}
+.agrid .arow{display:grid;grid-template-columns:minmax(0,2.2fr) repeat(4,minmax(0,1fr));gap:6px}
+.agrid .arow.later{opacity:.35}
+.agrid .acat{display:flex;flex-direction:column;justify-content:center;padding:8px 12px;border-radius:10px;background:#f2c46d12;border:1px solid #f2c46d2a;font:650 15px/1.15 var(--serif)}
+.agrid .acat small{font:500 11.5px/1.2 "Inter",system-ui,sans-serif;color:var(--muted);margin-top:3px}
+.agrid .acell{padding:12px 6px;border-radius:10px;border:1px solid #f2c46d55;background:linear-gradient(180deg,#f2c46d26,#f2c46d0a);font-weight:800;font-size:17px;color:#fff3d6;transition:.15s}
+.agrid .acell:hover:not(:disabled){background:linear-gradient(135deg,#f6d07e,#e39a3a);color:#1d1204;transform:translateY(-1px)}
+.agrid .acell:disabled{opacity:.18}
+.alist{display:grid;gap:6px;padding:6px 18px}
+.aline{--c:#f2c46d;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px 8px 14px;border-radius:12px;background:#ffffff07;border:1px solid #ffffff10;border-left:5px solid var(--c)}
+.aline.lead{background:color-mix(in srgb,var(--c) 18%,transparent);border-color:color-mix(in srgb,var(--c) 60%,transparent)}
+.aline>b{min-width:130px;font-weight:650}
+.aline .astate{color:var(--muted);font-size:13px;margin-left:auto}
+.aline .hbtn{padding:7px 11px;font-size:12.5px}
+.aline .hbtn.active{border-color:#3ddc97aa;background:#3ddc9726;color:#c9f8e3}
+.aline .hbtn.active.bad{border-color:#ff6b6baa;background:#ff6b6b26;color:#ffd0d0}
+#apanel input,#apanel select,.ainput{padding:8px 10px;border-radius:10px;border:1px solid var(--line2,#ffffff26);background:#070915;color:var(--text,#fff);font:inherit;font-size:14px;min-width:0}
+#apanel input:focus,#apanel select:focus,.ainput:focus{outline:none;border-color:var(--gold)}
+#apanel input[type=color]{padding:2px;width:44px;height:36px}
+#apanel input.num{width:84px}
+#apanel .aline input:not(.num):not([type=color]):not([type=number]){flex:1;min-width:140px}
+#apanel .aline input[type=number]{width:110px}
+.ainput{width:100%;margin:0 0 18px}
+.agrid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:6px 18px}
+.agrid2 label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--muted);padding:6px 10px;border-radius:10px;background:#ffffff06}
+.hbtn.go{background:linear-gradient(135deg,#f6d07e,#e39a3a);color:#1d1204;border-color:#ffe2a6}
+.anote{padding:4px 18px;margin:0;color:var(--muted)}
+.act.info{grid-column:1/-1;min-height:0;cursor:default;border-style:dashed;background:#ffffff06;animation:none}
+#arenaBtn.active{border-color:#f2c46d99;background:#f2c46d22;color:#fff3d6}
 @media (max-width:1100px){main{grid-template-columns:1fr;overflow:auto}aside{grid-template-rows:auto auto auto}body{overflow:auto}}
+@media (max-width:1100px){header{flex-wrap:wrap;gap:8px 10px;padding:10px 14px}header .spacer{display:none}main{padding:14px;grid-auto-rows:max-content}.stage,aside{min-height:auto}aside>.card:first-child{min-height:auto}footer{flex-wrap:wrap}body.arena main{overflow:auto}body.arena .stage{grid-template-rows:auto auto auto}#apanel{overflow:visible}.agrid .arow{grid-template-columns:repeat(4,minmax(0,1fr))}.agrid .acat{grid-column:1/-1}.aline>b{min-width:0;flex-basis:100%}}
+@media (max-width:640px){.phase{grid-template-columns:1fr auto;gap:14px;padding:20px 18px}.phase h1{font-size:30px;margin:10px 0}.phase p{font-size:14.5px}.eyebrow{font-size:10.5px;letter-spacing:.14em}.eyebrow::before{display:none}.ring{width:96px}.ring b{font-size:30px}.actions{grid-template-columns:1fr 1fr;gap:10px}.act{min-height:76px;padding:14px}.act strong{font-size:16px}.act small{font-size:12px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -233,7 +276,8 @@ footer .sep{flex:1}
     <div class="spacer"></div>
     <span class="pill" id="question">Питання —</span>
     <span class="pill wait" id="link"><span class="dot"></span><span>Підключення…</span></span>
-    <div class="seg" id="views" title="Що бачить зал. Гра при цьому не зупиняється."><span>У залі:</span><button data-v="game">Гра</button><button data-v="scores">Рахунок</button><button data-v="splash">Заставка</button></div>
+    <div class="seg" id="views" title="Що бачить зал. Гра при цьому не зупиняється."><span>У залі:</span><button data-v="game">Гра</button><button data-v="scores">Рахунок</button><button data-v="splash">Заставка</button><button data-v="audience" title="Питання для глядачів у залі">Глядачі</button></div>
+    <button class="hbtn" id="arenaBtn" title="Турнір Bible Arena: табло категорій, письмові завдання, картки, аукціон">Турнір</button>
     <button class="hbtn" id="screen" title="Відкрити табло на проекторі">Екран для залу ↗</button>
     <span id="stageInfo"></span>
   </header>
@@ -254,6 +298,7 @@ footer .sep{flex:1}
         </div>
       </div>
       <div class="actions" id="actions"></div>
+      <div id="apanel"></div>
     </section>
 
     <aside>
@@ -345,7 +390,7 @@ const ACTIONS={
   check_off:{t:'Завершити перевірку',s:'Повернутися до того самого питання',k:'Пробіл',cls:'primary'}
 };
 const CHECK_PHASES=['reading','result','final'];
-const OPNAMES={check_on:'Перевірка кнопок',show_scores:'Зал: рахунок',screen_splash:'Зал: заставка',screen_game:'Зал: гра',undo:'Скасувати бал'};
+const OPNAMES={screen_audience:'Зал: питання для глядачів',check_on:'Перевірка кнопок',show_scores:'Зал: рахунок',screen_splash:'Зал: заставка',screen_game:'Зал: гра',undo:'Скасувати бал'};
 const PLAN={
   reading:['open','skip','lamp'],
   open:['skip'],
@@ -463,9 +508,21 @@ function apply(s){
   }
   $('phaseCard').classList.toggle('checking',!!s.check);
   const checkKey=s.check?'c':'';
-  if(!prev||prev.phase!==s.phase||prev.available!==s.available||prev.tm!==s.tm||prev.q!==s.q||(prev.check?'c':'')!==checkKey)renderActions(s);
+  const A=s.arena;
+  document.body.classList.toggle('arena',!!A);
+  const ab=$('arenaBtn');ab.classList.toggle('active',!!A);ab.textContent=A?'Турнір: увімкнено':'Турнір';
+  ab.disabled=!s.available||s.lamp||(!A&&!['reading','result','final'].includes(s.phase));
+  if(A&&!s.check){
+    arenaHeader(s);
+    $('finish').disabled=true;
+    const k=arenaKeyOf(s);if(k!==arenaKey){arenaKey=k;renderArenaActions(s);}
+  }else{
+    if(arenaKey){arenaKey='';renderActions(s);}
+    else if(!prev||prev.phase!==s.phase||prev.available!==s.available||prev.tm!==s.tm||prev.q!==s.q||(prev.check?'c':'')!==checkKey)renderActions(s);
+  }
+  renderArenaPanel(s);
   const kb=v=>Math.round(v/1024);
-  $('heap').textContent=s.heap?`· RAM лампи ${kb(s.heap.free)} КБ, блок ${kb(s.heap.largest)} КБ, мін ${kb(s.heap.min)} КБ`:'';
+  $('heap').textContent=s.heap?`· RAM лампи ${kb(s.heap.free)} КБ, блок ${kb(s.heap.largest)} КБ, мін ${kb(s.heap.min)} КБ`+(s.heap.psram?` · PSRAM ${kb(s.heap.psram)} КБ`:''):'';
   renderBoard(s);
   if(prev&&prev.g===s.g)effects(prev,s);
   if(prev&&(prev.phase!==s.phase||prev.tm!==s.tm||prev.q!==s.q))note(describe(prev,s));
@@ -534,8 +591,15 @@ function renderBoard(s){
     if(answering)tags.push('<span class="tag live">відповідає</span>');
     const qi=queue.indexOf(n);if(qi>=0)tags.push(`<span class="tag">у черзі №${qi+1}</span>`);
     if(s.falseStarts&(1<<i))tags.push('<span class="tag blk">фальстарт</span>');
-    if(t.active&&!t.eligible&&!answering)tags.push('<span class="tag blk">без спроб</span>');
-    if(t.attempts)tags.push(`<span class="tag">спроб: ${t.attempts}</span>`);
+    const A=s.arena,live=!A||A.stage==='live';
+    if(live&&t.active&&!t.eligible&&!answering)tags.push('<span class="tag blk">'+(A&&A.blocked.includes(n)?'Свята варта':'без спроб')+'</span>');
+    if(live&&t.attempts)tags.push(`<span class="tag">спроб: ${t.attempts}</span>`);
+    if(A){const T=A.teams&&A.teams[i];
+      if(!live&&A.blocked.includes(n))tags.push('<span class="tag blk">Свята варта</span>');
+      else if(A.guarded.includes(n)&&!A.blocked.includes(n))tags.push('<span class="tag blk">🛡 наступне питання</span>');
+      if(A.double.includes(n))tags.push('<span class="tag live">×2</span>');
+      if(T&&T.pastor)tags.push('<span class="tag">наставник є</span>');
+      if(A.auction&&A.auction.stakes&&A.auction.stakes[i]!==null&&A.auction.stakes[i]!==undefined)tags.push(`<span class="tag">ставка ${A.auction.stakes[i]}</span>`);}
     if(!t.active)tags.push('<span class="tag">не грає</span>');
     if(s.check&&t.active)tags.unshift(s.check.seen.includes(n)?'<span class="tag okk">✓ кнопка працює</span>':'<span class="tag">ще не натискали</span>');
     const st=tags.join(''),stEl=el.querySelector('.st');if(stEl.innerHTML!==st)stEl.innerHTML=st;
@@ -550,6 +614,8 @@ async function act(op,args){
   if(CONFIRM[op]&&!(await ask(CONFIRM[op])))return;
   busy=true;setBusy(true);
   const view={g:state.g,q:state.q,ph:state.ph,tm:state.tm,tk:state.tk};
+  if(state.arena)view.ar=state.arena.ar;
+  const f=document.activeElement;if(f&&$('apanel').contains(f)&&f.blur)f.blur();
   const n=store.n+1;store.n=n;
   const body=form(Object.assign({cid:store.cid,n,op},view,args||{}));
   let r=null;
@@ -561,10 +627,10 @@ async function act(op,args){
   if(r&&r.status===401){showPair(true);return;}
   if(r&&r.state){lastOk=Date.now();apply(r.state);}
   const res=r?r.res:'network';
-  if(res==='accepted'||res==='duplicate')note(['Ви: '+(ACTIONS[op]?ACTIONS[op].t:OPNAMES[op]||op),op==='correct'?'okc':op==='wrong'?'badc':'']);
+  if(res==='accepted'||res==='duplicate')note(['Ви: '+(ACTIONS[op]?ACTIONS[op].t:OPNAMES[op]||AOP[op]||op),op==='correct'?'okc':op==='wrong'?'badc':'']);
   else toast(RESULT[res]||('Лампа відповіла: '+res),true);
 }
-function setBusy(on){for(const b of $('actions').querySelectorAll('button.act'))b.disabled=on;}
+function setBusy(on){for(const b of $('actions').querySelectorAll('button.act'))b.disabled=on;$('apanel').classList.toggle('wait',on);if(!on)arenaKey='';}
 function toast(text,bad){const t=$('toast');t.textContent=text;t.className='toast show'+(bad?' bad':'');clearTimeout(t._h);t._h=setTimeout(()=>t.className='toast',3200);}
 function note([text,cls]){
   const d=document.createElement('div');const tm=document.createElement('time');
@@ -577,12 +643,13 @@ const CIRC=603.19;
 function frame(){
   if(state){
     const ring=$('ring'),prog=$('prog');
-    if(state.total){
-      const left=Math.max(0,state.left-(performance.now()-stateAt));
+    const A=state.arena,src=A&&A.stage==='written'&&A.pastor?A.pastor:A&&A.timer&&A.timer.left>0?A.timer:A&&A.stage!=='live'?null:state.total?state:null;
+    if(src){
+      const left=Math.max(0,src.left-(performance.now()-stateAt)),sec=Math.ceil(left/1000);
       const cls='ring'+(left<5000?' urgent':'');if(ring.className!==cls)ring.className=cls;
-      prog.style.strokeDashoffset=(CIRC*(1-left/state.total)).toFixed(1);
-      $('clock').textContent=Math.ceil(left/1000);
-      $('clockLabel').textContent=state.phase==='answering'?'відповідь':'натискання';
+      prog.style.strokeDashoffset=(CIRC*(1-left/src.total)).toFixed(1);
+      $('clock').textContent=sec>=100?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):sec;
+      $('clockLabel').textContent=src===state?(state.phase==='answering'?(A&&A.pastor?'з наставником':'відповідь'):'натискання'):src.kind==='break'?'перерва':src.kind==='auction'?'список':src.kind==='write'?'письмово':'наставник';
     }else{
       if(ring.className!=='ring idle')ring.className='ring idle';prog.style.strokeDashoffset=CIRC;
       $('clock').textContent=state.phase==='overtime'?'0':'—';$('clockLabel').textContent='';
@@ -618,6 +685,13 @@ async function submitCode(){
 document.addEventListener('keydown',e=>{
   if($('pairVeil').classList.contains('show')||$('askVeil').classList.contains('show')||!state||e.repeat)return;
   if(e.target.tagName==='INPUT')return;
+  if(state.arena&&!state.check){
+    const L=[...$('actions').querySelectorAll('button.act')].filter(b=>b._a&&!b.disabled);
+    const hit=L.find(b=>e.code==='Space'?b._a.k==='Пробіл':e.key==='Enter'?b._a.k==='Enter':e.key==='Backspace'?b._a.k==='⌫':false);
+    if(hit){e.preventDefault();ripple(hit);arenaAct(hit._a);}
+    else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&state.undo){e.preventDefault();act('undo');}
+    return;
+  }
   const plan_=plan(state);
   const press=op=>{const b=$('actions').querySelector(`[data-op="${op}"]`);if(b&&!b.disabled)ripple(b);act(op);};
   if(e.code==='Space'){const p=plan_.find(o=>ACTIONS[o].k==='Пробіл');if(p){e.preventDefault();press(p);}}
@@ -631,9 +705,277 @@ $('finish').onclick=()=>act('finish');
 // to the same game screen. The question and its timer keep running on the lamp.
 for(const b of $('views').querySelectorAll('button'))b.onclick=()=>{
   if(!state)return;const want=b.dataset.v,cur=state.screen||'game';
-  act(want===cur&&want!=='game'?'screen_game':want==='scores'?'show_scores':want==='splash'?'screen_splash':'screen_game');
+  act(want===cur&&want!=='game'?'screen_game':want==='scores'?'show_scores':want==='splash'?'screen_splash':want==='audience'?'screen_audience':'screen_game');
 };
 $('check').onclick=()=>state&&act(state.check?'check_off':'check_on');
+$('arenaBtn').onclick=async()=>{if(!state)return;
+  if(state.arena)return arenaAct({op:'a_exit'});
+  if(await ask(['Почати турнір Bible Arena?','Лампа збереже класичні правила і поверне їх після виходу з турніру. Рахунок класичної гри обнулиться на старті турніру.','Режим турніру',false]))act('a_enter');};
+
+// ---------------------------------------------------------------- Bible Arena
+// The tournament runs on the lamp. The console only sends commands with the
+// tournament revision `ar`; a console that saw an older state gets "stale".
+const KINDS=[['buzz','Кнопки'],['ladder','Підказки (Хто я)'],['closest','Письмово: найближче число'],['sequence','Письмово: порядок / вірно-невірно'],['auction','Аукціон']];
+const CARDS=['','Свята варта','Подвоєння ×2','Пастор на арену'];
+const STAGES={setup:'Підготовка турніру',board:'Вибір категорії',live:'Питання на кнопки',written:'Письмове завдання',stakes:'Аукціон: ставки',bidding:'Аукціон: торги',writing:'Аукціон: письмова відповідь',done:'Підсумок питання',break:'Перерва',reveal:'Відкриття рахунку',final:'Фінал турніру'};
+const RULES=[
+  ['perRound','Питань у раунді'],['breakAfter','Перерва після раунду'],['auctionRound','Раунд аукціону'],['pastorLastRound','Наставник до раунду'],
+  ['shopA','Крамниця після раунду'],['shopB','і після раунду'],['cardsPerTeam','Карток на команду'],['cardPrice','Ціна картки'],
+  ['deckGuard','У колоді: Свята варта'],['deckDouble','У колоді: ×2'],['deckPastor','У колоді: Пастор'],
+  ['pressSeconds','Секунд на натискання'],['answerSeconds','Секунд почати відповідь'],['pastorSeconds','Секунд з наставником'],
+  ['writeSeconds','Секунд на письмове'],['auctionSeconds','Секунд на список (аукціон)'],['breakMinutes','Хвилин перерви'],
+  ['guardQuestions','Свята варта: питань'],['secondRound','Друге коло, якщо всі помилились (1/0)'],['stakeStep','Крок ставки'],['hideLastAuction','Сховати рахунок перед останнім питанням (1/0)']];
+const AOP={
+  a_enter:'Режим турніру',a_exit:'Вийти в класичну гру',a_start:'Почати турнір',a_restart:'Новий турнір',a_teams:'Кількість команд',a_team:'Команда',a_cat:'Категорія',
+  a_rules:'Правила',a_defaults:'Стандартні налаштування',a_chooser:'Хто обирає',a_pick:'Вибір питання',a_cancel:'Повернутися до табло',a_hint:'Наступна підказка',
+  a_close:'Ніхто не відповів',a_pastor:'Допомога наставника',a_extend:'Подовжити час',a_buy:'Купівля картки',a_use:'Картка використана',a_wstart:'Старт таймера',
+  a_wentry:'Відповідь команди',a_wjudge:'Підсумок письмового',a_stake:'Ставка',a_bidding:'Початок торгів',a_bid:'Пропозиція',a_sold:'Продано',a_ajudge:'Вердикт аукціону',
+  a_nobid:'Питання аукціону без гри',a_next:'Далі',a_hide:'Приховати/показати рахунок',a_reveal:'Відкрити рахунок',a_adjust:'Виправлення рахунку'};
+const tnm=(s,i)=>s.teams[i-1]?s.teams[i-1].name:'Команда '+i;
+const hex=c=>'#'+(c>>>0).toString(16).padStart(6,'0');
+const colorInt=h=>parseInt(h.slice(1),16);
+const bytes=t=>new TextEncoder().encode(t).length;
+let arenaKey='',setupSig='',setupDirty=false;
+
+function arenaPlan(s){
+  const A=s.arena,cur=A.cur,ph=s.phase,L=[];
+  const add=(op,t,sub,cls,args,k)=>L.push({op,t,s:sub,cls,args,k});
+  switch(A.stage){
+    case 'setup':add('a_start','Почати турнір','Команди, категорії та правила вже на лампі','primary',null,'Пробіл');
+      add('a_defaults','Категорії з трансляції','10 категорій, 4 команди, правила стріму');add('a_exit','Вийти в класичну гру','Повернути звичайні правила');break;
+    case 'board':add('','Оберіть клітинку на табло нижче','Обирає: '+tnm(s,A.chooser)+'. Картки оголошують зараз.','info');break;
+    case 'live':{
+      const ladder=cur&&cur.kind==='ladder',more=ladder&&cur.level+1<cur.levels;
+      if(ph==='reading'&&!cur.waiting)add('open','Час!','Старт '+A.rules.pressSeconds+' с на натискання'+(cur.round2?' · друге коло':''),'primary',null,'Пробіл');
+      if((ph==='answering'||ph==='overtime')&&s.tm){
+        add('correct','Вірно','+'+cur.value*(A.double.includes(s.tm)?2:1)+' · '+tnm(s,s.tm),'ok',null,'Enter');
+        add('wrong','Невірно','Без штрафу; наступні команди','bad',null,'⌫');
+        const tp=A.teams[s.tm-1];if(tp&&tp.pastor)add('a_pastor','Наставник','+'+A.rules.pastorSeconds+' с на відповідь','',{team:s.tm});
+      }
+      if(more&&(ph==='reading'||ph==='open'||ph==='result'))add('a_hint','Наступна підказка','Ціна стане '+(cur.value-Math.floor(cur.value/4)),cur.waiting?'primary':'',null,cur.waiting?'Пробіл':'');
+      if(ph==='open')add('a_extend','+15 с','Ведучий подовжує час на натискання');
+      if(ph==='reading'||ph==='open'||(ph==='result'&&cur.waiting))add('a_close','Ніхто не відповів','Закрити питання без балів');
+      if(ph==='reading'&&!cur.round2&&!cur.level)add('a_cancel','Не та клітинка','Повернутися до табло');
+      break;}
+    case 'written':
+      if(!A.timerStarted&&!A.answerSet){add('a_wstart','Старт '+A.rules.writeSeconds+' с','Команди пишуть на табличках','primary',null,'Пробіл');add('a_cancel','Не та клітинка','Повернутися до табло');}
+      else if(A.timer&&A.timer.left>0)add('a_extend','+15 с','Подовжити письмове');
+      add('','Внесіть відповіді нижче','Потім натисніть «Підсумувати»','info');break;
+    case 'stakes':add('a_bidding','Почати торги','Хто не зробив ставку — ставка 0','primary',null,'Пробіл');add('a_nobid','Пропустити питання','Без нарахування');break;
+    case 'bidding':add('a_sold','Продано!',A.auction.bid?tnm(s,A.auction.bid.team)+' · '+A.auction.bid.count+' · старт '+A.rules.auctionSeconds+' с':'Спершу пропозиція','primary',null,'Пробіл');add('a_nobid','Ніхто не торгується','Питання без гри');break;
+    case 'writing':{const w=A.auction.bid.team,st=A.teams[w-1].stake;
+      add('a_ajudge','Назвали '+A.auction.bid.count,'+'+st+' · '+tnm(s,w),'ok',{state:3},'Enter');add('a_ajudge','Не вдалося','−'+st+' · '+tnm(s,w),'bad',{state:4},'⌫');
+      if(A.timer&&A.timer.left>0)add('a_extend','+15 с','Подовжити');break;}
+    case 'done':
+      if(A.auctionLeft===0)add('a_reveal','Відкрити рахунок','Фінал: зал побачить підсумки','primary',null,'Пробіл');
+      else add('a_next','Далі',A.played===A.rules.breakAfter*A.rules.perRound&&!A.breakDone?'Перерва':'Наступне питання','primary',null,'Пробіл');break;
+    case 'break':if(!A.timerStarted)add('a_wstart','Таймер перерви',A.rules.breakMinutes+' хв','');else add('a_extend','+1 хв','Подовжити перерву');
+      add('a_next','Продовжити гру','Другий блок','primary',null,'Пробіл');break;
+    case 'reveal':add('a_reveal','Відкрити рахунок','Фінал: зал побачить підсумки','primary',null,'Пробіл');break;
+    case 'final':add('a_restart','Новий турнір','Ті самі команди та категорії, рахунок з нуля','primary');add('a_exit','Вийти в класичну гру','Повернути звичайні правила');break;
+  }
+  return L;
+}
+function renderArenaActions(s){
+  const box=$('actions'),L=s.available?arenaPlan(s):[];
+  box.replaceChildren(...L.map(a=>{
+    const b=document.createElement(a.op?'button':'div');b.className='act '+(a.cls||'');if(a.op)b.dataset.op=a.op+(a.args&&a.args.state?'_'+a.args.state:'');
+    b.innerHTML=`<strong></strong><small></small>`;b.querySelector('strong').textContent=a.t;if(a.k){const k=document.createElement('kbd');k.textContent=a.k;b.querySelector('strong').append(k);}
+    b.querySelector('small').textContent=a.s||'';
+    if(a.op){b.disabled=busy;b._a=a;b.onclick=e=>{ripple(b,e);arenaAct(a);};}
+    return b;
+  }));
+}
+async function arenaAct(a){
+  if(a.op==='a_exit'&&!(await ask(['Вийти з турніру?','Лампа поверне класичні правила. Прогрес турніру не зберігається для продовження.','Вийти',true])))return;
+  if(a.op==='a_restart'&&!(await ask(['Почати новий турнір?','Рахунок усіх команд буде обнулено.','Новий турнір',true])))return;
+  if(a.op==='a_close'&&!(await ask(['Закрити питання?','Ніхто не отримає бали за це питання.','Закрити',false])))return;
+  if(a.op==='a_nobid'&&!(await ask(['Пропустити питання аукціону?','Ставки повертаються, рахунок не змінюється.','Пропустити',false])))return;
+  if(a.op==='a_reveal'&&!(await ask(['Відкрити підсумки?','Зал побачить фінальний рахунок.','Відкрити',false])))return;
+  act(a.op,a.args||{});
+}
+function arenaKeyOf(s){const A=s.arena;return A?[A.ar,s.phase,s.tm,s.available,A.timer&&A.timer.left>0,busy].join('|'):'';}
+
+// Header card: what the host does now.
+function arenaHeader(s){
+  const A=s.arena,cur=A.cur;
+  $('eyebrow').textContent='Bible Arena · раунд '+A.round+' з '+A.rounds+(A.block===3?' · аукціон':' · блок '+A.block)+' · питань зіграно '+A.played;
+  let title=STAGES[A.stage]||A.stage,hint='';
+  if(A.stage==='live'&&cur){title=cur.name+' · '+cur.value+(cur.kind==='ladder'?' · підказка '+(cur.level+1)+' з '+cur.levels:'');
+    hint=(PHASES[s.phase]||PHASES.unknown).t+(cur.round2?' · друге коло (кожна команда має ще одну спробу)':'')+(cur.waiting?' · дайте наступну підказку або закрийте питання':'');}
+  else if(A.stage==='written'&&cur){title=cur.name+' · '+cur.value;hint=cur.kind==='closest'?'Команди пишуть число. Перемагає найближче; рівні відстані — бали всім.':'Зараховується лише повна правильна відповідь.';}
+  else if(A.stage==='board'){hint='Обирає '+tnm(s,A.chooser)+'.'+(A.shop?' Крамниця відкрита: команди можуть купити Арена-картку ('+A.rules.cardPrice+').':'');}
+  else if(A.stage==='setup')hint='Налаштуйте команди, категорії та правила нижче. Усе зберігається на лампі, інший пульт бачить те саме.';
+  else if(A.stage==='stakes')hint='Ставки пишуть до питання: кратні '+A.rules.stakeStep+', не більше рахунку, можна все. '+(A.hidden?'Рахунок у залі приховано.':'');
+  else if(A.stage==='bidding')hint='Команди називають, скільки відповідей дадуть. Внесіть найвищу пропозицію нижче.';
+  else if(A.stage==='writing')hint='Переможець торгів пише список. Інші команди бали не втрачають.';
+  else if(A.stage==='done'&&A.result){hint=A.result.teams.map(x=>tnm(s,x.i)+(x.d!==undefined?' '+(x.d>0?'+':'')+x.d:'')).join(', ')||'Ніхто не отримав бали';}
+  else if(A.stage==='break')hint='Після перерви — другий блок. Крамниця карток відкрита.';
+  const h1=$('phaseTitle');if(h1.textContent!==title){h1.textContent=title;retrigger(h1,'enter');}
+  h1.classList.toggle('teamname',false);
+  $('phaseHint').textContent=hint;
+  if(A.stage!=='live')$('who').className='who hidden';
+  $('question').textContent='Раунд '+A.round+' · питання '+(A.played+(A.stage==='done'?0:1));
+  $('rules').textContent='Турнір: '+A.rules.perRound+' питання в раунді · '+A.rules.pressSeconds+' с натискання · '+A.rules.answerSeconds+' с почати · наставник '+A.rules.pastorSeconds+' с · картка '+A.rules.cardPrice+' · колода '+A.deck;
+}
+
+// Panel under the actions: setup forms, the board, written answers, auction.
+function renderArenaPanel(s){
+  const A=s.arena,p=$('apanel');
+  if(!A){p.replaceChildren();p.dataset.k='';return;}
+  if(A.stage==='setup'){renderSetup(s,p);return;}
+  setupSig='';setupDirty=false;
+  const k=JSON.stringify([A.ar,A.stage,s.teams.map(t=>t.score+t.name),A.timer&&A.timer.left>0]);
+  if(p.dataset.k===k)return;
+  const f=document.activeElement;if(f&&p.contains(f)&&/INPUT|SELECT/.test(f.tagName)&&p.dataset.stage===A.stage)return; // do not wipe an input being typed
+  p.dataset.k=k;p.dataset.stage=A.stage;
+  const parts=[];
+  if(A.stage==='board')parts.push(boardGrid(s));
+  if(A.stage==='written')parts.push(writtenForm(s));
+  if(A.stage==='stakes'||A.stage==='bidding')parts.push(auctionForm(s));
+  parts.push(teamTools(s));
+  p.replaceChildren(...parts);
+}
+function sec(title,sub){const d=el('div');d.className='card apart';const h=el('div');h.className='panelhead';h.innerHTML='<h2></h2><span></span>';h.querySelector('h2').textContent=title;h.querySelector('span').textContent=sub||'';d.append(h);return d;}
+function btn(text,cls,fn){const b=el('button');b.className='hbtn '+(cls||'');b.textContent=text;b.onclick=fn;b.disabled=busy||!state.available;return b;}
+function boardGrid(s){
+  const A=s.arena,d=sec('Табло','Клацніть клітинку, яку назвала команда');
+  const ch=el('div');ch.className='arow2';ch.append(Object.assign(el('span'),{textContent:'Обирає:'}));
+  s.teams.forEach((t,i)=>{if(!t.active)return;const b=btn(t.name,A.chooser===i+1?'active':'',()=>act('a_chooser',{team:i+1}));b.style.setProperty('--c',t.color);ch.append(b);});
+  d.append(ch);
+  const g=el('div');g.className='agrid';
+  const blockLeft=A.cats.some(c=>c.block===A.block&&c.kind!=='auction'&&c.cells.some(x=>!x[1]));
+  A.cats.forEach((c,i)=>{
+    if(c.kind==='auction')return;
+    const row=el('div');row.className='arow'+(c.block!==A.block&&blockLeft?' later':'');
+    const n=el('div');n.className='acat';n.textContent=c.name;const sm=el('small');sm.textContent=(KINDS.find(k=>k[0]===c.kind)||['',''])[1]+' · блок '+c.block;n.append(sm);row.append(n);
+    c.cells.forEach((cell,j)=>{const b=el('button');b.className='acell';b.textContent=c.kind==='ladder'||c.kind==='sequence'?(j+1)+' · '+cell[0]:cell[0];
+      b.disabled=cell[1]||busy||(c.block!==A.block&&blockLeft);b.onclick=()=>act('a_pick',{cat:i,cell:j});row.append(b);});
+    g.append(row);
+  });
+  d.append(g);return d;
+}
+function writtenForm(s){
+  const A=s.arena,cur=A.cur,d=sec('Відповіді команд',cur.kind==='closest'?'Число з таблички; «Пізно» — не зараховується':'Позначте, хто відповів повністю правильно');
+  const list=el('div');list.className='alist';
+  s.teams.forEach((t,i)=>{if(!t.active)return;const T=A.teams[i],row=el('div');row.className='aline';row.style.setProperty('--c',t.color);
+    const nm=el('b');nm.textContent=t.name;row.append(nm);
+    if(A.blocked.includes(i+1)){row.append(Object.assign(el('span'),{textContent:'🛡 Свята варта — не відповідає'}));list.append(row);return;}
+    const st=el('span');st.className='astate';
+    if(cur.kind==='closest'){
+      const inp=el('input');inp.type='number';inp.inputMode='numeric';inp.placeholder='число';if(T.entry===1)inp.value=T.value;
+      const save=()=>{if(inp.value!=='')act('a_wentry',{team:i+1,state:1,value:Math.round(+inp.value)});};
+      inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};inp.disabled=A.answerSet;
+      row.append(inp,btn('Записати','',save),btn('Пізно',T.entry===2?'active':'',()=>act('a_wentry',{team:i+1,state:2})),btn('Немає','',()=>act('a_wentry',{team:i+1,state:0})));
+      st.textContent=T.entry===1?'✓ '+T.value:T.entry===2?'пізно':'—';
+    }else{
+      row.append(btn('Вірно',T.entry===3?'active':'',()=>act('a_wentry',{team:i+1,state:3})),btn('Невірно',T.entry===4?'active bad':'',()=>act('a_wentry',{team:i+1,state:4})),btn('Пізно / немає',T.entry===2?'active':'',()=>act('a_wentry',{team:i+1,state:2})));
+      st.textContent=T.entry===3?'✓ вірно':T.entry===4?'✗':T.entry===2?'не зараховано':'—';
+    }
+    if(T.pastor||A.double.includes(i+1))st.textContent+=A.double.includes(i+1)?' · ×2':'';
+    row.append(st);list.append(row);
+  });
+  d.append(list);
+  const fin=el('div');fin.className='arow2';
+  if(cur.kind==='closest'){const ans=el('input');ans.type='number';ans.placeholder='правильна відповідь';ans.id='aAnswer';
+    fin.append(ans,btn('Підсумувати','go',()=>{if(ans.value==='')return toast('Введіть правильну відповідь',true);act('a_wjudge',{value:Math.round(+ans.value)});}));}
+  else fin.append(btn('Підсумувати','go',()=>act('a_wjudge',{})));
+  const running=A.timer&&A.timer.left>0;if(running)fin.append(Object.assign(el('small'),{textContent:'Підсумок — після завершення таймера.'}));
+  d.append(fin);return d;
+}
+function auctionForm(s){
+  const A=s.arena,d=sec(A.stage==='stakes'?'Ставки':'Торги','Питання аукціону '+A.auction.q+' з '+A.auction.of);
+  const list=el('div');list.className='alist';
+  s.teams.forEach((t,i)=>{if(!t.active)return;const T=A.teams[i],row=el('div');row.className='aline';row.style.setProperty('--c',t.color);
+    const nm=el('b');nm.textContent=t.name+' · '+t.score;row.append(nm);
+    if(A.stage==='stakes'){
+      const inp=el('input');inp.type='number';inp.step=A.rules.stakeStep;inp.min=0;inp.max=Math.max(0,t.score);inp.placeholder='ставка';if(T.stakeSet)inp.value=T.stake;
+      const save=()=>{if(inp.value!=='')act('a_stake',{team:i+1,value:Math.round(+inp.value)});};
+      inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};
+      row.append(inp,btn('Записати','',save),btn('Ва-банк','',()=>act('a_stake',{team:i+1,value:Math.max(0,t.score)})));
+      row.append(Object.assign(el('span'),{className:'astate',textContent:T.stakeSet?'ставка '+T.stake:'—'}));
+    }else{
+      const inp=el('input');inp.type='number';inp.min=1;inp.max=99;inp.placeholder='скільки';
+      const save=()=>{if(inp.value!=='')act('a_bid',{team:i+1,count:Math.round(+inp.value)});};
+      inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};
+      row.append(Object.assign(el('span'),{className:'astate',textContent:'ставка '+T.stake}),inp,btn('Пропонує','',save));
+      if(A.auction.bid&&A.auction.bid.team===i+1)row.classList.add('lead');
+    }
+    list.append(row);
+  });
+  d.append(list);
+  if(A.stage==='bidding')d.append(Object.assign(el('p'),{className:'anote',textContent:A.auction.bid?'Найвища пропозиція: '+tnm(s,A.auction.bid.team)+' — '+A.auction.bid.count:'Пропозицій ще немає'}));
+  return d;
+}
+function teamTools(s){
+  const A=s.arena,d=sec('Команди: картки, наставник, рахунок',A.shop?'Крамниця відкрита · у колоді '+A.deck:A.cards?'Картки можна оголосити зараз':'Картки оголошують до питання');
+  const list=el('div');list.className='alist';
+  s.teams.forEach((t,i)=>{if(!t.active)return;const T=A.teams[i],n=i+1,row=el('div');row.className='aline';row.style.setProperty('--c',t.color);
+    const nm=el('b');nm.textContent=t.name;row.append(nm);
+    const info=[];T.hand.forEach((c,k)=>{if(c)info.push(CARDS[k+1]+(c>1?' ×'+c:''));});
+    if(T.guard)info.push('🛡 ще '+T.guard);if(T.pastorUsed)info.push('наставник використаний');
+    row.append(Object.assign(el('span'),{className:'astate',textContent:info.join(' · ')||'без карток'}));
+    if(A.shop&&T.bought<A.rules.cardsPerTeam)row.append(btn('Купити картку · '+A.rules.cardPrice,'',async()=>{if(await ask(['Купити Арена-картку?',t.name+': −'+A.rules.cardPrice+' балів. Картку визначає лампа випадково, у залі її тип не показується.','Купити',false]))act('a_buy',{team:n});}));
+    if(A.cards)T.hand.forEach((c,k)=>{if(!c)return;const card=k+1;row.append(btn(CARDS[card],'',()=>useCard(s,n,card)));});
+    if(A.stage==='written'&&T.pastor&&!A.answerSet)row.append(btn('Наставник','',()=>act('a_pastor',{team:n})));
+    row.append(btn('± бали','',()=>adjust(s,n)));
+    list.append(row);
+  });
+  d.append(list);
+  const tools=el('div');tools.className='arow2';
+  tools.append(btn(A.hidden?'Показати рахунок у залі':'Сховати рахунок у залі',A.hidden?'active':'',()=>act('a_hide',{state:A.hidden?0:1})));
+  if(A.stage!=='final')tools.append(btn('Вийти з турніру','danger',()=>arenaAct({op:'a_exit'})));
+  d.append(tools);
+  return d;
+}
+async function useCard(s,team,card){
+  if(card!==1){if(await ask([CARDS[card]+'?',tnm(s,team)+' використовує картку на це питання.','Використати',false]))act('a_use',{team,card});return;}
+  const others=s.teams.map((t,i)=>({t,i:i+1})).filter(x=>x.i!==team&&x.t.active);
+  const pick=await stageDialog('Свята варта: кого заблокувати?',el('p','Обрана команда не відповідає на це і наступне питання.'),[...others.map(x=>[x.t.name,x.i,'go']),['Скасувати',0]]);
+  if(pick)act('a_use',{team,card,target:pick});
+}
+async function adjust(s,team){
+  const inp=el('input');inp.type='number';inp.step=50;inp.placeholder='наприклад 100 або -100';inp.className='ainput';
+  const body=el('div');body.append(el('p','Виправлення помилки підрахунку. Зал побачить новий рахунок. Додатне — додати, від’ємне — зняти.'),inp);
+  setTimeout(()=>inp.focus(),80);inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();stageDialog.close(1);}};
+  const ok=await stageDialog(tnm(s,team)+': змінити рахунок',body,[['Скасувати',0],['Змінити',1,'go']]);
+  const v=Math.round(+inp.value);if(ok&&v)act('a_adjust',{team,value:v});
+}
+function renderSetup(s,p){
+  const A=s.arena,sig=JSON.stringify([s.teams.map(t=>[t.name,t.color]),A.cats,A.rules]);
+  if(p.dataset.stage==='setup'&&(sig===setupSig||setupDirty))return;
+  setupSig=sig;p.dataset.stage='setup';p.dataset.k='';
+  const mark=()=>{setupDirty=true;};
+  // Teams
+  const t=sec('Команди','Назви та кольори зберігаються на лампі');
+  const cnt=el('div');cnt.className='arow2';cnt.append(Object.assign(el('span'),{textContent:'Кількість:'}));
+  for(let n=2;n<=8;n++)cnt.append(btn(String(n),s.teams.length===n?'active':'',()=>act('a_teams',{count:n})));
+  t.append(cnt);
+  const tl=el('div');tl.className='alist';
+  s.teams.forEach((x,i)=>{const row=el('div');row.className='aline';row.style.setProperty('--c',x.color);
+    const nm=el('input');nm.value=x.name;nm.maxLength=24;nm.oninput=mark;const col=el('input');col.type='color';col.value=x.color.length===7?x.color:'#f2c46d';col.oninput=mark;
+    row.append(nm,col,btn('Зберегти','',()=>{const v=nm.value.trim();if(!v||[...v].length>24)return toast('Назва команди: від 1 до 24 символів',true);setupDirty=false;act('a_team',{team:i+1,name:nm.value.trim(),color:colorInt(col.value)});}));tl.append(row);});
+  t.append(tl);
+  // Categories
+  const c=sec('Категорії','Блок 1 — до перерви, блок 2 — після, блок 3 — аукціон');
+  const cl=el('div');cl.className='alist';
+  A.cats.forEach((x,i)=>{const row=el('div');row.className='aline cat';
+    const nm=el('input');nm.value=x.name;nm.maxLength=24;nm.oninput=mark;
+    const kd=el('select');KINDS.forEach(([k,l],j)=>{const o=el('option');o.value=j;o.textContent=l;if(k===x.kind)o.selected=true;kd.append(o);});kd.onchange=mark;
+    const bl=el('select');[1,2,3].forEach(b=>{const o=el('option');o.value=b;o.textContent='блок '+b;if(b===x.block)o.selected=true;bl.append(o);});bl.onchange=mark;
+    const vs=x.cells.map(cell=>{const v=el('input');v.type='number';v.step=10;v.value=cell[0];v.className='num';v.oninput=mark;return v;});
+    row.append(nm,kd,bl,...vs,btn('Зберегти','',()=>{const v=nm.value.trim();if(!v||[...v].length>24||bytes(v)>47)return toast('Назва категорії: від 1 до 24 символів',true);setupDirty=false;const a={cat:i,name:v,kind:+kd.value,block:+bl.value};vs.forEach((v,k)=>a['v'+(k+1)]=Math.max(0,Math.round(+v.value||0)));act('a_cat',a);}));
+    cl.append(row);});
+  c.append(cl);
+  // Rules
+  const r=sec('Правила','Значення з трансляції; таймери можна міняти і під час гри');
+  const rl=el('div');rl.className='agrid2';const inputs={};
+  RULES.forEach(([k,l])=>{const lab=el('label');lab.append(Object.assign(el('span'),{textContent:l}));const v=el('input');v.type='number';v.value=A.rules[k];v.className='num';v.oninput=mark;inputs[k]=v;lab.append(v);rl.append(lab);});
+  r.append(rl);const rb=el('div');rb.className='arow2';
+  rb.append(btn('Зберегти правила','go',()=>{setupDirty=false;const a={};for(const k in inputs)a[k]=Math.round(+inputs[k].value);act('a_rules',a);}));
+  r.append(rb);
+  p.replaceChildren(t,c,r);
+}
 
 // ---------------------------------------------------------------- hall screen
 // «Екран для залу» opens the board in its own window on the projector.
@@ -683,6 +1025,8 @@ async function findProjector(){
   // Returns {screen} or {why} without opening anything.
   if(!window.isSecureContext)return{why:'insecure'};
   if(!('getScreenDetails' in window))return{why:'unsupported'};
+  // Refused earlier for this site: go straight to the manual fallback.
+  try{const p=await navigator.permissions.query({name:'window-management'});if(p&&p.state==='denied')return{why:'denied'};}catch(e){}
   try{
     screenDetails=await window.getScreenDetails();
     if(!screenDetails._watch){screenDetails._watch=1;screenDetails.addEventListener('screenschange',()=>{

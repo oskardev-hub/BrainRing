@@ -12,6 +12,7 @@
 // that takes a ControllerCore.
 #include "ControllerCore.h"
 #include "ClassicOperator.h"
+#include "ArenaTournament.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -63,6 +64,36 @@ inline bool field(const char *body, const char *name, char *out, size_t cap) {
     at = strchr(at, '&'); if (at) ++at;
   }
   return false;
+}
+// Text value (UTF-8 names): form encoding, %XX and '+' decoded. Returns the length or -1.
+inline int text(const char *body, const char *name, char *out, size_t cap) {
+  char raw[300]; // up to 96 UTF-8 bytes, each percent-encoded
+  if (!cap || !field(body, name, raw, sizeof raw)) return -1;
+  size_t n = 0;
+  auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+  for (const char *c = raw; *c; ++c) {
+    char v = *c;
+    if (v == '+') v = ' ';
+    else if (v == '%') {
+      const int a = c[1] ? hex(c[1]) : -1, b = a >= 0 && c[2] ? hex(c[2]) : -1;
+      if (a < 0 || b < 0) return -1;
+      v = char(a * 16 + b); c += 2;
+    }
+    if (n + 1 >= cap) return -1;
+    out[n++] = v;
+  }
+  out[n] = 0;
+  return int(n);
+}
+inline bool signedNumber(const char *body, const char *name, int32_t &value) {
+  char b[14];
+  if (!field(body, name, b, sizeof b) || !b[0]) return false;
+  const char *c = b; bool negative = false;
+  if (*c == '-') { negative = true; ++c; }
+  if (!*c) return false;
+  int64_t v = 0;
+  for (; *c; ++c) { if (*c < '0' || *c > '9') return false; v = v * 10 + (*c - '0'); if (v > 2000000000) return false; }
+  value = int32_t(negative ? -v : v); return true;
 }
 inline bool number(const char *body, const char *name, uint32_t &value) {
   char b[12];
@@ -177,22 +208,23 @@ inline const char *resultName(Result r) {
 }
 enum class Op : uint8_t {
   Open, Correct, Wrong, Next, Skip, Finish, Restart, Undo, // ClassicOperator actions
-  Quiz, Lamp, ShowScores, HideScores, ScreenGame, ScreenSplash, CheckOn, CheckOff, None
+  Quiz, Lamp, ShowScores, HideScores, ScreenGame, ScreenSplash, CheckOn, CheckOff, ScreenAudience, Arena, None
 };
 inline Op parseOp(const char *s) {
   static const char *names[] = {"open", "correct", "wrong", "next", "skip", "finish", "restart", "undo",
                                 "quiz", "lamp", "show_scores", "hide_scores", "screen_game", "screen_splash",
-                                "check_on", "check_off"};
+                                "check_on", "check_off", "screen_audience"};
   for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) if (!strcmp(s, names[i])) return Op(i);
-  return Op::None;
+  return Arena::parseOp(s) != Arena::Op::None ? Op::Arena : Op::None;
 }
 // The view a client acted on. A verdict is valid only for the exact answer it judged.
-struct View { uint32_t g = 0; uint16_t q = 0; uint8_t ph = 0, tm = 0, tk = 0; };
+// ar: tournament revision (Bible Arena commands act only on the exact revision shown).
+struct View { uint32_t g = 0; uint16_t q = 0; uint8_t ph = 0, tm = 0, tk = 0; uint32_t ar = 0; };
 inline bool sameView(const View &a, const View &b) {
   return a.g == b.g && a.q == b.q && a.ph == b.ph && a.tm == b.tm && a.tk == b.tk;
 }
 struct Ledger {
-  struct Entry { char cid[17] = {}; uint32_t n = 0, at = 0; Op op = Op::None; View view; Result result = Result::Invalid; };
+  struct Entry { char cid[17] = {}; uint32_t n = 0, at = 0, hash = 0; Op op = Op::None; View view; Result result = Result::Invalid; };
   Entry entries[MaxClients];
   Entry *find(const char *cid) {
     for (auto &e : entries) if (e.cid[0] && !strcmp(e.cid, cid)) return &e;
@@ -212,9 +244,9 @@ struct Ledger {
 
 // What the audience screen shows. Only the view changes: the game underneath
 // (question, timer, queue, score) keeps running exactly as before.
-enum class Screen : uint8_t { Game, Scores, Splash };
+enum class Screen : uint8_t { Game, Scores, Splash, Audience };
 inline const char *screenName(Screen s) {
-  return s == Screen::Scores ? "scores" : s == Screen::Splash ? "splash" : "game";
+  return s == Screen::Scores ? "scores" : s == Screen::Splash ? "splash" : s == Screen::Audience ? "audience" : "game";
 }
 
 // Button check in the middle of a game. While it is on, team presses are only
@@ -270,6 +302,7 @@ struct State {
   Ledger ledger;
   Screen screen = Screen::Game;
   ButtonCheck check;
+  Arena::Game arena; // persisted by the runtime (see Arena::encode)
 };
 
 struct Outcome { Result result = Result::Invalid; int action = -1; uint8_t team = 0, token = 0; };
@@ -294,8 +327,9 @@ inline Outcome command(State &st, ControllerCore &core, const char *cid, uint32_
   View current;
   current.g = core.generation; current.q = core.question; current.ph = core.live.phase;
   current.tm = core.live.team; current.tk = core.live.roundToken;
-  if (op == Op::ShowScores || op == Op::HideScores || op == Op::ScreenGame || op == Op::ScreenSplash) {
-    st.screen = op == Op::ShowScores ? Screen::Scores : op == Op::ScreenSplash ? Screen::Splash : Screen::Game;
+  if (op == Op::ShowScores || op == Op::HideScores || op == Op::ScreenGame || op == Op::ScreenSplash || op == Op::ScreenAudience) {
+    st.screen = op == Op::ShowScores ? Screen::Scores : op == Op::ScreenSplash ? Screen::Splash :
+                op == Op::ScreenAudience ? Screen::Audience : Screen::Game;
     o.result = Result::Accepted;
   } else if (!available) {
     st.check.end();
@@ -306,6 +340,8 @@ inline Outcome command(State &st, ControllerCore &core, const char *cid, uint32_
   } else if (op == Op::CheckOff) {
     st.check.end();
     o.result = Result::Accepted;
+  } else if (op == Op::Arena) {
+    o.result = Result::Invalid; // tournament commands go through request()
   } else if (op == Op::Quiz) {
     // Any game command from any controller ends a running button check first.
     st.check.end();
@@ -319,6 +355,8 @@ inline Outcome command(State &st, ControllerCore &core, const char *cid, uint32_
   } else if (core.lamp.mode) {
     o.result = Result::Unavailable;
     return o;
+  } else if (!Arena::classicAllowed(st.arena, uint8_t(op))) {
+    o.result = Result::Invalid; // the tournament owns next/finish/restart
   } else {
     st.check.end();
     // Verdicts may cross the answer deadline for the same team (answering -> overtime).
@@ -341,11 +379,284 @@ inline Outcome command(State &st, ControllerCore &core, const char *cid, uint32_
   return o;
 }
 
+
+// ================================================================ Bible Arena
+inline const char *stageName(uint8_t s) {
+  static const char *n[] = {"off", "setup", "board", "live", "written", "stakes", "bidding", "writing", "done", "break", "reveal", "final"};
+  return s <= Arena::Final ? n[s] : "off";
+}
+inline const char *kindName(uint8_t k) {
+  static const char *n[] = {"buzz", "ladder", "closest", "sequence", "auction"};
+  return k < Arena::KindCount ? n[k] : "buzz";
+}
+inline const char *cardName(uint8_t c) {
+  static const char *n[] = {"", "guard", "double", "pastor"};
+  return c < Arena::CardCount ? n[c] : "";
+}
+inline void teamList(Out &o, uint32_t mask, unsigned teams) {
+  o.raw("[");
+  bool first = true;
+  for (unsigned i = 0; i < teams; ++i) if ((mask >> i) & 1u) { if (!first) o.put(','); first = false; o.unum(i + 1); }
+  o.raw("]");
+}
+// Whether the hall may see totals now.
+inline bool arenaScoresVisible(const State &st, const ControllerCore &core) {
+  const Arena::Game &g = st.arena;
+  if (!Arena::active(g)) return core.live.phase == 7 || st.screen == Screen::Scores;
+  if (g.stage == Arena::Final) return true;
+  return !g.hidden && st.screen == Screen::Scores;
+}
+// Public part of the tournament: what the hall may see. No answers, no secret
+// cards, no stakes while scores are hidden, no rules or revision tokens.
+inline void arenaPublic(Out &o, const State &st, const ControllerCore &core, uint32_t now, bool operatorView) {
+  (void)core;
+  const Arena::Game &g = st.arena;
+  using namespace Arena;
+  o.raw(","); o.key("arena");
+  if (!active(g)) { o.raw("null"); return; }
+  const unsigned teams = g.teams;
+  o.raw("{"); o.key("stage"); o.str(stageName(g.stage));
+  o.raw(","); o.key("round"); o.unum(round(g) > g.rules.auctionRound ? g.rules.auctionRound : round(g));
+  o.raw(","); o.key("rounds"); o.unum(g.rules.auctionRound);
+  o.raw(","); o.key("block"); o.unum(block(g));
+  o.raw(","); o.key("played"); o.unum(g.played);
+  o.raw(","); o.key("chooser"); o.unum(g.stage == Board ? g.chooser + 1u : 0u);
+  o.raw(","); o.key("hidden"); o.boolean(g.hidden);
+  o.raw(","); o.key("shop"); o.boolean(shopOpen(g));
+  o.raw(","); o.key("cards"); o.boolean(cardsAllowed(g));
+  o.raw(","); o.key("cats"); o.raw("[");
+  for (unsigned c = 0; c < Categories; ++c) {
+    if (c) o.put(',');
+    o.raw("{"); o.key("name"); o.str(g.cats[c].name, NameBytes);
+    o.raw(","); o.key("kind"); o.str(kindName(g.cats[c].kind));
+    o.raw(","); o.key("block"); o.unum(g.cats[c].block);
+    o.raw(","); o.key("cells"); o.raw("[");
+    for (unsigned k = 0; k < Cells; ++k) {
+      if (k) o.put(',');
+      o.raw("["); o.unum(g.cats[c].value[k]); o.put(','); o.boolean(used(g, cellIndex(int(c), int(k)))); o.raw("]");
+    }
+    o.raw("]}");
+  }
+  o.raw("]");
+  o.raw(","); o.key("cur");
+  if (g.cat >= 0 && g.cell >= 0 && (g.stage == Live || g.stage == Written || g.stage == Done)) {
+    o.raw("{"); o.key("cat"); o.unum(unsigned(g.cat)); o.raw(","); o.key("cell"); o.unum(unsigned(g.cell));
+    o.raw(","); o.key("name"); o.str(g.cats[g.cat].name, NameBytes);
+    o.raw(","); o.key("kind"); o.str(kindName(g.cats[g.cat].kind));
+    o.raw(","); o.key("value"); o.unum(cellValue(g));
+    o.raw(","); o.key("level"); o.unum(g.level); o.raw(","); o.key("levels"); o.unum(ladderLevels(g));
+    o.raw(","); o.key("round2"); o.boolean(g.round2);
+    o.raw(","); o.key("waiting"); o.boolean(g.result == 4);
+    o.raw("}");
+  } else o.raw("null");
+  o.raw(","); o.key("blocked"); teamList(o, g.blockedMask, teams);
+  o.raw(","); o.key("double"); teamList(o, g.doubleMask, teams);
+  uint32_t guarded = 0;
+  for (unsigned i = 0; i < teams; ++i) if (g.team[i].guard) guarded |= 1u << i;
+  o.raw(","); o.key("guarded"); teamList(o, guarded, teams);
+  // Timer of written answers, the auction list, the break or the mentor.
+  uint32_t left = timerLeft(g, now), total = g.timerMs;
+  const char *kind = g.timerKind == 1 ? "write" : g.timerKind == 2 ? "auction" : g.timerKind == 3 ? "break" : "";
+  const bool written = g.stage == Written || g.stage == Writing || g.stage == Break;
+  o.raw(","); o.key("timer");
+  if (written && g.timerAt) { o.raw("{"); o.key("kind"); o.str(kind); o.raw(","); o.key("left"); o.unum(left); o.raw(","); o.key("total"); o.unum(total); o.raw("}"); }
+  else o.raw("null");
+  o.raw(","); o.key("pastor");
+  {
+    const uint32_t span = g.rules.pastorSeconds * 1000u;
+    const uint32_t age = g.pastorTeam ? ControllerCore::elapsed(now, g.pastorAt) : span;
+    if (g.pastorTeam && age < span && (g.stage == Live || g.stage == Written)) {
+      o.raw("{"); o.key("team"); o.unum(g.pastorTeam); o.raw(","); o.key("left"); o.unum(span - age); o.raw(","); o.key("total"); o.unum(span); o.raw("}");
+    } else o.raw("null");
+  }
+  o.raw(","); o.key("result");
+  if (g.stage == Done || g.stage == Reveal || g.stage == Final) {
+    o.raw("{"); o.key("code"); o.unum(g.result); o.raw(","); o.key("teams"); o.raw("[");
+    bool first = true;
+    for (unsigned i = 0; i < teams; ++i) if ((g.awardMask >> i) & 1u) {
+      if (!first) o.put(',');
+      first = false;
+      o.raw("{"); o.key("i"); o.unum(i + 1);
+      if (!g.hidden || operatorView) { o.raw(","); o.key("d"); o.num(g.team[i].award); }
+      o.raw("}");
+    }
+    o.raw("]");
+    if (g.answerSet && g.cat >= 0 && g.cats[g.cat].kind == Closest) { o.raw(","); o.key("answer"); o.num(g.answer); }
+    o.raw("}");
+  } else o.raw("null");
+  o.raw(","); o.key("auction");
+  if (g.stage == Stakes || g.stage == Bidding || g.stage == Writing || (g.stage == Done && g.aq && g.cat < 0)) {
+    o.raw("{"); o.key("q"); o.unum(g.stage == Done ? g.aq : g.aq + 1u); o.raw(","); o.key("of"); o.unum(Cells);
+    o.raw(","); o.key("bid");
+    if (g.bidTeam) { o.raw("{"); o.key("team"); o.unum(g.bidTeam); o.raw(","); o.key("count"); o.unum(g.bidCount); o.raw("}"); }
+    else o.raw("null");
+    o.raw(","); o.key("stakes");
+    if (g.hidden && !operatorView) o.raw("null");
+    else {
+      o.raw("[");
+      for (unsigned i = 0; i < teams; ++i) { if (i) o.put(','); if (g.team[i].stakeSet) o.num(g.team[i].stake); else o.raw("null"); }
+      o.raw("]");
+    }
+    o.raw("}");
+  } else o.raw("null");
+  o.raw(","); o.key("event");
+  if (g.eventKind) {
+    o.raw("{"); o.key("seq"); o.unum(g.eventSeq);
+    o.raw(","); o.key("kind"); o.str(g.eventKind == Bought ? "bought" : g.eventKind == Used ? "used" : g.eventKind == PastorHelp ? "pastor" : "adjust");
+    o.raw(","); o.key("team"); o.unum(g.eventTeam);
+    o.raw(","); o.key("target"); o.unum(g.eventTarget);
+    o.raw(","); o.key("card"); o.str(g.eventKind == Used ? cardName(g.eventCard) : "");
+    o.raw("}");
+  } else o.raw("null");
+  if (operatorView) {
+    o.raw(","); o.key("ar"); o.unum(g.rev);
+    o.raw(","); o.key("deck"); o.unum(g.deckSize > g.deckPos ? g.deckSize - g.deckPos : 0);
+    o.raw(","); o.key("level"); o.unum(g.level);
+    o.raw(","); o.key("answerSet"); o.boolean(g.answerSet);
+    o.raw(","); o.key("timerStarted"); o.boolean(g.timerAt != 0);
+    o.raw(","); o.key("auctionLeft"); o.unum(Cells - (g.aq > Cells ? Cells : g.aq));
+    o.raw(","); o.key("breakDone"); o.boolean(g.breakDone);
+    o.raw(","); o.key("rules"); o.raw("{");
+    const Rules &r = g.rules;
+    const unsigned values[] = {r.perRound, r.breakAfter, r.auctionRound, r.pastorLastRound, r.shopA, r.shopB,
+                               r.cardsPerTeam, r.cardPrice, r.deck[1], r.deck[2], r.deck[3], r.pressSeconds,
+                               r.answerSeconds, r.pastorSeconds, r.writeSeconds, r.auctionSeconds, r.breakMinutes,
+                               r.guardQuestions, r.secondRound, r.stakeStep, r.hideLastAuction};
+    for (unsigned k = 0; k < RuleCount; ++k) { if (k) o.put(','); o.key(RuleKeys[k]); o.unum(values[k]); }
+    o.raw("},"); o.key("teams"); o.raw("[");
+    for (unsigned i = 0; i < teams; ++i) {
+      const Team &x = g.team[i];
+      if (i) o.put(',');
+      o.raw("{"); o.key("hand"); o.raw("["); o.unum(x.hand[1]); o.put(','); o.unum(x.hand[2]); o.put(','); o.unum(x.hand[3]); o.raw("]");
+      o.raw(","); o.key("bought"); o.unum(x.bought);
+      o.raw(","); o.key("guard"); o.unum(x.guard);
+      o.raw(","); o.key("pastor"); o.boolean(pastorAllowed(g, i));
+      o.raw(","); o.key("pastorUsed"); o.boolean(x.pastorUsed);
+      o.raw(","); o.key("entry"); o.unum(x.entry);
+      o.raw(","); o.key("value"); o.num(x.value);
+      o.raw(","); o.key("stake"); o.num(x.stake);
+      o.raw(","); o.key("stakeSet"); o.boolean(x.stakeSet);
+      o.raw("}");
+    }
+    o.raw("]");
+  }
+  o.raw("}");
+}
+
+inline uint32_t bodyHash(const char *body) {
+  // Everything the command says, except who sent it (cid) and its number (n).
+  uint32_t h = 2166136261u;
+  for (const char *at = body; at && *at;) {
+    const char *end = strchr(at, '&'); if (!end) end = at + strlen(at);
+    const bool skip = !strncmp(at, "cid=", 4) || !strncmp(at, "n=", 2);
+    if (!skip) for (const char *c = at; c < end; ++c) { h ^= uint8_t(*c); h *= 16777619u; }
+    h ^= '&'; h *= 16777619u;
+    at = *end ? end + 1 : nullptr;
+  }
+  return h;
+}
+// Runtime and API: follow the core and note a tournament change.
+inline bool arenaSync(State &st, ControllerCore &core, uint32_t now) {
+  if (!Arena::sync(st.arena, core, now)) return false;
+  Arena::touch(st.arena);
+  return true;
+}
+inline bool arenaArgs(const char *body, Arena::Args &a, char *name, size_t cap) {
+  int32_t v;
+  if (signedNumber(body, "team", v)) a.team = v - 1;
+  if (signedNumber(body, "target", v)) a.target = v - 1;
+  if (signedNumber(body, "cat", v)) a.cat = v;
+  if (signedNumber(body, "cell", v)) a.cell = v;
+  if (signedNumber(body, "card", v)) a.card = v;
+  if (signedNumber(body, "value", v)) { a.value = v; a.hasValue = true; }
+  if (signedNumber(body, "state", v)) { a.state = v; a.hasState = true; }
+  if (signedNumber(body, "count", v)) a.count = v;
+  if (signedNumber(body, "kind", v)) a.kind = v;
+  if (signedNumber(body, "block", v)) a.blockNo = v;
+  if (signedNumber(body, "color", v)) a.color = v;
+  static const char *cells[] = {"v1", "v2", "v3", "v4"};
+  for (unsigned k = 0; k < Arena::Cells; ++k) if (signedNumber(body, cells[k], v)) a.v[k] = v;
+  for (unsigned k = 0; k < Arena::RuleCount; ++k) if (signedNumber(body, Arena::RuleKeys[k], v)) a.rule[k] = v;
+  const int n = text(body, "name", name, cap);
+  if (n == -1) { char probe[4]; if (field(body, "name", probe, sizeof probe)) return false; }
+  else { a.name = name; a.nameLength = size_t(n); }
+  return true;
+}
+inline void storeReceipt(Arena::Game &g, const char *cid, uint32_t n, uint32_t hash) {
+  Arena::Receipt *slot = nullptr;
+  for (auto &r : g.receipts) if (r.cid[0] && !strcmp(r.cid, cid)) slot = &r;
+  if (!slot) for (auto &r : g.receipts) if (!r.cid[0]) { slot = &r; break; }
+  if (!slot) slot = &g.receipts[g.rev % Arena::Receipts];
+  *slot = Arena::Receipt();
+  strncpy(slot->cid, cid, sizeof(slot->cid) - 1);
+  slot->n = n; slot->hash = hash; slot->result = 1;
+}
+
+// One HTTP command: classic operator actions and tournament actions. A retry
+// with the same (cid, n) never acts twice: RAM ledger for this boot, and for
+// tournament actions also the persisted receipts (survive a lamp restart).
+inline Outcome request(State &st, ControllerCore &core, const char *body, bool available, uint32_t now,
+                       uint32_t (*random)(), void (*enterQuiz)(ControllerCore &, uint32_t) = plainQuizEntry) {
+  View v; uint32_t n = 0, x = 0; char cid[24] = {}, name[24] = {};
+  field(body, "cid", cid, sizeof cid); field(body, "op", name, sizeof name); number(body, "n", n);
+  if (number(body, "g", x)) v.g = x;
+  if (number(body, "q", x)) v.q = uint16_t(x);
+  if (number(body, "ph", x)) v.ph = uint8_t(x);
+  if (number(body, "tm", x)) v.tm = uint8_t(x);
+  if (number(body, "tk", x)) v.tk = uint8_t(x);
+  if (number(body, "ar", x)) v.ar = x;
+  const Op op = parseOp(name);
+  arenaSync(st, core, now);
+  if (op != Op::Arena) {
+    const Outcome o = command(st, core, cid, n, op, v, available, now, enterQuiz);
+    arenaSync(st, core, now);
+    return o;
+  }
+  Outcome o;
+  if (!cid[0] || strlen(cid) > 16 || !n) return o;
+  const uint32_t hash = bodyHash(body);
+  Ledger::Entry *e = st.ledger.find(cid);
+  if (e && n == e->n) {
+    o.result = e->op == op && e->hash == hash ? (e->result == Result::Accepted ? Result::Duplicate : e->result) : Result::Conflict;
+    return o;
+  }
+  if (e && int32_t(n - e->n) < 0) { o.result = Result::OutOfOrder; return o; }
+  Arena::Game &g = st.arena;
+  for (const auto &r : g.receipts) if (r.cid[0] && !strcmp(r.cid, cid)) {
+    if (r.n == n) { o.result = r.hash == hash ? Result::Duplicate : Result::Conflict; return o; }
+    if (int32_t(n - r.n) < 0) { o.result = Result::OutOfOrder; return o; }
+  }
+  const Arena::Op aop = Arena::parseOp(name);
+  if (!available) { st.check.end(); o.result = Result::Unavailable; return o; }
+  if (core.lamp.mode && aop != Arena::Op::Exit) { o.result = Result::Unavailable; return o; }
+  Arena::Args a; char nameBuf[200];
+  if (!arenaArgs(body, a, nameBuf, sizeof nameBuf)) o.result = Result::Invalid;
+  // Entering from the classic game has no tournament revision to compare; the
+  // engine still refuses it unless the classic game is between questions.
+  else if (v.ar != g.rev && !(aop == Arena::Op::Enter && g.stage == Arena::Off)) o.result = Result::Stale;
+  else {
+    st.check.end();
+    const Arena::Res r = Arena::command(g, core, aop, a, now, random);
+    o.result = r == Arena::Res::Accepted ? Result::Accepted : r == Arena::Res::Stale ? Result::Stale : Result::Invalid;
+    if (o.result == Result::Accepted) {
+      Arena::touch(g);
+      if (aop == Arena::Op::Start || aop == Arena::Op::Exit || aop == Arena::Op::Restart) st.screen = Screen::Game;
+      arenaSync(st, core, now);
+      storeReceipt(g, cid, n, hash);
+    }
+  }
+  if (!e) e = &st.ledger.claim(cid, now);
+  e->n = n; e->at = now; e->op = op; e->view = v; e->hash = hash; e->result = o.result;
+  return o;
+}
+
 // ---------------------------------------------------------------- snapshots
 struct Flags {
   bool available = true, durable = true, maintenance = false; uint32_t boot = 0;
   // Internal heap of the lamp (bytes) for on-site measurements; 0 when unknown (simulator).
   uint32_t heapFree = 0, heapLargest = 0, heapMin = 0;
+  // External PSRAM (0 when the board has none or it failed to start).
+  uint32_t psramFree = 0, psramLargest = 0;
 };
 
 // Button check progress: which teams pressed since it started and the latest one.
@@ -380,13 +691,15 @@ inline void operatorState(Out &o, const State &st, const ControllerCore &core, u
   o.raw(","); o.key("durable"); o.boolean(f.durable);
   if (f.heapFree) {
     o.raw(","); o.key("heap"); o.raw("{"); o.key("free"); o.unum(f.heapFree);
-    o.raw(","); o.key("largest"); o.unum(f.heapLargest); o.raw(","); o.key("min"); o.unum(f.heapMin); o.raw("}");
+    o.raw(","); o.key("largest"); o.unum(f.heapLargest); o.raw(","); o.key("min"); o.unum(f.heapMin);
+    o.raw(","); o.key("psram"); o.unum(f.psramFree); o.raw(","); o.key("psramLargest"); o.unum(f.psramLargest); o.raw("}");
   }
   o.raw(","); o.key("left"); o.unum(left);
   o.raw(","); o.key("total"); o.unum(total);
   o.raw(","); o.key("screen"); o.str(screenName(st.screen));
   checkState(o, st, core, now);
   o.raw(","); o.key("undo"); o.boolean(core.scoreJournal.count > 0);
+  arenaPublic(o, st, core, now, true);
   o.raw(","); o.key("rules"); o.raw("{");
   o.key("points"); o.unum(core.points);
   o.raw(","); o.key("penalty"); o.unum(core.wrongPenalty);
@@ -424,7 +737,7 @@ inline void publicState(Out &o, const State &st, const ControllerCore &core, uin
   if (!live) { o.raw(","); o.key("phase"); o.str(core.lamp.mode ? "lamp" : "pause"); o.raw("}"); return; }
   uint32_t left, total; timer(core, now, left, total);
   const bool final = core.live.phase == 7;
-  const bool scores = final || st.screen == Screen::Scores;
+  const bool scores = arenaScoresVisible(st, core);
   o.raw(","); o.key("screen"); o.str(screenName(st.screen));
   checkState(o, st, core, now);
   o.raw(","); o.key("phase"); o.str(phaseName(core));
@@ -435,6 +748,7 @@ inline void publicState(Out &o, const State &st, const ControllerCore &core, uin
   const bool showsTeam = core.live.phase == 3 || core.live.phase == 4 || core.live.phase == 6 || final;
   o.raw(","); o.key("tm"); o.unum(showsTeam && core.live.team <= core.teamCount ? core.live.team : 0);
   o.raw(","); o.key("scores"); o.boolean(scores);
+  arenaPublic(o, st, core, now, false);
   o.raw(","); o.key("teams"); o.raw("[");
   for (unsigned i = 0; i < core.teamCount; ++i) {
     if (!(core.activeMask & (1u << i))) continue;

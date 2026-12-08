@@ -83,7 +83,16 @@ void begin(){
     const AsyncWebParameter *p=request->getParam(i);
     if(!p->isPost()||p->isFile())continue;
     if(body.length())body+='&';
-    body+=p->name();body+='=';body+=p->value();
+    // The server has already decoded the value: encode it again so names with
+    // '&', '=', '+' or '%' reach the API exactly as the HTTPS path sends them.
+    body+=p->name();body+='=';
+    static const char hex[]="0123456789ABCDEF";
+    const String &value=p->value();
+    for(unsigned i=0;i<value.length();++i){
+     const char c=value[i];const uint8_t u=uint8_t(c);
+     if((u>='0'&&u<='9')||(u>='a'&&u<='z')||(u>='A'&&u<='Z')||u=='-'||u=='_'||u=='.')body+=c;
+     else{body+='%';body+=hex[u>>4];body+=hex[u&15];}
+    }
    }
    const String token=request->hasHeader("X-BR-Token")?request->header("X-BR-Token"):String();
    const bool br=request->hasHeader("X-BrainRing")&&request->header("X-BrainRing")=="1";
