@@ -25,7 +25,7 @@ jobs:
           gh release edit "$tag" --prerelease=false --latest --title 'BrainRing Arena 0.4.0 — обновление 523'
           gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | [.id,.tag_name,.name,.draft,.prerelease] | @tsv'
           # Preserve tags and assets. Only hide old explicitly labelled test/preview releases.
-          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name != "v0.4.0-523" and .draft == false and ((.tag_name + " " + (.name // "")) | test("(^|[^a-z0-9])(test[0-9]*|preview[0-9]*|candidate[0-9]*|debug[0-9]*|тестовый|тестовая|тест)([^a-z0-9]|$)"; "i"))) | [.id,.tag_name] | @tsv' > old-tests.tsv
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name != "v0.4.0-523" and .draft == false and ((.tag_name + " " + (.name // "")) | test("(^|[^a-z0-9])(dev-stage-[0-9]+|test[0-9]*|preview[0-9]*|candidate[0-9]*|debug[0-9]*|тестовый|тестовая|тест)([^a-z0-9]|$)"; "i"))) | [.id,.tag_name] | @tsv' > old-tests.tsv
           while IFS=$'\t' read -r id old; do
             [ -n "$id" ] || continue
             echo "Archiving $old without deleting assets or tag"
