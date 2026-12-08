@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-w=$(cd "$(dirname "$0")" && pwd)
+w=$(cd "$(dirname "$0")/.." && pwd)
 cd "$w/source/arena02/android"
 jdk=$HOME/projects/hardware/obd-dashboard/.android-build/jdk/sysroot/usr/lib/jvm/java-21-openjdk-arm64/bin
 api=$HOME/work/brainring-ota-priority-test7-20261127/android-37.jar

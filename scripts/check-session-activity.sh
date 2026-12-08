@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-w=$(cd "$(dirname "$0")" && pwd)
+w=$(cd "$(dirname "$0")/.." && pwd)
 a="$w/source/arena02/android"
 lab=$HOME/work/brainring-virtual-lab-20261128/apk-lab/native-ui
 jdk=$HOME/projects/hardware/obd-dashboard/.android-build/jdk/sysroot/usr/lib/jvm/java-21-openjdk-arm64/bin

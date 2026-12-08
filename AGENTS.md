@@ -1,13 +1,10 @@
 # BrainRing development policy
-- Continue the original architecture migration in production code; do not use the Gemini branch.
-- Prioritize runtime ownership, typed domain contracts, communication and OTA, explicit state transitions. Use focused build and regression checks.
-- Controller owns connected game state. Preserve compatibility and signed-update verification.
-- Record evidence and limitations in V2-MIGRATION.md. Commit source to private oskardev-hub/BrainRing on main only. Verify remote commit.
-- Never commit unencrypted signing keys, credentials, build caches or private device logs. OTA publication is separate.
 
-## Development build distribution
-- Use only main. Do not create extra development, build, or preview branches or separate releases.
-- Store current verified distributables in artifacts/ with README.md recording source revision, build results, embedded release identity and testing limits, and SHA256SUMS.txt. Replace obsolete artifacts on each update.
-- Update the existing GitHub release (fixed tag dev-stage-30, title BrainRing — Latest) using the main workflow; keep one current release and verify all uploaded checksums. The GitHub Latest label does not imply physical validation or OTA approval.
-- Preserve Android package com.quizbuzzer.kolyademo.arena.bletest and original signing certificate SHA-256 854feeb582140703c0e5ff018b6282c834e2089723085104abb1842bdd9f0b57. Increase versionCode for subsequent Android updates.
-- Treat release sequence and exact signed image digests as immutable identity. Changed development BINs with an already-published sequence are USB-only. For OTA allocate a fresh release sequence, build matching images and use normal approval/signing gates. Never reuse a sequence for different signed bytes.
+- Use main only. Preserve controller ownership, protocol compatibility, signed-update verification and the existing source paths.
+- Record evidence and limitations in docs/development/V2-MIGRATION.md. Do not equate a successful build with physical testing.
+- Keep source in source/, documentation in docs/, checks in scripts/, tests in tests/, release tooling in tools/.
+- Do not commit private keys, credentials, build caches, private logs, backup archives or generated distributables. Store installable files in GitHub Releases, not the source tree.
+- Publish new versioned releases with short artifact names and SHA256SUMS.txt; verify exact checksums. Mark the newest approved distribution Latest without claiming physical testing. Preserve prior releases/tags for recovery.
+- Preserve Android package com.quizbuzzer.kolyademo.arena.bletest and the established signing certificate SHA-256 854feeb582140703c0e5ff018b6282c834e2089723085104abb1842bdd9f0b57. Increase versionCode for subsequent Android updates.
+- Treat release sequence and exact signed image digests as immutable. Changed development BINs with an already-published sequence are USB-only. Allocate a fresh release sequence and use normal approval/signing gates for OTA. Never reuse a sequence for different signed bytes.
+- Do not deploy the historical server snapshot as live catalog state. Retired files are documented in docs/history/README.md.
