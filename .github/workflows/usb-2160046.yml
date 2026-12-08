@@ -1,0 +1,83 @@
+name: Publish BrainRing USB firmware 2160046
+on:
+  push:
+    branches: ['release/usb-2160046']
+    paths: ['.github/workflows/usb-2160046.yml']
+permissions:
+  contents: write
+concurrency:
+  group: brainring-usb-2160046
+  cancel-in-progress: false
+jobs:
+  build-and-publish:
+    if: github.repository == 'oskardev-hub/BrainRing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SOURCE_COMMIT: '2cb93a3cfbfea4bdf1b962c1848cf1454c8ee071'
+      TAG: firmware-2160046
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '2cb93a3cfbfea4bdf1b962c1848cf1454c8ee071'
+          persist-credentials: false
+      - name: Build lamp and button from the fixed commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          python3 source/arena02/tools/check-release-version.py --previous-firmware 2160045 --previous-android 523
+          python3 -m venv "$RUNNER_TEMP/brainring"
+          PATH="$RUNNER_TEMP/brainring/bin:$PATH"
+          python -m pip install 'platformio==6.2.0' 'esptool==4.8.1'
+          pio run -d source/arena02/firmware/BrainRing -e brainring_s3
+          pio run -d source/arena02/firmware/WirelessButtons -e button_4led_s3
+          mkdir -p usb
+          boot="$HOME/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
+          pack() {
+            local role="$1" dir="$2"
+            cp "$dir/firmware.bin" "usb/${role}_APP.bin"
+            esptool.py --chip esp32s3 image_info "usb/${role}_APP.bin" > "usb/${role}_image_info.txt"
+            grep -qiE 'Checksum:.*valid' "usb/${role}_image_info.txt"
+            esptool.py --chip esp32s3 merge_bin -o "usb/${role}_FULL.bin" 0x0 "$dir/bootloader.bin" 0x8000 "$dir/partitions.bin" 0xe000 "$boot" 0x10000 "usb/${role}_APP.bin"
+            python - "$role" <<'PY'
+          from pathlib import Path
+          import sys
+          role = sys.argv[1]
+          app = Path("usb", f"{role}_APP.bin").read_bytes()
+          full = Path("usb", f"{role}_FULL.bin").read_bytes()
+          assert b"BR_FIRMWARE_ROLE_V2:" + role.upper().encode() in app
+          assert len(full) == 0x10000 + len(app) and full[0x10000:] == app
+          PY
+          }
+          pack Lamp source/arena02/firmware/BrainRing/.pio/build/brainring_s3
+          pack Button source/arena02/firmware/WirelessButtons/.pio/build/button_4led_s3
+          cd usb
+          sha256sum Lamp_APP.bin Lamp_FULL.bin Button_APP.bin Button_FULL.bin > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish and verify GitHub release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release exists; refusing to overwrite."
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          Прошивки лампы и кнопки **2160046**. Изменения: исправлена повторная передача табло на проектор, номер прошивок повышен без изменения проверок подписи OTA.
+          
+          | Устройство | USB APP (0x10000) | USB FULL (0x0) |
+          |---|---|---|
+          | Лампа | Lamp_APP.bin | Lamp_FULL.bin |
+          | Кнопка | Button_APP.bin | Button_FULL.bin |
+          
+          APP подходит только при совпадающей разметке; FULL может сбросить настройки и сопряжения. SHA256SUMS.txt содержит контрольные суммы. Сборка и контроль образов пройдены; на оборудовании не проверено. Это USB-образы, не OTA. APK 524 в этот выпуск не входит: Android 523 остаётся в прежнем релизе.
+          EOF
+          printf '\nИсходники: `%s`.\n' "$SOURCE_COMMIT" >> "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" usb/Lamp_APP.bin usb/Lamp_FULL.bin usb/Button_APP.bin usb/Button_FULL.bin usb/SHA256SUMS.txt --target "$SOURCE_COMMIT" --draft --latest=false --title "BrainRing — USB-прошивки 2160046" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release view "$TAG" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/published.txt"
+          printf '%s\n' Button_APP.bin Button_FULL.bin Lamp_APP.bin Lamp_FULL.bin SHA256SUMS.txt | sort | diff - "$RUNNER_TEMP/published.txt"
+          gh release edit "$TAG" --draft=false --latest=false
