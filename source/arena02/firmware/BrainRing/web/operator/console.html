@@ -641,7 +641,7 @@ $('check').onclick=()=>state&&act(state.check?'check_off':'check_on');
 // permission in a secure context, such as the lamp's trusted HTTPS origin.
 // Without it the window opens here and the operator drags it (fallback).
 const STAGE_URL='/arena/public?stage=1',STAGE_NAME='bible-arena-stage',SCREEN_KEY='br.stage.screen';
-let stageWin=null,stageSeen=0,stageFull=false,screenDetails=null;
+let stageWin=null,stageScreen=null,stageBusy=false,stageSeen=0,stageFull=false,screenDetails=null;
 const stageCh='BroadcastChannel' in window?new BroadcastChannel('bible-arena-stage'):null;
 const sameScreen=(a,b)=>a&&b&&a.left===b.left&&a.top===b.top&&a.width===b.width&&a.height===b.height;
 const screenName=(sc,i)=>(sc.label&&sc.label.trim())||('Екран '+(i+1));
@@ -698,11 +698,38 @@ async function findProjector(){
   return chosen?{screen:chosen,asked:true}:{why:'cancel'};
 }
 function stageOpen(){return stageWin&&!stageWin.closed;}
-function openAt(sc){
-  if(stageOpen())stageWin.close(); // a reused window ignores the new position
+// A replacement must be showing live lamp state before the previous board is closed.
+async function stageReady(win){
+  const until=Date.now()+6000;
+  while(!win.closed&&Date.now()<until){
+    try{
+      const d=win.document;
+      if(win.location.origin===location.origin&&win.location.pathname==='/arena/public'&&
+        d.body?.classList.contains('stagewin')&&d.getElementById('veil')?.classList.contains('off'))return true;
+    }catch(e){} // A navigation/error page may temporarily be inaccessible.
+    await new Promise(done=>setTimeout(done,100));
+  }
+  return false;
+}
+function focusStage(win){try{win.focus()}catch(e){}}
+async function openAt(sc){
+  const old=stageOpen()?stageWin:null;
+  if(old&&(!sc||sameScreen(sc,stageScreen))){focusStage(old);return true;}
   const f=sc?`popup,left=${sc.availLeft},top=${sc.availTop},width=${sc.availWidth},height=${sc.availHeight},fullscreen`:'popup,width=1280,height=720';
-  stageWin=window.open(STAGE_URL,STAGE_NAME,f);
-  return !!stageWin;
+  // A fixed name would reuse/navigate the current window and ignore new bounds.
+  const candidate=window.open(STAGE_URL,old?'_blank':STAGE_NAME,f);
+  if(!candidate||candidate.closed)return false;
+  if(old&&candidate!==old){
+    if(!await stageReady(candidate)){
+      if(!candidate.closed)candidate.close();
+      if(!old.closed)focusStage(old);
+      return null;
+    }
+    old.close();
+    try{candidate.name=STAGE_NAME}catch(e){}
+  }
+  stageWin=candidate;stageScreen=sc?screenKey(sc):null;
+  return true;
 }
 const WHY={
   insecure:['Пульт відкрито через HTTP','Для автоматичного розміщення відкрийте в Chrome https://brainring.local/arena. На комп’ютері має бути встановлений довірений кореневий сертифікат Bible Arena.'],
@@ -717,27 +744,37 @@ function manualSteps(){
   return ol;
 }
 async function openStage(){
+  if(stageBusy)return;
+  stageBusy=true;
+  try{await openStageOnce()}finally{stageBusy=false;}
+}
+async function openStageOnce(){
   const found=await findProjector();
   if(found.why==='cancel')return;
   if(found.screen){
     const sc=found.screen,i=screenDetails.screens.indexOf(sc),name=screenName(sc,i<0?1:i);
     // The permission prompt or the chooser can use up the click; then ask for one more.
-    if(!openAt(sc)){
+    let opened=await openAt(sc);
+    if(opened===false){
       const go=await stageDialog('Відкрити табло на «'+name+'»?',[el('p','Chrome чекає ще одного натискання, щоб відкрити вікно.')],[['Скасувати',null],['Відкрити на «'+name+'»',1,'go']]);
-      if(!go||!openAt(sc)){toast('Chrome заблокував вікно. Дозвольте спливаючі вікна для цієї сторінки (значок у рядку адреси).',true);return;}
+      if(!go)return;
+      opened=await openAt(sc);
     }
+    if(opened===false){toast('Chrome заблокував нове вікно. Дозвольте спливаючі вікна для цієї сторінки (значок у рядку адреси).',true);return;}
+    if(opened===null){toast('Нове табло не підключилося. Попереднє вікно не закрито.',true);return;}
     note(['Табло відкрито на «'+name+'»','okc']);setStageInfo('на «'+name+'»');
     return;
   }
   // Fallback: the window opens here and is moved by hand.
-  let ok=openAt(null);
+  if(stageOpen()){focusStage(stageWin);return;}
+  let ok=await openAt(null);
   const [title,text]=WHY[found.why]||WHY.error;
   const p=el('p');p.textContent=text;
   const manual=el('p','<b>Зараз — вручну:</b>');
   if(!ok){
     const go=await stageDialog(title,[p,manualSteps()],[['Скасувати',null],['Відкрити табло',1,'go']]);
     if(!go)return;
-    ok=openAt(null);
+    ok=await openAt(null);
     if(!ok){toast('Chrome заблокував вікно. Дозвольте спливаючі вікна або відкрийте /arena/public в окремому вікні.',true);return;}
     return setStageInfo('перенесіть вручну');
   }

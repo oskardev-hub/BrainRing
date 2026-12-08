@@ -34,6 +34,7 @@ PY
 # (one code base for lamp and app) plus the in-app knowledge base.
 python3 ../firmware/BrainRing/tools/arena_web_build.py --export "$OUT/assets"
 [[ -d assets ]] && cp -r assets/. "$OUT/assets/"
+python3 export-operator-assets.py "$OUT/assets"
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
 "$BT/aapt2" link --custom-package com.quizbuzzer.kolyademo --manifest AndroidManifest.xml -I "$API" -A "$OUT/assets" --java "$OUT/gen" -o "$OUT/base.apk" "$OUT/res.zip"
 mapfile -t SOURCES < <(find src -name '*.java' ! -name R.java | sort)

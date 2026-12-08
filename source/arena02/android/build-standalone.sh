@@ -31,8 +31,11 @@ cp AndroidManifest.xml build/AndroidManifest.xml
 if [[ "${BR_PREVIEW_BUILD:-0}" == 1 ]]; then
   sed -i 's/package="com.quizbuzzer.kolyademo.arena"/package="com.quizbuzzer.kolyademo.arena.preview"/; s/android:label="Bible Arena"/android:label="Bible Arena Preview"/' build/AndroidManifest.xml
 fi
+python3 ../firmware/BrainRing/tools/arena_web_build.py --export build/arena-assets
+cp -r assets/. build/arena-assets/
+python3 export-operator-assets.py build/arena-assets
 "$BR_BT/aapt2" compile --dir res -o build/res.zip
-"$BR_BT/aapt2" link --custom-package com.quizbuzzer.kolyademo --manifest build/AndroidManifest.xml -I "$BR_API" --java src -o build/base.apk build/res.zip
+"$BR_BT/aapt2" link --custom-package com.quizbuzzer.kolyademo --manifest build/AndroidManifest.xml -I "$BR_API" -A build/arena-assets --java src -o build/base.apk build/res.zip
 java com.sun.tools.javac.Main -source 8 -target 8 -encoding UTF-8 -bootclasspath "$BR_API" -d "$BR_CLASSES" src/com/quizbuzzer/kolyademo/*.java
 "$BR_BT/d8" --min-api 23 --lib "$BR_API" --output build "$BR_CLASSES"/com/quizbuzzer/kolyademo/*.class
 cp build/base.apk build/unsigned.apk

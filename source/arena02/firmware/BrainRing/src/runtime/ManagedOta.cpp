@@ -19,9 +19,7 @@
 #ifndef BRAINRING_UPDATE_CA
 #define BRAINRING_UPDATE_CA ""
 #endif
-#ifndef BRAINRING_RELEASE_SEQUENCE
-#define BRAINRING_RELEASE_SEQUENCE 2160045
-#endif
+#include "../../../WirelessCommon/ReleaseVersion.h"
 namespace BrainRingRuntime {
 namespace {
 using namespace BrainOta;

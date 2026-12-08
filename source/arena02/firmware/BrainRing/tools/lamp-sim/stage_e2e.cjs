@@ -219,14 +219,13 @@ function mock({ screens, perm, blockFirst, insecure, unsupported }) {
   await B.page.waitForTimeout(300); await B.page.screenshot({ path: path.join(shots, '30_console_choose_screen.png') });
   let pop = B.ctx.waitForEvent('page');
   await B.page.click('#stageBody .list button:has-text("EPSON PJ")');
-  await pop;
+  const boardB = await pop;
   o = await opened(B.page);
   check(/left=4000,top=0,width=1920,height=1080/.test(o[0].f), 'board opened on the chosen projector');
-  pop = B.ctx.waitForEvent('page');
   await B.page.click('#screen');
-  await pop;
+  await B.page.waitForFunction(() => !stageBusy);
   o = await opened(B.page);
-  check(o.length === 2 && /left=4000/.test(o[1].f) && !(await dialog(B.page)), 'the choice is remembered: next time no question');
+  check(o.length === 1 && !boardB.isClosed() && !(await dialog(B.page)), 'the choice is remembered and the live board is reused');
   await B.ctx.close();
 
   // 7. Permission denied (asked before, or refused now): manual fallback with guidance.
@@ -246,7 +245,7 @@ function mock({ screens, perm, blockFirst, insecure, unsupported }) {
 
   // 8. Only one screen / mirrored; console opened from the lamp address; no API.
   for (const [opts, re, name] of [[{ screens: [LAPTOP], perm: 'granted' }, /лише один екран/, 'single screen'],
-                                  [{ screens: TWO, perm: 'granted', insecure: true }, /напряму з лампи/, 'console opened from http://<lamp> (insecure)'],
+                                  [{ screens: TWO, perm: 'granted', insecure: true }, /відкрито через HTTP/, 'console opened from http://<lamp> (insecure)'],
                                   [{ unsupported: true }, /не вміє розміщувати/, 'browser without window placement']]) {
     const D = await consoleWith(opts);
     pop = D.ctx.waitForEvent('page');

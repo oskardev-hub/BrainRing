@@ -105,7 +105,7 @@ source=(button/'main.cpp').read_text()
 source=source.replace('#include "OtaBootHealth.h"','namespace BrainOta {struct BootHealth {bool ready=true;bool pending(){return false;}void poll(bool,uint32_t){}};}')
 source=source.replace('#include "ButtonOta.h"','namespace ButtonOta {bool active=false;void setup(){}void setSource(const uint8_t*){}bool receive(const uint8_t*,const uint8_t*,int){return false;}void loop(uint32_t){}}')
 source=source.replace('#include "WifiUpdate.h"','namespace WifiUpdate {bool active=false;void recover(){}void begin(uint32_t){}void loop(uint32_t){}}')
-source='\n'.join(l for l in source.splitlines() if not l.startswith('#include'))
+source='#include "ReleaseVersion.h"\n' + '\n'.join(l for l in source.splitlines() if not l.startswith('#include'))
 source='#include "DiagnosticRetention.h"\n#include "DiagnosticRadio.h"\n#define RTC_NOINIT_ATTR\n#define ESP_RST_POWERON 1\n'+source
 main=r'''
 void runFor(unsigned ms){uint32_t until=tick+ms;while(tick<until&&!sleeping)loop();}

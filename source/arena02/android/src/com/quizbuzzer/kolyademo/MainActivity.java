@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
   final WifiScreen wifiScreen = new WifiScreen(this);
   final ArenaScreen arenaScreen = new ArenaScreen(this);
   final ArenaConsole arenaConsole = new ArenaConsole(this);
+  final ArenaModernConsole arenaModernConsole = new ArenaModernConsole(this);
   final ArtNetScreen artNetScreen = new ArtNetScreen(this);
   LightSettings lamp = new LightSettings();
 
@@ -1203,6 +1204,7 @@ public class MainActivity extends Activity {
     destroyed = true;
     stopFrameDiagnostics();
     arenaConsole.destroy();
+    arenaModernConsole.destroy();
     AppInstaller.detach(this);
     boolean handoff=ownsSession&&(LocalWifiUpdater.retained(this)||ManagedUpdateScreen.retained(this)||SignedFirmwareUploader.retained(this)||!isFinishing()&&!localMode&&!UpdateLane.firmwareBusy(this));
     otaNotice.detachPlan();

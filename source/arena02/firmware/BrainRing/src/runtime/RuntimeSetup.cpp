@@ -1,5 +1,6 @@
 #include "RuntimeContext.h"
 #include "OperatorWeb.h"
+#include "../../../WirelessCommon/ReleaseVersion.h"
 
 extern "C" bool verifyRollbackLater(){return true;}
 
@@ -8,8 +9,8 @@ namespace BrainRingRuntime {
 void setup() {
   Serial.println("BRAINRING_ROLE_LAMP_S3_V1");
   Serial.println("BR_FIRMWARE_ROLE_V2:LAMP");
-  Serial.println("BrainRing Arena 0.2.16 OTA2 LOCAL WIFI 4 CANDIDATE · BR_LAMP_BOOT_ID_V1");
-  Serial.println("BR LAMP 2160045 BRD1_PAGE CREDIT_OTA");
+  Serial.println("BrainRing Arena 0.4.0 · BR_LAMP_BOOT_ID_V1");
+  Serial.printf("BR LAMP %lu BRD1_PAGE CREDIT_OTA\n", (unsigned long)BRAINRING_RELEASE_SEQUENCE);
   WiFi.onEvent([](WiFiEvent_t event,WiFiEventInfo_t info){
     if(event==ARDUINO_EVENT_WIFI_STA_DISCONNECTED)quizLog("DBG WIFI STA disconnect reason=%u",unsigned(info.wifi_sta_disconnected.reason));
     else if(event==ARDUINO_EVENT_WIFI_STA_CONNECTED)quizLog("DBG WIFI STA connected channel=%u",unsigned(info.wifi_sta_connected.channel));

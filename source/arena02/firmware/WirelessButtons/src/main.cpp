@@ -15,9 +15,7 @@
 #include "OtaLed.h"
 #include "RadioProtocol.h"
 #include "ButtonVersion.h"
-#ifndef BRAINRING_BUTTON_RELEASE
-#define BRAINRING_BUTTON_RELEASE 2160045u
-#endif
+#include "ReleaseVersion.h"
 #include "ButtonBinding.h"
 #include "DiagnosticEvent.h"
 #include "DiagnosticRetention.h"

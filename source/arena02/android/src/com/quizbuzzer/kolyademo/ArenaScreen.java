@@ -111,14 +111,13 @@ final class ArenaScreen {
  }
 
  void show(){
-  // A remembered lamp is reachable over Wi‑Fi without Bluetooth: go straight to the console.
-  if((host.mini==null||!host.mini.connected())&&host.arenaConsole.remembered()){host.arenaConsole.show();return;}
-  if(!host.requireEsp())return;
-  askNotificationPermission();
-  if(!ArenaTunnel.available(host.mini)){
-   // This lamp serves the PC console over the local network (address + 4-digit code in Wi-Fi settings).
-   new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Пульт на комп’ютері").setMessage("Лампа відкриває пульт ведучого та екран для залу в браузері через локальну мережу. Підключіть лампу до роутера, а адресу й код підключення дивіться в розділі Wi‑Fi.").setNegativeButton("Закрити",null).setPositiveButton("Відкрити Wi‑Fi",(d,w)->host.wifiScreen.show()).show();return;
+  if(host.mini==null||!host.mini.connected()){
+   if(!host.arenaModernConsole.remembered()&&host.arenaConsole.remembered())host.arenaConsole.show();
+   else host.arenaModernConsole.show();
+   return;
   }
+  if(!ArenaTunnel.available(host.mini)){host.arenaModernConsole.show();return;}
+  askNotificationPermission();
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
   status=host.text("Зв’язуємося з лампою…",13,host.ACC);box.addView(status);host.gap(box,8);
   box.addView(host.button("Відкрити пульт Arena",host.ACC,host.ON_ACC,v->{if(dialog!=null)dialog.dismiss();host.arenaConsole.show();}));host.gap(box,6);
