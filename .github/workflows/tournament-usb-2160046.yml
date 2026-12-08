@@ -1,0 +1,58 @@
+name: Add separate tournament lamp USB asset
+on:
+  push:
+    branches: ['release/tournament-usb-2160046']
+    paths: ['.github/workflows/tournament-usb-2160046.yml']
+permissions:
+  contents: write
+concurrency:
+  group: brainring-tournament-usb-2160046
+  cancel-in-progress: false
+jobs:
+  add-tournament-bin:
+    if: github.repository == 'oskardev-hub/BrainRing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    env:
+      TAG: v0.4.0-523
+      RELEASE_ID: '473346244'
+      SHA256: cba2c926cf386bbbadc9c15620bc49a7f63fac69e8ded1f64d0aaba1d6e038fe
+      SIZE: '1728800'
+      ASSET: Lamp_Tournament_USB_APP.bin
+      SOURCE: artifacts/bible-arena/BrainRing_Arena_0.4.0_tournament_memprobe_DEV_USB_APP_2160046.server-build.bin
+      SOURCE_COMMIT: 2e0ff897fb975e2e413f247ae9c4efd1cc2578a7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '2e0ff897fb975e2e413f247ae9c4efd1cc2578a7'
+          persist-credentials: false
+      - name: Verify and add only the two new assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test "$(wc -c < "$SOURCE")" -eq "$SIZE"
+          printf '%s  %s\n' "$SHA256" "$SOURCE" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/tournament"
+          cp "$SOURCE" "$RUNNER_TEMP/tournament/$ASSET"
+          cd "$RUNNER_TEMP/tournament"
+          printf '%s  %s\n' "$SHA256" "$ASSET" > "$ASSET.sha256"
+          sha256sum --check --strict "$ASSET.sha256"
+          release="$(gh api "repos/$GH_REPO/releases/tags/$TAG")"
+          test "$(jq -r '.id' <<< "$release")" = "$RELEASE_ID"
+          test "$(jq -r '.draft or .prerelease' <<< "$release")" = false
+          endpoint="repos/$GH_REPO/releases/$RELEASE_ID/assets?per_page=100"
+          for name in "$ASSET" "$ASSET.sha256"; do
+            expected="sha256:$(sha256sum "$name" | cut -d ' ' -f1)"
+            bytes="$(wc -c < "$name")"
+            assets="$(gh api "$endpoint")"
+            found="$(jq --arg name "$name" '[.[] | select(.name==$name)]|length' <<< "$assets")"
+            if [ "$found" -eq 0 ]; then
+              gh release upload "$TAG" "$name"
+              assets="$(gh api "$endpoint")"
+            fi
+            jq -e --arg name "$name" --arg sha "$expected" --argjson bytes "$bytes" '[.[] | select(.name==$name and .digest==$sha and .size==$bytes and .state=="uploaded")]|length==1' <<< "$assets"
+          done
