@@ -38,15 +38,13 @@ jobs:
           "$(dirname "$signer")/aapt2" dump badging "$apk" > "$temp/package.txt"
           grep -F "package: name='com.quizbuzzer.kolyademo.brainring' versionCode='528'" "$temp/package.txt"
           api="repos/$GH_REPO/releases"
-          if gh api "$api?per_page=100" | jq -e --arg tag "$TAG" 'any(.[]; .tag_name == $tag)' >/dev/null; then
-            echo 'Refusing to replace an existing release' >&2
-            exit 1
-          fi
-          gh release create "$TAG" "$apk" --repo "$GH_REPO" --target "$GITHUB_SHA" \
-            --title 'BrainRing Android 0.4.0 (528) — безпечний перехід' \
-            --notes-file artifacts/528-android-migration/RELEASE.md --draft --latest=false
-          gh api "$api?per_page=100" | jq -ce --arg tag "$TAG" '.[] | select(.tag_name == $tag and .draft == true)' > "$temp/draft.json"
-          rid="$(jq -er .id "$temp/draft.json")"
+          rid=474543013
+          gh api "$api/$rid" > "$temp/draft.json"
+          jq -e --arg tag "$TAG" --arg sha "$APK_SHA" '
+            .id == 474543013 and .draft == true and .tag_name == $tag and
+            .target_commitish == "4b534f0c417f29f5c0507d25df8115b1355b559e" and
+            ([.assets[] | select(.id == 853091843 and .digest == ("sha256:" + $sha))] | length == 1)
+          ' "$temp/draft.json" >/dev/null
           asset="$(jq -er '.assets | select(length == 1) | .[0] | select(.name == "BrainRing.apk" and .size == 518171) | .id' "$temp/draft.json")"
           gh api -H 'Accept: application/octet-stream' "$api/assets/$asset" > "$temp/readback.apk"
           printf '%s  %s\n' "$APK_SHA" "$temp/readback.apk" | sha256sum -c
