@@ -1,0 +1,1185 @@
+diff --git a/docs/arena/BR530_RU.md b/docs/arena/BR530_RU.md
+new file mode 100644
+index 0000000..6804f2d
+--- /dev/null
++++ b/docs/arena/BR530_RU.md
+@@ -0,0 +1,41 @@
++# BrainRing 530 / лампа 2160047 — исправления стабильности
++
++Основа — follow-up-дерево после 529 (Android 529 + поздний опрос пульта и сезонная палитра). Оно новее ревизии 2ebd64e (Android 523), поэтому свежие изменения не затёрты. Архива «BrainRing v2» и ветки `claude/stability-refactor` в доступе не было: GitHub-репозиторий закрыт для этой сессии и для сервера.
++
++## Что исправлено
++
++| Сбой | Причина | Где исправлено | Тест (падает до правки, проходит после) |
++|---|---|---|---|
++| Повторное нажатие ведущего через 0,25–1,5 с после «Правильно» или пропуска открывало приём следующего, ещё не прочитанного вопроса | Защита от повтора была всего 250 мс | `HostGesture.h`: 1,5 с после вердикта или пропуска нажатие игнорируется | `field_regressions_test.cpp` |
++| Нажатие ведущего в первые 2 с после появления итогов начинало новую игру и стирало счёт | Короткое нажатие в итогах сразу вызывало `newGame` | `HostGesture.h`: первые 2 с итогов нажатия игнорируются | `field_regressions_test.cpp` |
++| После пропадания питания лампа включалась в режиме лампы, и в игру возвращало только нажатие кнопки | `RuntimeSetup.cpp` принудительно ставил режим лампы, а сохранённая игра подхватывалась только после нажатия | `RuntimeSetup.cpp`: после восстановления журналов сразу `enterQuiz` | `boot_sequence_test.py`, `classic_recovery_runtime_test.py` |
++| Wi‑Fi: вечное «Підключення…», без причины сбоя | Лампа сообщала только «нет подключения» (`lastError` 1/2) | `NetworkControl.cpp` + `WifiReason.h`: в кадре статуса (байт 18) передаются шаг (связь с роутером / получение IP) и причина (неверный пароль, сеть не найдена, нет IP, пропал сигнал) | `wifi_reason_test.cpp`, `network_runtime_test.py` |
++| Меню Wi‑Fi: пароль вводился в длинной форме внизу экрана, для уже подключённой сети его просили снова, причина сбоя не показывалась | Одна общая форма для всех случаев | `WifiScreen.java`: отдельное окно пароля для защищённой сети с проверкой длины; для подключённой сети пароль не запрашивается; для сохранённой — подключение с сохранённым паролем, если последний сбой был не из-за пароля; карточка статуса с шагом, причиной и действием («Повторити», «Ввести пароль ще раз»); через 20 с без результата — «затягнулося» и на каком шаге; список отсортирован по сигналу, без дублей, с отметками «підключено/збережена»; если лампа не подключена к роутеру, поиск сетей запускается сам один раз при открытии | `WifiRework530Test.java` (9 сценариев) + прежний `WifiScreenTest` (13) |
++| Подключение к лампе вручную при каждом первом запуске | Приложение показывало список даже для одной найденной лампы и не искало её само | `MainActivity.java`: единственная найденная лампа подключается сразу; при первом запуске без запомненной лампы — тихий поиск (без запросов разрешений и включения Bluetooth) | проверено сборкой и существующими UI-тестами; отдельного автотеста нет |
++
++BLE в фоне не менялся. Уход приложения в фон живое соединение не закрывает (это уже так и было, тест `MiniBleBackgroundReconnectTest`). Если связь реально оборвалась в фоне, новое подключение начинается только после возврата в приложение.
++
++## Спорные сценарии (правила не придуманы, оставлено как было, счёт сохраняется)
++
++1. Удержание кнопки ведущего 3 с **во время чтения вопроса** показывает итоги, как и описано в справке. Ведущие при этом ожидают «долгое нажатие = пропуск», как в правилах Серого. Теперь итоги не стираются случайным нажатием (2 с защиты), но сам жест остаётся прежним.
++2. Если фальстарт сделали **все** команды при включённой блокировке, «Открыть» пропускает вопрос.
++3. Нажатие по радио, сделанное до «Открыть» из приложения или веб-пульта, но дошедшее до лампы позже, отбрасывается: это не фальстарт и не ответ.
++4. По умолчанию 1 попытка на команду, в правилах Серого — 2.
++
++## Проверки
++
++Сервер zoom-vnic, 09.12.2026:
++
++- Host-тесты прошивки: 59/59.
++- Python-харнессы рантайма: 6/6.
++- JVM-модели Android: 57/57.
++- UI-тесты Robolectric (SDK 35): `WifiScreenTest` 13/13, `WifiRework530Test` 9/9, `BrowserAccessScreenTest`, `ActivitySmokeTest`. Варианты на SDK 23 и 32, а также `ArtNetScreenTest` (SDK 32) не запускаются: на сервере нет runtime-jar Robolectric для этих версий.
++- Симулятор лампы и Chromium: классическая игра, гонка опроса, сеть, турнир Arena (85 проверок).
++- Сборки: лампа (`pio run -e brainring_s3`, образ валиден по esptool), APK 0.4.0 (530) с тестовым ключом.
++
++На лампе, кнопках и телефоне ничего не проверялось. Прошивку кнопок не меняли. Не было ни пуша, ни публикации, ни OTA.
++
++## Версии
++
++- Лампа: `2160047` (`WirelessCommon/ReleaseVersion.h`), USB APP по `0x10000`. Формат сохранённой игры (`CheckpointAbi`) не изменился.
++- Android: `0.4.0 (530)`. APK подписан тестовым ключом и поверх 529 не ставится. Для выдачи пересоберите `build-arena-apk.sh` с производственным ключом.
+diff --git a/source/arena02/android/AndroidManifest.xml b/source/arena02/android/AndroidManifest.xml
+index 2467a26..49d178f 100644
+--- a/source/arena02/android/AndroidManifest.xml
++++ b/source/arena02/android/AndroidManifest.xml
+@@ -1,4 +1,4 @@
+-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.quizbuzzer.kolyademo.brainring" android:versionCode="529" android:versionName="0.4.0">
++<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.quizbuzzer.kolyademo.brainring" android:versionCode="530" android:versionName="0.4.0">
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+diff --git a/source/arena02/android/assets/help/uk.txt b/source/arena02/android/assets/help/uk.txt
+index 02d0468..59dade0 100644
+--- a/source/arena02/android/assets/help/uk.txt
++++ b/source/arena02/android/assets/help/uk.txt
+@@ -54,7 +54,8 @@ BrainRing — система для інтелектуальних ігор: с
+ - Під час відповіді: коротке натискання — «Правильно», утримання 1 с — «Неправильно». Зелений імпульс — правильно, два червоні — неправильно.
+ - Коли чекаєте натискання команди: утримання 3 с завершує питання без відповіді, 5 с — завершує гру.
+ - Під час читання: утримання 3 с завершує гру й показує підсумки. Якщо ще не завершено жодного питання, це утримання починає нову гру.
+-- Після підсумків коротке натискання починає нову гру.
++- Після підсумків коротке натискання починає нову гру (не раніше ніж через 2 с після появи підсумків, щоб випадкове повторне натискання не стерло рахунок).
++- Повторне натискання протягом 1,5 с після «Правильно» чи пропуску ігнорується: непрочитане питання не відкриється.
+ У турнірі Bible Arena, у питанні на кнопки:
+ - Коротке натискання — відкрити прийом або «Вірно», коли команда відповідає.
+ - Утримання 1 с під час відповіді — «Невірно».
+diff --git a/source/arena02/android/src/com/quizbuzzer/kolyademo/BuildInfo.java b/source/arena02/android/src/com/quizbuzzer/kolyademo/BuildInfo.java
+index 98b9eed..68b75a8 100644
+--- a/source/arena02/android/src/com/quizbuzzer/kolyademo/BuildInfo.java
++++ b/source/arena02/android/src/com/quizbuzzer/kolyademo/BuildInfo.java
+@@ -2,7 +2,7 @@ package com.quizbuzzer.kolyademo;
+ 
+ /** Release identity shared by UI and transport diagnostics. */
+ public final class BuildInfo {
+-  public static final String VERSION = "0.4.0 (529)";
++  public static final String VERSION = "0.4.0 (530)";
+   static final int BUNDLE_BUILD = 21514;
+   private BuildInfo() {}
+ }
+diff --git a/source/arena02/android/src/com/quizbuzzer/kolyademo/DeviceScreen.java b/source/arena02/android/src/com/quizbuzzer/kolyademo/DeviceScreen.java
+index 27a1ea5..557d3b4 100644
+--- a/source/arena02/android/src/com/quizbuzzer/kolyademo/DeviceScreen.java
++++ b/source/arena02/android/src/com/quizbuzzer/kolyademo/DeviceScreen.java
+@@ -102,7 +102,7 @@ final class DeviceScreen {
+       {"Спроби та черга", "Кількість спроб задається для кожної команди на одне питання. 0 — без обмежень, 1 — одна спроба, 3 — три. Неправильна відповідь витрачає спробу. Коли спроби закінчилися, команда чекає наступного питання. Якщо ввімкнено чергу, після помилки відповідає наступна команда, яка вже натиснула. Інакше допущені команди можуть натиснути знову. На новому питанні спроби відновлюються."},
+       {"Фальстарт", "Натискання до дозволу ведучого — фальстарт. За налаштуваннями команда може пропустити це питання, втратити бали або отримати обидва покарання. Кожна команда штрафується лише один раз за питання. Якщо обидві галочки вимкнені, буде лише світлове попередження: три червоні спалахи, потім колір команди."},
+       {"Час та пропуск питання", "Можна задати час очікування кнопки та час на відповідь. 0 для очікування — без обмежень. Коли час відповіді вийшов, рішення приймає ведучий. Кнопка «Пропустити питання» переводить до наступного без балів за відповідь; попередні штрафи залишаються. Кнопкою ведучого можна завершити питання без відповіді: утримуйте її 3 секунди, коли чекаєте натискання команди."},
+-      {"Завершення та нова гра", "Кнопка «Завершити гру та показати підсумки» зупиняє гру й показує рахунок. Під час очікування команди утримання кнопки ведучого 5 секунд також завершує гру. Під час читання утримуйте кнопку ведучого 3 секунди, щоб завершити гру й побачити підсумки. Рахунок залишиться. Якщо ще не завершено жодного питання, це утримання почне нову гру — порожніх підсумків не буде. Після підсумків коротке натискання кнопки ведучого починає нову гру. Також є кнопка «Нова гра» на головній. Кількість питань обирайте на головній, праворуч від номера поточного питання: 0 — без обмежень; задана кількість — автоматичні підсумки на останньому питанні. Контролер показує світловий ефект завершення та зберігає рахунок і без підключеного телефона."},
++      {"Завершення та нова гра", "Кнопка «Завершити гру та показати підсумки» зупиняє гру й показує рахунок. Під час очікування команди утримання кнопки ведучого 5 секунд також завершує гру. Під час читання утримуйте кнопку ведучого 3 секунди, щоб завершити гру й побачити підсумки. Рахунок залишиться. Якщо ще не завершено жодного питання, це утримання почне нову гру — порожніх підсумків не буде. Після підсумків коротке натискання кнопки ведучого починає нову гру (не раніше ніж через 2 секунди після появи підсумків). Також є кнопка «Нова гра» на головній. Кількість питань обирайте на головній, праворуч від номера поточного питання: 0 — без обмежень; задана кількість — автоматичні підсумки на останньому питанні. Контролер показує світловий ефект завершення та зберігає рахунок і без підключеного телефона. Після вимкнення живлення лампа сама повертається до збереженої гри, натискати кнопку не потрібно."},
+       {"Wi-Fi контролера", "Налаштування → Пристрій → Wi-Fi. Оберіть мережу 2,4 ГГц або введіть SSID вручну, введіть пароль і натисніть «Зберегти та підключити». Домашня мережа потрібна для мережевих функцій. Для звичайної гри достатньо Bluetooth."},
+       {"Звук та налаштування", "Звуки подій, налаштування стрічки й індикаторів доступні у розділі «Пристрій». Правила змінюються між питаннями; після змін натисніть «Зберегти». Контролер пам’ятає налаштування й може проводити гру без телефона."}
+     };
+diff --git a/source/arena02/android/src/com/quizbuzzer/kolyademo/MainActivity.java b/source/arena02/android/src/com/quizbuzzer/kolyademo/MainActivity.java
+index 5da32bf..7cd56ea 100644
+--- a/source/arena02/android/src/com/quizbuzzer/kolyademo/MainActivity.java
++++ b/source/arena02/android/src/com/quizbuzzer/kolyademo/MainActivity.java
+@@ -246,18 +246,15 @@ public class MainActivity extends Activity {
+           String device = mini.deviceName(list.get(i)), address = list.get(i).getAddress();
+           names[i] = (device.startsWith("QuizGPIO10") ? "Контролер зі стрічкою" : device.startsWith("QuizMini") ? "Міні-контролер" : "Контролер") + " · " + address.substring(Math.max(0, address.length() - 5));
+         }
++        // The usual case is one lamp in the room: connect to it straight away.
++        if (list.size() == 1) {
++          connectFound(list, 0);
++          return;
++        }
+         new ProductDialog.Builder(MainActivity.this, R.style.ProductDialog).setTitle("Оберіть контролер").setItems(names, new DialogInterface.OnClickListener() {
+ 
+           public void onClick(DialogInterface d, int which) {
+-            if(!foreground||destroyed||!ownsSession()||which<0||which>=list.size())return;
+-            if(!sessionLease.repository.normalConnectionAllowed(sessionLease))return;
+-            if (mini.deviceName(list.get(which)).startsWith("QuizGPIO10-S3")) {
+-              led.pin = 10;
+-              if (led.count < 2)
+-                led.count = 40;
+-              getSharedPreferences("demo", 0).edit().putString("ledSettings", led.encode()).apply();
+-            }
+-            sessionLease.repository.connect(sessionLease,list.get(which));
++            connectFound(list, which);
+           }
+         }).setNegativeButton("Скасувати", null).show();
+       }
+@@ -716,6 +713,36 @@ public class MainActivity extends Activity {
+     deviceScreen.startMiniScan();
+   }
+ 
++  void connectFound(java.util.List<android.bluetooth.BluetoothDevice> list, int which) {
++    if(!foreground||destroyed||!ownsSession()||which<0||which>=list.size())return;
++    if(!sessionLease.repository.normalConnectionAllowed(sessionLease))return;
++    if (mini.deviceName(list.get(which)).startsWith("QuizGPIO10-S3")) {
++      led.pin = 10;
++      if (led.count < 2)
++        led.count = 40;
++      getSharedPreferences("demo", 0).edit().putString("ledSettings", led.encode()).apply();
++    }
++    sessionLease.repository.connect(sessionLease,list.get(which));
++  }
++
++  private boolean autoConnectTried;
++  /** First start without a remembered lamp: look for it silently (no permission or Bluetooth prompts). */
++  void autoConnectOnLaunch() {
++    if (autoConnectTried || localMode || destroyed || !foreground || !ownsSession()) return;
++    autoConnectTried = true;
++    if (getSharedPreferences("demo", 0).getBoolean("rememberController", false)) return;
++    if (mini.connected() || mini.active()) return;
++    String[] permissions = Build.VERSION.SDK_INT >= 31 ? new String[] { "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT" } : new String[] { "android.permission.ACCESS_FINE_LOCATION" };
++    for (String p : permissions) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
++    try {
++      android.bluetooth.BluetoothManager manager = (android.bluetooth.BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
++      android.bluetooth.BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
++      if (adapter == null || !adapter.isEnabled()) return;
++      SessionRepository.Lease lease = updateSessionLease();
++      lease.repository.scan(lease);
++    } catch (RuntimeException ignored) {}
++  }
++
+   @Override
+   public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+     super.onRequestPermissionsResult(code, permissions, results);
+@@ -1205,6 +1232,7 @@ public class MainActivity extends Activity {
+       resumeAddress = null;
+       sessionLease.repository.reconnectSaved(sessionLease,address);
+     }
++    if (!reused) autoConnectOnLaunch();
+     handler.removeCallbacks(ticker);
+     handler.post(ticker);
+     if (pendingMiniScan) {
+diff --git a/source/arena02/android/src/com/quizbuzzer/kolyademo/WifiScreen.java b/source/arena02/android/src/com/quizbuzzer/kolyademo/WifiScreen.java
+index fb2915a..4fc206c 100644
+--- a/source/arena02/android/src/com/quizbuzzer/kolyademo/WifiScreen.java
++++ b/source/arena02/android/src/com/quizbuzzer/kolyademo/WifiScreen.java
+@@ -1,36 +1,52 @@
+ package com.quizbuzzer.kolyademo;
+ 
+ import android.app.AlertDialog;
++import android.content.DialogInterface;
+ import android.os.SystemClock;
+ import android.text.InputType;
+ import android.view.View;
+ import android.widget.*;
+ import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
+ import java.util.Arrays;
+ 
++/**
++ * Lamp Wi-Fi: one status card (state, step, reason, next action), a network list
++ * sorted by signal, and a separate password window for secured networks.
++ * The BLE protocol (0x66 requests / 0x67 replies) is unchanged.
++ */
+ final class WifiScreen {
+  private static final int LIMIT=8, PARTS=3;
++ /** A join that has not finished after this long is reported with its current step. */
++ static final long SLOW_JOIN_MS=20000;
+  final MainActivity host;
+- AlertDialog dialog,confirmation;
+- EditText ssid,password;
+- TextView status,feedback,manualButton,passwordLabel,selectedLabel,ssidLabel;
+- LinearLayout list,manual;
++ AlertDialog dialog,confirmation,passwordDialog;
++ EditText ssid,password,dialogPassword;
++ TextView status,detail,feedback,manualButton,passwordLabel,selectedLabel,ssidLabel,listTitle,passwordError;
++ LinearLayout list,manual,actions;
+  ProductScrollView scroll;
+  Switch enabled;
+  CheckBox openNetwork,showPassword;
+- View saveButton,scanButton,forgetButton,webButton,retryButton,disableButton,changePassword;
++ View saveButton,scanButton,forgetButton,webButton,retryButton,disableButton,changePassword,newPasswordButton;
+  String webUrl="",actualIp="";
+- int wifiState=-1;
++ int wifiState=-1,failure,step,rssi;
+ 
+  final byte[][] names=new byte[LIMIT][32];
+  final int[] parts=new int[LIMIT];
+  final boolean[] listed=new boolean[LIMIT];
+  final byte[] saved=new byte[32];
++ /** Complete scan results; the list shows them deduplicated and sorted by signal. */
++ final ArrayList<Network> networks=new ArrayList<>();
+  String savedName="",submittedName="";
+- boolean savedEnabled,submittedEnabled,haveStatus,editing,saving,applying,manualOpen,reuseSelected,changingPassword;
++ boolean savedEnabled,submittedEnabled,haveStatus,editing,saving,applying,manualOpen,reuseSelected,changingPassword,autoScanned;
+  int savedParts,lastGeneration=-1,scanBaseline=-1,resultCount;
+  boolean scanRequested,scanWhenReady,resultsLoading,sawScanning;
+- long scanDeadline,saveDeadline,lastStatusAt;
++ long scanDeadline,saveDeadline,lastStatusAt,joinSince;
++
++ static final class Network {
++  final String name;final boolean secured;final int rssi;
++  Network(String name,boolean secured,int rssi){this.name=name;this.secured=secured;this.rssi=rssi;}
++ }
+ 
+  WifiScreen(MainActivity host){this.host=host;}
+ 
+@@ -38,11 +54,12 @@ final class WifiScreen {
+  private final Runnable poll=new Runnable(){public void run(){
+   if(dialog==null||!dialog.isShowing()||!host.foreground)return;
+   long now=SystemClock.uptimeMillis();
+-  if(scanning()&&now>=scanDeadline)scanFailed("Лампа не завершила пошук. Повторіть або введіть назву вручну.");
+-  if(saving&&now>=saveDeadline){saving=false;notice("Не вдалося підтвердити збереження. Повторіть дію.");}
++  if(scanning()&&now>=scanDeadline)scanFailed("Лампа не завершила пошук. Повторіть або введіть назву мережі вручну.");
++  if(saving&&now>=saveDeadline){saving=false;notice("Лампа не підтвердила збереження. Перевірте Bluetooth і повторіть.");}
+   if(!host.mini.connected()){
+    if(!host.mini.linkEstablished())clearStatus();
+-   host.put(status,host.mini.linkEstablished()?"Оновлюємо дані лампи…":"Лампа від’єднана від Bluetooth.");
++   headline(host.mini.linkEstablished()?"Оновлюємо дані лампи…":"Лампа від’єднана від Bluetooth",
++       host.mini.linkEstablished()?"":"Wi-Fi лампи налаштовується через Bluetooth. Підключіть лампу на головному екрані.");
+    buttons();host.handler.postDelayed(this,1200);return;
+   }
+   if(!host.mini.busy&&!host.mini.pendingChanges()){
+@@ -52,7 +69,7 @@ final class WifiScreen {
+     for(int i=0;i<PARTS;i++)if((savedParts&(1<<i))==0){request(7,i,0);break;}
+    }
+   }
+-  confirmSave();buttons();host.handler.postDelayed(this,scanning()?400:700);
++  confirmSave();updateStatus();buttons();host.handler.postDelayed(this,scanning()?400:700);
+  }};
+ 
+  void backgrounded(){host.handler.removeCallbacks(poll);}
+@@ -62,28 +79,30 @@ final class WifiScreen {
+   if(feedback==null)return;
+   host.put(feedback,text);feedback.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);
+  }
++ private void headline(String title,String hint){
++  if(status==null)return;
++  host.put(status,title);
++  if(detail!=null){host.put(detail,hint);detail.setVisibility(hint.isEmpty()?View.GONE:View.VISIBLE);}
++ }
++ private boolean savedNetwork(){return haveStatus&&savedParts==7&&!savedName.isEmpty();}
+  void buttons(){
+   boolean available=host.mini!=null&&host.mini.connected()&&!saving&&!scanning();
+   if(saveButton!=null)saveButton.setEnabled(available);
+-  if(webButton!=null){
+-   webButton.setEnabled(!saving);
+-  }
+-  if(forgetButton!=null){
+-   forgetButton.setVisibility(haveStatus&&savedParts==7&&!savedName.isEmpty()?View.VISIBLE:View.GONE);
+-   forgetButton.setEnabled(available);
+-  }
++  if(webButton!=null)webButton.setEnabled(!saving);
++  boolean known=savedNetwork();
++  if(forgetButton!=null){forgetButton.setVisibility(known?View.VISIBLE:View.GONE);forgetButton.setEnabled(available);}
+   if(retryButton!=null){
+-   boolean retry=haveStatus&&savedParts==7&&!savedName.isEmpty()&&(wifiState==0||wifiState==1||wifiState==4);
+-   retryButton.setVisibility(retry?View.VISIBLE:View.GONE);
+-   retryButton.setEnabled(available);
++   boolean retry=known&&(wifiState==0||wifiState==1||wifiState==4||slowJoin());
++   retryButton.setVisibility(retry?View.VISIBLE:View.GONE);retryButton.setEnabled(available);
+   }
+-  if(disableButton!=null){
+-   disableButton.setVisibility(haveStatus&&savedParts==7&&!savedName.isEmpty()&&savedEnabled?View.VISIBLE:View.GONE);
+-   disableButton.setEnabled(available);
++  if(newPasswordButton!=null){
++   boolean ask=known&&savedEnabled&&wifiState!=3&&(failure==1||wifiState==4||slowJoin());
++   newPasswordButton.setVisibility(ask?View.VISIBLE:View.GONE);newPasswordButton.setEnabled(available);
+   }
++  if(disableButton!=null){disableButton.setVisibility(known&&savedEnabled?View.VISIBLE:View.GONE);disableButton.setEnabled(available);}
+   if(scanButton!=null){
+    scanButton.setEnabled(available);
+-   host.put((TextView)scanButton,scanning()?"Пошук мереж…":"Знайти мережі");
++   host.put((TextView)scanButton,scanning()?"Пошук мереж…":networks.isEmpty()?"Знайти мережі":"Оновити список");
+   }
+   if(ssid!=null)ssid.setEnabled(!saving);
+   if(password!=null)password.setEnabled(!saving&&(openNetwork==null||!openNetwork.isChecked()));
+@@ -107,13 +126,14 @@ final class WifiScreen {
+   saving=editing=false;
+   applying=true;password.setText("");showPassword.setChecked(false);applying=false;
+   setManual(false);
+-  notice(submittedEnabled?"Налаштування збережено. Стан підключення показано вище.":"Налаштування збережено. Wi-Fi лампи вимкнено.");
++  joinSince=submittedEnabled?SystemClock.uptimeMillis():0;
++  notice(submittedEnabled?"Налаштування збережено на лампі. Хід підключення показано вгорі.":"Налаштування збережено. Wi-Fi лампи вимкнено.");
+   buttons();
+  }
+ 
+  private void clearStatus(){
+   haveStatus=false;savedParts=0;lastGeneration=-1;
+-  webUrl=actualIp="";wifiState=-1;
++  webUrl=actualIp="";wifiState=-1;failure=step=0;
+  }
+  private boolean request(int op,int a,int b){
+   return host.mini.wifiCommands(new byte[][]{WifiSettings.packet(op,a,b)});
+@@ -141,7 +161,8 @@ final class WifiScreen {
+   resetResults();notice("Лампа шукає мережі 2,4 ГГц…");buttons();
+  }
+  private void resetResults(){
+-  resultCount=0;list.removeAllViews();Arrays.fill(parts,0);Arrays.fill(listed,false);
++  resultCount=0;networks.clear();list.removeAllViews();Arrays.fill(parts,0);Arrays.fill(listed,false);
++  if(listTitle!=null)listTitle.setVisibility(View.GONE);
+  }
+  private void scanFailed(String text){
+   scanWhenReady=scanRequested=resultsLoading=false;
+@@ -155,15 +176,26 @@ final class WifiScreen {
+  void show(){
+   if(!host.requireEsp())return;
+   close();
+-  clearStatus();savedName="";lastStatusAt=0;editing=scanRequested=saving=scanWhenReady=sawScanning=resultsLoading=manualOpen=false;
++  clearStatus();savedName="";lastStatusAt=0;joinSince=0;
++  editing=scanRequested=saving=scanWhenReady=sawScanning=resultsLoading=manualOpen=autoScanned=false;
+   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
+-  status=host.text("Отримуємо стан лампи…",14,host.ACC);box.addView(status);
+-  feedback=host.text("",13,host.MUTED);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+-  box.addView(feedback);feedback.setVisibility(View.GONE);host.gap(box,10);
++  // Status card: what the lamp is doing now and what to do next.
++  status=host.text("Отримуємо стан лампи…",17,host.INK);host.bold(status);box.addView(status);
++  detail=host.text("",13,host.MUTED);box.addView(detail);detail.setVisibility(View.GONE);
++  feedback=host.text("",13,host.ACC);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++  box.addView(feedback);feedback.setVisibility(View.GONE);
++  actions=host.col();box.addView(actions);
++  retryButton=host.button("Повторити підключення",host.ACC,host.ON_ACC,v->changeSavedConnection(true));
++  actions.addView(retryButton);retryButton.setVisibility(View.GONE);
++  newPasswordButton=host.button("Ввести пароль ще раз",host.SOFT,host.ACC,v->askPassword(savedName));
++  actions.addView(newPasswordButton);newPasswordButton.setVisibility(View.GONE);
++  host.gap(box,12);
++  // Networks.
+   scanButton=host.button("Знайти мережі",host.ACC,host.ON_ACC,v->beginScan());box.addView(scanButton);
+   host.gap(box,6);
+-  box.addView(host.text("Пошук виконує лампа у діапазоні 2,4 ГГц.",12,host.MUTED));
++  listTitle=host.text("Мережі поруч з лампою · 2,4 ГГц",13,host.MUTED);box.addView(listTitle);listTitle.setVisibility(View.GONE);
+   list=host.col();box.addView(list);resetResults();
++  // Hidden network / manual entry.
+   manual=host.col();
+   selectedLabel=host.text("",15,host.INK);manual.addView(selectedLabel);
+   ssidLabel=host.text("Назва мережі (SSID)",13,host.MUTED);manual.addView(ssidLabel);
+@@ -199,10 +231,10 @@ final class WifiScreen {
+    public void afterTextChanged(android.text.Editable edit){}
+   };
+   ssid.addTextChangedListener(watcher);password.addTextChangedListener(watcher);
++  host.gap(box,8);
+   manualButton=host.textAction("Ввести приховану мережу вручну",v->editNetwork("",true,true));
+   box.addView(manualButton);box.addView(manual);setManual(false);
+-  retryButton=host.button("Повторити підключення",host.SOFT,host.ACC,v->changeSavedConnection(true));
+-  box.addView(retryButton);retryButton.setVisibility(View.GONE);host.gap(box,8);
++  host.gap(box,8);
+   disableButton=host.textAction("Вимкнути Wi-Fi лампи",v->changeSavedConnection(false));
+   box.addView(disableButton);disableButton.setVisibility(View.GONE);
+   forgetButton=host.textAction("Забути збережену мережу",v->forgetNetwork());
+@@ -221,7 +253,7 @@ final class WifiScreen {
+  private void changeSavedConnection(boolean connect){
+   if(savedName.isEmpty()||scanning()||saving)return;
+   if(send(new byte[][]{WifiSettings.packet(8,connect?1:0,0)}))
+-   beginSave(savedName,connect,connect?"Підключаємося до збереженої мережі…":"Вимикаємо Wi-Fi лампи…");
++   beginSave(savedName,connect,connect?"Підключаємося до «"+savedName+"» зі збереженим паролем…":"Вимикаємо Wi-Fi лампи…");
+  }
+  private void passwordVisibility(){
+   boolean reuse=reuseSelected&&!changingPassword;
+@@ -229,6 +261,67 @@ final class WifiScreen {
+   password.setVisibility(visible);passwordLabel.setVisibility(visible);showPassword.setVisibility(visible);
+   changePassword.setVisibility(reuse?View.VISIBLE:View.GONE);
+  }
++ /** A network chosen in the list. Hidden networks use the inline form. */
++ void chooseNetwork(Network n){
++  if(saving)return;
++  if(n.name.equals(savedName)&&savedNetwork()){
++   if(wifiState==3){notice("Лампа вже підключена до «"+n.name+"».");return;}
++   // The lamp keeps the confirmed password: reconnect without asking for it again,
++   // unless the last attempt failed because of the password.
++   if(failure!=1&&canReuse(n.name)){
++    applying=true;ssid.setText(n.name);applying=false;
++    changeSavedConnection(true);return;
++   }
++  }
++  if(!n.secured){
++   applying=true;ssid.setText(n.name);password.setText("");openNetwork.setChecked(true);enabled.setChecked(true);applying=false;
++   editing=true;saveNetwork();return;
++  }
++  askPassword(n.name);
++ }
++ /** Separate password window for a secured network. */
++ void askPassword(String name){
++  if(saving||name.isEmpty())return;
++  applying=true;ssid.setText(name);password.setText("");openNetwork.setChecked(false);enabled.setChecked(true);applying=false;
++  reuseSelected=false;changingPassword=true;editing=true;
++  if(passwordDialog!=null)passwordDialog.dismiss();
++  LinearLayout box=host.col();box.setPadding(host.dp(20),host.dp(8),host.dp(20),host.dp(4));
++  box.addView(host.text("Пароль Wi-Fi для «"+name+"»",15,host.INK));
++  dialogPassword=new EditText(host);dialogPassword.setSingleLine(true);dialogPassword.setTextColor(host.INK);
++  dialogPassword.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
++  if(android.os.Build.VERSION.SDK_INT>=26)dialogPassword.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
++  box.addView(dialogPassword);
++  CheckBox reveal=new CheckBox(host);reveal.setText("Показати пароль");box.addView(reveal);
++  reveal.setOnCheckedChangeListener((b,show)->{
++   dialogPassword.setTransformationMethod(show?android.text.method.HideReturnsTransformationMethod.getInstance():
++       android.text.method.PasswordTransformationMethod.getInstance());
++   dialogPassword.setSelection(dialogPassword.getText().length());
++  });
++  passwordError=host.text("",13,UiPalette.DANGER);passwordError.setVisibility(View.GONE);box.addView(passwordError);
++  box.addView(host.text("Пароль зберігається лише на лампі. Лампа працює з мережами 2,4 ГГц.",12,host.MUTED));
++  final AlertDialog d=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Підключення до мережі").setView(box)
++      .setNegativeButton("Скасувати",null).setPositiveButton("Підключити",null).create();
++  passwordDialog=d;
++  d.setOnShowListener(x->d.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->submitPassword(d)));
++  d.setOnDismissListener(x->{if(passwordDialog==d){passwordDialog=null;dialogPassword=null;}});
++  d.show();
++  dialogPassword.requestFocus();
++ }
++ void submitPassword(AlertDialog d){
++  if(dialogPassword==null)return;
++  String pass=dialogPassword.getText().toString();
++  String problem=pass.isEmpty()?"Введіть пароль мережі.":pass.length()<8?"Пароль Wi-Fi має містити щонайменше 8 символів.":
++      pass.length()>64?"Пароль задовгий (максимум 64 символи).":"";
++  if(problem.isEmpty()){
++   try{WifiSettings.save(ssid.getText().toString(),pass,true);}catch(IllegalArgumentException e){problem=e.getMessage();}
++  }
++  if(!problem.isEmpty()){host.put(passwordError,problem);passwordError.setVisibility(View.VISIBLE);return;}
++  applying=true;password.setText(pass);applying=false;
++  dialogPassword.setText("");
++  if(passwordDialog==d){passwordDialog=null;dialogPassword=null;}
++  d.dismiss();
++  saveNetwork();
++ }
+  private void editNetwork(String name,boolean secured,boolean manualInput){
+   if(saving)return;
+   reuseSelected=secured&&!manualInput&&canReuse(name);
+@@ -240,9 +333,7 @@ final class WifiScreen {
+   ssidLabel.setVisibility(manualInput?View.VISIBLE:View.GONE);
+   openNetwork.setVisibility(manualInput?View.VISIBLE:View.GONE);
+   passwordVisibility();setManual(true);
+-  if(!manualInput&&!secured)notice("Відкрита мережа. Можна підключатися.");
+-  else if(reuseSelected)notice("Використаємо пароль, збережений на лампі.");
+-  else notice("");
++  notice(reuseSelected?"Використаємо пароль, збережений на лампі.":"");
+   buttons();
+   ProductDialog.resize(dialog,true);
+   scrollToSelection();
+@@ -259,17 +350,19 @@ final class WifiScreen {
+   if(saving||scanning())return;
+   String name=ssid.getText().toString(), pass=password.getText().toString();
+   boolean reusePassword=canReuse(name)&&pass.isEmpty()&&!openNetwork.isChecked()&&!changingPassword;
++  if(name.isEmpty()){notice("Введіть назву мережі.");return;}
+   if(!reusePassword&&pass.isEmpty()&&!openNetwork.isChecked()){
+    notice("Введіть пароль. Для відкритої мережі позначте «Мережа без пароля».");return;
+   }
+   try{
+    byte[][] packets=reusePassword?new byte[][]{WifiSettings.packet(8,enabled.isChecked()?1:0,0)}:
+        WifiSettings.save(name,pass,enabled.isChecked());
+-   if(send(packets))beginSave(name,enabled.isChecked(),"Зберігаємо налаштування лампи…");
++   if(send(packets))beginSave(name,enabled.isChecked(),"Зберігаємо налаштування на лампі…");
+   }catch(IllegalArgumentException e){notice(e.getMessage());}
+  }
+  private void beginSave(String name,boolean on,String message){
+-  editing=saving=true;submittedName=name;submittedEnabled=on;savedParts=0;haveStatus=false;
++  editing=saving=true;submittedName=name;submittedEnabled=on;savedParts=0;haveStatus=false;failure=0;
++  joinSince=on?SystemClock.uptimeMillis():0;
+   saveDeadline=SystemClock.uptimeMillis()+45000;notice(message);buttons();
+  }
+  private void forgetNetwork(){
+@@ -299,28 +392,35 @@ final class WifiScreen {
+   if(state>5||p[14]!=(byte)0xa7)return;
+   String ip=(p[6]&255)+"."+(p[7]&255)+"."+(p[8]&255)+"."+(p[9]&255);
+   boolean online=(state==3||state==5)&&!"0.0.0.0".equals(ip);
+-  actualIp=online?ip:"";wifiState=state;
+-  updateStatus();
++  actualIp=online?ip:"";
++  if(state==2&&wifiState!=2&&joinSince==0)joinSince=SystemClock.uptimeMillis();
++  if(state!=2&&state!=5)joinSince=saving?joinSince:0;
++  wifiState=state;rssi=online?(p[10]&255)-128:0;
++  failure=(p[18]&15);step=(p[18]>>4)&3;
+   webUrl=online&&p[15]==1?"http://"+ip+"/arena/public":"";
+   haveStatus=true;lastStatusAt=SystemClock.uptimeMillis();savedEnabled=p[4]!=0;
+   if(!editing){applying=true;enabled.setChecked(savedEnabled);applying=false;}
+-  confirmSave();buttons();
++  updateStatus();confirmSave();buttons();
+   int gen=p[12]&255,count=p[11]&255;
+   lastGeneration=gen;
+   if(scanWhenReady){if(host.foreground)startScan();return;}
+-  if(!scanRequested)return;
++  if(!scanRequested){
++   // Not connected to a router: show the networks right away.
++   if(!autoScanned&&!saving&&host.foreground&&(state==0||state==1||state==4)){autoScanned=true;startScan();}
++   return;
++  }
+   if(state==5){sawScanning=true;return;}
+   if(gen==scanBaseline&&!sawScanning)return;
+   int error=p[13]&255;
+   if(error==3||error==4){
+-   scanFailed(error==4?"Пошук перервано під час гри. Повторіть між питаннями.":"Лампа не завершила пошук. Повторіть або введіть назву вручну.");
++   scanFailed(error==4?"Пошук перервано під час гри. Повторіть між питаннями.":"Лампа не завершила пошук. Повторіть або введіть назву мережі вручну.");
+    return;
+   }
+   scanRequested=false;
+-  if(count==0){notice("Лампа не знайшла мереж 2,4 ГГц. Повторіть або введіть назву вручну.");buttons();return;}
++  if(count==0){notice("Лампа не знайшла мереж 2,4 ГГц. Перевірте роутер або введіть назву вручну.");buttons();return;}
+   if(count>LIMIT){scanFailed("Отримано некоректний список мереж. Повторіть пошук.");return;}
+   resetResults();resultCount=count;resultsLoading=true;scanDeadline=SystemClock.uptimeMillis()+22000;
+-  notice("Отримуємо список мереж лампи…");
++  notice("Отримуємо список мереж…");
+   buttons();
+  }
+  private void receiveNetwork(byte[] p){
+@@ -334,15 +434,34 @@ final class WifiScreen {
+   parts[i]=7;
+   listed[i]=true;
+   String name=new String(names[i],0,len,StandardCharsets.UTF_8);
+-  boolean secured=p[7]!=0;
+-  list.addView(host.button(name+"  ·  "+(secured?"захищена":"відкрита")+"  ·  "+((p[6]&255)-128)+" dBm",
+-      host.WHITE,host.INK,v->editNetwork(name,secured,false)));
+-  ProductDialog.spaceContent(list);
++  addNetwork(new Network(name,p[7]!=0,(p[6]&255)-128));
+   if(resultsLoading){
+    for(int j=0;j<resultCount;j++)if(!listed[j])return;
+-   resultsLoading=false;notice("Виберіть мережу зі списку.");buttons();
++   resultsLoading=false;notice(networks.isEmpty()?"":"Виберіть мережу.");buttons();
+   }
+  }
++ /** Keep the strongest entry per name and redraw the list strongest first. */
++ private void addNetwork(Network n){
++  for(int i=0;i<networks.size();i++)if(networks.get(i).name.equals(n.name)){
++   if(networks.get(i).rssi>=n.rssi)return;
++   networks.remove(i);break;
++  }
++  networks.add(n);
++  java.util.Collections.sort(networks,(a,b)->b.rssi-a.rssi);
++  renderNetworks();
++ }
++ private void renderNetworks(){
++  if(list==null)return;
++  list.removeAllViews();
++  for(final Network n:networks){
++   String mark=n.name.equals(savedName)&&savedNetwork()?(wifiState==3?"  ·  підключено":"  ·  збережена"):"";
++   list.addView(host.button(bars(n.rssi)+"  "+n.name+(n.secured?"  ·  🔒":"  ·  відкрита")+mark,
++       host.WHITE,host.INK,v->chooseNetwork(n)));
++  }
++  if(listTitle!=null)listTitle.setVisibility(networks.isEmpty()?View.GONE:View.VISIBLE);
++  ProductDialog.spaceContent(list);
++ }
++ static String bars(int dbm){return dbm>=-55?"▂▄▆█":dbm>=-67?"▂▄▆ ":dbm>=-78?"▂▄  ":"▂   ";}
+  private void receiveSaved(byte[] p){
+   int part=p[3]&255,len=p[4]&255;
+   if(part>=PARTS||len>32)return;
+@@ -353,14 +472,50 @@ final class WifiScreen {
+   savedName=new String(saved,0,len,StandardCharsets.UTF_8);
+   confirmSave();
+   if(!editing){applying=true;ssid.setText(savedName);applying=false;}
+-  updateStatus();buttons();
++  updateStatus();renderNetworks();buttons();
+  }
+- private void updateStatus(){
++ private boolean slowJoin(){return wifiState==2&&joinSince!=0&&SystemClock.uptimeMillis()-joinSince>=SLOW_JOIN_MS;}
++ /** Status card text: state, network, address, current step or the reason of the last failure. */
++ void updateStatus(){
+   if(wifiState<0||status==null)return;
+-  String[] labels={"Wi-Fi вимкнено або не налаштовано","Зв’язок із роутером втрачено",
+-      "Підключення до роутера…","Підключено","Немає підключення · перевірте роутер і пароль","Пошук мереж 2,4 ГГц…"};
+-  status.setText(labels[wifiState]+(savedName.isEmpty()?"":" · "+savedName)+(actualIp.isEmpty()?"":" · "+actualIp));
++  String net=savedName.isEmpty()?"":"«"+savedName+"»";
++  switch(wifiState){
++   case 0:
++    if(savedName.isEmpty()||!savedEnabled)headline("Wi-Fi вимкнено або не налаштовано",
++        savedName.isEmpty()?"Для звичайної гри Wi-Fi не потрібен. Він потрібен для екрана в залі й доступу з комп’ютера.":"Збережена мережа "+net+" вимкнена.");
++    else headline("Wi-Fi вимкнено або не налаштовано","");
++    break;
++   case 3:
++    headline("Підключено"+(net.isEmpty()?"":" до "+net)+(actualIp.isEmpty()?"":" · "+actualIp),
++        "Екран для залу й доступ комп’ютера працюють через цю мережу."+(rssi!=0?"  Сигнал "+bars(rssi).trim():""));
++    break;
++   case 5:headline("Пошук мереж 2,4 ГГц…",net.isEmpty()?"":"Збережена мережа: "+net);break;
++   case 2:{
++    String where=step==2?"Роутер прийняв лампу, отримуємо IP-адресу…":step==1?"Лампа з’єднується з роутером…":"Підключаємося…";
++    if(slowJoin()){
++     long sec=(SystemClock.uptimeMillis()-joinSince)/1000;
++     headline("Підключення до "+(net.isEmpty()?"роутера":net)+" затягнулося ("+sec+" с)",
++         (step==2?"Застрягли на отриманні IP-адреси: перевірте, що на роутері ввімкнено DHCP і є вільні адреси.":
++          "Застрягли на з’єднанні з роутером: лампа далеко, мережа не 2,4 ГГц або пароль змінено.")+
++         " Можна повторити або ввести пароль ще раз.");
++    }else headline("Підключення до "+(net.isEmpty()?"роутера":net)+"…",where);
++    break;
++   }
++   default:{
++    String why=failure==1?"Роутер не прийняв пароль. Введіть пароль ще раз.":
++        failure==2?"Мережу "+(net.isEmpty()?"":net+" ")+"не знайдено. Перевірте, чи роутер увімкнений і працює на 2,4 ГГц.":
++        failure==3?"Роутер не видав лампі IP-адресу. Перевірте DHCP на роутері.":
++        failure==4?"Сигнал роутера пропав. Лампа сама підключиться знову, щойно мережа повернеться.":
++        wifiState==1?"Лампа сама підключиться знову, щойно мережа повернеться.":
++        "Перевірте роутер і пароль. Можна повторити підключення.";
++    headline(wifiState==1?"Зв’язок із роутером втрачено":
++        failure==1?"Невірний пароль Wi-Fi":"Немає підключення до "+(net.isEmpty()?"роутера":net),why);
++   }
++  }
++  renderStatusMarks();
+  }
++ private int renderedState=-2;
++ private void renderStatusMarks(){if(renderedState!=wifiState){renderedState=wifiState;renderNetworks();}}
+  void networkChanged(){
+   if(dialog==null||host.mini==null)return;
+   LampNetwork actual=host.mini.lampNetwork;
+@@ -373,8 +528,8 @@ final class WifiScreen {
+   if(dialog==null)return;
+   if(scanning())scanFailed(op==5?"Лампа зараз не може почати пошук. Завершіть поточне питання або оновлення й повторіть.":"Не вдалося отримати список мереж. Повторіть пошук.");
+   else if(saving){
+-   saving=false;lastStatusAt=0;
+-   notice(reason==2?"Лампа не зберегла налаштування. Повторіть збереження.":"Лампа відхилила зміну. Завершіть поточне питання або пошук і повторіть.");
++   saving=false;lastStatusAt=0;joinSince=0;
++   notice(reason==2?"Лампа не зберегла налаштування. Повторіть збереження.":"Лампа відхилила зміну під час питання. Завершіть питання й повторіть.");
+    buttons();
+   }
+  }
+@@ -383,7 +538,7 @@ final class WifiScreen {
+   if(!host.mini.linkEstablished()&&!host.mini.connected()){
+    clearStatus();
+    if(scanning())scanFailed("Bluetooth втрачено. Після підключення повторіть пошук.");
+-   if(saving){saving=false;notice("Bluetooth втрачено. Введені параметри залишено.");}
++   if(saving){saving=false;notice("Bluetooth втрачено до підтвердження. Перевірте стан після підключення.");}
+    buttons();
+   }else if(saving&&message!=null&&message.contains("Контролер не прийняв зміну")){
+    commandRejected(3,0);
+@@ -392,6 +547,8 @@ final class WifiScreen {
+  private void cleanup(){
+   backgrounded();
+   if(confirmation!=null){confirmation.dismiss();confirmation=null;}
++  if(passwordDialog!=null){AlertDialog d=passwordDialog;passwordDialog=null;d.dismiss();}
++  if(dialogPassword!=null){dialogPassword.setText("");dialogPassword=null;}
+   if(password!=null)password.setText("");
+  }
+  void close(){
+diff --git a/source/arena02/android/test-ui/WifiRework530Test.java b/source/arena02/android/test-ui/WifiRework530Test.java
+new file mode 100644
+index 0000000..b51c864
+--- /dev/null
++++ b/source/arena02/android/test-ui/WifiRework530Test.java
+@@ -0,0 +1,81 @@
++package com.quizbuzzer.kolyademo;
++import org.junit.*;import org.junit.runner.RunWith;import static org.junit.Assert.*;
++import org.robolectric.*;import org.robolectric.annotation.*;import org.robolectric.android.controller.ActivityController;
++import android.os.*;import android.view.*;import android.widget.*;import android.app.AlertDialog;
++import java.nio.charset.StandardCharsets;
++
++/** Lamp Wi-Fi window (530): password window, no needless password, step/reason status, sorted list, auto search. */
++@RunWith(RobolectricTestRunner.class) @Config(sdk=35) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
++public class WifiRework530Test {
++ ActivityController<MainActivity> controller;MainActivity a;WifiScreen w;
++ @Before public void start(){controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.mini.ready=true;a.wifiScreen.show();w=a.wifiScreen;a.mini.commands.clear();}
++ @After public void end(){w.close();a.mini.ready=false;controller.pause().stop().destroy();}
++
++ static byte[] status(int state,int enabled,int reason){byte[]p=WifiScreenTest.status(state);p[4]=(byte)enabled;p[18]=(byte)reason;MiniPacket.checksum(p);return p;}
++ void network(int index,String name,int rssi,boolean secured){
++  byte[] n=name.getBytes(StandardCharsets.UTF_8);
++  for(int part=0;part<3;part++){byte[]p=new byte[20];p[0]=0x67;p[1]=4;p[2]=1;p[3]=(byte)index;p[4]=(byte)part;p[5]=(byte)n.length;p[6]=(byte)(rssi+128);p[7]=(byte)(secured?1:0);
++   int off=part*11;if(off<n.length)System.arraycopy(n,off,p,8,Math.min(11,n.length-off));MiniPacket.checksum(p);w.receive(p);}
++ }
++ void saved(String name,int state,int reason){
++  w.receive(status(state,1,reason));byte[]n=name.getBytes(StandardCharsets.UTF_8);
++  for(int part=0;part<3;part++){byte[]p=new byte[20];p[0]=0x67;p[1]=4;p[2]=2;p[3]=(byte)part;p[4]=(byte)n.length;int off=part*14;if(off<n.length)System.arraycopy(n,off,p,5,Math.min(14,n.length-off));MiniPacket.checksum(p);w.receive(p);}
++ }
++ boolean sent(int op){for(byte[]p:a.mini.commands)if(p[0]==0x66&&(p[2]&255)==op)return true;return false;}
++ void listResults(int count){listResults(count,0,0,0);}
++ /** Scan results arrive with the lamp still in its current router state. */
++ void listResults(int count,int state,int enabled,int reason){w.scanRequested=true;w.scanBaseline=1;byte[]p=status(state,enabled,reason);p[11]=(byte)count;p[12]=2;MiniPacket.checksum(p);w.receive(p);}
++
++ @Test public void securedNetworkOpensPasswordWindowAndValidatesBeforeSending(){
++  listResults(1);network(0,"Office",-60,true);
++  w.list.getChildAt(0).performClick();
++  assertNotNull(w.passwordDialog);assertTrue(w.passwordDialog.isShowing());assertEquals("Office",w.ssid.getText().toString());
++  a.mini.commands.clear();w.dialogPassword.setText("short");w.submitPassword(w.passwordDialog);
++  assertTrue(w.passwordDialog.isShowing());assertEquals(View.VISIBLE,w.passwordError.getVisibility());assertFalse(sent(1));
++  w.dialogPassword.setText("correct-horse");w.submitPassword(w.passwordDialog);
++  assertNull(w.passwordDialog);assertTrue(w.saving);assertTrue(sent(1)&&sent(3));
++ }
++ @Test public void connectedSavedNetworkIsNotAskedForPasswordAgain(){
++  saved("Home",3,0);listResults(1,3,1,0);network(0,"Home",-50,true);
++  a.mini.commands.clear();w.list.getChildAt(0).performClick();
++  assertNull(w.passwordDialog);assertTrue(a.mini.commands.isEmpty());assertTrue(w.feedback.getText().toString().contains("вже підключена"));
++ }
++ @Test public void wrongPasswordIsNamedAndOffersANewPassword(){
++  saved("Home",4,0x01);w.buttons();
++  assertEquals("Невірний пароль Wi-Fi",w.status.getText().toString());
++  assertEquals(View.VISIBLE,w.newPasswordButton.getVisibility());assertEquals(View.VISIBLE,w.retryButton.getVisibility());
++  listResults(1,4,1,0x01);network(0,"Home",-50,true);w.list.getChildAt(0).performClick();
++  assertNotNull("a rejected password is asked for again",w.passwordDialog);
++ }
++ @Test public void slowJoinShowsTheStuckStepInsteadOfEndlessConnecting(){
++  saved("Home",2,0x20);
++  assertTrue(w.detail.getText().toString().contains("IP-адресу"));
++  w.joinSince=SystemClock.uptimeMillis()-WifiScreen.SLOW_JOIN_MS-1000;w.updateStatus();w.buttons();
++  assertTrue(w.status.getText().toString().contains("затягнулося"));
++  assertTrue(w.detail.getText().toString().contains("DHCP"));
++  assertEquals(View.VISIBLE,w.retryButton.getVisibility());
++ }
++ @Test public void missingNetworkAndLostSignalHaveSpecificReasons(){
++  saved("Home",4,0x02);assertTrue(w.detail.getText().toString().contains("не знайдено"));
++  saved("Home",1,0x04);assertEquals("Зв’язок із роутером втрачено",w.status.getText().toString());
++  assertTrue(w.detail.getText().toString().contains("сама підключиться"));
++ }
++ @Test public void disconnectedLampSearchesOnceByItself(){
++  w.receive(status(0,0,0));assertTrue(sent(5));assertTrue(w.scanRequested);
++  a.mini.commands.clear();w.scanRequested=false;w.receive(status(0,0,0));assertFalse("only once per opening",sent(5));
++ }
++ @Test public void connectedLampDoesNotStartASearch(){
++  w.receive(status(3,1,0));assertFalse(sent(5));
++ }
++ @Test public void duplicateNamesCollapseAndStrongestComesFirst(){
++  listResults(3);network(0,"Weak",-85,true);network(1,"Strong",-45,true);network(2,"Weak",-60,true);
++  assertEquals(2,w.list.getChildCount());
++  assertTrue(((TextView)w.list.getChildAt(0)).getText().toString().contains("Strong"));
++  assertEquals(-60,w.networks.get(1).rssi);
++ }
++ @Test public void closingEraseTypedPasswordInBothWindows(){
++  listResults(1);network(0,"Office",-60,true);w.list.getChildAt(0).performClick();
++  EditText typed=w.dialogPassword;typed.setText("secret-123");AlertDialog d=w.passwordDialog;
++  w.close();assertFalse(d.isShowing());assertEquals("",typed.getText().toString());assertEquals("",w.password.getText().toString());
++ }
++}
+diff --git a/source/arena02/firmware/BrainRing/platformio_override.ini b/source/arena02/firmware/BrainRing/platformio_override.ini
+index e539fb8..68d1daf 100644
+--- a/source/arena02/firmware/BrainRing/platformio_override.ini
++++ b/source/arena02/firmware/BrainRing/platformio_override.ini
+@@ -30,7 +30,7 @@ build_flags = ${common.build_flags}
+   -DBRAINRING_DIAGNOSTICS=1 -DCONFIG_NIMBLE_CPP_LOG_LEVEL=3
+   -DJSON_BUFFER_SIZE=8192 ; WLED JSON API is not served: 32 KB -> 8 KB static RAM, measured in reports
+   -DCONFIG_ASYNC_TCP_USE_WDT=0 -DCONFIG_ASYNC_TCP_STACK_SIZE=8192
+-  -DWLED_RELEASE_NAME=\"BrainRing_Arena_0.4.0_ACCESS_USB_2160046\"
++  -DWLED_RELEASE_NAME=\"BrainRing_Arena_0.4.0_ACCESS_USB_2160047\"
+ lib_deps =
+   ${env.lib_deps}
+   https://github.com/Makuna/NeoPixelBus.git#1d7ff38f14d04a976f9c6e365c83a232bcba04fc
+diff --git a/source/arena02/firmware/BrainRing/src/runtime/HostGesture.h b/source/arena02/firmware/BrainRing/src/runtime/HostGesture.h
+index 9a1ce86..df39059 100644
+--- a/source/arena02/firmware/BrainRing/src/runtime/HostGesture.h
++++ b/source/arena02/firmware/BrainRing/src/runtime/HostGesture.h
+@@ -6,7 +6,14 @@
+ struct HostGesture {
+   bool active = false, hasAccepted = false, fired = false, finalFired = false;
+   uint8_t originPhase = 0;
++  int lastAction = -1;
+   uint32_t acceptedAt = 0;
++  // A tap this soon after a verdict or a skip is a bounce or an accidental
++  // double press: it must not open the next, still unread question.
++  static constexpr uint32_t OPEN_AFTER_VERDICT_MS = 1500;
++  // The results must stay on screen for a moment before a tap may start a new
++  // game and wipe the scores.
++  static constexpr uint32_t NEW_GAME_AFTER_RESULTS_MS = 2000;
+   uint32_t started = 0, generation = 0;
+   uint16_t question = 0;
+   uint8_t phase = 0, team = 0;
+@@ -15,6 +22,16 @@ struct HostGesture {
+       active = false;
+       return;
+     }
++    if (hasAccepted && !c.lamp.mode && c.live.phase == 0 && (lastAction == 4 || lastAction == 6) &&
++        ControllerCore::elapsed(now, acceptedAt) < OPEN_AFTER_VERDICT_MS) {
++      active = false;
++      return;
++    }
++    if (!c.lamp.mode && c.live.phase == 7 && c.resultsAt &&
++        ControllerCore::elapsed(now, c.resultsAt) < NEW_GAME_AFTER_RESULTS_MS) {
++      active = false;
++      return;
++    }
+     active = true;
+     fired = finalFired = false;
+     originPhase = c.live.phase;
+@@ -63,6 +80,7 @@ struct HostGesture {
+         action = c.button(true, now);
+     }
+     if (action >= 0) {
++      lastAction = action;
+       fired = true;
+       hasAccepted = true;
+       acceptedAt = now;
+@@ -93,6 +111,7 @@ struct HostGesture {
+     active = false;
+     action = c.button(false, now);
+     if (action >= 0) {
++      lastAction = action;
+       hasAccepted = true;
+       acceptedAt = now;
+     }
+diff --git a/source/arena02/firmware/BrainRing/src/runtime/NetworkControl.cpp b/source/arena02/firmware/BrainRing/src/runtime/NetworkControl.cpp
+index 7dfbac4..87486d1 100644
+--- a/source/arena02/firmware/BrainRing/src/runtime/NetworkControl.cpp
++++ b/source/arena02/firmware/BrainRing/src/runtime/NetworkControl.cpp
+@@ -1,6 +1,7 @@
+ #include "RuntimeContext.h"
+ #include "OperatorWeb.h"
+ #include "WifiConfig.h"
++#include "WifiReason.h"
+ #include "SettingsWork.h"
+ #include "RadioCoordinator.h"
+ #include <esp_wifi.h>
+@@ -22,9 +23,10 @@ struct Seen { char name[33]={}; int8_t rssi=-127;uint8_t secure=0; };
+ static Seen networks[8];static uint8_t count=0,generation=0,lastError=0,scanError=0;
+ static bool scanning=false,joining=false,restart=false;
+ static std::atomic<uint32_t> currentRouterIp{0};
+-#ifdef ARDUINO
++// Driver disconnect reason (filled by the Wi-Fi event handler on the lamp).
+ static std::atomic<unsigned> disconnectReason{0};
+-#endif
++// Last router failure, kept until the next successful connection or new settings.
++static WifiReason::Failure lastFailure=WifiReason::None;
+ static uint32_t attempted=0,scanAt=0,scanLaunchAt=0,nextJoin=0;
+ static uint8_t failures=0;
+ static bool scanLaunching=false,scanPrepared=false;static uint8_t scanRetries=0;
+@@ -63,7 +65,7 @@ void serviceWifiSettings(){
+  if(phase==SettingsWork::Idle||phase==SettingsWork::Writing)return;
+  const bool ok=phase==SettingsWork::Succeeded;
+  const auto key=wifiWork.ack;
+- if(ok){wifi=stagedWifi;publishRouterConfig();if(abortUploadAfterSave)upload.abort();currentRouterIp=0;restart=true;}
++ if(ok){wifi=stagedWifi;lastFailure=WifiReason::None;publishRouterConfig();if(abortUploadAfterSave)upload.abort();currentRouterIp=0;restart=true;}
+  xSemaphoreTake(lock,portMAX_DELAY);
+  if(blePeer.current(key.epoch)&&connected){
+   if(ok){core.lastSequence=key.sequence;core.sequenceValid=true;pendingSequence=key.sequence;pendingAckEpoch=key.epoch;pendingAck=true;}
+@@ -179,7 +181,7 @@ void updateWifi(uint32_t now){
+  const uint32_t address=routerAddress(),prior=currentRouterIp.exchange(address);
+  const bool online=address!=0;
+  if(online){
+-  joining=false;lastError=0;failures=0;
++  joining=false;lastError=0;failures=0;lastFailure=WifiReason::None;
+ #ifdef ARDUINO
+   if(prior!=address)quizLog("WIFI STA ready %s rssi=%d",WiFi.localIP().toString().c_str(),WiFi.RSSI());
+   disconnectReason.exchange(0);
+@@ -187,21 +189,27 @@ void updateWifi(uint32_t now){
+  }else if(!scanning&&!restart&&configured()){
+   if(prior){
+    joining=false;lastError=1;backoff(now);
++   const unsigned reason=disconnectReason.exchange(0);
++   lastFailure=WifiReason::classify(uint16_t(reason));if(lastFailure==WifiReason::None)lastFailure=WifiReason::SignalLost;
+ #ifdef ARDUINO
+-   quizLog("WIFI STA lost reason=%u",disconnectReason.exchange(0));
++   quizLog("WIFI STA lost reason=%u",reason);
+ #endif
+   }
+   if(joining&&uint32_t(now-attempted)>=12000){
+-   joining=false;lastError=WiFi.status()==WL_CONNECT_FAILED?2:1;backoff(now);
++   const int linkStatus=int(WiFi.status());
++   joining=false;lastError=linkStatus==WL_CONNECT_FAILED?2:1;backoff(now);
++   const unsigned reason=disconnectReason.exchange(0);
++   lastFailure=WifiReason::joinTimeout(uint16_t(reason),linkStatus==WL_CONNECTED);
+ #ifdef ARDUINO
+-   quizLog("WIFI STA join timeout status=%d reason=%u",int(WiFi.status()),disconnectReason.exchange(0));
++   quizLog("WIFI STA join timeout status=%d reason=%u",linkStatus,reason);
+ #endif
+   }
+   if(idle&&!joining&&int32_t(now-nextJoin)>=0)join(now,true);
+  }
+  bool send=false;xSemaphoreTake(lock,portMAX_DELAY);if(replyPending&&connected&&blePeer.current(replyEpoch)&&!pendingAck&&!pendingReject){send=true;replyPending=false;}if(!connected||!blePeer.current(replyEpoch))replyPending=false;xSemaphoreGive(lock);
+  if(send){uint8_t b[20]={0x67,4,replyKind};
+-  if(replyKind==0){b[3]=state();b[4]=wifi.enabled;b[5]=wifi.ssidLen;IPAddress ip=routerIpAddress();for(int i=0;i<4;i++)b[6+i]=ip[i];b[10]=online?uint8_t(constrain(WiFi.RSSI()+128,0,255)):0;b[11]=count;b[12]=generation;b[13]=scanError?scanError:lastError;b[14]=0xa7;b[15]=1; // Local browser public endpoint capability
++  if(replyKind==0){b[3]=state();b[4]=wifi.enabled;b[5]=wifi.ssidLen;IPAddress ip=routerIpAddress();for(int i=0;i<4;i++)b[6+i]=ip[i];b[10]=online?uint8_t(constrain(WiFi.RSSI()+128,0,255)):0;b[11]=count;b[12]=generation;b[13]=scanError?scanError:lastError;b[14]=0xa7;b[15]=1;
++   b[18]=WifiReason::encode(!joining?WifiReason::Idle:WiFi.status()==WL_CONNECTED?WifiReason::Addressing:WifiReason::Associating,lastFailure); // Local browser public endpoint capability
+ #ifdef ARDUINO
+    b[16]=0xc2;b[17]=ArenaHttps::ready(); // Browser approval support and configured HTTPS listener
+ #else
+diff --git a/source/arena02/firmware/BrainRing/src/runtime/RuntimeSetup.cpp b/source/arena02/firmware/BrainRing/src/runtime/RuntimeSetup.cpp
+index f91e21f..0db9130 100644
+--- a/source/arena02/firmware/BrainRing/src/runtime/RuntimeSetup.cpp
++++ b/source/arena02/firmware/BrainRing/src/runtime/RuntimeSetup.cpp
+@@ -163,6 +163,12 @@ void setup() {
+   core.lamp.changedAt = millis();
+   restoreClassicProgress(core.lamp.changedAt);
+   restoreArenaProgress(core.lamp.changedAt);
++  // Power-on goes straight back to the game, no button press: a saved classic
++  // game resumes where it stopped (scores, question, phase), otherwise a quiz
++  // starts at READING. The ambient lamp stays available from the app or by
++  // holding the host button for 7 s.
++  enterQuiz(core.lamp.changedAt);
++  quizLog("BOOT quiz phase=%u question=%u", unsigned(core.live.phase), unsigned(core.question));
+   configure(core.live);
+   initializeWiredPull();
+   const uint8_t inputs[6] = {8, 9, 6, 7, RESET_PIN, BOOT_PIN};
+diff --git a/source/arena02/firmware/BrainRing/src/runtime/WifiReason.h b/source/arena02/firmware/BrainRing/src/runtime/WifiReason.h
+new file mode 100644
+index 0000000..229b819
+--- /dev/null
++++ b/source/arena02/firmware/BrainRing/src/runtime/WifiReason.h
+@@ -0,0 +1,37 @@
++#pragma once
++#include <stdint.h>
++// Router-connection diagnosis reported to the app in byte 18 of the Wi-Fi
++// status frame: high nibble = current join step, low nibble = last failure.
++namespace WifiReason {
++enum Failure : uint8_t { None = 0, Password = 1, NotFound = 2, NoAddress = 3, SignalLost = 4, Other = 5 };
++enum Step : uint8_t { Idle = 0, Associating = 1, Addressing = 2 };
++// ESP-IDF wifi_err_reason_t values (esp_wifi_types.h).
++inline Failure classify(uint16_t reason) {
++  switch (reason) {
++  case 0: return None;
++  case 2:    // AUTH_EXPIRE
++  case 15:   // 4WAY_HANDSHAKE_TIMEOUT
++  case 23:   // 802_1X_AUTH_FAILED
++  case 202:  // AUTH_FAIL
++  case 204:  // HANDSHAKE_TIMEOUT
++    return Password;
++  case 201:  // NO_AP_FOUND
++    return NotFound;
++  case 3:    // AUTH_LEAVE
++  case 4:    // ASSOC_EXPIRE
++  case 8:    // ASSOC_LEAVE
++  case 200:  // BEACON_TIMEOUT
++  case 205:  // CONNECTION_FAIL
++    return SignalLost;
++  default: return Other;
++  }
++}
++// A join that timed out while associated (link up, no DHCP lease) is an
++// addressing problem even when the driver reported no reason.
++inline Failure joinTimeout(uint16_t reason, bool associated) {
++  if (associated) return NoAddress;
++  const Failure f = classify(reason);
++  return f == None ? Other : f;
++}
++inline uint8_t encode(Step step, Failure failure) { return uint8_t((uint8_t(step) << 4) | (uint8_t(failure) & 15)); }
++}
+diff --git a/source/arena02/firmware/BrainRing/tests/boot_sequence_test.py b/source/arena02/firmware/BrainRing/tests/boot_sequence_test.py
+new file mode 100644
+index 0000000..a2612b9
+--- /dev/null
++++ b/source/arena02/firmware/BrainRing/tests/boot_sequence_test.py
+@@ -0,0 +1,29 @@
++"""Power-on must return to the game by itself (BrainRing 530 audit).
++
++Before 530 the lamp always booted in lamp (ambient) mode and only a button press
++entered the quiz, so a power loss in the middle of a match needed a press before
++the saved game came back. RuntimeSetup must restore the classic and Arena
++journals first and then enter the quiz, before inputs and radios start.
++"""
++from pathlib import Path
++import re
++
++setup = (Path(__file__).resolve().parents[1] / "src/runtime/RuntimeSetup.cpp").read_text()
++body = setup[setup.index("void setup()"):]
++
++def at(pattern):
++    m = re.search(pattern, body)
++    assert m, "missing in setup(): " + pattern
++    return m.start()
++
++restore_classic = at(r"restoreClassicProgress\(")
++restore_arena = at(r"restoreArenaProgress\(")
++enter = at(r"\benterQuiz\(")
++inputs = at(r"attachInterruptArg\(")
++radios = at(r"initializeWireless\(\)")
++lamp_forced = [m.start() for m in re.finditer(r"core\.lamp\.mode\s*=\s*true\s*;", body)]
++
++assert restore_classic < restore_arena < enter, "quiz entry must follow both journal restores"
++assert enter < inputs and enter < radios, "quiz entry must precede inputs and radios"
++assert all(i < enter for i in lamp_forced), "nothing may force lamp mode after the quiz entry"
++print("PASS power-on enters the quiz after restoring the saved game, before inputs and radios")
+diff --git a/source/arena02/firmware/BrainRing/tests/classic_recovery_runtime_test.py b/source/arena02/firmware/BrainRing/tests/classic_recovery_runtime_test.py
+index 97e0011..d4b2438 100644
+--- a/source/arena02/firmware/BrainRing/tests/classic_recovery_runtime_test.py
++++ b/source/arena02/firmware/BrainRing/tests/classic_recovery_runtime_test.py
+@@ -7,6 +7,12 @@ import tempfile
+ runtime = Path(__file__).resolve().parents[1] / "src/runtime"
+ implementation = (runtime / "SettingsRuntime.cpp").read_text()
+ implementation = "\n".join(line for line in implementation.splitlines() if not line.startswith("#include"))
++# The real power-on quiz entry (RuntimeState.cpp), appended inside the runtime namespace.
++state = (runtime / "RuntimeState.cpp").read_text()
++start = state.index("void enterQuiz(uint32_t now) {")
++end = state.index("\n}\n", start) + 3
++enter_quiz = state[start:end]
++implementation += "\nnamespace BrainRingRuntime {\n" + enter_quiz + "}\n"
+ 
+ fakes = r'''
+ #include "ClassicProgress.h"
+@@ -198,6 +204,17 @@ int main() {
+   assert(core.scores[1] == 0 && core.scoreJournal.count == 3 &&
+          core.scoreJournal.entries[2].reason == ScoreJournal::Compensation);
+   assert(!core.undoLastScore(clockMs));
++  // Power-on (RuntimeSetup): boot state is lamp mode, then the quiz is entered
++  // without any button: the saved game (question, scores, journal) resumes.
++  {
++    const ControllerCore saved = core;
++    core.lamp.mode = true;
++    enterQuiz(clockMs);
++    assert(!core.lamp.mode && core.question == saved.question && core.live.phase == saved.live.phase);
++    for (int i = 0; i < 4; i++) assert(core.scores[i] == saved.scores[i]);
++    assert(core.scoreJournal.count == saved.scoreJournal.count);
++    puts("PASS power-on resumes the saved classic game without a button press");
++  }
+   assert(classicReceiptCurrentLocked());
+ 
+   // Restore never assigns old scores to a reordered or replaced roster.
+diff --git a/source/arena02/firmware/BrainRing/tests/field_regressions_test.cpp b/source/arena02/firmware/BrainRing/tests/field_regressions_test.cpp
+new file mode 100644
+index 0000000..db1d35a
+--- /dev/null
++++ b/source/arena02/firmware/BrainRing/tests/field_regressions_test.cpp
+@@ -0,0 +1,61 @@
++// Host-button safety regressions (BrainRing 530 audit). The documented gestures
++// stay as they are; only accidental repeats are filtered:
++//  - a second tap within 1.5 s of a verdict or skip must not open the next,
++//    still unread question;
++//  - a tap within 2 s of the results appearing must not start a new game and
++//    wipe the scores.
++#include "../src/runtime/HostGesture.h"
++#include <cassert>
++#include <cstdio>
++#include <initializer_list>
++
++static int tap(ControllerCore &c, HostGesture &g, uint32_t at) { g.down(c, at); return g.release(c, at + 80); }
++static int hold(ControllerCore &c, HostGesture &g, uint32_t at, uint32_t ms) {
++  g.down(c, at);
++  int last = -1;
++  for (uint32_t t = at; t <= at + ms; t += 10) { int r = g.poll(c, t); if (r >= 0) last = r; }
++  int r = g.release(c, at + ms);
++  return r >= 0 ? r : last;
++}
++
++int main() {
++  unsigned groups = 0;
++  // Double tap after "correct": the next question must stay closed.
++  for (uint32_t dt : {260u, 450u, 900u, 1490u}) {
++    ControllerCore c; HostGesture g;
++    assert(tap(c, g, 1000) == 3); assert(c.press(1, 1100) == 1);
++    assert(tap(c, g, 2000) == 6 && c.live.phase == 0 && c.question == 2);
++    assert(tap(c, g, 2080 + dt) == -1 && c.live.phase == 0);
++    assert(tap(c, g, 2080 + 1600) == 3 && c.live.phase == 2);
++    ++groups;
++  }
++  // Double tap after a 3 s "nobody answered" hold while presses are open.
++  {
++    ControllerCore c; HostGesture g;
++    assert(tap(c, g, 1000) == 3);
++    assert(hold(c, g, 2000, 3000) == 4 && c.live.phase == 0 && c.question == 2);
++    assert(tap(c, g, 5400) == -1 && c.live.phase == 0);
++    assert(tap(c, g, 6600) == 3 && c.live.phase == 2);
++    ++groups;
++  }
++  // A 3 s hold while reading still shows the results (documented gesture), the
++  // scores survive an immediate bounce/double tap, and a deliberate tap later
++  // starts the new game exactly as documented.
++  {
++    ControllerCore c; HostGesture g;
++    tap(c, g, 1000); c.press(2, 1100); assert(tap(c, g, 1500) == 6 && c.scores[2] == 1);
++    assert(hold(c, g, 4000, 3200) == 11 && c.live.phase == 7 && c.scores[2] == 1);
++    for (uint32_t t : {7300u, 7700u, 8900u}) assert(tap(c, g, t) == -1 && c.live.phase == 7 && c.scores[2] == 1);
++    assert(tap(c, g, 9300) == 8 && c.live.phase == 0 && c.scores[2] == 0);
++    ++groups;
++  }
++  // The guard does not delay ordinary play: open, press, verdict, open again.
++  {
++    ControllerCore c; HostGesture g;
++    assert(tap(c, g, 1000) == 3); c.press(0, 1200);
++    assert(tap(c, g, 1500) == 6);
++    assert(tap(c, g, 4000) == 3 && c.live.phase == 2);
++    ++groups;
++  }
++  printf("PASS host-button safety: double tap after verdict/skip, bounce on results keeps scores, normal play unaffected (%u groups)\n", groups);
++}
+diff --git a/source/arena02/firmware/BrainRing/tests/hold_deadline_test.cpp b/source/arena02/firmware/BrainRing/tests/hold_deadline_test.cpp
+index 191fc8b..5eae094 100644
+--- a/source/arena02/firmware/BrainRing/tests/hold_deadline_test.cpp
++++ b/source/arena02/firmware/BrainRing/tests/hold_deadline_test.cpp
+@@ -32,9 +32,11 @@ int main() {
+   assert(h.poll(open, 3100) == 4 && open.live.phase == 0);
+   assert(h.poll(open, 5100) == 11 && open.live.phase == 7);
+   assert(h.release(open, 5200) == -1);
+-  h = HostGesture(); h.down(open, 6000);
+-  assert(h.poll(open, 9000) == 8 && open.live.phase == 0);
+-  assert(h.release(open, 9100) == -1);
++  h = HostGesture(); h.down(open, 6000);  // results appeared 0.9 s ago: ignored
++  assert(h.poll(open, 9000) == -1 && open.live.phase == 7);
++  h = HostGesture(); h.down(open, 7200);
++  assert(h.poll(open, 10200) == 8 && open.live.phase == 0);
++  assert(h.release(open, 10300) == -1);
+   ControllerCore stale; stale.button(false, 0); stale.press(0, 1);
+   h = HostGesture(); h.down(stale, 100); stale.choose(1, 200);
+   assert(h.poll(stale, 3100) == -1 && h.release(stale, 3200) == -1);
+diff --git a/source/arena02/firmware/BrainRing/tests/host_wiring_test.cpp b/source/arena02/firmware/BrainRing/tests/host_wiring_test.cpp
+index 9eced7d..2f02ff7 100644
+--- a/source/arena02/firmware/BrainRing/tests/host_wiring_test.cpp
++++ b/source/arena02/firmware/BrainRing/tests/host_wiring_test.cpp
+@@ -6,9 +6,9 @@ int main(){
+  ControllerCore c;HostGesture host;c.live.pin=10;c.live.count=12;
+  assert(gesture(c,host,1000,80)==3);assert(c.live.phase==2);
+  assert(c.press(1,1500)==1);assert(gesture(c,host,2000,100)==6);assert(c.scores[1]==1&&c.question==2&&c.live.phase==0);
+- assert(gesture(c,host,3000,80)==3);assert(c.press(0,3500)==1);assert(gesture(c,host,4000,3000)==7);assert(c.live.phase==2&&!(c.live.mask&1));
++ assert(gesture(c,host,3000,80)==-1&&c.live.phase==0);assert(gesture(c,host,3600,80)==3);assert(c.press(0,3700)==1);assert(gesture(c,host,4000,3000)==7);assert(c.live.phase==2&&!(c.live.mask&1));
+  assert(c.press(2,7300)==1);assert(gesture(c,host,7600,100)==6);assert(c.scores[2]==1&&c.question==3);
+- assert(gesture(c,host,8000,3100)==11);assert(c.question==3&&c.scores[1]==1&&c.scores[2]==1&&c.live.phase==7);
++ assert(gesture(c,host,8000,3100)==-1&&c.live.phase==0);assert(gesture(c,host,9300,3100)==11);assert(c.question==3&&c.scores[1]==1&&c.scores[2]==1&&c.live.phase==7);
+  uint8_t p[20];c.config(0x47,p);p[12]=2;p[13]=72;p[14]=90;p[17]=1;ControllerCore::checksum(p);assert(c.accept(p,20,12000));
+  c.config(0x47,p);assert(p[12]==2&&p[13]==100&&p[14]==90);
+  p[12]=3;p[17]=2;ControllerCore::checksum(p);assert(!c.accept(p,20,13000));assert(c.indicatorEffect==2);
+diff --git a/source/arena02/firmware/BrainRing/tests/network_runtime_test.py b/source/arena02/firmware/BrainRing/tests/network_runtime_test.py
+index 2123ca4..0dbbe35 100644
+--- a/source/arena02/firmware/BrainRing/tests/network_runtime_test.py
++++ b/source/arena02/firmware/BrainRing/tests/network_runtime_test.py
+@@ -8,6 +8,7 @@ stub=r'''
+ #include "WifiConfig.h"
+ #include "SettingsWork.h"
+ #include "RadioCoordinator.h"
++#include "WifiReason.h"
+ #include <cassert>
+ #include <cstdio>
+ #include <map>
+@@ -67,7 +68,9 @@ int main(){blePeer.connect(1);initializeWifi();updateWifi(now);assert(WiFi.modeV
+  // Association without DHCP is not reported as a usable web endpoint.
+  WiFi.ip=0;updateWifi(++now);assert(!routerTrafficAllowed());
+  assert(run(request(0)));assert(tx->last[6]==0);
++ assert((tx->last[18]&15)==WifiReason::SignalLost); // the app shows why the lamp went offline
+  WiFi.ip=0x1401a8c0;updateWifi(++now);assert(routerTrafficAllowed());
++ assert(run(request(0))&&tx->last[3]==3&&tx->last[18]==0); // reconnected: no stale failure
+  WiFi.statusValue=0;updateWifi(++now);int joins=WiFi.joins;
+  now+=999;updateWifi(now);assert(WiFi.joins==joins);
+  updateWifi(++now);assert(WiFi.joins==joins+1);
+diff --git a/source/arena02/firmware/BrainRing/tests/packet_test.cpp b/source/arena02/firmware/BrainRing/tests/packet_test.cpp
+index 8fc1d82..202aeb8 100644
+--- a/source/arena02/firmware/BrainRing/tests/packet_test.cpp
++++ b/source/arena02/firmware/BrainRing/tests/packet_test.cpp
+@@ -8,4 +8,4 @@ int main(){ControllerCore c;ok(c.live.phase==0&&c.waitSeconds==0&&c.useQueue);c.
+  ControllerCore none;none.button(false,100);for(int i=0;i<4;i++){none.press(i,110+i*20);none.button(true,115+i*20);}ok(none.live.phase==0&&none.question==2);ControllerCore q;q.button(false,100);q.press(0,110);q.press(1,120);q.press(2,130);q.button(true,140);ok(q.live.team==2&&q.queueCount==1);q.button(true,150);ok(q.live.team==3&&q.queueCount==0);q.button(false,160);ok(q.question==2&&q.scores[2]==1);
+  uint8_t cfg[20];c.config(0x43,cfg);cfg[2]=12;cfg[3]=34;cfg[4]=56;cfg[17]=1;ControllerCore::checksum(cfg);ok(c.accept(cfg,20,140000)&&c.colors[0]==0x0c2238);c.config(0x46,cfg);cfg[17]=2;ControllerCore::checksum(cfg);ok(c.accept(cfg,20,140000));c.config(0x47,cfg);cfg[3]=0;cfg[17]=3;ControllerCore::checksum(cfg);ok(c.accept(cfg,20,140000)&&!c.useQueue);MiniState incoming;uint8_t state[20]={0x4c,4,2,1,60,255,0,0,0,10,1,0,55,0,1,15,8,4,0,0};ControllerCore::checksum(state);int phase=c.live.phase,team=c.live.team,question=c.question;ok(c.accept(state,20,140000));ok(c.live.phase==phase&&c.live.team==team&&c.question==question&&c.live.pin==10);state[9]=13;state[17]=5;ControllerCore::checksum(state);ok(!c.accept(state,20,140000));state[9]=10;state[19]^=1;ok(!c.accept(state,20,140000));
+  c.live.pin=48;c.remoteEnabled=true;uint8_t command[20]={0x55,4,2,0};command[17]=6;c.button(false,140100);command[4]=c.live.roundToken;command[5]=c.live.phase;command[6]=c.live.team;ControllerCore::checksum(command);ok(c.accept(command,20,140110)&&c.live.phase==3);int score=c.scores[0];command[2]=0;command[17]=7;command[4]=c.live.roundToken;command[5]=c.live.phase;command[6]=c.live.team;ControllerCore::checksum(command);ok(c.accept(command,20,140120)&&c.scores[0]==score+1);ok(c.accept(command,20,140130)&&c.scores[0]==score+1);uint8_t status[20];c.snapshot(status,140140);ok(status[0]==0x54&&status[1]==4&&status[2]==0);c.config(0x53,cfg);ok(cfg[0]==0x53&&cfg[1]==4);ControllerCore limit;limit.maxQuestions=1;limit.button(false,100);limit.press(0,110);limit.button(false,120);ok(limit.live.phase==7);ok(limit.button(true,130)==8&&limit.live.phase==0&&limit.scores[0]==0);
+- MiniState s;s.scene=3;s.effect=5;s.r=100;s.g=200;s.b=50;RGB start=effectPixel(s,0,100),end=effectPixel(s,0,900);ok(start.g>0&&end.g==0);s.scene=4;s.effect=6;ok(effectPixel(s,0,100).r>0&&effectPixel(s,0,270).r==0);s.scene=9;s.effect=7;ok(effectPixel(s,0,300).r>0&&effectPixel(s,0,900).r==0);s.scene=2;s.effect=3;s.count=10;ok(effectPixel(s,0,0).r!=effectPixel(s,1,0).r);s.effect=4;RGB a=effectPixel(s,0,0),b=effectPixel(s,1,0);ok(a.r!=b.r||a.g!=b.g);ControllerCore physical;HostGesture gesture;gesture.down(physical,100);ok(gesture.release(physical,200)==3&&physical.live.phase==2);gesture.down(physical,460);physical.press(0,480);ok(gesture.release(physical,490)==-1&&physical.live.phase==3&&physical.scores[0]==0);gesture.down(physical,500);ok(!gesture.holdingVerdict(physical,1499));ok(gesture.holdingVerdict(physical,1500));ok(gesture.release(physical,3500)==7&&!physical.eligible(0));physical.press(1,3600);gesture.down(physical,3800);physical.tick(32200);ok(gesture.release(physical,32300)==7&&physical.live.phase==2);physical.press(2,32400);gesture.down(physical,32551);ok(gesture.release(physical,32600)==6&&physical.live.phase==0&&physical.scores[2]==1);gesture.down(physical,32900);ok(!gesture.holdingReset(physical,35899));ok(gesture.holdingReset(physical,35900));ok(gesture.release(physical,35900)==11&&physical.question==2&&physical.scores[2]==1&&physical.live.phase==7);gesture.down(physical,36200);physical.newGame();ok(gesture.release(physical,36300)==-1);physical.button(false,37000);gesture.down(physical,37100);physical.waitSeconds=1;physical.tick(38000);ok(gesture.release(physical,38500)==-1&&physical.live.phase==0);ControllerCore protectedBoard;uint8_t remote[20]={0x55,4,3};remote[17]=1;ControllerCore::checksum(remote);protectedBoard.scores[0]=7;ok(!protectedBoard.accept(remote,20,100)&&protectedBoard.scores[0]==7);remote[2]=4;remote[3]=1;ControllerCore::checksum(remote);ok(protectedBoard.accept(remote,20,200)&&protectedBoard.remoteEnabled);remote[2]=3;remote[17]=2;remote[4]=1;ControllerCore::checksum(remote);ok(!protectedBoard.accept(remote,20,250)&&protectedBoard.scores[0]==7);protectedBoard.finishGame(260);remote[5]=7;remote[6]=1;ControllerCore::checksum(remote);ok(protectedBoard.accept(remote,20,300)&&protectedBoard.scores[0]==0);protectedBoard.lostLink();ok(!protectedBoard.remoteEnabled&&protectedBoard.live.phase==0);remote[17]=3;ControllerCore::checksum(remote);ok(!protectedBoard.accept(remote,20,400));ControllerCore doubleTap;HostGesture tap;tap.down(doubleTap,100);tap.release(doubleTap,200);doubleTap.press(0,300);tap.down(doubleTap,600);tap.release(doubleTap,700);tap.down(doubleTap,750);ok(tap.release(doubleTap,850)==-1&&doubleTap.live.phase==0);tap.down(doubleTap,1000);ok(tap.release(doubleTap,1100)==3);ControllerCore wrap;HostGesture wrapped;wrapped.down(wrap,0xffffff00UL);ok(wrapped.release(wrap,0x10UL)==3);ControllerCore revised;revised.button(false,100);revised.press(0,200);HostGesture oldAnswer;oldAnswer.down(revised,300);revised.choose(0,400);ok(oldAnswer.release(revised,500)==-1&&revised.scores[0]==0);ControllerCore lighting;uint8_t profile[20];lighting.config(0x46,profile);profile[2]=220;profile[17]=1;ControllerCore::checksum(profile);ok(!lighting.accept(profile,20,10));profile[2]=12;ControllerCore::checksum(profile);ok(lighting.accept(profile,20,20));ControllerCore classic;uint8_t oldProfile[10]={3,4,0,5,6,0,6,5,6,7};for(int i=0;i<10;i++)classic.effects[i]=oldProfile[i];ok(classic.migrateClassicEffects()&&classic.effects[2]==69&&classic.effects[3]==0&&classic.effects[7]==0&&classic.dirty);classic.effects[0]=1;ok(!classic.migrateClassicEffects()&&classic.effects[0]==1);ControllerCore urgency;urgency.waitSeconds=30;urgency.button(false,100);ok(urgency.frame(100).urgency==0);ok(urgency.frame(29100).urgency==204);urgency.press(0,29200);ok(urgency.frame(29200).urgency==0);ControllerCore repeat;repeat.press(0,100);uint32_t key=repeat.frame(110).animationKey;repeat.press(0,200);ok(repeat.frame(210).animationKey==key);s.scene=3;s.effect=9;s.count=12;RGB centre=effectPixel(s,6,40),edge=effectPixel(s,0,40);ok(centre.g==edge.g);s.scene=4;s.effect=10;ok(effectPixel(s,0,110).r>effectPixel(s,0,270).r);s.scene=9;s.effect=11;ok(effectPixel(s,0,100).r>effectPixel(s,0,700).r&&effectPixel(s,0,900).r==0);s.scene=2;s.effect=8;s.r=20;s.g=100;s.b=255;ok(effectPixel(s,0,0).b>effectPixel(s,0,0).g&&effectPixel(s,0,0).g>effectPixel(s,0,0).r);ControllerCore light;HostGesture lampButton;lampButton.down(light,100);ok(lampButton.holdingMode(light,7100));ok(lampButton.release(light,7100)==9&&light.lamp.mode);ok(light.press(0,7200)==-1&&light.live.phase==0);lampButton.down(light,7500);ok(lampButton.release(light,7600)==10&&light.lamp.effect==10);lampButton.down(light,8000);ok(lampButton.release(light,11000)==9&&!light.lamp.mode);light.button(false,11100);light.press(0,11200);ok(!light.setLampMode(true,11300)&&!light.lamp.mode&&light.live.phase==3);light.button(false,11400);ok(light.setLampMode(true,11500));uint8_t lampData[20];light.config(0x48,lampData);lampData[4]=7;lampData[5]=1;lampData[6]=100;lampData[7]=5;lampData[14]=1;lampData[17]=1;ControllerCore::checksum(lampData);ok(light.accept(lampData,20,11600)&&light.lamp.effect==7&&light.lamp.brightness==1);light.dirty=false;int oldLamp=light.lamp.effect;light.tick(16600);ok(light.lamp.effect!=oldLamp&&!light.dirty);light.lostLink();ok(light.lamp.mode&&light.lamp.cycle);light.config(0x48,lampData);lampData[4]=220;lampData[17]=2;ControllerCore::checksum(lampData);ok(!light.accept(lampData,20,17100));light.lamp.on=false;RGB off=light.lamp.pixel(0,1,100);ok(off.r==0&&off.g==0&&off.b==0);light.button(false,17300);ok(light.lamp.on);uint8_t modeStatus[20];light.snapshot(modeStatus,18100);ok(modeStatus[19]==1);light.setLampMode(false,19100);light.snapshot(modeStatus,19100);ok(modeStatus[19]==0);for(int effect=0;effect<8;effect++){LampState pixel;pixel.effect=effect;pixel.brightness=100;pixel.speed=100;RGB one=pixel.pixel(0,1,1000),last=pixel.pixel(299,300,0xffffffffUL);ok(one.r<=255&&one.g<=255&&one.b<=255&&last.r<=255&&last.g<=255&&last.b<=255);}ControllerCore stay;stay.scores[0]=9;stay.question=7;stay.setLampMode(true,100);stay.setLampMode(false,200);ok(stay.scores[0]==9&&stay.question==7);std::cout<<"PASS "<<checks<<" controller-primary cycle, queue, config and effects checks\n";}
++ MiniState s;s.scene=3;s.effect=5;s.r=100;s.g=200;s.b=50;RGB start=effectPixel(s,0,100),end=effectPixel(s,0,900);ok(start.g>0&&end.g==0);s.scene=4;s.effect=6;ok(effectPixel(s,0,100).r>0&&effectPixel(s,0,270).r==0);s.scene=9;s.effect=7;ok(effectPixel(s,0,300).r>0&&effectPixel(s,0,900).r==0);s.scene=2;s.effect=3;s.count=10;ok(effectPixel(s,0,0).r!=effectPixel(s,1,0).r);s.effect=4;RGB a=effectPixel(s,0,0),b=effectPixel(s,1,0);ok(a.r!=b.r||a.g!=b.g);ControllerCore physical;HostGesture gesture;gesture.down(physical,100);ok(gesture.release(physical,200)==3&&physical.live.phase==2);gesture.down(physical,460);physical.press(0,480);ok(gesture.release(physical,490)==-1&&physical.live.phase==3&&physical.scores[0]==0);gesture.down(physical,500);ok(!gesture.holdingVerdict(physical,1499));ok(gesture.holdingVerdict(physical,1500));ok(gesture.release(physical,3500)==7&&!physical.eligible(0));physical.press(1,3600);gesture.down(physical,3800);physical.tick(32200);ok(gesture.release(physical,32300)==7&&physical.live.phase==2);physical.press(2,32400);gesture.down(physical,32551);ok(gesture.release(physical,32600)==6&&physical.live.phase==0&&physical.scores[2]==1);gesture.down(physical,32900);ok(!gesture.holdingReset(physical,35900));ok(gesture.release(physical,35900)==-1&&physical.question==2&&physical.scores[2]==1&&physical.live.phase==0);gesture.down(physical,36200);physical.newGame();ok(gesture.release(physical,36300)==-1);physical.button(false,37000);gesture.down(physical,37100);physical.waitSeconds=1;physical.tick(38000);ok(gesture.release(physical,38500)==-1&&physical.live.phase==0);ControllerCore protectedBoard;uint8_t remote[20]={0x55,4,3};remote[17]=1;ControllerCore::checksum(remote);protectedBoard.scores[0]=7;ok(!protectedBoard.accept(remote,20,100)&&protectedBoard.scores[0]==7);remote[2]=4;remote[3]=1;ControllerCore::checksum(remote);ok(protectedBoard.accept(remote,20,200)&&protectedBoard.remoteEnabled);remote[2]=3;remote[17]=2;remote[4]=1;ControllerCore::checksum(remote);ok(!protectedBoard.accept(remote,20,250)&&protectedBoard.scores[0]==7);protectedBoard.finishGame(260);remote[5]=7;remote[6]=1;ControllerCore::checksum(remote);ok(protectedBoard.accept(remote,20,300)&&protectedBoard.scores[0]==0);protectedBoard.lostLink();ok(!protectedBoard.remoteEnabled&&protectedBoard.live.phase==0);remote[17]=3;ControllerCore::checksum(remote);ok(!protectedBoard.accept(remote,20,400));ControllerCore doubleTap;HostGesture tap;tap.down(doubleTap,100);tap.release(doubleTap,200);doubleTap.press(0,300);tap.down(doubleTap,600);tap.release(doubleTap,700);tap.down(doubleTap,750);ok(tap.release(doubleTap,850)==-1&&doubleTap.live.phase==0);tap.down(doubleTap,1000);ok(tap.release(doubleTap,1100)==-1&&doubleTap.live.phase==0);tap.down(doubleTap,2300);ok(tap.release(doubleTap,2400)==3);ControllerCore wrap;HostGesture wrapped;wrapped.down(wrap,0xffffff00UL);ok(wrapped.release(wrap,0x10UL)==3);ControllerCore revised;revised.button(false,100);revised.press(0,200);HostGesture oldAnswer;oldAnswer.down(revised,300);revised.choose(0,400);ok(oldAnswer.release(revised,500)==-1&&revised.scores[0]==0);ControllerCore lighting;uint8_t profile[20];lighting.config(0x46,profile);profile[2]=220;profile[17]=1;ControllerCore::checksum(profile);ok(!lighting.accept(profile,20,10));profile[2]=12;ControllerCore::checksum(profile);ok(lighting.accept(profile,20,20));ControllerCore classic;uint8_t oldProfile[10]={3,4,0,5,6,0,6,5,6,7};for(int i=0;i<10;i++)classic.effects[i]=oldProfile[i];ok(classic.migrateClassicEffects()&&classic.effects[2]==69&&classic.effects[3]==0&&classic.effects[7]==0&&classic.dirty);classic.effects[0]=1;ok(!classic.migrateClassicEffects()&&classic.effects[0]==1);ControllerCore urgency;urgency.waitSeconds=30;urgency.button(false,100);ok(urgency.frame(100).urgency==0);ok(urgency.frame(29100).urgency==204);urgency.press(0,29200);ok(urgency.frame(29200).urgency==0);ControllerCore repeat;repeat.press(0,100);uint32_t key=repeat.frame(110).animationKey;repeat.press(0,200);ok(repeat.frame(210).animationKey==key);s.scene=3;s.effect=9;s.count=12;RGB centre=effectPixel(s,6,40),edge=effectPixel(s,0,40);ok(centre.g==edge.g);s.scene=4;s.effect=10;ok(effectPixel(s,0,110).r>effectPixel(s,0,270).r);s.scene=9;s.effect=11;ok(effectPixel(s,0,100).r>effectPixel(s,0,700).r&&effectPixel(s,0,900).r==0);s.scene=2;s.effect=8;s.r=20;s.g=100;s.b=255;ok(effectPixel(s,0,0).b>effectPixel(s,0,0).g&&effectPixel(s,0,0).g>effectPixel(s,0,0).r);ControllerCore light;HostGesture lampButton;lampButton.down(light,100);ok(lampButton.holdingMode(light,7100));ok(lampButton.release(light,7100)==9&&light.lamp.mode);ok(light.press(0,7200)==-1&&light.live.phase==0);lampButton.down(light,7500);ok(lampButton.release(light,7600)==10&&light.lamp.effect==10);lampButton.down(light,8000);ok(lampButton.release(light,11000)==9&&!light.lamp.mode);light.button(false,11100);light.press(0,11200);ok(!light.setLampMode(true,11300)&&!light.lamp.mode&&light.live.phase==3);light.button(false,11400);ok(light.setLampMode(true,11500));uint8_t lampData[20];light.config(0x48,lampData);lampData[4]=7;lampData[5]=1;lampData[6]=100;lampData[7]=5;lampData[14]=1;lampData[17]=1;ControllerCore::checksum(lampData);ok(light.accept(lampData,20,11600)&&light.lamp.effect==7&&light.lamp.brightness==1);light.dirty=false;int oldLamp=light.lamp.effect;light.tick(16600);ok(light.lamp.effect!=oldLamp&&!light.dirty);light.lostLink();ok(light.lamp.mode&&light.lamp.cycle);light.config(0x48,lampData);lampData[4]=220;lampData[17]=2;ControllerCore::checksum(lampData);ok(!light.accept(lampData,20,17100));light.lamp.on=false;RGB off=light.lamp.pixel(0,1,100);ok(off.r==0&&off.g==0&&off.b==0);light.button(false,17300);ok(light.lamp.on);uint8_t modeStatus[20];light.snapshot(modeStatus,18100);ok(modeStatus[19]==1);light.setLampMode(false,19100);light.snapshot(modeStatus,19100);ok(modeStatus[19]==0);for(int effect=0;effect<8;effect++){LampState pixel;pixel.effect=effect;pixel.brightness=100;pixel.speed=100;RGB one=pixel.pixel(0,1,1000),last=pixel.pixel(299,300,0xffffffffUL);ok(one.r<=255&&one.g<=255&&one.b<=255&&last.r<=255&&last.g<=255&&last.b<=255);}ControllerCore stay;stay.scores[0]=9;stay.question=7;stay.setLampMode(true,100);stay.setLampMode(false,200);ok(stay.scores[0]==9&&stay.question==7);std::cout<<"PASS "<<checks<<" controller-primary cycle, queue, config and effects checks\n";}
+diff --git a/source/arena02/firmware/BrainRing/tests/results_test.cpp b/source/arena02/firmware/BrainRing/tests/results_test.cpp
+index 415bfa3..a7d132b 100644
+--- a/source/arena02/firmware/BrainRing/tests/results_test.cpp
++++ b/source/arena02/firmware/BrainRing/tests/results_test.cpp
+@@ -28,9 +28,9 @@ int main() {
+   }
+   c.scores[0]=-5;c.scores[1]=-2;c.scores[2]=-2;c.scores[3]=-9;c.finishGame(0xfffffff0u);
+   assert(c.leadingTeams()==6&&c.resultColor(uint32_t(0xfffffff0u+2800u))==0x00ff00);
+-  HostGesture host;host.down(c,1000);assert(host.release(c,1100)==8);
++  HostGesture host;host.down(c,1000);assert(host.release(c,1100)==-1&&c.live.phase==7);host.down(c,3000);assert(host.release(c,3100)==8);
+   assert(c.live.phase==0&&c.question==1);for(int i=0;i<4;i++)assert(c.scores[i]==0);
+-  assert(host.release(c,1200)==-1);
++  assert(host.release(c,3200)==-1);
+   ControllerCore automatic;automatic.maxQuestions=1;automatic.scores[0]=10;automatic.colors[0]=0x123456;
+   automatic.button(false,0);automatic.press(1,10);assert(automatic.button(false,20)==6);
+   assert(automatic.live.phase==7&&automatic.live.team==1&&automatic.scores[1]==1);
+diff --git a/source/arena02/firmware/BrainRing/tests/wifi_reason_test.cpp b/source/arena02/firmware/BrainRing/tests/wifi_reason_test.cpp
+new file mode 100644
+index 0000000..19ad8d7
+--- /dev/null
++++ b/source/arena02/firmware/BrainRing/tests/wifi_reason_test.cpp
+@@ -0,0 +1,16 @@
++// Router failure classification shown in the app (BrainRing 530 audit).
++#include "../src/runtime/WifiReason.h"
++#include <cassert>
++#include <cstdio>
++#include <initializer_list>
++int main() {
++  using namespace WifiReason;
++  for (uint16_t r : {2, 15, 23, 202, 204}) assert(classify(r) == Password);
++  assert(classify(201) == NotFound);
++  for (uint16_t r : {3, 4, 8, 200, 205}) assert(classify(r) == SignalLost);
++  assert(classify(0) == None && classify(1) == Other && classify(65535) == Other);
++  assert(joinTimeout(0, true) == NoAddress && joinTimeout(202, true) == NoAddress);
++  assert(joinTimeout(0, false) == Other && joinTimeout(202, false) == Password && joinTimeout(201, false) == NotFound);
++  assert(encode(Addressing, NoAddress) == 0x23 && encode(Idle, None) == 0 && encode(Associating, Password) == 0x11);
++  puts("PASS Wi-Fi failure reasons: wrong password, missing network, no address, lost signal, step encoding");
++}
