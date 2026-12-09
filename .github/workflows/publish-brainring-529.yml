@@ -1,0 +1,61 @@
+name: Publish official BrainRing 529 APK and USB lamp firmware
+on:
+  push:
+    branches: [release/arena-access-527]
+    paths:
+      - '.github/workflows/publish-brainring-529.yml'
+      - 'release-payloads/529/**'
+permissions:
+  contents: write
+concurrency:
+  group: brainring-release-529
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify and publish the exact approved binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag='v0.4.0-529'
+          lamp='Lamp_APP_0x10000_USB.bin'
+          apk='BrainRing.apk'
+          dir="$RUNNER_TEMP/brainring-529"
+          mkdir -p "$dir/verify"
+          if test -f release-payloads/529/app.apk; then
+            cp release-payloads/529/app.apk "$dir/$apk"
+          else
+            cat release-payloads/529/apk-*.part > "$dir/$apk"
+          fi
+          if test -f release-payloads/529/lamp.xz; then
+            xz -dc release-payloads/529/lamp.xz > "$dir/$lamp"
+          else
+            cat release-payloads/529/lamp-*.part | xz -dc > "$dir/$lamp"
+          fi
+          cd "$dir"
+          printf '%s  %s\n' e425b7225ee48a7a8508247295f3000deb3a8a8c96fc7bbe56a30162f65f8178 "$apk" 20a0588d98e23d91c5b8d3c29807d65504811ae6da7ac1ac6d235b11687870c6 "$lamp" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          test "$(stat -c '%s' "$apk")" = 518171
+          test "$(stat -c '%s' "$lamp")" = 1697376
+          if gh release view "$tag" --json isDraft > current-release.json 2>/dev/null; then
+            jq -e .isDraft current-release.json >/dev/null
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title 'BrainRing 0.4.0 (529)' --notes 'Android: reliable return to game; installs over 528 (new package). Lamp: optimized memory, USB APP image for ESP32-S3 at 0x10000 on existing compatible layout; not an OTA package. Button firmware unchanged.'
+          fi
+          gh release upload "$tag" "$apk" "$lamp" --clobber
+          for attempt in {1..12}; do
+            if gh release view "$tag" --json assets --jq '.assets[].name' > actual-assets.txt && test "$(sort actual-assets.txt)" = "$(printf '%s\n' "$apk" "$lamp" | sort)" && gh release download "$tag" --dir verify --clobber && ( cd verify && sha256sum -c ../SHA256SUMS.txt ); then
+              gh release edit "$tag" --draft=false --latest
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Draft assets did not pass independent readback; leaving draft unpublished.' >&2
+          exit 1
