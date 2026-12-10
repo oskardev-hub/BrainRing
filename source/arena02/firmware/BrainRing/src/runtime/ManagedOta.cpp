@@ -8,6 +8,7 @@
 #include "ManagedCheckpoint.h"
 #include "OperatorWeb.h"
 #include "ScenarioRuntime.h"
+#include "OriginalRuntime.h"
 #include "ManagedDeployment.h"
 #include "SettingsWork.h"
 #include "RadioCoordinator.h"
@@ -79,7 +80,7 @@ constexpr unsigned otaStackBytes=12288;
 static StackType_t otaStack[otaStackBytes/sizeof(StackType_t)];
 static StaticTask_t otaTaskStorage;
 static TaskHandle_t otaTask=nullptr;
-enum OtaJob:uint32_t {OTA_PHONE=1,OTA_BUTTON=2,OTA_SETTINGS=3,OTA_WIFI_SETTINGS=4,OTA_AUDIO_READ=5};
+enum OtaJob:uint32_t {OTA_PHONE=1,OTA_BUTTON=2,OTA_SETTINGS=3,OTA_WIFI_SETTINGS=4,OTA_AUDIO_READ=5,OTA_ORIGINAL=6};
 void fastDiagnostic(const char* reason){
   Serial.printf("BR BUTTON OTA %s heap=%u largest=%u stack_free=%u\n",reason,
     unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),
@@ -142,7 +143,7 @@ enum DownloadError:uint8_t {DE_CONNECT=20,DE_HTTP=21,DE_LENGTH=22,DE_READ=23,
 #ifndef BR_NATIVE_LOCAL_FIXTURE
 bool localIdle(){
   xSemaphoreTake(lock,portMAX_DELAY);
-  bool idle=!scenarioActiveLocked()&&(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);
+  bool idle=!scenarioActiveLocked()&&!originalActiveLocked()&&(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);
   xSemaphoreGive(lock);return idle&&!desktopActive();
 }
 // A single OTA worker owns these counters. Do not log data, credentials or tokens.
@@ -384,6 +385,7 @@ void otaTaskMain(void*){
     else if(job==OTA_SETTINGS)runSettingsWork();
     else if(job==OTA_WIFI_SETTINGS)runWifiSettingsWork();
     else if(job==OTA_AUDIO_READ)runAudioRead();
+    else if(job==OTA_ORIGINAL)runOriginalWork();
   }
 }
 #endif
@@ -469,6 +471,13 @@ bool settingsWorkerAvailable(){
 bool scheduleSettingsWork(){
 #if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
  return otaTask&&!audioReadBusy()&&settingsWorkerAvailable()&&xTaskNotify(otaTask,OTA_SETTINGS,eSetValueWithoutOverwrite)==pdPASS;
+#else
+ return false;
+#endif
+}
+bool scheduleOriginalWork(){
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+ return otaTask&&!audioReadBusy()&&settingsWorkerAvailable()&&xTaskNotify(otaTask,OTA_ORIGINAL,eSetValueWithoutOverwrite)==pdPASS;
 #else
  return false;
 #endif
@@ -582,7 +591,7 @@ void managedCheckpointBarrier(uint32_t now){
   // The generic session is persisted separately from the old in-memory OTA
   // checkpoint ABI. Finish/close it before an activation; never resume it with
   // only the legacy core half of its state.
-  if(scenarioActiveLocked()){xSemaphoreGive(lock);activationPending=false;lastError=8;state=MU_READY;return;}
+  if(scenarioActiveLocked()||originalActiveLocked()){xSemaphoreGive(lock);activationPending=false;lastError=8;state=MU_READY;return;}
   const bool durable=classicCheckpointCurrentLocked()&&operatorArenaCurrentLocked();
   xSemaphoreGive(lock);
   if(sharedWorkBusy()||pendingAck||pendingReject||!durable||!desktopQuiescent()||(commandQueue&&uxQueueMessagesWaiting(commandQueue))){
@@ -591,7 +600,7 @@ void managedCheckpointBarrier(uint32_t now){
   if(!desktopMaintenanceAllowed()||worker||waiting||!cache.verify()||!ManagedCheckpoint::compatibleImage(cache.partition(),cache.status().size)) {activationPending=false;state=MU_ERROR;lastError=4;return;}
   if(commandQueue&&uxQueueMessagesWaiting(commandQueue)){activationPending=false;state=MU_READY;lastError=8;return;}
   xSemaphoreTake(lock,portMAX_DELAY);
-  const bool stillDurable=!scenarioActiveLocked()&&classicCheckpointCurrentLocked()&&operatorArenaCurrentLocked();
+  const bool stillDurable=!scenarioActiveLocked()&&!originalActiveLocked()&&classicCheckpointCurrentLocked()&&operatorArenaCurrentLocked();
   if(stillDurable)ManagedCheckpoint::held=true;
   xSemaphoreGive(lock);
   if(!stillDurable)return;
@@ -715,7 +724,7 @@ void managedLoop(uint32_t now){
     else lastError=5;
   }
   if(ManagedCheckpoint::held||worker||activationPending||rebootAt||!nodeStorageHealthy||!stageStorageHealthy)return;
-  xSemaphoreTake(lock,portMAX_DELAY);const bool admit=!scenarioActiveLocked()&&(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);xSemaphoreGive(lock);
+  xSemaphoreTake(lock,portMAX_DELAY);const bool admit=!scenarioActiveLocked()&&!originalActiveLocked()&&(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);xSemaphoreGive(lock);
   if(admit)for(auto&n:pendingNodes)if(n.pending==2){n.pending=0;if(!storeNodes())n.pending=2;}
 
   if(cache.status().state==2)return; // handled once above, never rehash twice per tick

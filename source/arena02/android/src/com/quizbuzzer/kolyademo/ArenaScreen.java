@@ -198,6 +198,10 @@ final class ArenaScreen {
    if(dialog!=null)dialog.dismiss();
    host.arenaModernConsole.show();
   }));
+  box.addView(host.textAction("Покоління 12–18 · пульт і табло",v->{
+   if(dialog!=null)dialog.dismiss();
+   host.arenaModernConsole.showOriginal();
+  }));
   box.addView(host.text("Збережений доступ діє для цього профілю браузера й тієї самої адреси з протоколом. Після відкликання або очищення даних браузера потрібне нове підтвердження.",12,host.MUTED));
   ProductScrollView scroll=new ProductScrollView(host);scroll.addView(box);
   AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Доступ комп’ютера")

@@ -1,5 +1,6 @@
 #include "RuntimeContext.h"
 #include "ScenarioRuntime.h"
+#include "OriginalRuntime.h"
 #include "../arena/ScenarioService.h"
 #include "../arena/ScenarioHostGesture.h"
 #include "SessionNvs.h"
@@ -58,7 +59,7 @@ SemaphoreHandle_t scenarioFilesLock=nullptr;
 TaskMemory::Object<Scenario::Service> scenario;
 bool takeGame(void *){return lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(30))==pdTRUE;}
 void releaseGame(void *){xSemaphoreGive(lock);}
-bool unavailable(void *){return suiteActive()||managedBusy()||desktopActive()||operatorFixedArenaActive();}
+bool unavailable(void *){return suiteActive()||managedBusy()||desktopActive()||operatorFixedArenaActive()||originalActiveLocked();}
 bool resizeAllowed(void *,unsigned count){return canResizeTeams(count);}
 bool sha(const uint8_t *in,size_t n,uint8_t *out){return mbedtls_sha256_ret(in,n,out,0)==0;}
 uint32_t randomSession(){return esp_random();}
@@ -87,7 +88,7 @@ bool sameOrigin(const char *origin,const char *host,bool tls) {
 }
 void scenarioBegin() {
   if(!scenarioFilesLock)scenarioFilesLock=xSemaphoreCreateMutex();
-  if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->teamsAllowed=resizeAllowed;scenario->hash=sha;scenario->random=randomSession;}}
+  if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->hash=sha;scenario->random=randomSession;}}
 }
 bool scenarioActiveLocked(){return scenario&&scenario->active();}
 uint32_t scenarioSessionLocked(){return scenarioActiveLocked()?scenario->game->sessionId:0;}

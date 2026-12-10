@@ -244,9 +244,3 @@
   function abilityTitle(s, id) { const a = ((s.scenario || {}).abilities || []).find(x => x.id === id); return (a && a.title) || id; }
   poll();
 })();
-
-
-
-[executed on device: zoom-vnic (3b0e1357-0f03-4f96-bf59-9cf94ad820fc)]
-
-Note: you've used 85% of this month's Desktop Commander usage. Visit https://mcp.desktopcommander.app/ to learn more about usage and resets.

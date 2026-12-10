@@ -76,7 +76,7 @@ struct SettingsNvs {
  bool read(int i,uint8_t* p,size_t n){auto& v=nv[name+std::to_string(i)];if(v.size()!=n)return false;memcpy(p,v.data(),n);return true;}
  bool write(int i,const uint8_t* p,size_t n){if(Preferences::fail)return false;nv[name+std::to_string(i)]=std::vector<uint8_t>(p,p+n);return true;}
 };
-namespace BrainRingRuntime {void desktopSound(uint8_t){}bool settingsWorkBusy(){return false;}bool wifiSettingsWorkBusy(){return false;}bool scheduled=false,allowRead=true;bool scheduleAudioRead(){scheduled=allowRead;return scheduled;}}
+namespace BrainRingRuntime {void desktopSound(uint8_t){}bool settingsWorkBusy(){return false;}bool wifiSettingsWorkBusy(){return false;}bool originalWorkBusy(){return false;}bool scheduled=false,allowRead=true;bool scheduleAudioRead(){scheduled=allowRead;return scheduled;}}
 #include "../src/runtime/SoundAudio.h"
 static void configure(uint8_t* p,bool on,int pin,int volume,int event,int mode){memset(p,0,20);p[0]=0x60;p[1]=4;p[3]=on;p[4]=pin;p[5]=volume;p[6]=event;p[7]=mode;ControllerCore::checksum(p);}
 int main(){

@@ -9,6 +9,7 @@
 #include "OperatorWeb.h"
 #include "ClassicProgress.h"
 #include "ScenarioRuntime.h"
+#include "OriginalRuntime.h"
 
 namespace BrainRingRuntime {
 namespace {
@@ -58,7 +59,7 @@ OperatorApi::Flags flagsLocked() {
   OperatorApi::Flags f;
   f.boot = opBoot;
   f.maintenance = suiteActive();
-  f.scenariosActive=scenarioActiveLocked();f.scenariosSession=scenarioSessionLocked();
+  f.scenariosActive=scenarioActiveLocked()||originalActiveLocked();f.scenariosSession=scenarioSessionLocked();
   f.recoveryFailed=sessionRecoveryBlockedLocked();
   f.available = !f.maintenance && !desktopActive() && !f.scenariosActive && !f.recoveryFailed;
   f.durable = classicCheckpointCurrentLocked() && operatorArenaCurrentLocked();
@@ -81,12 +82,12 @@ uint32_t arenaSignature() {
 } // namespace
 
 // Called by the loop with the lock held, after inputs and timers.
-void operatorArenaSync(uint32_t now) { if(!scenarioActiveLocked())OperatorApi::arenaSync(op,core,now);scenarioSyncLocked(now); }
+void operatorArenaSync(uint32_t now) { if(originalActiveLocked())return;if(!scenarioActiveLocked())OperatorApi::arenaSync(op,core,now);scenarioSyncLocked(now); }
 bool operatorFixedArenaActive(){return Arena::active(op.arena);}
-bool operatorArenaActive() { return Arena::active(op.arena)||scenarioActiveLocked(); }
+bool operatorArenaActive() { return Arena::active(op.arena)||scenarioActiveLocked()||originalActiveLocked(); }
 bool operatorArenaSetupLocked() { return op.arena.stage == Arena::Setup; }
-bool operatorArenaHostControlLocked() { return !scenarioActiveLocked()&&Arena::hostControlsGameplay(op.arena); }
-bool operatorClassicActionAllowedLocked(uint8_t action) { return !scenarioActiveLocked()&&Arena::classicAllowed(op.arena, core, action); }
+bool operatorArenaHostControlLocked() { return !scenarioActiveLocked()&&!originalActiveLocked()&&Arena::hostControlsGameplay(op.arena); }
+bool operatorClassicActionAllowedLocked(uint8_t action) { return !scenarioActiveLocked()&&!originalActiveLocked()&&Arena::classicAllowed(op.arena, core, action); }
 // The tournament never replaces the saved classic rules.
 void operatorArenaClassicRules(ControllerCore &copy) { if (Arena::active(op.arena)) Arena::classicRules(op.arena, copy); }
 bool operatorArenaCurrentLocked() {
@@ -228,11 +229,11 @@ OperatorWeb::Reply operatorWeb(OperatorWeb::Route route, const char *token, bool
   int action = -1; uint8_t team = 0, roundToken = 0;
   switch (route) {
     case OperatorWeb::Route::Public:
-      arenaSync(op, core, now);
+      if(!originalActiveLocked())arenaSync(op, core, now);
       publicState(o, op, core, now, flagsLocked());
       break;
     case OperatorWeb::Route::State:
-      arenaSync(op, core, now);
+      if(!originalActiveLocked())arenaSync(op, core, now);
       operatorState(o, op, core, now, flagsLocked());
       break;
     default: {

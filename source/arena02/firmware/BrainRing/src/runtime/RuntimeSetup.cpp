@@ -1,4 +1,6 @@
 #include "RuntimeContext.h"
+#include "OriginalRuntime.h"
+#include "../adapters/WebAssetPack.h"
 #include "OperatorWeb.h"
 #include "ScenarioRuntime.h"
 #include "../../../WirelessCommon/ReleaseVersion.h"
@@ -177,10 +179,12 @@ void setup() {
   for (uint8_t i = 0; i < 6; i++)
     attachInterruptArg(inputs[i], captureInput, reinterpret_cast<void *>(uintptr_t(1u << i)),
                        FALLING);
+  WebAssetPack::begin();
   initializeArtNet();
   initializeWifi();
   operatorBegin();
   initializeWireless();
+  restoreOriginalProgress(millis());
   initializeAudio();
   startBle();
 }

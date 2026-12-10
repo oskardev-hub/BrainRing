@@ -4,7 +4,9 @@
 #include <stdint.h>
 #include <string.h>
 namespace Arena {
-struct Asset { const char *path; const uint8_t *data; size_t length; const char *type; bool gzip; bool cache; };
+struct Asset { const char *path; const uint8_t *data; size_t length; const char *type; bool gzip; bool cache; size_t packOffset; };
+extern const size_t WebPackBytes;
+extern const uint8_t WebPackDigest[32];
 extern const Asset assets[];
 extern const size_t assetsCount;
 extern const char AssetsDigest[];

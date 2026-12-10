@@ -620,3 +620,36 @@ firmware sequence or production OTA catalogue was changed. Pixel8 Android17,
 BLE/radio stability, physical lamp/display behavior and final device-image size
 remain unverified; no hardware fix or new installable release is claimed.
 
+
+
+### BrainRing Original Show web integration
+
+Integrated the operator's newer game library and setup wizard into the current
+lamp/Android web sources. The version-2 browser database migrates the previous
+single-game store. Exported games carry a stable library ID so the lamp's
+audience projection can select a matching local game. The projection exposes
+that ID alongside the existing limited view, while wagers, score drafts and
+unrevealed answers stay outside the audience payload.
+
+The controller still decides which press counts and when the button window
+closes. The operator and hall render the same timer from controller snapshots.
+The countdown keeps its DOM node and stops at zero. The answering team lights
+the hall background only while it has the floor. The question and team row
+keep their positions. The hall honors the browser's reduced-motion setting.
+
+Verification on the local C++ lamp simulator with Chromium:
+- Original Show smoke passed pairing, import, wizard, a separate browser
+  profile for the hall, countdown, false starts, winning press, reduced motion,
+  answer reveal, stale document revision, points, timeout and resume.
+- The full-show and editor regressions passed 26 and 10 assertions, including
+  card effects, auction, final scores, restart recovery and live editor changes.
+- A full visual walkthrough captured the library, wizard, question, answer,
+  cards, auction, presentations, dice, the finale, prizes and intro video.
+- The 98-check portable gate passed. The final Android asset export and all
+  three Android original-mode bridge tests passed. The final shared web pack
+  is 60,169 bytes under the 65,536-byte limit.
+
+Still to verify on hardware: physical buzz ordering and false starts, the
+hall's readability and motion on the projector, Android WebView and connected
+use, the lamp's memory and Wi-Fi stability under the hall/pult workload, and
+lamp power-loss recovery. No installable firmware or APK was built or delivered.

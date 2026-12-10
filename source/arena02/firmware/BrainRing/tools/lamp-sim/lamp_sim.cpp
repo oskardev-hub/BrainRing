@@ -7,7 +7,7 @@
 // Wi-Fi coexistence are NOT simulated.
 //
 //   g++ -std=c++17 -O2 -I../../src/runtime lamp_sim.cpp -lcrypto -o lamp-sim
-//   ./lamp-sim [port] [web-dir] [scenario-web-dir] [store-dir]
+//   ./lamp-sim [port] [web-dir] [scenario-web-dir] [store-dir] [original-web-dir]
 //
 // Extra simulator endpoints (no auth, loopback only):
 //   POST /sim/android      body: hex=<40 hex chars>  BLE command frame from the app
@@ -19,6 +19,8 @@
 //   POST /sim/host         body: long=0|1             the physical host button
 #include "ControllerCore.h"
 #include "OperatorApi.h"
+#include "OriginalShow.h"
+#include "OriginalProjection.h"
 #include "../../src/arena/ScenarioService.h"
 #include <arpa/inet.h>
 #include <chrono>
@@ -39,6 +41,10 @@ static bool androidLinked = true;
 static uint32_t boot = 0;
 static std::string web = "../../web/operator";
 static std::string scenarioWeb;
+static std::string originalWeb;
+static Show::State show;
+static std::string showRoot;
+static std::string showPath(){return showRoot+"/original-show.bin";}
 static std::mt19937 rng{std::random_device{}()};
 static uint32_t random32() { return rng(); }
 static uint32_t now() {
@@ -89,7 +95,7 @@ struct NativeFiles:Scenario::Files {
 static NativeFiles scenarioFiles;
 static std::unique_ptr<Scenario::Service> scenarios;
 static bool digest(const uint8_t *data,size_t n,uint8_t *out){return SHA256(data,n,out)!=nullptr;}
-static bool fixedArenaBusy(void*){return api.arena.stage!=Arena::Off;}
+static bool fixedArenaBusy(void*){return api.arena.stage!=Arena::Off||show.active;}
 static bool saveScenario() {
   if(!scenarios||!scenarios->game)return false;
   scenarios->sync(now());
@@ -107,6 +113,15 @@ static bool restoreScenario(uint32_t t) {
   return scenarios->restore(game,ledger,t);
 }
 
+static void saveShow(){
+  static uint8_t rec[Show::RecordSize];Show::encode(show,rec);
+  std::ofstream out(showPath()+".tmp",std::ios::binary|std::ios::trunc);out.write((const char*)rec,sizeof rec);out.close();
+  std::error_code ec;std::filesystem::rename(showPath()+".tmp",showPath(),ec);
+}
+static void restoreShow(){
+  static uint8_t rec[Show::RecordSize];std::ifstream in(showPath(),std::ios::binary);if(!in)return;
+  in.read((char*)rec,sizeof rec);if(size_t(in.gcount())!=sizeof rec||!Show::decode(show,rec))fprintf(stderr,"original show record not restored\n");
+}
 struct Request { std::string method, path, query, body, token, cookie, origin, host; bool brHeader = false; };
 static std::string header(const std::string &head, const char *name) {
   std::istringstream in(head); std::string line; const size_t n = strlen(name);
@@ -169,6 +184,42 @@ static void handle(int fd, const Request &r) {
     const char *type=name.size()>=5&&name.compare(name.size()-5,5,".html")==0?"text/html; charset=utf-8":name.size()>=3&&name.compare(name.size()-3,3,".js")==0?"application/javascript; charset=utf-8":name.size()>=4&&name.compare(name.size()-4,4,".css")==0?"text/css; charset=utf-8":name.size()>=5&&name.compare(name.size()-5,5,".json")==0?"application/json; charset=utf-8":"text/plain; charset=utf-8";
     return send(fd,200,type,content.str(),"",true);
   }
+  if(r.path=="/arena/og"||r.path=="/arena/og/"||r.path=="/arena/og/hall"||r.path=="/arena/og/app.js"||r.path=="/arena/og/app.css"){
+    if(r.method!="GET")return send(fd,404,"text/plain","not found");
+    const std::string name=r.path=="/arena/og/app.js"?"/app.js":r.path=="/arena/og/app.css"?"/app.css":"/index.html";
+    std::ifstream in(originalWeb+name,std::ios::binary);if(!in)return send(fd,404,"text/plain","not found");
+    std::stringstream content;content<<in.rdbuf();
+    const char *type=name=="/app.js"?"application/javascript; charset=utf-8":name=="/app.css"?"text/css; charset=utf-8":"text/html; charset=utf-8";
+    return send(fd,200,type,content.str(),"",true);
+  }
+  if(r.path.rfind("/arena/og/api/",0)==0){
+    const std::string route=r.path.substr(strlen("/arena/og/api/"));
+    static char buffer[Show::DocMax+8192];
+    if(r.method=="GET"&&route=="public"){
+      Scenario::Document source(24576), audience(24576);
+      bool scores = false;
+      std::string document = "{}";
+      if (show.docLen && !deserializeJson(source, static_cast<const char *>(show.doc), show.docLen) && Show::project(source, audience, scores)) {
+        if (!audience.isNull()) { document.clear(); serializeJson(audience, document); }
+      }
+      OperatorApi::Out o(buffer,sizeof buffer);
+      Show::state(o,show,core,t,true,scores,document.c_str());
+      return send(fd,200,"application/json",o.overflow?"{}":buffer);
+    }
+    if(r.method!="GET"&&(!r.brHeader||(!r.origin.empty()&&r.origin!="http://"+r.host)))return send(fd,403,"application/json","{\"res\":\"forbidden\"}");
+    if(!api.access.authorized(r.token.c_str(),t))return send(fd,401,"application/json","{\"res\":\"auth\"}");
+    Show::Res res=Show::Res::Ok;
+    if(r.method=="POST"&&route=="cmd"){
+      if(api.arena.stage!=Arena::Off||scenarios->active())res=Show::Res::Off;
+      else{res=Show::command(show,core,r.body.c_str(),t);if(res==Show::Res::Ok)saveShow();}
+    }else if(r.method=="POST"&&route=="doc"){
+      uint32_t rev=0;OperatorApi::number(r.query.c_str(),"rev",rev);
+      res=Show::writeDoc(show,rev,r.body.data(),r.body.size());if(res==Show::Res::Ok)saveShow();
+    }else if(!(r.method=="GET"&&route=="state"))return send(fd,404,"application/json","{}");
+    OperatorApi::Out o(buffer,sizeof buffer);
+    o.raw("{\"res\":\"");o.raw(Show::resName(res));o.raw("\",\"state\":");Show::state(o,show,core,t);o.put('}');
+    return send(fd,200,"application/json",o.overflow?"{}":buffer);
+  }
   if(r.method=="GET"&&r.path=="/arena/android-local.js")return send(fd,200,"application/javascript","// Native transport is injected by Android.\n");
   if (r.method == "GET" && (r.path == "/" || r.path == "/arena" || r.path == "/arena/")) return send(fd, 200, "text/html; charset=utf-8", file("console.html"));
   if (r.method == "GET" && (r.path == "/arena/public" || r.path == "/arena/public/")) return send(fd, 200, "text/html; charset=utf-8", file("public.html"));
@@ -189,7 +240,7 @@ static void handle(int fd, const Request &r) {
     if (r.method == "GET" && r.path == "/arena/api/v2/state") return send(fd, 200, "application/json", stateJson());
     if (r.method == "POST" && r.path == "/arena/api/v2/logout") { api.access.logout(r.token.c_str()); return send(fd, 200, "application/json", "{}"); }
     if (r.method == "POST" && r.path == "/arena/api/v2/cmd") {
-      const Outcome out = request(api, core, r.body.c_str(), !scenarios->active(), t, random32);
+      const Outcome out = request(api, core, r.body.c_str(), !scenarios->active()&&!show.active, t, random32);
       saveScenario();
       const bool ok = out.result == Result::Accepted || out.result == Result::Duplicate;
       return send(fd, 200, "application/json", std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"res\":\"" +
@@ -253,6 +304,7 @@ static void handle(int fd, const Request &r) {
     core.reading(false, t, true); memcpy(core.scores, scores, sizeof scores); // running timers are not restored
     if (!Arena::decode(api.arena, record, core, t)) fprintf(stderr, "arena record not restored\n");
     scenarios->boot=boot;restoreScenario(t);
+    saveShow();restoreShow();
     return send(fd, 200, "application/json", "{}");
   }
   if (r.method == "POST" && r.path == "/sim/setup") {
@@ -321,13 +373,16 @@ int main(int argc, char **argv) {
   const int port = argc > 1 ? atoi(argv[1]) : 8080;
   if (argc > 2) web = argv[2];
   scenarioWeb=argc>3?argv[3]:web+"/scenarios";
+  originalWeb=argc>5?argv[5]:web+"/../original";
   if(argc>4)scenarioFiles.root=argv[4];else{char temporary[]="/tmp/brainring-sim-XXXXXX";const char *path=mkdtemp(temporary);if(!path)return 1;scenarioFiles.root=path;}
   std::filesystem::create_directories(scenarioFiles.root);
+  showRoot=scenarioFiles.root;
   boot = random32() | 1;
   api.access.rotate(random32);
   core.newGame(now(), true);
   scenarios=std::make_unique<Scenario::Service>(scenarioFiles,core,boot);scenarios->hash=digest;scenarios->random=random32;scenarios->busy=fixedArenaBusy;
   restoreScenario(now());
+  restoreShow();
   const int s = socket(AF_INET, SOCK_STREAM, 0); int one = 1;
   setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
   sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(uint16_t(port)); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);

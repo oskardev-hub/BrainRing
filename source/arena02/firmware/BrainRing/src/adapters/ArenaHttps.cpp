@@ -3,9 +3,11 @@
 #include "ArenaTlsIdentity.h"
 #include "OperatorPages.h"
 #include "ScenarioHttp.h"
+#include "WebAssetPack.h"
 #include "../arena/ArenaAssets.h"
 #include "../arena/ScenarioService.h"
 #include "../runtime/ScenarioRuntime.h"
+#include "../runtime/OriginalRuntime.h"
 #include "RuntimeContext.h"
 #include "quiz_diagnostics.h"
 #include <esp_heap_caps.h>
@@ -117,6 +119,7 @@ esp_err_t home(httpd_req_t *req) {
 const char *statusLine(int status) {
   switch (status) {
     case 200: return "200 OK";
+    case 202: return "202 Accepted";
     case 400: return "400 Bad Request";
     case 401: return "401 Unauthorized";
     case 403: return "403 Forbidden";
@@ -162,21 +165,51 @@ esp_err_t scenarioApi(httpd_req_t *req) {
   if(!allowed.load())return unavailable(req);
   std::string uri=req->uri;const auto queryAt=uri.find('?');
   const std::string path=uri.substr(0,queryAt),query=queryAt==std::string::npos?"":uri.substr(queryAt+1);
+  auto header=[req](const char *key,char *out,size_t n){if(httpd_req_get_hdr_value_str(req,key,out,n)!=ESP_OK)out[0]=0;};
+  if(path==WebAssetPack::Route){
+    int status=200;
+    if(req->method==HTTP_POST){
+      char token[65]={},cookies[768]={},origin[192]={},host[128]={},marker[2]={},type[32]={};
+      header("X-BR-Token",token,sizeof token);header("Cookie",cookies,sizeof cookies);
+      header("Origin",origin,sizeof origin);header("Host",host,sizeof host);
+      header("X-BrainRing",marker,sizeof marker);header("Content-Type",type,sizeof type);
+      if(!WebAssetPack::allowed(token,!strcmp(marker,"1"),{true,0,cookies},origin,host))status=403;
+      else if(strcmp(type,"application/octet-stream")||req->content_len!=Arena::WebPackBytes)status=400;
+      else {
+        TaskMemory::Buffer data(static_cast<char*>(heap_caps_malloc(Arena::WebPackBytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)));
+        if(!data)status=503;
+        else {
+          for(size_t at=0;at<req->content_len;){const int got=httpd_req_recv(req,data.get()+at,req->content_len-at);if(got<=0)return ESP_FAIL;at+=size_t(got);}
+          status=WebAssetPack::accept(data.get(),req->content_len);
+        }
+      }
+    }else if(req->method!=HTTP_GET)status=405;
+    char json[56];const size_t n=WebAssetPack::statusJson(json,sizeof json);
+    return reply(req,status==202?"202 Accepted":statusLine(status),ArenaHttp::JsonType,json,n);
+  }
   if(req->method==HTTP_GET){if(const auto *asset=Arena::findAsset(path.c_str())){
-    httpd_resp_set_hdr(req,"Content-Encoding","gzip");httpd_resp_set_hdr(req,"Content-Security-Policy",ScenarioHttp::Policy);
-    httpd_resp_set_hdr(req,"Referrer-Policy","no-referrer");return reply(req,nullptr,asset->type,reinterpret_cast<const char*>(asset->data),asset->length);
+    const auto *data=WebAssetPack::data(*asset);
+    const bool setup=!WebAssetPack::ready()&&(path=="/arena/scenarios"||path=="/arena/scenarios/");
+    httpd_resp_set_hdr(req,"Content-Security-Policy",ScenarioHttp::Policy);
+    httpd_resp_set_hdr(req,"Referrer-Policy","no-referrer");
+    if(!data||setup)return reply(req,"503 Service Unavailable","text/html; charset=utf-8",WebAssetPack::Unavailable);
+    httpd_resp_set_hdr(req,"Content-Encoding","gzip");
+    return reply(req,nullptr,asset->type,reinterpret_cast<const char*>(data),asset->length);
   }}
-  constexpr char Prefix[]="/arena/scenarios/api/v1/";
-  if(path.rfind(Prefix,0)!=0)return reply(req,"404 Not Found",ArenaHttp::JsonType,"{\"ok\":false,\"err\":\"not_found\"}");
-  if(req->content_len>Scenario::ChunkSize)return reply(req,"413 Payload Too Large",ArenaHttp::JsonType,"{}");
+  const bool original=path.rfind("/arena/og/api/",0)==0;
+  const char *prefix=original?"/arena/og/api/":"/arena/scenarios/api/v1/";
+  if(path.rfind(prefix,0)!=0)return reply(req,"404 Not Found",ArenaHttp::JsonType,"{\"ok\":false,\"err\":\"not_found\"}");
+  const char *route=path.c_str()+strlen(prefix);
+  const size_t limit=!original?Scenario::ChunkSize:!strcmp(route,"cmd")?BrainRingRuntime::OriginalCmdMax:!strcmp(route,"doc")?BrainRingRuntime::OriginalDocMax:0;
+  if(query.size()>256||req->content_len>limit)return reply(req,"413 Payload Too Large",ArenaHttp::JsonType,"{}");
   auto bytes=TaskMemory::buffer(req->content_len+1);if(!bytes)return reply(req,"503 Service Unavailable",ArenaHttp::JsonType,"{\"ok\":false,\"err\":\"memory\"}");
   for(size_t at=0;at<req->content_len;){int got=httpd_req_recv(req,bytes.get()+at,req->content_len-at);if(got<=0)return ESP_FAIL;at+=size_t(got);}bytes.get()[req->content_len]=0;
   char token[65]={},cookies[768]={},origin[192]={},host[128]={},marker[2]={};
-  const auto header=[req](const char *key,char *out,size_t n){if(httpd_req_get_hdr_value_str(req,key,out,n)!=ESP_OK)out[0]=0;};
   header("X-BR-Token",token,sizeof token);header("Cookie",cookies,sizeof cookies);header("Origin",origin,sizeof origin);header("Host",host,sizeof host);header("X-BrainRing",marker,sizeof marker);
   Scenario::Request input;input.method=req->method==HTTP_GET?"GET":req->method==HTTP_POST?"POST":req->method==HTTP_PUT?"PUT":"DELETE";
-  input.route=path.c_str()+sizeof(Prefix)-1;input.query=query.c_str();input.body=bytes.get();input.length=req->content_len;input.now=millis();
-  auto result=BrainRingRuntime::scenarioWeb(input,token,!strcmp(marker,"1"),{true,0,cookies},origin,host);
+  input.route=route;input.query=query.c_str();input.body=bytes.get();input.length=req->content_len;input.now=millis();
+  auto result=original?BrainRingRuntime::originalWeb(input,token,!strcmp(marker,"1"),{true,0,cookies},origin,host)
+                      :BrainRingRuntime::scenarioWeb(input,token,!strcmp(marker,"1"),{true,0,cookies},origin,host);
   char total[16];if(result.total!=Scenario::Missing){snprintf(total,sizeof total,"%lu",static_cast<unsigned long>(result.total));httpd_resp_set_hdr(req,"X-Total",total);}
   return reply(req,statusLine(result.status),result.type,result.text(),result.length?result.length:strlen(result.text()));
 }
@@ -195,7 +228,9 @@ bool registerRoutes() {
     {"/arena/scenarios*",HTTP_GET,scenarioApi,nullptr},
     {"/arena/scenarios*",HTTP_POST,scenarioApi,nullptr},
     {"/arena/scenarios*",HTTP_PUT,scenarioApi,nullptr},
-    {"/arena/scenarios*",HTTP_DELETE,scenarioApi,nullptr}
+    {"/arena/scenarios*",HTTP_DELETE,scenarioApi,nullptr},
+    {"/arena/og*",HTTP_GET,scenarioApi,nullptr},
+    {"/arena/og*",HTTP_POST,scenarioApi,nullptr}
   };
   for (const auto &route:routes) {
     if (httpd_register_uri_handler(server,&route)!=ESP_OK) return false;
@@ -207,7 +242,7 @@ void start(void *) {
     httpd_ssl_config_t config=HTTPD_SSL_CONFIG_DEFAULT();
     // Keep a small bounded pool for the two tabs, including Chrome's
     // speculative connection. Reuse TLS for the short poll requests.
-    config.httpd.max_uri_handlers=14;
+    config.httpd.max_uri_handlers=16;
     config.httpd.uri_match_fn=httpd_uri_match_wildcard;
     config.httpd.max_open_sockets=4;
     config.httpd.backlog_conn=4;

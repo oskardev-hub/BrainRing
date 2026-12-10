@@ -40,6 +40,7 @@ bool sessionRecoveryBlockedLocked() { return recoveryBlocked; }
 void sessionRecoveryResetLocked() { recoveryBlocked=false; }
 bool canResizeTeams(uint8_t) { return true; }
 bool canRemoveTeam(uint8_t) { return true; }
+bool originalActiveLocked() { return false; }
 bool operatorArenaActive() { return Arena::active(arena); }
 bool operatorArenaSetupLocked() { return arena.stage==Arena::Setup; }
 bool operatorClassicActionAllowedLocked(uint8_t op) { return Arena::classicAllowed(arena,core,op); }

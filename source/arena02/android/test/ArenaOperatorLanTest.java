@@ -52,6 +52,20 @@ public class ArenaOperatorLanTest {
   check("96000".equals(r.headers.get("x-total")),"chunk total preserved");
   r=parse("HTTP/1.1 204 No Content\r\nSet-Cookie: br_web_http=; Path=/arena\r\n\r\n");
   check("".equals(r.cookie),"logout cookie clearing preserved on empty response");
+  String og=ArenaOperatorLan.ORIGINAL;
+  byte[] empty=new byte[0], command="op=enter".getBytes(StandardCharsets.US_ASCII);
+  check(ArenaOperatorLan.originalAllowed(true,"GET",og+"public","",empty),"Original Show hall can read public state");
+  check(!ArenaOperatorLan.originalAllowed(true,"GET",og+"state","",empty),"Original Show hall cannot read private state");
+  check(ArenaOperatorLan.originalAllowed(false,"GET",og+"state","",empty),"Original Show operator can read state");
+  check(ArenaOperatorLan.originalAllowed(false,"POST",og+"cmd","application/x-www-form-urlencoded",command),"Original Show command");
+  check(!ArenaOperatorLan.originalAllowed(true,"POST",og+"cmd","application/x-www-form-urlencoded",command),"Original Show hall cannot command lamp");
+  check(!ArenaOperatorLan.originalAllowed(false,"POST",og+"cmd","application/x-www-form-urlencoded",new byte[3073]),"Original Show command bound");
+  check(ArenaOperatorLan.originalAllowed(false,"POST",og+"doc?rev=4294967295","application/json",new byte[12288]),"Original Show document exact bound");
+  check(!ArenaOperatorLan.originalAllowed(false,"POST",og+"doc?rev=0","application/json",new byte[12289]),"Original Show document length bound");
+  check(!ArenaOperatorLan.originalAllowed(false,"POST",og+"doc?rev=0&evil=1","application/json",new byte[1]),"No unexpected query parameters");
+  check(!ArenaOperatorLan.originalAllowed(true,"POST",og+"doc?rev=0","application/json",new byte[1]),"Original Show hall cannot write a document");
+  check(!ArenaOperatorLan.originalAllowed(false,"POST",og+"cmd","application/x-www-form-urlencoded","op=enter\r\n".getBytes(StandardCharsets.US_ASCII)),"Original Show command rejects raw line breaks");
+  check(!ArenaOperatorLan.originalAllowed(false,"GET",og+"../state","",empty),"Original Show path traversal blocked");
   System.out.println("PASS modern Arena LAN adapter: Wi-Fi discovery, private IPv4, current protocol, read-only stage, bounded HTTP parser");
  }
 }

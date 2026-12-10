@@ -28,26 +28,37 @@ import org.json.JSONObject;
 /** The same operator page as Chrome, bundled locally with a native private-LAN transport. */
 final class ArenaModernConsole {
  private static final String PREF="arena-local";
+ private static final String ORIGINAL="/arena/og";
  private final MainActivity host;
- private Dialog dialog;
+ private Dialog dialog,hallPreview;
+ private boolean original;
  private AlertDialog connectDialog;
  private Presentation presentation;
  private volatile WebView operator,audience;
  private final OperatorMediaPicker mediaPicker;
  private final OperatorDocumentFiles documentFiles;
  private static final class Document {
+  final boolean original;
+  Document(boolean original){this.original=original;}
   volatile long revision;volatile boolean scenarios;
   final java.util.concurrent.ConcurrentHashMap<Integer,FutureTask<Void>> requests=new java.util.concurrent.ConcurrentHashMap<>();
  }
  private final java.util.concurrent.ConcurrentHashMap<WebView,Document> documents=new java.util.concurrent.ConcurrentHashMap<>();
- private String origin="";
+ private String origin="",originalAddress="";
  private volatile String target="";
  private final java.util.concurrent.ConcurrentHashMap<String,String> browserCookies=new java.util.concurrent.ConcurrentHashMap<>();
  private TextView networkLabel;
  private boolean looking;
  private long lookupUntil;
  private final ThreadPoolExecutor io=new ThreadPoolExecutor(2,2,5,TimeUnit.SECONDS,new ArrayBlockingQueue<Runnable>(8));
- ArenaModernConsole(MainActivity host){this.host=host;mediaPicker=new OperatorMediaPicker(host,host::toast);documentFiles=new OperatorDocumentFiles(host);io.allowCoreThreadTimeOut(true);}
+ private static final long[] WEB_PACK_RETRY_MS={3000,5000,8000};
+ private final ThreadPoolExecutor webPackIo=new ThreadPoolExecutor(1,1,5,TimeUnit.SECONDS,new ArrayBlockingQueue<Runnable>(1));
+ private volatile WebPackJob webPackJob;
+ private static final class WebPackJob {
+  final String address,cookie;
+  WebPackJob(String address,String cookie){this.address=address;this.cookie=cookie;}
+ }
+ ArenaModernConsole(MainActivity host){this.host=host;mediaPicker=new OperatorMediaPicker(host,host::toast);documentFiles=new OperatorDocumentFiles(host);io.allowCoreThreadTimeOut(true);webPackIo.allowCoreThreadTimeOut(true);}
 
  private final Runnable lookup=new Runnable(){public void run(){
   if(host.destroyed||!host.foreground)return;
@@ -68,8 +79,11 @@ final class ArenaModernConsole {
  private String lastAddress(){return host.getSharedPreferences(PREF,0).getString("ip","");}
  private LampNetwork network(){return host.mini==null?null:host.mini.lampNetwork;}
 
- void show(){
+ void show(){show(false);}
+ void showOriginal(){show(true);}
+ private void show(boolean original){
   if(visible())return;
+  this.original=original;
   if(host.mini!=null&&host.mini.connected()){
    if(connectionReady())return;
    looking=true;lookupUntil=SystemClock.uptimeMillis()+6000;
@@ -115,20 +129,27 @@ final class ArenaModernConsole {
  void networkChanged(){
   if(looking&&host.foreground){connectionReady();return;}
   LampNetwork lan=network();
-  if(dialog!=null&&lan!=null&&lan.known)selectAddress(lan.address,lan.code);
+  if(dialog!=null&&lan!=null&&lan.known){
+   if(original&&!lan.address.isEmpty()&&!lan.address.equals(originalAddress)){
+    // Do not send a show document or command from this open controller to a different IP.
+    target="";stopWebPackSync();
+    if(networkLabel!=null)networkLabel.setText("Адреса лампи змінилася · перевідкрийте пульт через «Адреса»");
+   }else selectAddress(lan.address,lan.code);
+  }
  }
  private void selectAddress(String address,int code){
   target=address;
   if(!address.isEmpty())host.getSharedPreferences(PREF,0).edit().putString("ip",address).apply();
   if(networkLabel!=null)networkLabel.setText(address.isEmpty()?"Лампа без Wi-Fi · відновлюємо…":
       "IP: "+address+(code>=1000?" · Код: "+code:""));
+  scheduleWebPackSync();
  }
  void foregrounded(){
   host.handler.removeCallbacks(lookup);
   if(looking){lookupUntil=SystemClock.uptimeMillis()+6000;lookup.run();}
-  else if(dialog!=null){networkChanged();lookup.run();}
+  else if(dialog!=null){networkChanged();lookup.run();scheduleWebPackSync();}
  }
- void backgrounded(){host.handler.removeCallbacks(lookup);}
+ void backgrounded(){host.handler.removeCallbacks(lookup);stopWebPackSync();}
 
  private void addressPrompt(){
   if(host.destroyed)return;
@@ -151,6 +172,7 @@ final class ArenaModernConsole {
 
  private void open(String address,int code){
   if(host.destroyed||dialog!=null||!ArenaOperatorLan.privateAddress(address))return;
+  originalAddress=original?address:"";
   origin="https://arena-"+address.replace('.','-')+".invalid";
   Dialog d=new Dialog(host,android.R.style.Theme_Material_NoActionBar);dialog=d;
   if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -158,6 +180,7 @@ final class ArenaModernConsole {
   // Code is displayed to the operator only; it stays out of browser storage and the public view.
   bar.addView(host.button("Закрити",host.WHITE,host.INK,v->d.dismiss()),new LinearLayout.LayoutParams(0,-2,1));
   bar.addView(host.button("Адреса",host.WHITE,host.INK,v->{d.dismiss();addressPrompt();}),new LinearLayout.LayoutParams(0,-2,1));
+  if(original)bar.addView(host.button("Табло",host.WHITE,host.INK,v->openAudience()),new LinearLayout.LayoutParams(0,-2,1));
   networkLabel=host.text("",13,host.INK);
   networkLabel.setPadding(host.dp(12),host.dp(4),host.dp(12),host.dp(4));
   networkLabel.setMinLines(2);
@@ -168,15 +191,58 @@ final class ArenaModernConsole {
   operator=page(host,false);
   column.addView(operator,new LinearLayout.LayoutParams(-1,0,1));
   d.setContentView(column,new ViewGroup.LayoutParams(-1,-1));
-  d.setOnDismissListener(x->{if(dialog!=d)return;dialog=null;host.handler.removeCallbacks(lookup);networkLabel=null;target="";closeAudience();detach(operator);operator=null;});
-  d.show();operator.loadUrl(origin+"/arena");
+  d.setOnDismissListener(x->{if(dialog!=d)return;dialog=null;host.handler.removeCallbacks(lookup);networkLabel=null;target="";originalAddress="";stopWebPackSync();closeAudience();detach(operator);operator=null;});
+  d.show();operator.loadUrl(origin+(original?ORIGINAL:"/arena"));
   if(host.foreground)lookup.run();
+  scheduleWebPackSync();
+ }
+
+ // Web entries share the paired browser cookie, but only the native operator lifecycle
+ // can sync a fixed bundled asset. No bridge method can initiate a sync with arbitrary data.
+ private void scheduleWebPackSync(){
+  if(dialog==null||operator==null||host.destroyed||!host.foreground)return;
+  final String address=target,cookie=browserCookies.get(address);
+  if(!ArenaOperatorLan.privateAddress(address)||cookie==null||!cookie.matches("[0-9a-f]{32}")){
+   stopWebPackSync();return;
+  }
+  final WebPackJob previous=webPackJob;
+  if(previous!=null&&address.equals(previous.address)&&cookie.equals(previous.cookie))return;
+  final WebPackJob job=new WebPackJob(address,cookie);webPackJob=job;
+  runWebPackSync(job,0);
+ }
+ private void stopWebPackSync(){webPackJob=null;}
+ private boolean currentWebPack(WebPackJob job){
+  return webPackJob==job&&job.address.equals(target)&&job.cookie.equals(browserCookies.get(job.address));
+ }
+ private void runWebPackSync(WebPackJob job,int attempt){
+  if(!currentWebPack(job))return;
+  try{webPackIo.execute(()->{
+   if(!currentWebPack(job))return;
+   ArenaWebPackSync.Result result;
+   try{
+    byte[] pack=ArenaWebPackSync.read(host.getAssets().open(ArenaWebPackSync.ASSET));
+    result=ArenaWebPackSync.sync(pack,new ArenaWebPackSync.Lamp(){
+     @Override public ArenaOperatorLan.Reply status()throws IOException{return ArenaOperatorLan.webPackStatus(job.address);}
+     @Override public ArenaOperatorLan.Reply upload(byte[] bytes)throws IOException{return ArenaOperatorLan.uploadWebPack(job.address,job.cookie,bytes);}
+    },()->currentWebPack(job));
+   }catch(IOException ignored){return;}
+   if(result==ArenaWebPackSync.Result.BUSY&&attempt<WEB_PACK_RETRY_MS.length&&currentWebPack(job)){
+    host.handler.postDelayed(()->runWebPackSync(job,attempt+1),WEB_PACK_RETRY_MS[attempt]);
+   }
+  });}catch(java.util.concurrent.RejectedExecutionException busy){
+   if(attempt<WEB_PACK_RETRY_MS.length&&currentWebPack(job))
+    host.handler.postDelayed(()->runWebPackSync(job,attempt+1),WEB_PACK_RETRY_MS[attempt]);
+  }
+ }
+ private void pairedCookie(String address,String cookie){
+  if(cookie.isEmpty())browserCookies.remove(address);else browserCookies.put(address,cookie);
+  host.handler.post(this::scheduleWebPackSync);
  }
 
  @android.annotation.SuppressLint({"SetJavaScriptEnabled","AddJavascriptInterface"})
  private WebView page(Context context,boolean publicPage){
   WebView view=new WebView(context);
-  Document document=new Document();documents.put(view,document);
+  Document document=new Document(original);documents.put(view,document);
   WebSettings settings=view.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
   settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
   settings.setMediaPlaybackRequiresUserGesture(!publicPage);
@@ -186,13 +252,21 @@ final class ArenaModernConsole {
    @Override public void onPageStarted(WebView web,String url,android.graphics.Bitmap icon){
     ++document.revision;retireRequests(document);document.scenarios=url!=null&&Uri.parse(url).getPath()!=null&&Uri.parse(url).getPath().startsWith("/arena/scenarios");mediaPicker.cancel(web);documentFiles.cancel(web);
    }
-   @Override public boolean shouldOverrideUrlLoading(WebView web,String url){return !navigation(Uri.parse(url),publicPage,ownHost);}
-   @Override public boolean shouldOverrideUrlLoading(WebView web,WebResourceRequest r){return !"GET".equals(r.getMethod())||!navigation(r.getUrl(),publicPage,ownHost);}
+   @Override public boolean shouldOverrideUrlLoading(WebView web,String url){return !navigation(Uri.parse(url),publicPage,ownHost,document.original);}
+   @Override public boolean shouldOverrideUrlLoading(WebView web,WebResourceRequest r){return !"GET".equals(r.getMethod())||!navigation(r.getUrl(),publicPage,ownHost,document.original);}
    @Override public WebResourceResponse shouldInterceptRequest(WebView web,WebResourceRequest r){
     Uri u=r.getUrl();
     if(!"GET".equals(r.getMethod())||!"https".equals(u.getScheme())||!ownHost.equals(u.getAuthority()))return ArenaConsole.blocked(403);
     String path=u.getPath();
     if("/arena/android-local.js".equals(path))return asset("operator/android-local.js","text/javascript");
+    if(document.original){
+     if(!publicPage&&(ORIGINAL.equals(path)||(ORIGINAL+"/").equals(path))||
+        publicPage&&((ORIGINAL+"/hall").equals(path)||(ORIGINAL+"/hall/").equals(path)))
+      return asset("original/index.html","text/html",true);
+     if((ORIGINAL+"/app.css").equals(path))return asset("original/app.css","text/css",true);
+     if((ORIGINAL+"/app.js").equals(path))return asset("original/app.js","text/javascript",true);
+     return ArenaConsole.blocked(404);
+    }
     String page=publicPage?"/arena/public":"/arena";
     if(page.equals(path)||(page+"/").equals(path))return asset(publicPage?"operator/public.html":"operator/console.html","text/html");
     if("/arena/scenarios".equals(path)||"/arena/scenarios/".equals(path))return publicPage?ArenaConsole.blocked(403):asset("scenarios/index.html","text/html");
@@ -209,15 +283,16 @@ final class ArenaModernConsole {
   view.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onShowFileChooser(WebView web,ValueCallback<Uri[]> callback,FileChooserParams params){
     if((publicPage?web!=audience||!scenarioDocument(web):web!=operator)||dialog==null||host.destroyed||documentFiles.busy()){callback.onReceiveValue(null);return true;}
-    return mediaPicker.choose(web,callback,params,scenarioDocument(web));
+    return mediaPicker.choose(web,callback,params,scenarioDocument(web),document.original);
    }
   });
   return view;
  }
 
- private static boolean navigation(Uri uri,boolean publicPage,String ownHost){
+ private static boolean navigation(Uri uri,boolean publicPage,String ownHost,boolean original){
   if(uri==null||!"https".equals(uri.getScheme())||!ownHost.equals(uri.getAuthority()))return false;
   String path=uri.getPath();
+  if(original){String entry=publicPage?ORIGINAL+"/hall":ORIGINAL;return entry.equals(path)||(entry+"/").equals(path);}
   return publicPage?"/arena/public".equals(path)||"/arena/scenarios/public".equals(path):
       "/arena".equals(path)||"/arena/scenarios".equals(path)||"/arena/scenarios/".equals(path);
  }
@@ -247,13 +322,15 @@ final class ArenaModernConsole {
   if(document!=null)for(Integer id:document.requests.keySet())cancelRequest(document,id);
  }
 
- private WebResourceResponse asset(String name,String mime){
+ private WebResourceResponse asset(String name,String mime){return asset(name,mime,false);}
+ private WebResourceResponse asset(String name,String mime,boolean strict){
   try{
    InputStream in=host.getAssets().open(name);
    WebResourceResponse result=new WebResourceResponse(mime,"UTF-8",in);
    java.util.Map<String,String> headers=new java.util.HashMap<>();
    headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");
-   headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+   headers.put("Content-Security-Policy","default-src 'none'; script-src 'self'"+(strict?"":" 'unsafe-inline'")+
+       "; style-src 'self' 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
    result.setResponseHeaders(headers);return result;
   }catch(IOException e){return ArenaConsole.blocked(404);}
  }
@@ -274,7 +351,9 @@ final class ArenaModernConsole {
   Bridge(WebView view,boolean readonly,Document document){this.view=view;this.readonly=readonly;this.document=document;}
   @JavascriptInterface public void request(int id,String method,String path,String token,String body){
    final String address=target;final long revision=document.revision;
-   if((readonly?view!=audience||document.scenarios:view!=operator)||id<=0||address.isEmpty()||!ArenaOperatorLan.allowed(readonly,method,path,token,body)){reply(view,document,revision,address,id,null);return;}
+   if(!current(view,document,revision)||(readonly?view!=audience||document.scenarios:view!=operator)||
+      id<=0||address.isEmpty()||document.original&&(!(ArenaOperatorLan.API+"pair").equals(path)||!"".equals(token))||
+      !ArenaOperatorLan.allowed(readonly,method,path,token,body)){reply(view,document,revision,address,id,null);return;}
    try{submit(document,id,()->{
     if(!current(view,document,revision)||!address.equals(target)){reply(view,document,revision,address,id,null);return;}
     try{
@@ -283,7 +362,7 @@ final class ArenaModernConsole {
      ArenaOperatorLan.Reply response=ArenaOperatorLan.call(address,readonly,method,path,token,body,cookie);
      if(!readonly&&current(view,document,revision)&&address.equals(target)&&response.cookie!=null&&
          (path.equals(ArenaOperatorLan.API+"pair")||path.equals(ArenaOperatorLan.API+"logout"))){
-      if(response.cookie.isEmpty())browserCookies.remove(address);else browserCookies.put(address,response.cookie);
+      pairedCookie(address,response.cookie);
      }
      reply(view,document,revision,address,id,address.equals(target)?response:null);
     }catch(IOException e){reply(view,document,revision,address,id,null);}
@@ -293,18 +372,24 @@ final class ArenaModernConsole {
   @JavascriptInterface public void requestBytes(int id,String method,String path,String token,String contentType,String base64){
    final String address=target;final long revision=document.revision;
    byte[] decoded;
-   try{if(base64==null||base64.length()>12000)throw new IllegalArgumentException();decoded=Base64.decode(base64,Base64.NO_WRAP);}
+   int maxBase64=document.original?16384:12000;
+   try{if(base64==null||base64.length()>maxBase64)throw new IllegalArgumentException();decoded=Base64.decode(base64,Base64.NO_WRAP);}
    catch(IllegalArgumentException error){reply(view,document,revision,address,id,null);return;}
-   if(!current(view,document,revision)||readonly&&!document.scenarios||id<=0||!ArenaOperatorLan.scenarioAllowed(readonly,method,path,token,contentType,decoded)){reply(view,document,revision,address,id,null);return;}
+   boolean allowed=document.original?"".equals(token)&&ArenaOperatorLan.originalAllowed(readonly,method,path,contentType,decoded):
+       (!readonly||document.scenarios)&&ArenaOperatorLan.scenarioAllowed(readonly,method,path,token,contentType,decoded);
+   if(!current(view,document,revision)||address.isEmpty()||id<=0||!allowed){reply(view,document,revision,address,id,null);return;}
    final byte[] bytes=decoded;
    try{submit(document,id,()->{
     if(!current(view,document,revision)||!address.equals(target))return;
     try{
      String saved=readonly?null:browserCookies.get(address);
-     ArenaOperatorLan.Reply response=ArenaOperatorLan.callScenario(address,readonly,method,path,token,contentType,bytes,saved==null?"":saved);
+     String cookie=saved==null?"":saved;
+     ArenaOperatorLan.Reply response=document.original?
+         ArenaOperatorLan.callOriginal(address,readonly,method,path,contentType,bytes,cookie):
+         ArenaOperatorLan.callScenario(address,readonly,method,path,token,contentType,bytes,cookie);
      if(!readonly&&current(view,document,revision)&&address.equals(target)&&response.cookie!=null&&
          (path.equals(ArenaOperatorLan.SCENARIOS+"pair")||path.equals(ArenaOperatorLan.SCENARIOS+"logout"))){
-      if(response.cookie.isEmpty())browserCookies.remove(address);else browserCookies.put(address,response.cookie);
+      pairedCookie(address,response.cookie);
      }
      reply(view,document,revision,address,id,response);
     }catch(IOException error){reply(view,document,revision,address,id,null);}
@@ -334,11 +419,22 @@ final class ArenaModernConsole {
  }
 
  private void openAudience(){
-  final String url=origin+(scenarioDocument(operator)?"/arena/scenarios/public?auto=1":"/arena/public?stage=1");
+  final String url=origin+(original?ORIGINAL+"/hall":scenarioDocument(operator)?"/arena/scenarios/public?auto=1":"/arena/public?stage=1");
+  if(hallPreview!=null)return;
   if(presentation!=null){if(audience!=null&&!url.equals(audience.getUrl()))audience.loadUrl(url);return;}
   DisplayManager dm=(DisplayManager)host.getSystemService(Context.DISPLAY_SERVICE);
   Display[] external=dm==null?new Display[0]:dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
-  if(external.length==0){host.toast("Підключіть другий екран Android або відкрийте табло на комп’ютері.");return;}
+  if(external.length==0){
+   if(!original){host.toast("Підключіть другий екран Android або відкрийте табло на комп’ютері.");return;}
+   Dialog preview=new Dialog(host,android.R.style.Theme_Material_NoActionBar);hallPreview=preview;
+   LinearLayout content=host.col();
+   content.addView(host.button("Назад до пульта",host.WHITE,host.INK,v->preview.dismiss()));
+   audience=page(host,true);
+   content.addView(audience,new LinearLayout.LayoutParams(-1,0,1));
+   preview.setContentView(content,new ViewGroup.LayoutParams(-1,-1));
+   preview.setOnDismissListener(x->{if(hallPreview==preview)closeAudience();});
+   preview.show();audience.loadUrl(url);return;
+  }
   Presentation p=new Presentation(host,external[0]);presentation=p;
   audience=page(p.getContext(),true);p.setContentView(audience,new ViewGroup.LayoutParams(-1,-1));
   p.setOnDismissListener(x->{if(presentation==p)closeAudience();});
@@ -346,6 +442,7 @@ final class ArenaModernConsole {
   audience.loadUrl(url);
  }
  private void closeAudience(){
+  if(hallPreview!=null){Dialog preview=hallPreview;hallPreview=null;preview.dismiss();}
   if(presentation!=null){Presentation p=presentation;presentation=null;p.dismiss();}
   detach(audience);audience=null;
  }
@@ -358,5 +455,5 @@ final class ArenaModernConsole {
   v.destroy();
  }
  boolean result(int request,int result,Intent data){return documentFiles.result(request,result,data)||mediaPicker.result(request,result,data);}
- void destroy(){looking=false;documentFiles.close();mediaPicker.close();host.handler.removeCallbacks(lookup);if(connectDialog!=null)connectDialog.dismiss();if(dialog!=null)dialog.dismiss();io.shutdownNow();}
+ void destroy(){looking=false;stopWebPackSync();webPackIo.shutdownNow();documentFiles.close();mediaPicker.close();host.handler.removeCallbacks(lookup);if(connectDialog!=null)connectDialog.dismiss();if(dialog!=null)dialog.dismiss();io.shutdownNow();}
 }

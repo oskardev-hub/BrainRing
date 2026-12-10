@@ -52,7 +52,7 @@ uint16_t operatorPairingCode(){return 1234;}
 ControllerCore core;BlePeer blePeer;bool connected=true,pendingAck=false,pendingReject=false;
 uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;
 struct TX{std::vector<uint8_t>last;void notify(const uint8_t*p,size_t n){last.assign(p,p+n);}}mockTX,*tx=&mockTX;
-bool workerAvailable=true,scheduleOkay=true;bool settingsWorkBusy(){return false;}bool audioReadBusy(){return false;}bool settingsWorkerAvailable(){return workerAvailable;}bool scheduleWifiSettingsWork(){return scheduleOkay;}
+bool originalWorkBusy(){return false;}bool workerAvailable=true,scheduleOkay=true;bool settingsWorkBusy(){return false;}bool audioReadBusy(){return false;}bool settingsWorkerAvailable(){return workerAvailable;}bool scheduleWifiSettingsWork(){return scheduleOkay;}
 bool notifyOkay=true;bool suiteActive(){return false;}
 bool managedLocalWifi(){return false;}bool managedButtonWifi(){return false;}
 bool notifyFrame(const uint8_t*p,size_t n,uint32_t epoch){if(!notifyOkay||!blePeer.current(epoch))return false;tx->last.assign(p,p+n);return true;}

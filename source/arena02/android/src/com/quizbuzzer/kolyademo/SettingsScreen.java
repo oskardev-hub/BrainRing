@@ -460,6 +460,7 @@ final class SettingsScreen {
         }});
         if(i==3){host.divider(device);host.actionRow(device,10,"Світильник · WLED","Профіль світла та окреме перемикання режиму",v->host.lampScreen.show());}
         if(i==0){host.divider(device);host.actionRow(device,7,"Дротові входи світильника","Підтяжка GPIO",v->host.wirelessScreen.showWiredPull());}
+        if(i==2){host.divider(device);host.actionRow(device,9,"Покоління 12–18","Пульт і табло гри · через Wi-Fi",v->host.arenaModernConsole.showOriginal());}
         if(i+1<starts[g+1])host.divider(device);
       }
       if(g==groups.length-1){host.divider(device);host.actionRow(device,14,"Діагностика · DEBUG","Журнал гри, системи та контролера",v->showDebug());}

@@ -19,7 +19,8 @@ namespace BrainRingRuntime {
 bool settingsWorkBusy();
 bool wifiSettingsWorkBusy();
 bool audioReadBusy();
-inline bool persistenceWorkBusy(){return settingsWorkBusy()||wifiSettingsWorkBusy();}
+bool originalWorkBusy();
+inline bool persistenceWorkBusy(){return settingsWorkBusy()||wifiSettingsWorkBusy()||originalWorkBusy();}
 inline bool sharedWorkBusy(){return persistenceWorkBusy()||audioReadBusy();}
 bool scheduleAudioRead();
 void runAudioRead();

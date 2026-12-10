@@ -10,6 +10,7 @@
 #include "SessionProgress.h"
 #include "SessionNvs.h"
 #include "ScenarioRuntime.h"
+#include "OriginalRuntime.h"
 #include "../arena/ScenarioCheckpoint.h"
 
 namespace BrainRingRuntime {
@@ -265,6 +266,11 @@ void serviceSettings(bool allowSave) {
   }
 
   xSemaphoreTake(lock, portMAX_DELAY);
+  if(originalActiveLocked()){
+    originalServiceLocked(millis());
+    const SettingsWork::Ack key{pendingAck,pendingSequence,pendingAckEpoch};
+    xSemaphoreGive(lock);sendResult(key,true);return;
+  }
   if (allowSave) operatorArenaSync(millis());
   const SettingsWork::Ack key{pendingAck, pendingSequence, pendingAckEpoch};
   const bool dirty = core.dirty || (key.present && settingsState.load() == 3);

@@ -9,6 +9,7 @@
 #include "ArenaTournament.h"
 #include "OperatorWeb.h"
 #include "ScenarioRuntime.h"
+#include "OriginalRuntime.h"
 #include "BlePressureRecovery.h"
 #if defined(USING_NIMBLE_ARDUINO_HEADERS)
 #include "nimble/porting/nimble/include/os/os_mbuf.h"
@@ -269,6 +270,7 @@ void reconcileCommandSession(){
 }
 static bool arenaBleAllows(const AudioRequest &request, uint8_t phase) {
     if(sessionRecoveryBlockedLocked()&&CommandIngress::classicAction(request)&&request.packet[2]!=3)return false;
+    if (originalActiveLocked()) return request.packet[0]==0x6e&&request.packet[2]==0; // read team name only
     if (!operatorArenaActive()) return true;
     const uint8_t *p = request.packet;
     // Arena owns the mode until its explicit Exit. A lamp editor must not
