@@ -200,7 +200,7 @@ public final class SoundUi {
     enabled.setTextColor(UiPalette.INK);
     enabled.setOnCheckedChangeListener((button, checked) -> { if (!applying && loaded()) globalDirty = true; });
     box.addView(enabled);
-    final TextView volumeLabel = text("Гучність · 100%");
+    final TextView volumeLabel = text("Гучність файлів · 100%");
     box.addView(volumeLabel);
     volume = new SeekBar(activity);
     volume.setMax(100);
@@ -214,11 +214,12 @@ public final class SoundUi {
       }
 
       public void onProgressChanged(SeekBar s, int p, boolean user) {
-        volumeLabel.setText("Гучність · " + p + "%");
+        volumeLabel.setText("Гучність файлів · " + p + "%");
         if (user && loaded()) globalDirty = true;
       }
     });
     box.addView(volume);
+    box.addView(text("Вбудовані сигнали мають фіксований рівень. Перемикач угорі вимикає всі звуки."));
     
     TextView eventLabel=text("Подія");
     eventLabel.setTextSize(17);eventLabel.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));

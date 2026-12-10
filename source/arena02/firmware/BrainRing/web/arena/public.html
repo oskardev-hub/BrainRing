@@ -5,13 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b0d0c">
 <title>Bible Arena — екран гри</title>
-<script src="/arena/season.js"></script>
-<link rel="stylesheet" href="/arena/public.css">
+<script src="/arena/android-local.js"></script>
+<script src="/arena/scenarios/season.js"></script>
+<link rel="stylesheet" href="/arena/scenarios/public.css">
 </head>
 <body>
 <button id="fullscreen" type="button">На весь екран · F / F11</button>
+<label class="media-setup">Підготувати медіа<input id="prepareMedia" type="file" accept="image/*,audio/*,video/*,text/plain,.txt" multiple><span id="mediaStatus" role="status"></span></label>
 <div id="screen"><div class="center"><div class="logo"><i></i><b>BRAINRING</b></div><p class="sub">Підключення до лампи…</p></div></div>
 <div id="net"><i></i><span>Немає зв'язку з лампою — показано останній стан</span></div>
-<script src="/arena/public.js"></script>
+<script src="/arena/scenarios/api.js"></script>
+<script src="/arena/scenarios/public.js"></script>
 </body>
 </html>

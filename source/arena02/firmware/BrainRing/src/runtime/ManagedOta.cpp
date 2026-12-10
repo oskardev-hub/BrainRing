@@ -7,6 +7,7 @@
 #include "../../../WirelessCommon/StagedOta.h"
 #include "ManagedCheckpoint.h"
 #include "OperatorWeb.h"
+#include "ScenarioRuntime.h"
 #include "ManagedDeployment.h"
 #include "SettingsWork.h"
 #include "RadioCoordinator.h"
@@ -30,10 +31,11 @@ ApprovedRelease release;
 std::atomic<uint8_t> state{MU_DISABLED},wanted{0};
 std::atomic<bool> worker{false},cancelDownload{false},verifiedCache{false},manifestNewer{false};
 std::atomic<uint32_t> progress{0},expectedSession{0};
-bool initialized=false,activationPending=false,desktopCaller=false,stageStorageHealthy=false;uint32_t requestedAt=0;
-uint32_t rebootAt=0,nextCheck=0,nextDiscovery=0,nextActivationCheck=0;bool wasOnline=false,emptyCatalogue=false;
+bool initialized=false,desktopCaller=false,stageStorageHealthy=false;uint32_t requestedAt=0;
+std::atomic<bool> activationPending{false};
+std::atomic<uint32_t> rebootAt{0};uint32_t nextCheck=0,nextDiscovery=0,nextActivationCheck=0;bool wasOnline=false,emptyCatalogue=false;
 std::atomic<uint8_t> lastError{0};
-bool uploading=false,uploadStarted=false,localRequested=false;
+std::atomic<bool> uploading{false};bool uploadStarted=false,localRequested=false;
 std::atomic<bool> localActive{false};
 RadioCoordinator::Ticket phoneRadioTicket=0,buttonRadioTicket=0;
 uint8_t localConfig[131]={};unsigned localConfigSize=0;
@@ -140,7 +142,7 @@ enum DownloadError:uint8_t {DE_CONNECT=20,DE_HTTP=21,DE_LENGTH=22,DE_READ=23,
 #ifndef BR_NATIVE_LOCAL_FIXTURE
 bool localIdle(){
   xSemaphoreTake(lock,portMAX_DELAY);
-  bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;
+  bool idle=!scenarioActiveLocked()&&(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);
   xSemaphoreGive(lock);return idle&&!desktopActive();
 }
 // A single OTA worker owns these counters. Do not log data, credentials or tokens.
@@ -485,7 +487,8 @@ bool scheduleAudioRead(){
  return false;
 #endif
 }
-bool managedReserved(){return uploading||worker||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held||cache.status().state;}
+bool managedBusy(){return uploading||worker||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held;}
+bool managedReserved(){return managedBusy()||cache.status().state;}
 bool managedHeld(){return ManagedCheckpoint::held;}
  // Boot admission verifies the runtime resources and whether a held game was
  // actually decoded/imported. Heap size is telemetry, not a game-state gate.
@@ -576,6 +579,10 @@ void managedStatus(uint8_t*out){
 void managedCheckpointBarrier(uint32_t now){
   if(!activationPending)return;
   xSemaphoreTake(lock,portMAX_DELAY);
+  // The generic session is persisted separately from the old in-memory OTA
+  // checkpoint ABI. Finish/close it before an activation; never resume it with
+  // only the legacy core half of its state.
+  if(scenarioActiveLocked()){xSemaphoreGive(lock);activationPending=false;lastError=8;state=MU_READY;return;}
   const bool durable=classicCheckpointCurrentLocked()&&operatorArenaCurrentLocked();
   xSemaphoreGive(lock);
   if(sharedWorkBusy()||pendingAck||pendingReject||!durable||!desktopQuiescent()||(commandQueue&&uxQueueMessagesWaiting(commandQueue))){
@@ -584,7 +591,7 @@ void managedCheckpointBarrier(uint32_t now){
   if(!desktopMaintenanceAllowed()||worker||waiting||!cache.verify()||!ManagedCheckpoint::compatibleImage(cache.partition(),cache.status().size)) {activationPending=false;state=MU_ERROR;lastError=4;return;}
   if(commandQueue&&uxQueueMessagesWaiting(commandQueue)){activationPending=false;state=MU_READY;lastError=8;return;}
   xSemaphoreTake(lock,portMAX_DELAY);
-  const bool stillDurable=classicCheckpointCurrentLocked()&&operatorArenaCurrentLocked();
+  const bool stillDurable=!scenarioActiveLocked()&&classicCheckpointCurrentLocked()&&operatorArenaCurrentLocked();
   if(stillDurable)ManagedCheckpoint::held=true;
   xSemaphoreGive(lock);
   if(!stillDurable)return;
@@ -708,7 +715,7 @@ void managedLoop(uint32_t now){
     else lastError=5;
   }
   if(ManagedCheckpoint::held||worker||activationPending||rebootAt||!nodeStorageHealthy||!stageStorageHealthy)return;
-  xSemaphoreTake(lock,portMAX_DELAY);const bool admit=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;xSemaphoreGive(lock);
+  xSemaphoreTake(lock,portMAX_DELAY);const bool admit=!scenarioActiveLocked()&&(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);xSemaphoreGive(lock);
   if(admit)for(auto&n:pendingNodes)if(n.pending==2){n.pending=0;if(!storeNodes())n.pending=2;}
 
   if(cache.status().state==2)return; // handled once above, never rehash twice per tick

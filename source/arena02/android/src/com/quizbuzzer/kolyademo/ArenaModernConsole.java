@@ -20,6 +20,7 @@ import android.widget.TextView;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
@@ -33,6 +34,12 @@ final class ArenaModernConsole {
  private Presentation presentation;
  private volatile WebView operator,audience;
  private final OperatorMediaPicker mediaPicker;
+ private final OperatorDocumentFiles documentFiles;
+ private static final class Document {
+  volatile long revision;volatile boolean scenarios;
+  final java.util.concurrent.ConcurrentHashMap<Integer,FutureTask<Void>> requests=new java.util.concurrent.ConcurrentHashMap<>();
+ }
+ private final java.util.concurrent.ConcurrentHashMap<WebView,Document> documents=new java.util.concurrent.ConcurrentHashMap<>();
  private String origin="";
  private volatile String target="";
  private final java.util.concurrent.ConcurrentHashMap<String,String> browserCookies=new java.util.concurrent.ConcurrentHashMap<>();
@@ -40,7 +47,7 @@ final class ArenaModernConsole {
  private boolean looking;
  private long lookupUntil;
  private final ThreadPoolExecutor io=new ThreadPoolExecutor(2,2,5,TimeUnit.SECONDS,new ArrayBlockingQueue<Runnable>(8));
- ArenaModernConsole(MainActivity host){this.host=host;mediaPicker=new OperatorMediaPicker(host,host::toast);io.allowCoreThreadTimeOut(true);}
+ ArenaModernConsole(MainActivity host){this.host=host;mediaPicker=new OperatorMediaPicker(host,host::toast);documentFiles=new OperatorDocumentFiles(host);io.allowCoreThreadTimeOut(true);}
 
  private final Runnable lookup=new Runnable(){public void run(){
   if(host.destroyed||!host.foreground)return;
@@ -169,15 +176,18 @@ final class ArenaModernConsole {
  @android.annotation.SuppressLint({"SetJavaScriptEnabled","AddJavascriptInterface"})
  private WebView page(Context context,boolean publicPage){
   WebView view=new WebView(context);
+  Document document=new Document();documents.put(view,document);
   WebSettings settings=view.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
   settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
   settings.setMediaPlaybackRequiresUserGesture(!publicPage);
-  view.addJavascriptInterface(new Bridge(view,publicPage),"BRArenaLocal");
+  view.addJavascriptInterface(new Bridge(view,publicPage,document),"BRArenaLocal");
   final String ownHost=Uri.parse(origin).getHost();
   view.setWebViewClient(new WebViewClient(){
-   @Override public void onPageStarted(WebView web,String url,android.graphics.Bitmap icon){mediaPicker.cancel(web);}
-   @Override public boolean shouldOverrideUrlLoading(WebView web,String url){return true;}
-   @Override public boolean shouldOverrideUrlLoading(WebView web,WebResourceRequest r){return true;}
+   @Override public void onPageStarted(WebView web,String url,android.graphics.Bitmap icon){
+    ++document.revision;retireRequests(document);document.scenarios=url!=null&&Uri.parse(url).getPath()!=null&&Uri.parse(url).getPath().startsWith("/arena/scenarios");mediaPicker.cancel(web);documentFiles.cancel(web);
+   }
+   @Override public boolean shouldOverrideUrlLoading(WebView web,String url){return !navigation(Uri.parse(url),publicPage,ownHost);}
+   @Override public boolean shouldOverrideUrlLoading(WebView web,WebResourceRequest r){return !"GET".equals(r.getMethod())||!navigation(r.getUrl(),publicPage,ownHost);}
    @Override public WebResourceResponse shouldInterceptRequest(WebView web,WebResourceRequest r){
     Uri u=r.getUrl();
     if(!"GET".equals(r.getMethod())||!"https".equals(u.getScheme())||!ownHost.equals(u.getAuthority()))return ArenaConsole.blocked(403);
@@ -185,16 +195,56 @@ final class ArenaModernConsole {
     if("/arena/android-local.js".equals(path))return asset("operator/android-local.js","text/javascript");
     String page=publicPage?"/arena/public":"/arena";
     if(page.equals(path)||(page+"/").equals(path))return asset(publicPage?"operator/public.html":"operator/console.html","text/html");
+    if("/arena/scenarios".equals(path)||"/arena/scenarios/".equals(path))return publicPage?ArenaConsole.blocked(403):asset("scenarios/index.html","text/html");
+    if("/arena/scenarios/public".equals(path)||"/arena/scenarios/public/".equals(path))return asset("scenarios/public.html","text/html");
+    if(path!=null&&path.matches("/arena/scenarios/(?:examples/)?[A-Za-z0-9_.-]+")&&!path.contains("..")){
+     String name=path.substring("/arena/scenarios/".length());
+     if(publicPage&&!java.util.Arrays.asList("api.js","public.js","public.css","season.js","public-renderer.js","sha256.js").contains(name))return ArenaConsole.blocked(403);
+     String mime=name.endsWith(".js")?"text/javascript":name.endsWith(".css")?"text/css":name.endsWith(".json")?"application/json":name.endsWith(".md")?"text/markdown":null;
+     if(mime!=null)return asset("scenarios/"+name,mime);
+    }
     return ArenaConsole.blocked(404);
    }
   });
-  if(!publicPage)view.setWebChromeClient(new WebChromeClient(){
+  view.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onShowFileChooser(WebView web,ValueCallback<Uri[]> callback,FileChooserParams params){
-    if(web!=operator||dialog==null||host.destroyed){callback.onReceiveValue(null);return true;}
-    return mediaPicker.choose(web,callback,params);
+    if((publicPage?web!=audience||!scenarioDocument(web):web!=operator)||dialog==null||host.destroyed||documentFiles.busy()){callback.onReceiveValue(null);return true;}
+    return mediaPicker.choose(web,callback,params,scenarioDocument(web));
    }
   });
   return view;
+ }
+
+ private static boolean navigation(Uri uri,boolean publicPage,String ownHost){
+  if(uri==null||!"https".equals(uri.getScheme())||!ownHost.equals(uri.getAuthority()))return false;
+  String path=uri.getPath();
+  return publicPage?"/arena/public".equals(path)||"/arena/scenarios/public".equals(path):
+      "/arena".equals(path)||"/arena/scenarios".equals(path)||"/arena/scenarios/".equals(path);
+ }
+ private static boolean scenarioDocument(WebView view){
+  if(view==null||view.getUrl()==null)return false;
+  String path=Uri.parse(view.getUrl()).getPath();return path!=null&&path.startsWith("/arena/scenarios");
+ }
+ private boolean current(WebView view,Document document,long revision){
+  return document!=null&&documents.get(view)==document&&document.revision==revision&&(view==operator||view==audience)&&!host.destroyed;
+ }
+ private void submit(Document document,int id,Runnable action){
+  FutureTask<Void> task=new FutureTask<Void>(action,null){
+   @Override protected void done(){document.requests.remove(id,this);}
+  };
+  if(document.requests.putIfAbsent(id,task)!=null)throw new java.util.concurrent.RejectedExecutionException();
+  try{io.execute(task);}catch(java.util.concurrent.RejectedExecutionException error){task.cancel(false);throw error;}
+ }
+ private void cancelRequest(Document document,int id){
+  FutureTask<Void> task=document.requests.remove(id);
+  if(task!=null){
+   // A queued command must not run after its caller reports cancellation. An
+   // already transmitted command remains unconfirmed; never retry it here.
+   task.cancel(false);io.remove(task);
+  }
+ }
+ private void retireRequests(Document document){
+  if(document!=null)for(Integer id:document.requests.keySet())cancelRequest(document,id);
  }
 
  private WebResourceResponse asset(String name,String mime){
@@ -203,44 +253,89 @@ final class ArenaModernConsole {
    WebResourceResponse result=new WebResourceResponse(mime,"UTF-8",in);
    java.util.Map<String,String> headers=new java.util.HashMap<>();
    headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");
-   headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+   headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
    result.setResponseHeaders(headers);return result;
   }catch(IOException e){return ArenaConsole.blocked(404);}
  }
 
- private void reply(WebView view,int id,ArenaOperatorLan.Reply response){
+ private void reply(WebView view,Document document,long revision,String address,int id,ArenaOperatorLan.Reply response){
   String data=response==null?"":Base64.encodeToString(response.body,Base64.NO_WRAP);
-  String js="window.brAndroidReply&&window.brAndroidReply("+id+","+(response==null?0:response.status)+","+JSONObject.quote(data)+")";
-  host.runOnUiThread(()->{if(view==operator||view==audience)view.evaluateJavascript(js,null);});
+  String headers=response==null?"{}":new JSONObject(response.headers).toString();
+  String js="window.brAndroidReply&&window.brAndroidReply("+id+","+(response==null?0:response.status)+","+JSONObject.quote(data)+","+headers+")";
+  host.runOnUiThread(()->{if(current(view,document,revision)&&address.equals(target))view.evaluateJavascript(js,null);});
+ }
+ private void fileReply(WebView view,Document document,long revision,int id,int status,String text){
+  if(!current(view,document,revision)||view!=operator)return;
+  String data=Base64.encodeToString(text.getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP);
+  view.evaluateJavascript("window.brAndroidFileReply&&window.brAndroidFileReply("+id+","+status+","+JSONObject.quote(data)+")",null);
  }
  public final class Bridge{
-  private final WebView view;private final boolean readonly;
-  Bridge(WebView view,boolean readonly){this.view=view;this.readonly=readonly;}
+  private final WebView view;private final boolean readonly;private final Document document;
+  Bridge(WebView view,boolean readonly,Document document){this.view=view;this.readonly=readonly;this.document=document;}
   @JavascriptInterface public void request(int id,String method,String path,String token,String body){
-   final String address=target;
-   if((readonly?view!=audience:view!=operator)||id<=0||address.isEmpty()||!ArenaOperatorLan.allowed(readonly,method,path,token,body)){reply(view,id,null);return;}
-   try{io.execute(()->{
-    if((readonly?view!=audience:view!=operator)||!address.equals(target)){reply(view,id,null);return;}
+   final String address=target;final long revision=document.revision;
+   if((readonly?view!=audience||document.scenarios:view!=operator)||id<=0||address.isEmpty()||!ArenaOperatorLan.allowed(readonly,method,path,token,body)){reply(view,document,revision,address,id,null);return;}
+   try{submit(document,id,()->{
+    if(!current(view,document,revision)||!address.equals(target)){reply(view,document,revision,address,id,null);return;}
     try{
      String savedCookie=readonly?null:browserCookies.get(address);
      String cookie=savedCookie==null?"":savedCookie;
      ArenaOperatorLan.Reply response=ArenaOperatorLan.call(address,readonly,method,path,token,body,cookie);
-     if(!readonly&&address.equals(target)&&response.cookie!=null&&
+     if(!readonly&&current(view,document,revision)&&address.equals(target)&&response.cookie!=null&&
          (path.equals(ArenaOperatorLan.API+"pair")||path.equals(ArenaOperatorLan.API+"logout"))){
       if(response.cookie.isEmpty())browserCookies.remove(address);else browserCookies.put(address,response.cookie);
      }
-     reply(view,id,address.equals(target)?response:null);
-    }catch(IOException e){reply(view,id,null);}
+     reply(view,document,revision,address,id,address.equals(target)?response:null);
+    }catch(IOException e){reply(view,document,revision,address,id,null);}
    });}
-   catch(java.util.concurrent.RejectedExecutionException e){reply(view,id,null);}
+   catch(java.util.concurrent.RejectedExecutionException e){reply(view,document,revision,address,id,null);}
+  }
+  @JavascriptInterface public void requestBytes(int id,String method,String path,String token,String contentType,String base64){
+   final String address=target;final long revision=document.revision;
+   byte[] decoded;
+   try{if(base64==null||base64.length()>12000)throw new IllegalArgumentException();decoded=Base64.decode(base64,Base64.NO_WRAP);}
+   catch(IllegalArgumentException error){reply(view,document,revision,address,id,null);return;}
+   if(!current(view,document,revision)||readonly&&!document.scenarios||id<=0||!ArenaOperatorLan.scenarioAllowed(readonly,method,path,token,contentType,decoded)){reply(view,document,revision,address,id,null);return;}
+   final byte[] bytes=decoded;
+   try{submit(document,id,()->{
+    if(!current(view,document,revision)||!address.equals(target))return;
+    try{
+     String saved=readonly?null:browserCookies.get(address);
+     ArenaOperatorLan.Reply response=ArenaOperatorLan.callScenario(address,readonly,method,path,token,contentType,bytes,saved==null?"":saved);
+     if(!readonly&&current(view,document,revision)&&address.equals(target)&&response.cookie!=null&&
+         (path.equals(ArenaOperatorLan.SCENARIOS+"pair")||path.equals(ArenaOperatorLan.SCENARIOS+"logout"))){
+      if(response.cookie.isEmpty())browserCookies.remove(address);else browserCookies.put(address,response.cookie);
+     }
+     reply(view,document,revision,address,id,response);
+    }catch(IOException error){reply(view,document,revision,address,id,null);}
+   });}catch(java.util.concurrent.RejectedExecutionException error){reply(view,document,revision,address,id,null);}
+  }
+  @JavascriptInterface public void cancelRequest(int id){ArenaModernConsole.this.cancelRequest(document,id);}
+  @JavascriptInterface public void openDocument(int id){
+   final long revision=document.revision;
+   host.runOnUiThread(()->{
+    if(readonly||id<=0||!current(view,document,revision))return;
+    if(mediaPicker.busy()){fileReply(view,document,revision,id,400,"Завершіть попередній вибір медіафайлів");return;}
+    documentFiles.open(view,(status,text)->fileReply(view,document,revision,id,status,text));
+   });
+  }
+  @JavascriptInterface public void saveDocument(int id,String name,String mime,String text){
+   final long revision=document.revision;
+   host.runOnUiThread(()->{
+    if(readonly||id<=0||!current(view,document,revision))return;
+    if(mediaPicker.busy()){fileReply(view,document,revision,id,400,"Завершіть попередній вибір медіафайлів");return;}
+    documentFiles.save(view,name,mime,text,(status,value)->fileReply(view,document,revision,id,status,value));
+   });
   }
   @JavascriptInterface public void showPublic(){
-   if(!readonly)host.runOnUiThread(()->{if(operator==view)openAudience();});
+   final long revision=document.revision;
+   if(!readonly)host.runOnUiThread(()->{if(current(view,document,revision))openAudience();});
   }
  }
 
  private void openAudience(){
-  if(presentation!=null)return;
+  final String url=origin+(scenarioDocument(operator)?"/arena/scenarios/public?auto=1":"/arena/public?stage=1");
+  if(presentation!=null){if(audience!=null&&!url.equals(audience.getUrl()))audience.loadUrl(url);return;}
   DisplayManager dm=(DisplayManager)host.getSystemService(Context.DISPLAY_SERVICE);
   Display[] external=dm==null?new Display[0]:dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
   if(external.length==0){host.toast("Підключіть другий екран Android або відкрийте табло на комп’ютері.");return;}
@@ -248,7 +343,7 @@ final class ArenaModernConsole {
   audience=page(p.getContext(),true);p.setContentView(audience,new ViewGroup.LayoutParams(-1,-1));
   p.setOnDismissListener(x->{if(presentation==p)closeAudience();});
   try{p.show();}catch(WindowManager.InvalidDisplayException e){closeAudience();host.toast("Другий екран недоступний");return;}
-  audience.loadUrl(origin+"/arena/public?stage=1");
+  audience.loadUrl(url);
  }
  private void closeAudience(){
   if(presentation!=null){Presentation p=presentation;presentation=null;p.dismiss();}
@@ -256,11 +351,12 @@ final class ArenaModernConsole {
  }
  private void detach(WebView v){
   if(v==null)return;
+  retireRequests(documents.remove(v));documentFiles.cancel(v);
   mediaPicker.cancel(v);
   v.removeJavascriptInterface("BRArenaLocal");
   if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);
   v.destroy();
  }
- boolean result(int request,int result,Intent data){return mediaPicker.result(request,result,data);}
- void destroy(){looking=false;mediaPicker.close();host.handler.removeCallbacks(lookup);if(connectDialog!=null)connectDialog.dismiss();if(dialog!=null)dialog.dismiss();io.shutdownNow();}
+ boolean result(int request,int result,Intent data){return documentFiles.result(request,result,data)||mediaPicker.result(request,result,data);}
+ void destroy(){looking=false;documentFiles.close();mediaPicker.close();host.handler.removeCallbacks(lookup);if(connectDialog!=null)connectDialog.dismiss();if(dialog!=null)dialog.dismiss();io.shutdownNow();}
 }

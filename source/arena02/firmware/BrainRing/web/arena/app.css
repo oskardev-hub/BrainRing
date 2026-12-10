@@ -183,3 +183,12 @@ details.panel[open]>summary{margin-bottom:10px}
 body{background:radial-gradient(ellipse at top,var(--season-top,#1d2721),transparent 60%),var(--bg)}
 .top>*{min-width:0}
 .top button,.top .status,.pill{overflow-wrap:anywhere;white-space:normal}
+.command-pending #dock button{opacity:.65;pointer-events:none}
+input.dirty{border-color:#d3ad5d}
+input.conflict{box-shadow:0 0 0 2px #d88c3d}
+.media-text{white-space:pre-wrap;max-width:100%;max-height:46vh;overflow:auto;font:inherit}
+.qtext,.answer,.notes,.clues,.stagehead .title,.item .grow,.errors,.warnings,.modal p{overflow-wrap:anywhere}
+.grow,.layout>div,.editor>div{min-width:0}
+.editor{grid-template-columns:320px minmax(0,1fr)}
+.row input.grow{min-width:100px;max-width:100%}
+@media (max-width:760px){.editor{grid-template-columns:minmax(0,1fr)}.grid2{grid-template-columns:minmax(0,1fr)}button{max-width:100%;white-space:normal}.row>label{max-width:100%}}

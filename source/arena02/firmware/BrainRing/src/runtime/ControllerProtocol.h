@@ -25,7 +25,7 @@ inline bool ControllerCore::validName(const char *value, size_t n) {
     for (unsigned j = 0; j < extra; j++)
       if (((uint8_t)value[i++] & 0xc0) != 0x80)
         return false;
-    if (++chars > 24)
+    if (++chars > 40)
       return false;
   }
   return chars > 0;

@@ -190,9 +190,7 @@ public final class GameCodec {
   }
 
   private static String safeName(String s){
-    if(s==null)return "";
-    int count=s.codePointCount(0,s.length());
-    return count<=24?s:s.substring(0,s.offsetByCodePoints(0,24));
+    return TeamNames.prefix(s,TeamNames.MAX_CODEPOINTS);
   }
 
   private static String safe(String s, int max) {

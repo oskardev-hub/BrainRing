@@ -21,8 +21,10 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y g++ libssl-dev python3-cryptography nodejs
+          sudo apt-get install -y g++ libssl-dev python3-cryptography nodejs npm
+      - name: Install pinned canonical web build dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix source/arena02/firmware/BrainRing
       - name: Check source release counters
-        run: python3 source/arena02/tools/check-release-version.py --previous-firmware 2160048 --previous-android 531
+        run: python3 source/arena02/tools/check-release-version.py --previous-firmware 2160049 --previous-android 532
       - name: Exercise actual game, storage, web, radio and signed-update code
         run: /usr/bin/python3 scripts/check-tournament.py --jobs 4

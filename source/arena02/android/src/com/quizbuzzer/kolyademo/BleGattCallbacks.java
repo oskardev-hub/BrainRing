@@ -150,6 +150,8 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.diagnosticAvailable=service.getCharacteristic(host.readIds[13])!=null;host.buttonDiagnosticAvailable=service.getCharacteristic(host.readIds[14])!=null;
         host.indicatorCharacteristic=service.getCharacteristic(host.readIds[15])!=null;
         host.indicatorCapability=false;host.lastIndicator=null;
+        host.classicRetryCapability=false;
+        host.teamNameCodepoints=24;
         host.namesAvailable = true;
         for (int i = 6; i < 10; i++) if (service.getCharacteristic(host.readIds[i]) == null)
           host.namesAvailable = false;
@@ -250,6 +252,12 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.resourceReadRetries=0;
         host.busy = false;
         if (host.readStage == 0) {
+          // A read begun before a live notification may complete after it.
+          // Preserve the newer controller phase, including during hydration.
+          if(host.boardSnapshot!=null&&host.snapshotReadNotificationRevision!=host.snapshotNotificationRevision){
+            host.record("Ignore snapshot read superseded by live notification");
+            host.snapshotReadRetries=0;advanceRead(source);return;
+          }
           int[] snapshot = MiniPacket.snapshot(value, MiniBle.SCOPED_TX.equals(id));
           if (snapshot == null) {
             host.record("Invalid snapshot read · bytes=" + (value == null ? 0 : value.length));
@@ -281,7 +289,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.metadataUnavailable=false;host.metadataRetryAt=0;
           String metadataText = new String(value, java.nio.charset.StandardCharsets.UTF_8);
           host.record("ESP metadata · " + metadataText);
-          try{org.json.JSONObject metadata=new org.json.JSONObject(metadataText);host.bindDiagnosticPeer(metadata.optLong("diagBoot",-1),metadata.optLong("diagEpoch",-1));host.observeLampWifi(metadata);host.indicatorCapability=metadata.optInt("wiredIndicatorSettings",0)==1;}catch(org.json.JSONException ignored){host.indicatorCapability=false;}
+          try{org.json.JSONObject metadata=new org.json.JSONObject(metadataText);host.bindDiagnosticPeer(metadata.optLong("diagBoot",-1),metadata.optLong("diagEpoch",-1));host.observeLampWifi(metadata);host.indicatorCapability=metadata.optInt("wiredIndicatorSettings",0)==1;host.classicRetryCapability=metadata.optInt("classicRetry",0)==1;host.teamNameCodepoints=metadata.optInt("teamNameCodepoints",24)==40?40:24;}catch(org.json.JSONException ignored){host.indicatorCapability=false;host.classicRetryCapability=false;host.teamNameCodepoints=24;}
           String key = "\"quizVersion\":\"";
           int start = metadataText.indexOf(key);
           host.suiteAvailable=metadataText.contains("\"suiteUpdate\":true");

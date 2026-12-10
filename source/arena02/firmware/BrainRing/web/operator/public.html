@@ -106,6 +106,11 @@ body.win .halo{background:radial-gradient(40% 45% at 50% 40%,var(--gold),transpa
 @keyframes crown{50%{transform:translateY(-6px)}}
 @keyframes rise{from{opacity:0;transform:translateY(8vh)}to{opacity:1;transform:none}}
 .rest{display:flex;flex-wrap:wrap;justify-content:center;gap:1vw;opacity:0;animation:rise .8s 1.8s forwards}
+.podium.many .stand{display:none}
+.podium.many .rest{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6vh .7vw;width:100%;opacity:1;animation:none}
+.podium.many .row{min-width:0;font-size:clamp(12px,1.25vw,22px);padding:.65vh .7vw}
+.podium.many .row .nm{flex:1}
+@media(max-width:900px){.podium.many .rest{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .row{display:flex;align-items:center;gap:1vw;padding:1vh 1.4vw;border-radius:1vw;background:#ffffff0b;border:1px solid #ffffff16;font-size:clamp(14px,1.4vw,26px);font-weight:700}
 .row .pl{color:#ffffff80;font-variant-numeric:tabular-nums}
 .row i{width:1.1vw;min-width:12px;aspect-ratio:1;border-radius:30%;background:var(--c);box-shadow:0 0 14px var(--c)}
@@ -371,6 +376,7 @@ function showNetwork(){
   const stale=!ok||Date.now()-ok>3200;
   $('veil').classList.toggle('off',!stale);
   $('veilText').textContent=!stale||!problem?'З’єднання з лампою…':problem;
+  if(stale)stage.offline();
 }
 async function poll(){
   if(polling)return;
@@ -387,6 +393,7 @@ async function poll(){
       throw Error('HTTP '+r.status);
     }
     const d=await r.json();
+    if(d.v===2&&d.scenariosActive){stage.offline();location.replace('/arena/scenarios/public');return;}
     if(d.v!==2||!Array.isArray(d.teams)){issue='Некоректна відповідь табло. Перевірте адресу лампи.';throw Error('invalid board');}
     const prev=boot&&d.boot!==boot?null:s;
     s=d;at=performance.now();render(prev);boot=d.boot;ok=Date.now();
@@ -430,9 +437,9 @@ function render(prev){
   $('mq').textContent=$('q').textContent;
   renderViews(prev);
   const final=s.phase==='final';
-  $('podium').classList.toggle('hidden',!final);
+  $('podium').classList.toggle('hidden',!final||!s.scores);
   $('board').classList.toggle('hidden',final||!s.live);
-  if(final){if(!prev||prev.phase!=='final'){renderPodium();fx.rain(280,s.teams.slice(0,3).map(t=>t.color));}}
+  if(final){renderPodium();if(!prev||prev.phase!=='final')fx.rain(280,s.teams.slice(0,3).map(t=>t.color));}
   else if(s.live)renderBoard(team,prev);
 }
 function renderBoard(team,prev){
@@ -453,6 +460,11 @@ function renderBoard(team,prev){
   });
 }
 function renderPodium(){
+  if(!s.scores){$('podium').replaceChildren();$('podium').dataset.key='';return;}
+  const key=JSON.stringify([s.scores,s.teams]);
+  if($('podium').dataset.key===key)return;
+  $('podium').dataset.key=key;
+  $('podium').classList.toggle('many',s.teams.length>12);
   const sorted=[...s.teams].sort((a,b)=>b.score-a.score);
   let place=0,prevScore=null;
   const ranked=sorted.map((t,i)=>{if(t.score!==prevScore){place=i+1;prevScore=t.score;}return{t,place};});
@@ -470,7 +482,7 @@ function renderPodium(){
     stand.append(slot);
   });
   const rest=el('div','rest');
-  ranked.slice(3,12).forEach(r=>{const row=el('div','row','<span class="pl"></span><i></i><span class="nm"></span><span class="sc"></span>');row.style.setProperty('--c',r.t.color);
+  (ranked.length>12?ranked:ranked.slice(3)).forEach(r=>{const row=el('div','row','<span class="pl"></span><i></i><span class="nm"></span><span class="sc"></span>');row.style.setProperty('--c',r.t.color);
     row.querySelector('.pl').textContent=r.place;row.querySelector('.nm').textContent=r.t.name;row.querySelector('.sc').textContent=r.t.score;rest.append(row);});
   $('podium').replaceChildren(stand,rest);
 }
@@ -488,7 +500,7 @@ function arenaView(A){
   switch(A.stage){
     case 'setup':v.q='';v.label='Bible Arena';v.head='Готуємо арену';break;
     case 'board':v.label='Категорію обирає';v.team=A.chooser;v.head=A.chooser?tname(A.chooser):'';
-      if(A.shop)v.info.push(pill('Можна придбати Арена-картку · 300'));break;
+      if(A.shop)v.info.push(pill('Можна придбати Арена-картку'+(Number.isInteger(A.shopPrice)?' · '+A.shopPrice:'')));break;
     case 'live':{
       v.q='РАУНД '+r+' · ПИТАННЯ '+(A.played+1);v.label=curLabel()+(cur&&cur.round2?' · друга спроба':'');
       const [lab,head]=TEXT[s.phase]||['',''];
@@ -544,9 +556,9 @@ function renderArena(prev){
   $('ainfo').replaceChildren(...v.info);
   if(A.stage==='board')renderGrid(A);
   renderViews(prev);
-  $('podium').classList.toggle('hidden',!final);
+  $('podium').classList.toggle('hidden',!final||!s.scores);
   $('board').classList.toggle('hidden',final);
-  if(final){if(!prev||!prev.arena||prev.arena.stage!=='final'){renderPodium();fx.rain(280,s.teams.slice(0,3).map(t=>t.color));}}
+  if(final){renderPodium();if(!prev||!prev.arena||prev.arena.stage!=='final')fx.rain(280,s.teams.slice(0,3).map(t=>t.color));}
   else renderBoard(v.team?s.teams.find(t=>t.i===v.team):null,prev);
   // Arena marks on the team chips: blocked by Holy Guard, playing for double.
   [...$('board').children].forEach((c,k)=>{const t=s.teams[k];if(!t)return;
@@ -557,7 +569,7 @@ function renderArena(prev){
   if(ev&&prev&&(!pev||pev.seq!==ev.seq))announce(ev);
 }
 function renderGrid(A){
-  const box=$('aboard'),cur=A.cur,key=JSON.stringify([A.block,A.cats.map(c=>c.cells.map(x=>x[1]?1:0).join('')).join(),cur&&[cur.cat,cur.cell]]);
+  const box=$('aboard'),cur=A.cur,key=JSON.stringify([A.block,A.cats,cur&&[cur.cat,cur.cell]]);
   if(box.dataset.key===key)return;box.dataset.key=key;
   const rows=A.cats.map((c,i)=>({c,i})).filter(x=>x.c.kind!=='auction'&&x.c.block===A.block&&x.c.cells.some(cell=>!cell[1]));
   box.replaceChildren(...rows.map(({c,i},k)=>{
@@ -575,7 +587,7 @@ function announce(ev){
   const b=$('banner'),who=tname(ev.team);let head='Арена-картка',text='';
   if(ev.kind==='bought')text=who+' придбали Арена-картку';
   else if(ev.kind==='used'){head=CARD[ev.card]||'Арена-картка';
-    text=ev.card==='guard'?who+' блокують '+tname(ev.target)+' на 2 питання':ev.card==='double'?who+' подвоюють бали за це питання':who+': пастор на арені';}
+    text=ev.card==='guard'?who+' блокують '+tname(ev.target)+(ev.questions?' на '+ev.questions+' питань':''):ev.card==='double'?who+' подвоюють бали за це питання':who+': пастор на арені';}
   else if(ev.kind==='pastor'){head='Допомога наставника';text=who;}
   else return;
   b.innerHTML='<small></small><span></span>';b.querySelector('small').textContent=head;b.querySelector('span').textContent=text;
@@ -600,7 +612,7 @@ function ranked(){
 }
 function renderScores(prev){
   if(!s.scores)return;
-  const key=s.teams.map(t=>t.i+':'+t.score+':'+t.name).join('|');
+  const key=JSON.stringify(s.teams);
   const box=$('sb');if(box.dataset.key===key)return;
   const fresh=!prev||prev.screen!=='scores';box.dataset.key=key;
   box.className='sb'+(s.teams.length>8?' many':'');
@@ -630,7 +642,7 @@ function renderCheck(){
 // origin); nothing is stored on the lamp and answers are never sent here.
 const stage=(()=>{
   const ch='BroadcastChannel' in window?new BroadcastChannel('bible-arena-stage'):null;
-  let url=null,fit='whole',id=null,owner=null,lastOwner=0,ready=false,muted=false,error='',reset=false,context=null,generation=0;
+  let url=null,fit='whole',id=null,owner=null,lastOwner=0,ready=false,muted=false,error='',reset=false,context=null,generation=0,lastPhase=null;
   const contextKey=value=>value?JSON.stringify([value.boot,value.q,value.arena?.cur?.cat,value.arena?.cur?.cell]):null;
   function remove(){
     generation++;
@@ -646,7 +658,7 @@ const stage=(()=>{
     remove();owner=m.owner;id=m.id;error='';reset=false;context=contextKey(s);
     const box=$('mediabox');
     if(!id){hello();return;}
-    if(s&&(!s.live||s.check||(s.screen||'game')!=='game')){error='Для медіа потрібен екран «Гра» без перевірки кнопок.';hello();return;}
+    if(!s||!ok||Date.now()-ok>3200||!s.live||s.check||(s.screen||'game')!=='game'){error='Для медіа потрібен екран «Гра» зі зв’язком із лампою без перевірки кнопок.';hello();return;}
     document.body.classList.add('media');
     url=URL.createObjectURL(m.blob);
     const el=document.createElement(m.blob.type.startsWith('video/')?'video':'img'),token=generation;
@@ -685,12 +697,13 @@ const stage=(()=>{
   function hello(){if(ch)ch.postMessage({t:'stage',stage:STAGE,full:fullNow(),media:id,owner,ready,muted,error,reset,live:!!(s&&s.live&&ok&&Date.now()-ok<3200),w:screen.width,h:screen.height});}
   function observe(value){
     const next=contextKey(value);
-    if(id&&(!value.live||value.check||(value.screen||'game')!=='game'||context&&context!==next))clear('Екран або питання змінилися. Виберіть матеріал заново.');
-    context=next;
+    if(id&&(!value.live||value.check||(value.screen||'game')!=='game'||context&&context!==next||lastPhase==='final'&&value.phase!=='final'))clear('Екран або питання змінилися. Виберіть матеріал заново.');
+    context=next;lastPhase=value.phase;
   }
+  function offline(){if(id&&!reset)clear('Зв’язок із лампою втрачено. Після відновлення виберіть матеріал заново.');}
   setInterval(()=>{if(id&&lastOwner&&Date.now()-lastOwner>15000)clear('Немає зв’язку з медіапультом. Виберіть матеріал заново.');else hello();},2000);
   addEventListener('pagehide',()=>{remove();id=null;owner=null;reset=false;});
-  return{hello,observe,get channel(){return ch}};
+  return{hello,observe,offline,get channel(){return ch}};
 })();
 
 const CIRC=603.19;

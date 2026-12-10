@@ -26,6 +26,11 @@ compatible_layouts["1baa34678a1e7d34820e0e2771ea40e3"]="a10ac9e64cf279fb1fcbfd63
 # 532 synchronizes the next press timer while reading. Only the sync method
 # changes; all 531 Core/Arena members and BRGAME03 codec bytes are identical.
 compatible_layouts["4942eef9046a2d934f28d7eea0612dd3"]="65728fd8114ff198de568a6075f09f27"
+# 533 changes Classic roster/Retry methods and the existing team-name admission
+# bound only. No Core/Arena member or BRGAME03 codec byte changes. The separate
+# BRS2 scenario envelope is never captured by this maintenance codec: active
+# generic sessions explicitly block activation until the operator closes them.
+compatible_layouts["0bb2664e753f8dbd5f25e8378f686020"]="65728fd8114ff198de568a6075f09f27"
 abi=compatible_layouts.get(abi,abi)
 header=root/'CheckpointAbi.h' 
 content='#pragma once\n#define BRAINRING_CHECKPOINT_ABI "'+abi+'"\n'

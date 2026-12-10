@@ -66,13 +66,13 @@ int main() {
   {
     ControllerCore c; State st; c.newGame(1, true); c.scores[0] = 13;
     c.setLampMode(true, 1);
-    assert(pub(st, c, 10) == R"({"v":2,"boot":0,"live":false,"phase":"lamp","teams":[]})");
+    assert(pub(st, c, 10) == R"({"v":2,"boot":0,"scenariosActive":false,"scenariosSession":0,"live":false,"phase":"lamp","teams":[]})");
     c.setLampMode(false, 20);
     Flags unavailable; unavailable.available = false;
     char buffer[256]; Out out(buffer, sizeof buffer);
     publicState(out, st, c, 30, unavailable);
     assert(!out.overflow);
-    assert(std::string(buffer) == R"({"v":2,"boot":0,"live":false,"phase":"pause","teams":[]})");
+    assert(std::string(buffer) == R"({"v":2,"boot":0,"scenariosActive":false,"scenariosSession":0,"live":false,"phase":"pause","teams":[]})");
     puts("inactive audience projection: ok");
   }
   // ------------------------------------------------------------ "waiting for signal"

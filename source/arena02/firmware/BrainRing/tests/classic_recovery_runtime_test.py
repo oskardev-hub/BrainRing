@@ -18,6 +18,7 @@ fakes = r'''
 #include "ClassicProgress.h"
 #include "SessionProgress.h"
 #include "SessionNvs.h"
+#include "../arena/ScenarioCheckpoint.h"
 #include "ArenaTournament.h"
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "SettingsReplicas.h"
@@ -59,6 +60,19 @@ struct SettingsFiles : Backend {
   explicit SettingsFiles(const char *prefix) : Backend{fsSlots, prefix, failFiles} {}
 };
 
+struct CompleteFiles:Scenario::Files {
+  size_t size(const std::string &p)override{auto i=fsSlots.find({p,0});return i==fsSlots.end()?Scenario::Missing:i->second.size();}
+  bool read(const std::string &p,size_t at,void *out,size_t n)override{auto i=fsSlots.find({p,0});if(i==fsSlots.end()||at>i->second.size()||n>i->second.size()-at)return false;memcpy(out,i->second.data()+at,n);return true;}
+  bool write(const std::string &p,const void *data,size_t n,bool append=false)override{auto &v=fsSlots[{p,0}];if(!append)v.clear();const auto *s=static_cast<const uint8_t*>(data);v.insert(v.end(),s,s+(failFiles?n/2:n));return !failFiles;}
+  bool replace(const std::string &a,const std::string &b)override{auto i=fsSlots.find({a,0});if(i==fsSlots.end()||failFiles)return false;fsSlots[{b,0}]=i->second;fsSlots.erase(i);return true;}
+  bool truncate(const std::string &p,size_t n)override{if(size(p)==Scenario::Missing||n>size(p))return false;fsSlots[{p,0}].resize(n);return true;}
+  bool remove(const std::string &p)override{return fsSlots.erase({p,0})!=0;}
+  std::vector<std::string> list(const std::string &)override{return {};}
+  size_t free()override{return 512*1024;}
+  bool readReplica(const std::string &p,void *out,size_t n)override{auto i=nvsSlots.find({p,0});if(i==nvsSlots.end()||i->second.size()!=n)return false;memcpy(out,i->second.data(),n);return true;}
+  bool writeReplica(const std::string &p,const void *data,size_t n)override{const auto *s=static_cast<const uint8_t*>(data);nvsSlots[{p,0}]=std::vector<uint8_t>(s,s+(failNvs?n/2:n));return !failNvs;}
+} completeFiles;
+
 constexpr int lock = 0, portMAX_DELAY = 0;
 void xSemaphoreTake(int, int) {}
 void xSemaphoreGive(int) {}
@@ -96,6 +110,13 @@ void operatorArenaStored(uint32_t, bool) { arenaDirty=false; }
 bool operatorArenaRestore(const uint8_t *data, uint32_t now) {
   return Arena::decode(arena, data, core, now);
 }
+bool scenarioCurrentLocked(){return true;}
+void scenarioStoredLocked(const Scenario::Game &,bool){}
+void scenarioClassicRulesLocked(ControllerCore &){}
+void scenarioCaptureLocked(Scenario::Game &game,Scenario::CommandLedger &ledger,uint32_t){game=Scenario::Game();ledger=Scenario::CommandLedger();}
+bool scenarioSave(const uint8_t *classic,const ControllerCore &,const Scenario::Game &game,const Scenario::CommandLedger &ledger){Scenario::CheckpointStore store(completeFiles);return store.save(classic,game,ledger);}
+bool scenarioLoad(uint8_t *record,bool &exists){Scenario::CheckpointStore store(completeFiles);exists=store.exists();return store.load(record);}
+bool scenarioRestoreLocked(const Scenario::Game &,const Scenario::CommandLedger &,uint32_t){return true;}
 
 bool notifyFrame(const uint8_t *p, size_t n, uint32_t epoch) {
   assert(epoch == blePeer.epoch && n == 4 && p[0] == 0x41);
@@ -115,16 +136,14 @@ static void stepStorage() {
 }
 
 static ClassicProgress persisted(const ControllerCore &) {
-  SettingsNvs nvs("brsession1");
-  SettingsFiles files("/brainring-session-");
-  SessionNvs<SettingsNvs> compressed(nvs);
-  SessionStorage<SessionNvs<SettingsNvs>, SettingsFiles> storage(compressed, files);
-  std::vector<uint8_t> payload(SessionProgress::Size);
+  Scenario::CheckpointStore storage(completeFiles);
+  std::vector<uint8_t> payload(Scenario::Checkpoint::Size);
   ControllerCore restored;
   ClassicProgress value;
   Arena::Game savedArena;
   assert(storage.load(payload.data()));
-  assert(SessionProgress::decode(payload.data(), restored, value, savedArena, clockMs));
+  Scenario::Game game;Scenario::CommandLedger ledger;
+  assert(Scenario::Checkpoint::decode(payload.data(), restored, value, savedArena,game,ledger,clockMs));
   return value;
 }
 

@@ -68,6 +68,7 @@ final class SignedFirmwareUploader {
     ?"Ця прошивка оновлюється через USB. Файл .brota не відкриває для неї OTA-канал."
     :"Підписаний OTA-канал контролера не підтверджено";
   if(!FirmwareBleLink.available(h.mini))return "Контролер не підтримує передавання підписаного файлу";
+  if(android.os.Build.VERSION.SDK_INT<26)return "Передавання файлу через локальну мережу потребує Android 8 або новішої версії";
   if(h.otaNotice.appRequired())return "Спочатку встановіть доступне оновлення застосунку";
   if(!LocalWifiUpdater.idle(h))return "Завершіть питання перед підготовкою прошивки";
   return null;
@@ -156,10 +157,19 @@ final class SignedFirmwareUploader {
  }catch(final Exception e){work.post(new Runnable(){public void run(){if(current())finish(e.getMessage());}});}
  finally{documentInput=null;}}},"signed-package");loader.start();}
  void choose(){MainActivity host=ui();if(host==null||!host.foreground){finish(null);return;}dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Підписаний пакет")
-  .setMessage("Контрольні суми збігаються. Контролер перевірить підпис і допуск випуску. Перезапуск буде окремою дією.")
-  .setPositiveButton("Оновлення контролера",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){role=1;start();}})
-  .setNeutralButton("Підготувати оновлення кнопок",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){role=2;start();}})
+  .setMessage("Підпис і контрольні суми підтверджено. Телефон передасть вибраний файл через тимчасову локальну мережу Wi-Fi. Контролер окремо перевірить допуск випуску. Встановлення та перезапуск будуть окремою дією.")
+  .setPositiveButton("Підготувати контролер",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){role=1;startFile();}})
+  .setNeutralButton("Підготувати оновлення кнопок",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){role=2;startFile();}})
   .setNegativeButton("Скасувати",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){finish(null);}}).setOnCancelListener(new DialogInterface.OnCancelListener(){public void onCancel(DialogInterface d){finish(null);}}).create();dialog.show();}
+ void startFile(){
+  MainActivity host=ui();
+  if(!current()||host==null||!host.foreground||file==null||!sameController()){finish("Контролер змінився. Виберіть пакет знову.");return;}
+  String problem=fileProblem(host);if(problem!=null){finish(problem);return;}
+  SignedFirmwareFile selected=file;int selectedRole=role;
+  // The live firmware accepts local Wi-Fi staging (38/33/39/40). Its
+  // retired BLE image opcodes (32/34/35/36) are deliberately rejected.
+  finish(null);LocalWifiUpdater.startFile(host,selectedRole,selected);
+ }
  void start(){
   MainActivity host=ui();if(!current()||host==null||!host.foreground||file==null||!sameController()||fileProblem(host)!=null){finish("Контролер не готовий до передавання");return;}
   // Verify imported packages too; the controller independently verifies

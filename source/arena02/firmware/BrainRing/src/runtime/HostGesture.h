@@ -76,15 +76,9 @@ struct HostGesture {
                elapsed >= ((originPhase == 3 || originPhase == 6) ? 1000u : PRIMARY_HOLD_MS)) {
       fired = true;
       if (!c.lamp.mode && originPhase == 0) {
-        // In READING, question N means N-1 questions have been completed.
-        // Initial entry is question 1: there are no results to show yet.
-        if (c.question > 1) {
-          c.finishGame(now);
-          action = 11;
-        } else {
-          c.newGame(now,true);
-          action = 8;
-        }
+        // A reading hold cannot end the match and arm a score-wiping tap.
+        // Reprepare the same question; Finish/Restart are explicit commands.
+        action = c.retryQuestion(now) ? 2 : -1;
       } else
         action = c.button(true, now);
     }

@@ -20,3 +20,7 @@ for name in ("console.html", "public.html"):
     html = html.replace("</head>", '<script src="/arena/android-local.js"></script>\n</head>', 1)
     (destination / name).write_text(html, encoding="utf-8")
 shutil.copyfile(here / "assets" / "operator-android-local.js", destination / "android-local.js")
+
+# The exact same minified bytes and examples are used by both device shells.
+from arena_web_build import export
+export(str(args.assets))

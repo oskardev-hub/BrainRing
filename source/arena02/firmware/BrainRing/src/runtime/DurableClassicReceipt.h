@@ -34,7 +34,7 @@ struct DurableClassicReceipt {
     memcpy(value.body, p + 8, sizeof(value.body));
     if (value.valid()) {
       // Stored body includes operation, version and original boot identity.
-      if (value.body[8] > 7 || value.body[11] != 1 || !get(value.body + 12))
+      if (value.body[8] > 8 || value.body[11] != 1 || !get(value.body + 12))
         return false;
     } else {
       if (value.session || value.sequence) return false;

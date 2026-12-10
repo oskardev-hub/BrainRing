@@ -6,8 +6,8 @@
 // without hardware. It is a development tool: radio timing, BLE, flash and
 // Wi-Fi coexistence are NOT simulated.
 //
-//   g++ -std=c++14 -O2 -I../../src/runtime lamp_sim.cpp -o lamp-sim
-//   ./lamp-sim [port] [web-dir]          (default 8080, ../../web/operator)
+//   g++ -std=c++17 -O2 -I../../src/runtime lamp_sim.cpp -lcrypto -o lamp-sim
+//   ./lamp-sim [port] [web-dir] [scenario-web-dir] [store-dir]
 //
 // Extra simulator endpoints (no auth, loopback only):
 //   POST /sim/android      body: hex=<40 hex chars>  BLE command frame from the app
@@ -19,11 +19,14 @@
 //   POST /sim/host         body: long=0|1             the physical host button
 #include "ControllerCore.h"
 #include "OperatorApi.h"
+#include "../../src/arena/ScenarioService.h"
 #include <arpa/inet.h>
 #include <chrono>
 #include <fstream>
+#include <filesystem>
 #include <netinet/in.h>
 #include <random>
+#include <openssl/sha.h>
 #include <signal.h>
 #include <sstream>
 #include <string>
@@ -35,6 +38,7 @@ static OperatorApi::State api;
 static bool androidLinked = true;
 static uint32_t boot = 0;
 static std::string web = "../../web/operator";
+static std::string scenarioWeb;
 static std::mt19937 rng{std::random_device{}()};
 static uint32_t random32() { return rng(); }
 static uint32_t now() {
@@ -43,7 +47,67 @@ static uint32_t now() {
   return uint32_t(duration_cast<milliseconds>(steady_clock::now() - start).count()) + 1;
 }
 
-struct Request { std::string method, path, query, body; std::string token; bool brHeader = false; };
+// Exercise the actual transactional library/checkpoint/journal implementation
+// against ordinary files, with the same 512 KiB budget as the lamp. This does
+// not model flash power loss or radio timing.
+struct NativeFiles:Scenario::Files {
+  std::string root;
+  std::string path(const std::string &p)const {
+    if(p.empty()||p[0]!='/'||p.find("..")!=std::string::npos||p.find('/',1)!=std::string::npos)return {};
+    return root+p;
+  }
+  size_t size(const std::string &p)override {
+    const auto name=path(p);if(name.empty())return Scenario::Missing;
+    std::error_code ec;auto n=std::filesystem::file_size(name,ec);return ec?Scenario::Missing:size_t(n);
+  }
+  bool read(const std::string &p,size_t offset,void *out,size_t bytes)override {
+    std::ifstream in(path(p),std::ios::binary);if(!in)return false;in.seekg(offset);in.read(static_cast<char*>(out),bytes);return size_t(in.gcount())==bytes;
+  }
+  bool write(const std::string &p,const void *data,size_t bytes,bool append=false)override {
+    if(path(p).empty())return false;
+    std::ofstream out(path(p),std::ios::binary|(append?std::ios::app:std::ios::trunc));if(!out)return false;
+    out.write(static_cast<const char*>(data),bytes);out.flush();const bool good=out.good();out.close();return good&&!out.fail();
+  }
+  bool replace(const std::string &from,const std::string &to)override {
+    if(path(from).empty()||path(to).empty())return false;std::error_code ec;std::filesystem::rename(path(from),path(to),ec);return !ec;
+  }
+  bool remove(const std::string &p)override {
+    if(path(p).empty())return false;std::error_code ec;return std::filesystem::remove(path(p),ec)&&!ec;
+  }
+  bool truncate(const std::string &p,size_t bytes)override {
+    if(path(p).empty())return false;std::error_code ec;std::filesystem::resize_file(path(p),bytes,ec);return !ec;
+  }
+  std::vector<std::string> list(const std::string &prefix)override {
+    std::vector<std::string> result;std::error_code ec;
+    for(const auto &entry:std::filesystem::directory_iterator(root,ec)){
+      const std::string name="/"+entry.path().filename().string();if(name.rfind(prefix,0)==0)result.push_back(name);
+    }
+    std::sort(result.begin(),result.end());return result;
+  }
+  size_t free()override {size_t used=0;for(const auto &p:list("/")){const auto n=size(p);if(n!=Scenario::Missing)used+=n;}return used<512*1024?512*1024-used:0;}
+};
+static NativeFiles scenarioFiles;
+static std::unique_ptr<Scenario::Service> scenarios;
+static bool digest(const uint8_t *data,size_t n,uint8_t *out){return SHA256(data,n,out)!=nullptr;}
+static bool fixedArenaBusy(void*){return api.arena.stage!=Arena::Off;}
+static bool saveScenario() {
+  if(!scenarios||!scenarios->game)return false;
+  scenarios->sync(now());
+  if(scenarios->current())return true;
+  static uint8_t arena[Arena::RecordSize],session[SessionProgress::Size];
+  Arena::capture(api.arena,core);Arena::encode(api.arena,arena);
+  const auto classic=ClassicProgress::capture(core);SessionProgress::encode(core,classic,arena,session);
+  const bool ok=scenarios->save(session,core,*scenarios->game,scenarios->ledger);scenarios->stored(*scenarios->game,ok);return ok;
+}
+static bool restoreScenario(uint32_t t) {
+  auto record=TaskMemory::buffer(Scenario::Checkpoint::Size);if(!record)return false;
+  Scenario::CheckpointStore store(scenarioFiles);if(!store.load(reinterpret_cast<uint8_t*>(record.get())))return false;
+  ClassicProgress classic;Scenario::Game game;Scenario::CommandLedger ledger;
+  if(!Scenario::Checkpoint::decode(reinterpret_cast<uint8_t*>(record.get()),core,classic,api.arena,game,ledger,t))return false;
+  return scenarios->restore(game,ledger,t);
+}
+
+struct Request { std::string method, path, query, body, token, cookie, origin, host; bool brHeader = false; };
 static std::string header(const std::string &head, const char *name) {
   std::istringstream in(head); std::string line; const size_t n = strlen(name);
   while (std::getline(in, line)) {
@@ -56,12 +120,12 @@ static std::string header(const std::string &head, const char *name) {
   }
   return "";
 }
-static void send(int fd, int code, const char *type, const std::string &body) {
+static void send(int fd, int code, const char *type, const std::string &body,const std::string &extra="",bool externalScripts=false) {
   const char *text = code == 200 ? "OK" : code == 401 ? "Unauthorized" : code == 403 ? "Forbidden" :
                      code == 404 ? "Not Found" : code == 429 ? "Too Many Requests" : code == 503 ? "Unavailable" : "Bad Request";
   std::string out = "HTTP/1.1 " + std::to_string(code) + " " + text + "\r\nContent-Type: " + type +
                     "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff" +
-                    (std::string(type).rfind("text/html", 0) == 0 ? "\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" : "") + "\r\nConnection: close\r\nContent-Length: " +
+                    (std::string(type).rfind("text/html", 0) == 0 ? (externalScripts?"\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'":"\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'") : "") + extra + "\r\nConnection: close\r\nContent-Length: " +
                     std::to_string(body.size()) + "\r\n\r\n" + body;
   size_t at = 0;
   while (at < out.size()) { ssize_t w = write(fd, out.data() + at, out.size() - at); if (w <= 0) break; at += size_t(w); }
@@ -72,7 +136,7 @@ static std::string file(const std::string &name) {
 static std::string json(void (*writer)(OperatorApi::Out &)) {
   static char buffer[16384]; OperatorApi::Out o(buffer, sizeof buffer); writer(o); return o.overflow ? "{}" : buffer;
 }
-static OperatorApi::Flags flags() { OperatorApi::Flags f; f.boot = boot; return f; }
+static OperatorApi::Flags flags() { OperatorApi::Flags f; f.boot = boot; f.scenariosActive=scenarios&&scenarios->active(); f.scenariosSession=f.scenariosActive?scenarios->game->sessionId:0; f.available=!f.scenariosActive; return f; }
 static std::string stateJson() {
   return json([](OperatorApi::Out &o) { OperatorApi::operatorState(o, api, core, now(), flags()); });
 }
@@ -83,6 +147,29 @@ static std::string field(const std::string &body, const char *name) {
 static void handle(int fd, const Request &r) {
   using namespace OperatorApi;
   const uint32_t t = now();
+  if(r.path.rfind("/arena/scenarios/api/v1/",0)==0){
+    if(r.method!="GET"&&(!r.brHeader||(!r.origin.empty()&&r.origin!="http://"+r.host)))return send(fd,403,"application/json","{\"ok\":false,\"err\":\"forbidden\"}");
+    const bool authorized=api.access.authorized(r.token.c_str(),t);
+    uint32_t device=0;if(authorized){device=SettingsRecord::crc(reinterpret_cast<const uint8_t*>(r.token.data()),r.token.size());if(!device)device=1;}
+    const std::string route=r.path.substr(strlen("/arena/scenarios/api/v1/"));
+    auto reply=scenarios->handle({r.method.c_str(),route.c_str(),r.query.c_str(),r.body.c_str(),r.body.size(),device,t});
+    if(r.method!="GET"&&reply.status<300)saveScenario();
+    const std::string extra=reply.total==Scenario::Missing?"":"\r\nX-Total: "+std::to_string(reply.total);
+    return send(fd,reply.status,reply.type,std::string(reply.text(),reply.length?reply.length:strlen(reply.text())),extra);
+  }
+  if(r.method=="GET"&&r.path.rfind("/arena/scenarios",0)==0){
+    std::string name=r.path.substr(strlen("/arena/scenarios"));
+    if(name.empty()||name=="/")name="/index.html";
+    if(name=="/public"||name=="/public/")name="/public.html";
+    static const char *allowed[]={"/index.html","/public.html","/api.js","/pack.js","/console.js","/editor.js","/public.js","/season.js","/app.css","/public.css","/spec.md","/scenario.schema.json","/examples/quick-quiz.json","/examples/arena-template.json"};
+    bool found=false;for(const char *candidate:allowed)if(name==candidate)found=true;
+    if(!found)return send(fd,404,"text/plain","not found");
+    std::ifstream in(scenarioWeb+name,std::ios::binary);if(!in)return send(fd,404,"text/plain","not found");
+    std::stringstream content;content<<in.rdbuf();
+    const char *type=name.size()>=5&&name.compare(name.size()-5,5,".html")==0?"text/html; charset=utf-8":name.size()>=3&&name.compare(name.size()-3,3,".js")==0?"application/javascript; charset=utf-8":name.size()>=4&&name.compare(name.size()-4,4,".css")==0?"text/css; charset=utf-8":name.size()>=5&&name.compare(name.size()-5,5,".json")==0?"application/json; charset=utf-8":"text/plain; charset=utf-8";
+    return send(fd,200,type,content.str(),"",true);
+  }
+  if(r.method=="GET"&&r.path=="/arena/android-local.js")return send(fd,200,"application/javascript","// Native transport is injected by Android.\n");
   if (r.method == "GET" && (r.path == "/" || r.path == "/arena" || r.path == "/arena/")) return send(fd, 200, "text/html; charset=utf-8", file("console.html"));
   if (r.method == "GET" && (r.path == "/arena/public" || r.path == "/arena/public/")) return send(fd, 200, "text/html; charset=utf-8", file("public.html"));
   if (r.method == "GET" && r.path == "/arena/api/v2/public")
@@ -95,14 +182,15 @@ static void handle(int fd, const Request &r) {
     const auto p = api.access.pair(uint16_t(code), t, random32, token);
     if (p == Access::Pair::Locked) return send(fd, 429, "application/json", "{\"res\":\"locked\"}");
     if (p == Access::Pair::Wrong) return send(fd, 403, "application/json", "{\"res\":\"wrong_code\"}");
-    return send(fd, 200, "application/json", std::string("{\"res\":\"ok\",\"token\":\"") + token + "\"}");
+    return send(fd, 200, "application/json", std::string("{\"res\":\"ok\",\"token\":\"") + token + "\"}",std::string("\r\nSet-Cookie: br_sim=")+token+"; Path=/arena; HttpOnly; SameSite=Strict");
   }
   if (r.path.rfind("/arena/api/v2/", 0) == 0) {
     if (!api.access.authorized(r.token.c_str(), t)) return send(fd, 401, "application/json", "{\"res\":\"auth\"}");
     if (r.method == "GET" && r.path == "/arena/api/v2/state") return send(fd, 200, "application/json", stateJson());
     if (r.method == "POST" && r.path == "/arena/api/v2/logout") { api.access.logout(r.token.c_str()); return send(fd, 200, "application/json", "{}"); }
     if (r.method == "POST" && r.path == "/arena/api/v2/cmd") {
-      const Outcome out = request(api, core, r.body.c_str(), true, t, random32);
+      const Outcome out = request(api, core, r.body.c_str(), !scenarios->active(), t, random32);
+      saveScenario();
       const bool ok = out.result == Result::Accepted || out.result == Result::Duplicate;
       return send(fd, 200, "application/json", std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"res\":\"" +
                   resultName(out.result) + "\",\"state\":" + stateJson() + "}");
@@ -117,6 +205,7 @@ static void handle(int fd, const Request &r) {
     return send(fd, 200, "application/json", b);
   }
   if (r.method == "POST" && r.path == "/sim/android") {
+    if(scenarios->active())return send(fd,409,"application/json","{\"ok\":false,\"why\":\"scenario\"}");
     const std::string hex = field(r.body, "hex"); uint8_t frame[20] = {};
     if (hex.size() != 40) return send(fd, 400, "application/json", "{\"ok\":false}");
     for (int i = 0; i < 20; ++i) frame[i] = uint8_t(std::stoi(hex.substr(2 * i, 2), nullptr, 16));
@@ -132,6 +221,10 @@ static void handle(int fd, const Request &r) {
   }
   if (r.method == "POST" && r.path == "/sim/press") {
     const int team = atoi(field(r.body, "team").c_str());
+    if(scenarios->active()){
+      const int result=scenarios->package&&scenarios->room()?Scenario::press(*scenarios->game,core,*scenarios->package,team-1,t):-1;
+      saveScenario();return send(fd,200,"application/json","{\"result\":"+std::to_string(result)+"}");
+    }
     // Same order as RuntimeLoop: a running button check takes the press first.
     if (team >= 1 && api.check.press(core, unsigned(team - 1), t))
       return send(fd, 200, "application/json", "{\"result\":\"check\"}");
@@ -140,23 +233,30 @@ static void handle(int fd, const Request &r) {
     return send(fd, 200, "application/json", "{\"result\":" + std::to_string(result) + "}");
   }
   if (r.method == "POST" && r.path == "/sim/host") {
+    if(scenarios->active()){
+      const auto result=scenarios->package&&scenarios->room()?Scenario::host(*scenarios->game,core,*scenarios->package,field(r.body,"long")=="1",t):Scenario::BadPhase;
+      saveScenario();return send(fd,200,"application/json","{\"result\":\""+std::string(Scenario::resultName(result))+"\"}");
+    }
     if (api.check.active(core)) { api.check.end(); return send(fd, 200, "application/json", "{\"result\":\"check\"}"); }
     const int result = core.button(field(r.body, "long") == "1", t);
     arenaSync(api, core, t);
     return send(fd, 200, "application/json", "{\"result\":" + std::to_string(result) + "}");
   }
   if (r.method == "POST" && r.path == "/sim/reboot") {
+    saveScenario();
     const uint16_t code = api.access.code;
     // What the lamp keeps in flash: classic progress (scores) and the tournament record.
     static uint8_t record[Arena::RecordSize];
     Arena::capture(api.arena, core); Arena::encode(api.arena, record);
-    int16_t scores[ControllerCore::TEAMS]; memcpy(scores, core.scores, sizeof scores);
+    int32_t scores[ControllerCore::TEAMS]; memcpy(scores, core.scores, sizeof scores);
     api = State(); api.access.code = code; boot = random32() | 1; // pairing code is kept in NVS on the lamp
     core.reading(false, t, true); memcpy(core.scores, scores, sizeof scores); // running timers are not restored
     if (!Arena::decode(api.arena, record, core, t)) fprintf(stderr, "arena record not restored\n");
+    scenarios->boot=boot;restoreScenario(t);
     return send(fd, 200, "application/json", "{}");
   }
   if (r.method == "POST" && r.path == "/sim/setup") {
+    if(scenarios->active())return send(fd,409,"application/json","{\"err\":\"scenario\"}");
     // Test fixture: team names/count and rules as Android would configure them.
     const int teams = atoi(field(r.body, "teams").c_str());
     if (teams > 0) core.resizeTeams(unsigned(teams));
@@ -171,11 +271,20 @@ static void handle(int fd, const Request &r) {
     const std::string q = field(r.body, "max"); if (!q.empty()) core.maxQuestions = uint16_t(atoi(q.c_str()));
     const std::string au = field(r.body, "auto"); if (!au.empty()) core.autoAdvance = au == "1";
     const std::string at = field(r.body, "attempts"); if (!at.empty()) core.attemptLimit = uint8_t(atoi(at.c_str()));
+    const std::string fsb=field(r.body,"fsblock");if(!fsb.empty())core.falseStartBlock=fsb=="1";
+    const std::string fsp=field(r.body,"fspoint");if(!fsp.empty())core.falseStartPoint=fsp=="1";
     core.newGame(t, true);
     for (int i = 0; i < core.teamCount; ++i) { // optional starting scores for screenshots
       char key[8]; snprintf(key, sizeof key, "s%d", i + 1);
-      const std::string v = field(r.body, key); if (!v.empty()) core.scores[i] = int16_t(atoi(v.c_str()));
+      const std::string v = field(r.body, key); if (!v.empty()) {
+        char *end = nullptr;
+        const long long score = strtoll(v.c_str(), &end, 10);
+        if (end == v.c_str() || *end || score < INT32_MIN || score > INT32_MAX)
+          return send(fd, 400, "application/json", "{\"err\":\"score\"}");
+        core.scores[i] = int32_t(score);
+      }
     }
+    saveScenario();
     return send(fd, 200, "application/json", "{}");
   }
   send(fd, 404, "text/plain", "not found");
@@ -190,7 +299,7 @@ static bool readRequest(int fd, Request &r) {
     if (data.size() > 65536) return false;
   }
   const std::string head = data.substr(0, headEnd);
-  const size_t length = size_t(atol(header(head, "Content-Length").c_str()));
+  const size_t length = size_t(atol(header(head, "Content-Length").c_str()));if(length>65536)return false;
   std::string body = data.substr(headEnd + 4);
   while (body.size() < length) { ssize_t n = read(fd, buf, sizeof buf); if (n <= 0) break; body.append(buf, size_t(n)); }
   std::istringstream line(head.substr(0, head.find("\r\n")));
@@ -199,6 +308,11 @@ static bool readRequest(int fd, Request &r) {
   r.path = target.substr(0, q); r.query = q == std::string::npos ? "" : target.substr(q + 1);
   r.body = body.substr(0, length);
   r.token = header(head, "X-BR-Token"); r.brHeader = header(head, "X-BrainRing") == "1";
+  r.origin=header(head,"Origin");r.host=header(head,"Host");r.cookie=header(head,"Cookie");
+  if(r.token.empty()){
+    const std::string key="br_sim=";const auto start=r.cookie.find(key);
+    if(start!=std::string::npos){const auto end=r.cookie.find(';',start);r.token=r.cookie.substr(start+key.size(),end==std::string::npos?end:end-start-key.size());}
+  }
   return true;
 }
 
@@ -206,9 +320,14 @@ int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_IGN);
   const int port = argc > 1 ? atoi(argv[1]) : 8080;
   if (argc > 2) web = argv[2];
+  scenarioWeb=argc>3?argv[3]:web+"/scenarios";
+  if(argc>4)scenarioFiles.root=argv[4];else{char temporary[]="/tmp/brainring-sim-XXXXXX";const char *path=mkdtemp(temporary);if(!path)return 1;scenarioFiles.root=path;}
+  std::filesystem::create_directories(scenarioFiles.root);
   boot = random32() | 1;
   api.access.rotate(random32);
   core.newGame(now(), true);
+  scenarios=std::make_unique<Scenario::Service>(scenarioFiles,core,boot);scenarios->hash=digest;scenarios->random=random32;scenarios->busy=fixedArenaBusy;
+  restoreScenario(now());
   const int s = socket(AF_INET, SOCK_STREAM, 0); int one = 1;
   setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
   sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(uint16_t(port)); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -221,7 +340,11 @@ int main(int argc, char **argv) {
       const int c = accept(s, nullptr, nullptr);
       if (c >= 0) { Request r; if (readRequest(c, r)) handle(c, r); close(c); }
     }
-    core.tick(now()); // the lamp's loop owns timer transitions
-    OperatorApi::arenaSync(api, core, now());
+    if(scenarios->active()){
+      if(scenarios->package&&Scenario::tick(*scenarios->game,core,*scenarios->package,now()))saveScenario();
+    }else{
+      core.tick(now()); // the lamp's loop owns timer transitions
+      OperatorApi::arenaSync(api, core, now());
+    }
   }
 }

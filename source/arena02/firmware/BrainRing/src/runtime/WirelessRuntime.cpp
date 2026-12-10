@@ -384,6 +384,9 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
     continue;
    }
    if(optionsTransaction.busy()||!pairToken||r.p.token!=pairToken||!r.p.down||!owner(pairEpoch))continue;
+   // The selected role was valid when pairing began. A roster edit from an
+   // older controller must not turn its delayed CLAIM into a nonexistent team.
+   if(pairRole!=HOST_ROLE&&pairRole>=core.teamCount){pairState=4;pairToken=0;continue;}
    ButtonRoster next=roster;if(!next.bind(pairSlot,r.mac,pairRole)||!managedNewBinding(r.mac)||!save(next)){pairState=4;pairToken=0;continue;}
    bool held=anyHostDown();otaCode[pairSlot]=0;int old=roster.find(r.mac);if(old>=0){otaCode[old]=0;sessions[old]=Slot();clearBattery(old);hostExpired=true;}
    if(roster.entries[pairSlot][6]&&memcmp(roster.entries[pairSlot],r.mac,6)){feedback(roster.entries[pairSlot],255,nullptr,0,128);esp_now_del_peer(roster.entries[pairSlot]);}
@@ -495,7 +498,7 @@ void recordIndicatorPress(uint8_t team,bool early,uint16_t question,uint32_t now
  if(team<ControllerCore::TEAMS){auto& press=indicatorPresses[team];press.at=now;press.question=question;press.cue=early?Early:Accepted;}
 }
 int wirelessEvents(BrainRadio::InputEvent*out){for(int i=0;i<hostCount;i++)out[i]=hostEdges[i];return hostCount;}
-bool canResizeTeams(uint8_t n){if(optionsTransaction.busy())return false;for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(roster.entries[i][6]&&roster.entries[i][6]!=HOST_ROLE+1&&roster.entries[i][6]>n)return false;return true;}
+bool canResizeTeams(uint8_t n){if(optionsTransaction.busy()||(pairToken&&pairRole!=HOST_ROLE&&pairRole>=n))return false;for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(roster.entries[i][6]&&roster.entries[i][6]!=HOST_ROLE+1&&roster.entries[i][6]>n)return false;return true;}
 // Do not move a live binding or a role whose pairing is still in progress.
 bool canRemoveTeam(uint8_t index){return !pairToken&&canResizeTeams(index);}
 bool wirelessHealthy(){return ready;}

@@ -60,6 +60,7 @@ final class WirelessScreen {
     }
   }
   private Selection stageSelection;
+  private Selection awaitingSelection;
   private boolean optionReadbackConfirmed,styleReadbackConfirmed;
 
   WirelessScreen(MainActivity host){this.host=host;}
@@ -127,7 +128,7 @@ final class WirelessScreen {
       if(i<128){
         options[i]=java.util.Arrays.copyOfRange(p,3,16);
         if (pendingOptionSlot == i && pendingOptionSelection != null && pendingOptionSelection.current() && java.util.Arrays.equals(pendingOptions, options[i])) {optionReadbackConfirmed=true;confirmWrites();}
-        if(awaiting==i){cancelRead();if(dialog!=null&&dialog.isShowing())editOptions(i);}
+        if(awaiting==i){boolean current=awaitingSelection!=null&&awaitingSelection.current();cancelRead();if(current&&dialog!=null&&dialog.isShowing())editOptions(i);}
       }
       return;
     }
@@ -213,12 +214,13 @@ final class WirelessScreen {
     if (optionsDialog != null && optionsDialog.getButton(AlertDialog.BUTTON_POSITIVE) != null)
       optionsDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
   }
-  void cancelRead(){awaiting=-1;if(readProgress!=null)readProgress.busy(state==1);readGeneration++;if(readTimeout!=null)host.handler.removeCallbacks(readTimeout);readTimeout=null;}
+  void cancelRead(){awaiting=-1;awaitingSelection=null;if(readProgress!=null)readProgress.busy(state==1);readGeneration++;if(readTimeout!=null)host.handler.removeCallbacks(readTimeout);readTimeout=null;}
   void openOptions(final int i){
     if(i<0||i>=128||dialog==null||!dialog.isShowing())return;
     if(awaiting>=0){host.toast("Читання вже триває. Зачекайте кілька секунд");return;}
+    Selection selected=new Selection(i);if(!selected.current())return;
     if(!send(6,i,0))return;
-    awaiting=i;if(readProgress!=null)readProgress.busy(true);final int generation=++readGeneration;
+    awaiting=i;awaitingSelection=selected;if(readProgress!=null)readProgress.busy(true);final int generation=++readGeneration;
     host.toast("Читання налаштувань кнопки…");
     readTimeout=new Runnable(){public void run(){if(awaiting==i&&readGeneration==generation){cancelRead();host.toast("Немає відповіді. Розбудіть кнопку та спробуйте ще раз");}}};
     host.handler.postDelayed(readTimeout,8000);
@@ -435,7 +437,7 @@ final class WirelessScreen {
     pairing=host.text("Отримуємо список…",14,host.MUTED);status.addView(pairing);
     readProgress=new ExpressiveProgress(host,"Читання налаштувань кнопки");status.addView(readProgress,new LinearLayout.LayoutParams(-1,host.dp(28)));readProgress.busy(false);
     refreshButton=host.button("Оновити",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){nextListRequest=0;requestRoster();}});
-    inputsButton=host.button("Режим входів",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Входи контролера").setItems(new String[]{"Тільки проводові","Тільки безпроводові"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){send(7,which+1,0);}}).show();}});
+    inputsButton=host.button("Режим входів",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){final Selection selected=new Selection(-1);new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Входи контролера").setItems(new String[]{"Тільки проводові","Тільки безпроводові"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){if(selected.current())send(7,which+1,0);}}).show();}});
     cancelPair=host.textAction("Скасувати прив’язку",new View.OnClickListener(){public void onClick(View v){send(2,0,0);}});addAction(status,cancelPair);cancelPair.setVisibility(View.GONE);
     host.gap(content,8);countLabel=host.text("Ваші кнопки",17,host.INK);host.bold(countLabel);content.addView(countLabel);host.gap(content,6);
     empty=host.text("Ще немає кнопок. Натисніть «Додати кнопку», оберіть роль і натисніть фізичну кнопку.",14,host.MUTED);content.addView(empty);

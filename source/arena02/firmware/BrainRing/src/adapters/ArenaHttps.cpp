@@ -2,6 +2,10 @@
 #include "ArenaHttp.h"
 #include "ArenaTlsIdentity.h"
 #include "OperatorPages.h"
+#include "ScenarioHttp.h"
+#include "../arena/ArenaAssets.h"
+#include "../arena/ScenarioService.h"
+#include "../runtime/ScenarioRuntime.h"
 #include "RuntimeContext.h"
 #include "quiz_diagnostics.h"
 #include <esp_heap_caps.h>
@@ -116,7 +120,11 @@ const char *statusLine(int status) {
     case 400: return "400 Bad Request";
     case 401: return "401 Unauthorized";
     case 403: return "403 Forbidden";
+    case 404: return "404 Not Found";
+    case 405: return "405 Method Not Allowed";
+    case 409: return "409 Conflict";
     case 410: return "410 Gone";
+    case 413: return "413 Payload Too Large";
     case 429: return "429 Too Many Requests";
     case 503: return "503 Service Unavailable";
     default: return "500 Internal Server Error";
@@ -150,6 +158,28 @@ esp_err_t api(httpd_req_t *req) {
   if (responseCookie[0]) httpd_resp_set_hdr(req,"Set-Cookie",responseCookie);
   return reply(req,statusLine(result.status),ArenaHttp::JsonType,result.text());
 }
+esp_err_t scenarioApi(httpd_req_t *req) {
+  if(!allowed.load())return unavailable(req);
+  std::string uri=req->uri;const auto queryAt=uri.find('?');
+  const std::string path=uri.substr(0,queryAt),query=queryAt==std::string::npos?"":uri.substr(queryAt+1);
+  if(req->method==HTTP_GET){if(const auto *asset=Arena::findAsset(path.c_str())){
+    httpd_resp_set_hdr(req,"Content-Encoding","gzip");httpd_resp_set_hdr(req,"Content-Security-Policy",ScenarioHttp::Policy);
+    httpd_resp_set_hdr(req,"Referrer-Policy","no-referrer");return reply(req,nullptr,asset->type,reinterpret_cast<const char*>(asset->data),asset->length);
+  }}
+  constexpr char Prefix[]="/arena/scenarios/api/v1/";
+  if(path.rfind(Prefix,0)!=0)return reply(req,"404 Not Found",ArenaHttp::JsonType,"{\"ok\":false,\"err\":\"not_found\"}");
+  if(req->content_len>Scenario::ChunkSize)return reply(req,"413 Payload Too Large",ArenaHttp::JsonType,"{}");
+  auto bytes=TaskMemory::buffer(req->content_len+1);if(!bytes)return reply(req,"503 Service Unavailable",ArenaHttp::JsonType,"{\"ok\":false,\"err\":\"memory\"}");
+  for(size_t at=0;at<req->content_len;){int got=httpd_req_recv(req,bytes.get()+at,req->content_len-at);if(got<=0)return ESP_FAIL;at+=size_t(got);}bytes.get()[req->content_len]=0;
+  char token[65]={},cookies[768]={},origin[192]={},host[128]={},marker[2]={};
+  const auto header=[req](const char *key,char *out,size_t n){if(httpd_req_get_hdr_value_str(req,key,out,n)!=ESP_OK)out[0]=0;};
+  header("X-BR-Token",token,sizeof token);header("Cookie",cookies,sizeof cookies);header("Origin",origin,sizeof origin);header("Host",host,sizeof host);header("X-BrainRing",marker,sizeof marker);
+  Scenario::Request input;input.method=req->method==HTTP_GET?"GET":req->method==HTTP_POST?"POST":req->method==HTTP_PUT?"PUT":"DELETE";
+  input.route=path.c_str()+sizeof(Prefix)-1;input.query=query.c_str();input.body=bytes.get();input.length=req->content_len;input.now=millis();
+  auto result=BrainRingRuntime::scenarioWeb(input,token,!strcmp(marker,"1"),{true,0,cookies},origin,host);
+  char total[16];if(result.total!=Scenario::Missing){snprintf(total,sizeof total,"%lu",static_cast<unsigned long>(result.total));httpd_resp_set_hdr(req,"X-Total",total);}
+  return reply(req,statusLine(result.status),result.type,result.text(),result.length?result.length:strlen(result.text()));
+}
 bool registerRoutes() {
   const httpd_uri_t routes[]={
     {"/",HTTP_GET,home,nullptr},
@@ -161,7 +191,11 @@ bool registerRoutes() {
     {"/arena/api/v2/state",HTTP_GET,api,&StateApi},
     {"/arena/api/v2/pair",HTTP_POST,api,&PairApi},
     {"/arena/api/v2/cmd",HTTP_POST,api,&CommandApi},
-    {"/arena/api/v2/logout",HTTP_POST,api,&LogoutApi}
+    {"/arena/api/v2/logout",HTTP_POST,api,&LogoutApi},
+    {"/arena/scenarios*",HTTP_GET,scenarioApi,nullptr},
+    {"/arena/scenarios*",HTTP_POST,scenarioApi,nullptr},
+    {"/arena/scenarios*",HTTP_PUT,scenarioApi,nullptr},
+    {"/arena/scenarios*",HTTP_DELETE,scenarioApi,nullptr}
   };
   for (const auto &route:routes) {
     if (httpd_register_uri_handler(server,&route)!=ESP_OK) return false;
@@ -173,7 +207,8 @@ void start(void *) {
     httpd_ssl_config_t config=HTTPD_SSL_CONFIG_DEFAULT();
     // Keep a small bounded pool for the two tabs, including Chrome's
     // speculative connection. Reuse TLS for the short poll requests.
-    config.httpd.max_uri_handlers=10;
+    config.httpd.max_uri_handlers=14;
+    config.httpd.uri_match_fn=httpd_uri_match_wildcard;
     config.httpd.max_open_sockets=4;
     config.httpd.backlog_conn=4;
     config.httpd.lru_purge_enable=true;

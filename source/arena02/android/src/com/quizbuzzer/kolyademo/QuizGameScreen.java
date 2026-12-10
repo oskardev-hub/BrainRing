@@ -17,7 +17,7 @@ final class QuizGameScreen {
 
   private final MainActivity host;
   final RehearsalScreen rehearsal;
-  private TextView returnHint,returnButton;
+  private TextView returnHint,returnButton,retryQuestion;
 
   void refreshReturnToQuiz() {
     if(returnHint==null||returnButton==null||host.mini==null)return;
@@ -150,6 +150,8 @@ final class QuizGameScreen {
     });
     host.primary.setMinHeight(host.dp(56));
     host.body.addView(host.primary);
+    retryQuestion=host.button("Повторити це питання",host.SOFT,host.ACC,v->confirmRetry());
+    retryQuestion.setVisibility(View.GONE);host.body.addView(retryQuestion);
     host.decisionRow = host.compact() ? host.col() : host.row();
     host.yes = host.button("Правильно", 0xff19392a, UiPalette.SUCCESS, new View.OnClickListener() {
 
@@ -286,6 +288,7 @@ final class QuizGameScreen {
     host.gameActions.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
       final boolean canFinish=host.endMatch.getVisibility()==View.VISIBLE;
       final ArrayList<String> items=new ArrayList<String>();
+      if(canRetry())items.add("Повторити це питання");
       if(host.finish.getVisibility()==View.VISIBLE)items.add("Пропустити питання");
       items.add("Історія гри");
       if(canFinish)items.add("Завершити гру");
@@ -298,6 +301,7 @@ final class QuizGameScreen {
       new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Дії гри").setItems(items.toArray(new String[0]),new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){
         String action=items.get(which);
         if(action.equals("Історія гри"))host.selectPage(3);
+        else if(action.equals("Повторити це питання"))confirmRetry();
         else if(action.equals("Завершити гру"))host.endMatch.performClick();
         else if(action.equals("Нова гра"))host.confirmNewGame();
         else if(action.equals("Файл тренування"))trainingOptions();
@@ -313,6 +317,46 @@ final class QuizGameScreen {
     }});
 
 
+  }
+
+  boolean canRetry() {
+    if(host.game.phase!=Game.READING)return false;
+    if(host.localMode)return !host.mini.connected()&&!host.game.externalControl;
+    int[] board=host.mini.boardSnapshot;
+    return host.remoteMode&&!host.controllerLampMode&&host.game.points>0&&host.mini.classicRetrySupported()
+        &&board!=null&&board.length>=19&&board[0]==Game.READING&&board[15]==0;
+  }
+
+  boolean noEligibleTeams() {
+    if(host.game.phase!=Game.READING)return false;
+    if(host.localMode&&!host.mini.connected())return !host.game.anyEligible();
+    TeamRosterState roster=host.rosterState();
+    return host.mini.connected()&&roster!=null&&roster.confirmedNoEligible(host.mini.boardSnapshot,host.game.teamCount);
+  }
+
+  void confirmRetry() {
+    if(!canRetry())return;
+    final Game displayed=host.game,previous=displayed.undoState();
+    final Object connection=host.mini.gatt;
+    final int generation=host.mini.connectionGeneration,question=displayed.round;
+    final boolean training=host.localMode;
+    final int[] board=host.mini.boardSnapshot==null?null:host.mini.boardSnapshot.clone();
+    new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Повторити це питання?")
+      .setMessage("Номер і текст питання, рахунок та журнал залишаться. Спроби, фальстарти й черга очистяться. Уже застосовані штрафи не повертаються.")
+      .setNegativeButton("Скасувати",null).setPositiveButton("Повторити",(dialog,which)->{
+        int[] current=host.mini.boardSnapshot;
+        boolean sameBoard=training||board!=null&&current!=null&&current.length>=19&&board[17]==current[17]&&board[18]==current[18];
+        if(host.destroyed||!host.ownsSession()||host.game!=displayed||host.localMode!=training||displayed.round!=question
+            ||host.mini.gatt!=connection||host.mini.connectionGeneration!=generation||!sameBoard||!canRetry()
+            ||training&&displayed.undoState()!=previous){host.toast("Питання змінилося. Перевірте стан гри");return;}
+        if(!training){sendGameCommand(1,255);return;}
+        Game next=displayed.detachedCopy();
+        if(!next.retrySameQuestion(host.now()))return;
+        if(host.persistence==null||!host.persistence.save(next,true,host.now(),true)){
+          host.toast("Не вдалося зберегти повторення. Стан питання залишено");return;
+        }
+        host.game=next;host.lastSaved=host.now();host.timeoutPlayed=false;host.render();
+      }).show();
   }
 
   String signalNote(int scene, int effect) {
@@ -462,8 +506,12 @@ final class QuizGameScreen {
     host.put(host.title, screen.title);
     String hint = host.mini.connected() && p == Game.EXPIRED
         ? "Оцініть відповідь команди." : screen.hint;
+    boolean noEligible=noEligibleTeams();
+    if(noEligible)hint=canRetry()?"Немає доступних команд: повторіть це питання або пропустіть його через «Дії гри»."
+        :"Немає доступних команд. Перевірте склад команд або пропустіть питання через «Дії гри».";
     host.put(host.hint, hint);
-    host.hint.setVisibility(hint.isEmpty() || showingFalseStart ? View.GONE : View.VISIBLE);
+    host.hint.setVisibility(hint.isEmpty() || showingFalseStart&&!noEligible ? View.GONE : View.VISIBLE);
+    if(retryQuestion!=null)retryQuestion.setVisibility(noEligible&&canRetry()?View.VISIBLE:View.GONE);
     int color = p == Game.GAME_OVER ? host.game.resultColor(host.now()) : w >= 0 && (screen.answering || p == Game.DONE) ? host.game.colors[w] : p == Game.OPEN ? 0xff80d6af : p == Game.EXPIRED || p == Game.PAUSED ? 0xffffd34f : 0xffb9c4c1;
     if (showingFalseStart)
       color = 0xffff1218;

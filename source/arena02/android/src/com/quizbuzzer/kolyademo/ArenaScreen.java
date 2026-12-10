@@ -104,6 +104,10 @@ final class ArenaScreen {
   }
   action=selected;actionId=id;actionUntil=SystemClock.elapsedRealtime()+7000;nextAt=0;
  }
+ private void decide(int selected,long id,int generation){
+  if(host.destroyed||host.mini==null||generation!=host.mini.connectionGeneration){host.toast("Підключення змінилося. Перевірте доступ поточної лампи");return;}
+  decide(selected,id);
+ }
  void commandRejected(int op){
   if(op==10&&action!=0){
    action=0;snoozedId=actionId;snoozedUntil=SystemClock.elapsedRealtime()+4000;
@@ -139,14 +143,15 @@ final class ArenaScreen {
 
  private void ask(BrowserAccessFrame item){
   if(request!=null||host.destroyed||!host.foreground)return;
+  final int generation=host.mini.connectionGeneration;
   shownId=item.id;
   AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog)
       .setTitle("Дозволити доступ до пульта?")
       .setMessage("На комп’ютері має бути цей код\n\n"+item.comparison+"\n\n"+
           browserLabel(item)+"\nПідтверджуйте лише запит, який ви щойно надіслали.")
-      .setNegativeButton("Відхилити",(d,w)->decide(BrowserAccessFrame.DENY,item.id))
+      .setNegativeButton("Відхилити",(d,w)->decide(BrowserAccessFrame.DENY,item.id,generation))
       .setNeutralButton("Пізніше",(d,w)->snooze(item.id))
-      .setPositiveButton("Дозволити",(d,w)->decide(BrowserAccessFrame.APPROVE,item.id))
+      .setPositiveButton("Дозволити",(d,w)->decide(BrowserAccessFrame.APPROVE,item.id,generation))
       .create();
   request=window;
   window.setCanceledOnTouchOutside(false);
@@ -202,7 +207,11 @@ final class ArenaScreen {
   window.show();nextAt=0;nextRead=0;
   renderNetwork();renderPending();renderDevices();tick();
  }
- private String consoleUrl(){return (https?"https":"http")+"://brainring.local/arena";}
+ private String consoleUrl(){
+  LampNetwork lan=host.mini==null?null:host.mini.lampNetwork;
+  if(!https&&lan!=null&&lan.fresh(SystemClock.elapsedRealtime())&&ArenaOperatorLan.privateAddress(lan.address))return "http://"+lan.address+"/arena";
+  return (https?"https":"http")+"://brainring.local/arena";
+ }
  private void copy(String url){
   ClipboardManager clipboard=host.getSystemService(ClipboardManager.class);
   if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Bible Arena",url));host.toast("Адресу скопійовано");}
@@ -212,7 +221,7 @@ final class ArenaScreen {
   LampNetwork lan=host.mini==null?null:host.mini.lampNetwork;
   String ip=lan==null?"":lan.address;
   status.setText(ip.isEmpty()?"Підключіть лампу до Wi-Fi для доступу з комп’ютера.":"Лампа в мережі · "+ip);
-  addressLabel.setText(consoleUrl()+(ip.isEmpty()?"":("\nЗапасна адреса HTTP: http://"+ip+"/arena"))+
+  addressLabel.setText(consoleUrl()+(ip.isEmpty()||consoleUrl().equals("http://"+ip+"/arena")?"":("\nЗапасна адреса HTTP: http://"+ip+"/arena"))+
       (legacyCode>=1000?"\nКод для попередньої версії лампи: "+legacyCode:""));
   addressLabel.setTextIsSelectable(true);
  }
@@ -240,11 +249,12 @@ final class ArenaScreen {
   else devicesBox.addView(host.text("Ще немає довірених браузерів",13,host.MUTED));
  }
  private void confirmRevocation(BrowserAccessFrame device){
+  final int generation=host.mini.connectionGeneration;
   new ProductDialog.Builder(host,R.style.ProductDialog)
       .setTitle(device==null?"Відкликати всі браузери?":"Відкликати доступ браузера?")
       .setMessage(device==null?"Пульт у всіх браузерах знову запитає дозвіл. Поточна гра триватиме.":browserLabel(device))
       .setNegativeButton("Скасувати",null).setPositiveButton("Відкликати",(d,w)->{
-       decide(device==null?BrowserAccessFrame.REVOKE_ALL:BrowserAccessFrame.REVOKE,device==null?0:device.id);
+       decide(device==null?BrowserAccessFrame.REVOKE_ALL:BrowserAccessFrame.REVOKE,device==null?0:device.id,generation);
       }).show();
  }
 }

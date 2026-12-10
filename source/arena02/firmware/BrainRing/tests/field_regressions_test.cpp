@@ -1,5 +1,5 @@
-// Host-button safety regressions (BrainRing 530 audit). The documented gestures
-// stay as they are; only accidental repeats are filtered:
+// Host-button safety regressions carried forward from the field audit.
+// Reading holds now retry the question; explicit finish retains results guards:
 //  - a second tap within 1.5 s of a verdict or skip must not open the next,
 //    still unread question;
 //  - a tap within 2 s of the results appearing must not start a new game and
@@ -38,15 +38,15 @@ int main() {
     assert(tap(c, g, 6600) == 3 && c.live.phase == 2);
     ++groups;
   }
-  // A 3 s hold while reading still shows the results (documented gesture), the
-  // scores survive an immediate bounce/double tap, and a deliberate tap later
-  // starts the new game exactly as documented.
+  // Reading hold retries without ending the match. An explicit finish still
+  // protects the results from bounce before a deliberate new-game tap.
   {
     ControllerCore c; HostGesture g;
     tap(c, g, 1000); c.press(2, 1100); assert(tap(c, g, 1500) == 6 && c.scores[2] == 1);
-    assert(hold(c, g, 4000, 3200) == 11 && c.live.phase == 7 && c.scores[2] == 1);
-    for (uint32_t t : {7300u, 7700u, 8900u}) assert(tap(c, g, t) == -1 && c.live.phase == 7 && c.scores[2] == 1);
-    assert(tap(c, g, 9300) == 8 && c.live.phase == 0 && c.scores[2] == 0);
+    assert(hold(c, g, 4000, 3200) == 2 && c.live.phase == 0 && c.question == 2 && c.scores[2] == 1);
+    c.finishGame(7300);
+    for (uint32_t t : {7400u, 7800u, 9000u}) assert(tap(c, g, t) == -1 && c.live.phase == 7 && c.scores[2] == 1);
+    assert(tap(c, g, 9400) == 8 && c.live.phase == 0 && c.scores[2] == 0);
     ++groups;
   }
   // The guard does not delay ordinary play: open, press, verdict, open again.

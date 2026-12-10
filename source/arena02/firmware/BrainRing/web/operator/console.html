@@ -338,6 +338,7 @@ footer .hbtn{flex-shrink:0}
     <span class="pill wait" id="link"><span class="dot"></span><span>Підключення…</span></span>
     <div class="seg" id="views" title="Що бачить зал. Гра при цьому не зупиняється."><span>У залі:</span><button data-v="game">Гра</button><button data-v="scores">Рахунок</button><button data-v="splash">Заставка</button><button data-v="audience" title="Питання для глядачів у залі">Глядачі</button></div>
     <button class="hbtn" id="arenaBtn" title="Турнір Bible Arena: табло категорій, письмові завдання, картки, аукціон">Турнір</button>
+    <a class="hbtn" id="scenariosLink" href="/arena/scenarios" title="Редактор, імпорт і проведення гри за власним сценарієм">Сценарії</a>
     <button class="hbtn" id="screen" title="Відкрити табло на проекторі">Екран для залу ↗</button>
     <span id="stageInfo"></span>
     <span class="transportHint" id="transportHint" hidden>Для автоматичного вибору проектора відкрийте пульт через Bible Arena Local</span>
@@ -457,6 +458,7 @@ const ACTIONS={
   wrong:{t:'Невірно',s:'Наступна в черзі або знову відкрити',k:'⌫',cls:'bad'},
   next:{t:'Наступне питання',s:'Перейти до читання',k:'Пробіл',cls:'primary'},
   skip:{t:'Пропустити питання',s:'Без нарахування балів'},
+  retry:{t:'Повторити це питання',s:'Повернути спроби команд; рахунок і номер зберігаються'},
   finish:{t:'Завершити гру',s:'Показати фінальний рахунок'},
   restart:{t:'Нова гра',s:'Обнулити рахунок і почати знову',k:'Пробіл',cls:'primary'},
   quiz:{t:'Повернутися до гри',s:'Вийти з режиму світильника',k:'Пробіл',cls:'primary'},
@@ -479,6 +481,7 @@ const CONFIRM={
   finish:['Завершити гру?','Зал побачить фінальний рахунок. Продовжити цю гру після цього не можна.','Завершити',true],
   restart:['Почати нову гру?','Рахунок усіх команд буде обнулено, питання почнуться з першого.','Нова гра',true],
   skip:['Пропустити питання?','Бали за це питання не нараховуються.','Пропустити',false],
+  retry:['Повторити це питання?','Лампа скине спроби, фальстарти та чергу цього питання. Рахунок, журнал і номер питання збережуться.','Повторити питання',false],
   a_enter:['Почати турнір Bible Arena?','Лампа збереже класичні правила і поверне їх після виходу з турніру. Рахунок класичної гри обнулиться на старті турніру.','Режим турніру',false],
   a_exit:['Вийти з турніру?','Лампа поверне класичні правила. Прогрес турніру не зберігається для продовження.','Вийти',true],
   a_restart:['Почати новий турнір?','Рахунок усіх команд буде обнулено.','Новий турнір',true],
@@ -492,12 +495,15 @@ function ask([title,text,yes,danger]){
     $('askTitle').textContent=title;$('askText').textContent=text;$('askYes').textContent=yes;
     $('askYes').className='go'+(danger?' danger':'');$('askVeil').classList.add('show');$('askYes').focus();
     const close=v=>{$('askVeil').classList.remove('show');document.removeEventListener('keydown',key,true);done(v);};
-    const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(false);}};
+    const key=e=>{
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(false);}
+      else if(e.key==='Tab'){e.preventDefault();e.stopPropagation();(document.activeElement===$('askYes')?$('askNo'):$('askYes')).focus();}
+    };
     document.addEventListener('keydown',key,true);
     $('askYes').onclick=()=>close(true);$('askNo').onclick=()=>close(false);
   });
 }
-const RESULT={stale:'Стан гри змінився, дію не виконано. Подивіться на актуальний стан.',invalid:'Ця дія зараз недоступна.',unavailable:'Лампа зайнята (оновлення або інший пульт). Спробуйте за мить.',conflict:'Конфлікт повтору команди.',out_of_order:'Застаріла команда пропущена.',auth:'Потрібне повторне підключення пульта.',unconfirmed:'Не вдалося підтвердити дію. Звірте стан гри перед повтором.'};
+const RESULT={stale:'Стан гри змінився, дію не виконано. Подивіться на актуальний стан.',invalid:'Ця дія зараз недоступна.',unavailable:'Лампа зайнята (оновлення або інший пульт). Спробуйте за мить.',conflict:'Конфлікт повтору команди.',roster_conflict:'Спочатку відв’яжіть кнопки команд, що видаляються, і завершіть або скасуйте прив’язування нової кнопки.',out_of_order:'Застаріла команда пропущена.',auth:'Потрібне повторне підключення пульта.',unconfirmed:'Не вдалося підтвердити дію. Звірте стан гри перед повтором.'};
 
 // Visual effects only (sparks, floating score deltas); never part of game logic.
 const fx=(()=>{
@@ -586,6 +592,7 @@ function apply(s){
   h1.classList.toggle('teamname',s.phase==='answering'&&!!t);
   $('eyebrow').textContent=ph.e;
   $('phaseHint').textContent=ph.h;
+  if(!s.arena&&s.openError==='no-eligible-teams')$('phaseHint').textContent='Немає команд, які ще можуть відповісти. Повторіть це питання, щоб повернути спроби, або явно пропустіть його.';
   $('phaseCard').classList.toggle('hot',!!t&&(s.phase==='answering'||s.phase==='overtime'));
   const who=$('who');
   if(t&&s.phase==='overtime'){who.className='who';$('whoName').textContent='Відповідала: '+t.name;}
@@ -613,15 +620,27 @@ function apply(s){
   document.body.classList.toggle('arena',!!A);
   const ab=$('arenaBtn');ab.classList.toggle('active',!!A);ab.textContent=A?'Турнір: увімкнено':'Турнір';
   ab.disabled=!s.available||s.lamp||(!A&&!['reading','result','final'].includes(s.phase));
-  if(A&&!s.check){
+  if(A&&!s.check&&!s.recoveryFailed){
     arenaHeader(s);
     $('finish').disabled=true;
     const k=arenaKeyOf(s);if(k!==arenaKey){arenaKey=k;renderArenaActions(s);}
   }else{
     if(arenaKey){arenaKey='';renderActions(s);}
-    else if(!prev||prev.phase!==s.phase||prev.available!==s.available||prev.tm!==s.tm||prev.q!==s.q||(prev.check?'c':'')!==checkKey)renderActions(s);
+    else if(!prev||prev.phase!==s.phase||prev.available!==s.available||prev.recoveryFailed!==s.recoveryFailed||prev.tm!==s.tm||prev.q!==s.q||prev.retry!==s.retry||prev.openError!==s.openError||(prev.check?'c':'')!==checkKey)renderActions(s);
   }
   renderArenaPanel(s);
+  $('scenariosLink').textContent=s.scenariosActive?'Продовжити сценарій ↗':'Сценарії';
+  $('scenariosLink').classList.toggle('active',!!s.scenariosActive);
+  if(s.scenariosActive){
+    $('eyebrow').textContent='Гра за сценарієм';$('phaseTitle').textContent='Відкрийте пульт сценарію';
+    $('phaseHint').textContent='Лампа веде гру за власним сценарієм. Натисніть «Продовжити сценарій», щоб керувати питаннями, відповідями та рахунком.';
+    $('question').textContent='Сценарій';$('rules').textContent='Правила поточного сценарію задаються його пакетом.';
+  }
+  if(s.recoveryFailed){
+    $('eyebrow').textContent='Потрібне рішення ведучого';$('phaseTitle').textContent='Не вдалося відновити збережену гру';
+    $('phaseHint').textContent='Дані не перезаписані. Перевірте збережені підсумки. Коли будете готові, явно почніть нову гру — рахунок почнеться з нуля.';
+    $('question').textContent='Помилка відновлення';
+  }
   const kb=v=>Math.round(v/1024);
   $('heap').textContent=s.heap?`· RAM лампи ${kb(s.heap.free)} КБ, блок ${kb(s.heap.largest)} КБ, мін ${kb(s.heap.min)} КБ`+(s.heap.psram?` · PSRAM ${kb(s.heap.psram)} КБ`:''):'';
   renderBoard(s);
@@ -654,9 +673,14 @@ function describe(a,b){
   if(b.phase==='lamp')return['Режим світильника',''];
   return[(PHASES[b.phase]||PHASES.unknown).t,''];
 }
-function plan(s){return s.check?['check_off']:PLAN[s.phase]||[];}
+function plan(s){
+  if(s.recoveryFailed)return['restart'];
+  if(s.check)return['check_off'];
+  if(!s.arena&&s.phase==='reading'&&s.retry)return s.openError==='no-eligible-teams'?['retry','skip','lamp']:['open','retry','skip','lamp'];
+  return PLAN[s.phase]||[];
+}
 function renderActions(s){
-  const box=$('actions');const plan_=s.available?plan(s):[];
+  const box=$('actions');const plan_=s.available||s.recoveryFailed?plan(s):[];
   box.replaceChildren(...plan_.map(op=>{
     const a=ACTIONS[op];const b=document.createElement('button');
     b.className='act '+(a.cls||'');b.dataset.op=op;
@@ -665,7 +689,7 @@ function renderActions(s){
     b.disabled=busy;
     b.onclick=e=>{ripple(b,e);act(op);};return b;
   }));
-  if(!s.available){const m=document.createElement('div');m.className='act';m.innerHTML='<strong>Керування тимчасово недоступне</strong><small>Лампа виконує оновлення або гру веде інший застарілий клієнт.</small>';box.append(m);}
+  if(!s.available&&!s.recoveryFailed&&!s.scenariosActive){const m=document.createElement('div');m.className='act';m.innerHTML='<strong>Керування тимчасово недоступне</strong><small>Лампа виконує оновлення або гру веде інший застарілий клієнт.</small>';box.append(m);}
 }
 function ripple(b,e){
   if(REDUCE)return;const r=b.getBoundingClientRect(),d=Math.max(r.width,r.height)*2.2,s=document.createElement('span');
@@ -735,12 +759,14 @@ function stakeProblem(score,value,step){
 
 async function act(op,args,target=state){
   if(busy||!target)return;
-  if(!target.available||!lastOk||Date.now()-lastOk>3200){toast('Оновлюємо стан лампи. Дочекайтеся зв’язку й повторіть дію.',true);poll();return;}
+  if(op==='open'&&target.openError==='no-eligible-teams'){toast('Немає доступних команд. Повторіть або пропустіть це питання.',true);return;}
+  if((!target.available&&!(target.recoveryFailed&&op==='restart'))||!lastOk||Date.now()-lastOk>3200){toast('Оновлюємо стан лампи. Дочекайтеся зв’язку й повторіть дію.',true);poll();return;}
   if(op==='a_start'&&setupDirty){toast('Збережіть або скасуйте незбережені налаштування перед стартом.',true);return;}
   const pendingPrefix={a_wjudge:'entry:',a_bidding:'stake:',a_sold:'bid:'}[op];
   if(pendingPrefix&&[...arenaFields.keys()].some(key=>key.startsWith(pendingPrefix))){toast('Спершу запишіть або скасуйте незбережені відповіді й ставки.',true);return;}
   if(op==='a_enter'||op==='a_start'){const problem=arenaRosterProblem(target,op==='a_start');if(problem){toast(problem,true);return;}}
   let confirmation=CONFIRM[op];
+  if(target.recoveryFailed&&op==='restart')confirmation=['Почати нову гру після помилки відновлення?','Нова гра почнеться з нульового рахунку. Пошкоджений прогрес попередньої гри не продовжуватиметься.','Почати нову гру',true];
   if(setupDirty&&['a_defaults','a_teams','a_exit'].includes(op))confirmation=[confirmation?.[0]||'Замінити налаштування?',(confirmation?.[1]||'Склад і налаштування турніру буде змінено.')+' Незбережені зміни в полях буде скасовано.',confirmation?.[2]||'Замінити',true];
   if(arenaFields.size&&['a_cancel','a_close','a_nobid','a_exit'].includes(op))confirmation=[confirmation?.[0]||'Закрити це питання?',(confirmation?.[1]||'Пульт повернеться до табло.')+' Незбережені поля буде скасовано.',confirmation?.[2]||'Продовжити',true];
   if(confirmation&&!(await ask(confirmation)))return;
@@ -1253,7 +1279,8 @@ async function useCard(s,team,card){
   const target=state;
   if(card!==1){if(await ask([CARDS[card]+'?',tnm(s,team)+' використовує картку на це питання.','Використати',false]))act('a_use',{team,card},target);return;}
   const others=s.teams.map((t,i)=>({t,i:i+1})).filter(x=>x.i!==team&&x.t.active);
-  const pick=await stageDialog('Свята варта: кого заблокувати?',el('p','Обрана команда не відповідає на це і наступне питання.'),[...others.map(x=>[x.t.name,x.i,'go']),['Скасувати',0]]);
+  const count=s.arena.rules.guardQuestions;
+  const pick=await stageDialog('Свята варта: кого заблокувати?',el('p','Обрана команда не відповідає протягом '+count+' питань, починаючи з поточного.'),[...others.map(x=>[x.t.name,x.i,'go']),['Скасувати',0]]);
   if(pick)act('a_use',{team,card,target:pick},target);
 }
 async function adjust(s,team){
@@ -1283,14 +1310,14 @@ function renderSetup(s,p){
   t.append(cnt);
   const tl=el('div');tl.className='alist';
   s.teams.forEach((x,i)=>{const row=el('div');row.className='aline';row.style.setProperty('--c',x.color);
-    const nm=el('input');nm.value=x.name;nm.maxLength=24;nm.setAttribute('aria-label','Назва команди '+(i+1));const col=el('input');col.type='color';col.value=x.color.length===7?x.color:'#f2c46d';col.setAttribute('aria-label','Колір команди '+(i+1));
+    const nm=el('input');nm.value=x.name;nm.maxLength=80;nm.setAttribute('aria-label','Назва команди '+(i+1));const col=el('input');col.type='color';col.value=x.color.length===7?x.color:'#f2c46d';col.setAttribute('aria-label','Колір команди '+(i+1));
     const canSetParticipation=Object.prototype.hasOwnProperty.call(A,'startError');
     const active=el('input');active.type='checkbox';active.checked=x.active;active.disabled=!canSetParticipation;const playing=el('label');playing.className='participation';playing.append(active,document.createTextNode('У грі'));if(!canSetParticipation)playing.title='Зміна участі в турнірі потребує нової прошивки лампи';
     row.append(nm,col,playing);
     setupRow(row,'team:'+i,[nm,col,active],current=>{const team=current.teams[i];return team?{name:team.name,color:team.color.toLowerCase(),active:!!team.active}:null;},
       ()=>({name:nm.value.trim(),color:col.value.toLowerCase(),active:active.checked}),
       value=>{nm.value=value.name;col.value=value.color;active.checked=value.active;row.style.setProperty('--c',value.color);},
-      (value,current)=>!value.name||[...value.name].length>24||bytes(value.name)>64?'Назва команди: від 1 до 24 символів; скоротіть назву з емодзі.':!value.active&&current.teams[i].active&&current.teams.filter(team=>team.active).length<2?'Залиште хоча б одну активну команду під час налаштування.':'',
+      (value,current)=>!value.name||[...value.name].length>40||bytes(value.name)>96?'Назва команди: від 1 до 40 символів, до 96 байтів UTF-8; скоротіть назву з емодзі.':!value.active&&current.teams[i].active&&current.teams.filter(team=>team.active).length<2?'Залиште хоча б одну активну команду під час налаштування.':'',
       'a_team',value=>Object.assign({team:i+1,name:value.name,color:colorInt(value.color)},canSetParticipation?{state:value.active?1:0}:{}));
     tl.append(row);});
   t.append(tl);

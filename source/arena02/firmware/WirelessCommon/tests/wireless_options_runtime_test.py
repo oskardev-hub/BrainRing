@@ -151,6 +151,20 @@ int main(){
   // A malformed duplicate must never index outside the table when replying.
   auto bad=request(12,255,304);bad.packet[4]=255;ControllerCore::checksum(bad.packet);invoke(bad);
   puts("PASS host-role stage style save/read/reboot and bounded malformed retry readback");
+
+  // A prepared pairing role remains part of the roster contract until CLAIM
+  // or cancellation; shrinking must not create a bound nonexistent team.
+  seed(false);
+  auto pendingPair=request(1,1,400);pendingPair.packet[4]=3;ControllerCore::checksum(pendingPair.packet);
+  assert(invoke(pendingPair));assert(pairToken&&pairRole==3);
+  assert(!canResizeTeams(3)&&canResizeTeams(4));
+  // Revalidate at CLAIM too, in case an old/independent controller changed
+  // the roster without observing the current admission guard.
+  assert(core.resizeTeams(3));
+  auto staleClaim=make(CLAIM,99,1,255,true,6);staleClaim.token=pairToken;seal(staleClaim);
+  receive(macB,reinterpret_cast<const uint8_t*>(&staleClaim),sizeof(staleClaim));poll();
+  assert(roster.find(macB)<0&&!pairToken&&pairState==4);
+  puts("PASS pairing reserves its team role; stale CLAIM cannot bind a removed team");
 }
 '''
 with tempfile.TemporaryDirectory() as directory:

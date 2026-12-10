@@ -510,7 +510,8 @@ final class TeamScreen {
     name.setText(host.game.names[i]);
     name.setEnabled(host.localMode || host.mini.namesSupported());
     name.setHint("Назва команди");
-    name.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(24) });
+    final int nameLimit=host.localMode?TeamNames.MAX_CODEPOINTS:host.mini.teamNameCodepoints;
+    name.setFilters(new android.text.InputFilter[] { new TeamNameFilter(nameLimit) });
     name.setTextColor(host.INK);
     name.setHintTextColor(host.MUTED);
     name.setPadding(host.dp(12), host.dp(12), host.dp(12), host.dp(12));
@@ -518,6 +519,7 @@ final class TeamScreen {
     box.addView(host.text("Назва команди", 12, host.MUTED));
     host.gap(box, 6);
     box.addView(name);
+    box.addView(host.text("До "+nameLimit+" символів, до 96 байтів UTF-8",12,host.MUTED));
     if (host.mini.connected() && !host.mini.namesSupported()) {
       host.gap(box, 6);
       box.addView(host.text("На цьому контролері зміна назв недоступна.", 12, host.MUTED));
@@ -570,10 +572,8 @@ final class TeamScreen {
             boolean rename = !value.equals(host.game.names[i]);
             if (!host.requireEsp())
               return;
-            if (TeamNames.decode(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)) == null) {
-              name.setError("Введіть назву команди");
-              return;
-            }
+            try{TeamNames.encode(value);}catch(IllegalArgumentException error){name.setError("Введіть назву до "+nameLimit+" символів і 96 байтів UTF-8");return;}
+            if(rename&&value.codePointCount(0,value.length())>nameLimit){name.setError("Цей контролер підтримує до "+nameLimit+" символів");return;}
             if (host.mini.connected() && !host.teamEditable() && active.isChecked() != host.game.active[i]) {
               host.toast("Склад змінюється під час читання питання");
               return;

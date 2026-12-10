@@ -12,6 +12,9 @@ final class TeamRosterState {
  private final int[] received=new int[LIMIT], lengths=new int[LIMIT], queue=new int[LIMIT];
  private final LinkedHashMap<Integer,Update> deferred=new LinkedHashMap<>();
  private int count=-1,token=-1;
+ private int observedPhase=-1,observedToken=-1,observedRevision,observedQuestion;
+ private int eligibilitySeen,eligibilityAllowed;
+ private boolean observedScoped;
  TeamRosterState(){reset();}
  static final class Update {
   final int team,count,token,bits,attempts,position,score,color;
@@ -48,18 +51,38 @@ final class TeamRosterState {
   if(score==Integer.MIN_VALUE)return null;
   if(count!=size){
    count=size;token=-1;Arrays.fill(queue,255);
+   eligibilitySeen=eligibilityAllowed=0;
    // Initial count discovery must not destroy a name already being assembled.
    if(knownCount){Arrays.fill(received,0);Arrays.fill(lengths,0);deferred.clear();}
    knownCount=true;
   }
   if(token!=nextToken){token=nextToken;Arrays.fill(queue,255);for(java.util.Iterator<Update> it=deferred.values().iterator();it.hasNext();)if(!it.next().isName())it.remove();}
+  if(observedPhase==Game.READING&&nextToken==observedToken){
+   int bit=1<<team;eligibilitySeen|=bit;
+   if((p[4]&3)==3)eligibilityAllowed|=bit;else eligibilityAllowed&=~bit;
+  }
   queue[team]=position;
   return new Update(team,count,token,p[4]&255,p[5]&255,position,score,0xff000000|((p[9]&255)<<16)|((p[10]&255)<<8)|(p[11]&255),null,wide);
  }
  private boolean knownCount;
  void defer(Update u){if(u==null)return;int key=u.team+(u.isName()?LIMIT:0);deferred.remove(key);deferred.put(key,u);}
  List<Update> drain(){List<Update> copy=new ArrayList<>();for(Update u:deferred.values())if(!u.isName())copy.add(u);for(Update u:deferred.values())if(u.isName())copy.add(u);deferred.clear();return copy;}
- void reset(){count=-1;token=-1;knownCount=false;Arrays.fill(received,0);Arrays.fill(lengths,0);Arrays.fill(queue,255);deferred.clear();}
+ void reset(){count=-1;token=-1;knownCount=false;observedPhase=observedToken=-1;eligibilitySeen=eligibilityAllowed=0;observedScoped=false;Arrays.fill(received,0);Arrays.fill(lengths,0);Arrays.fill(queue,255);deferred.clear();}
+ void observeSnapshot(int[] board){
+  if(board==null||board.length<17)return;
+  boolean scoped=board.length>=19;
+  int revision=scoped?board[17]:0,question=scoped?board[18]:board[2];
+  if(observedPhase!=board[0]||observedToken!=board[2]||observedScoped!=scoped||observedRevision!=revision||observedQuestion!=question)
+   eligibilitySeen=eligibilityAllowed=0;
+  observedPhase=board[0];observedToken=board[2];observedScoped=scoped;observedRevision=revision;observedQuestion=question;
+ }
+ boolean confirmedNoEligible(int[] board,int expectedCount){
+  if(board==null||board.length<17||board[0]!=Game.READING||observedPhase!=Game.READING||board[2]!=observedToken||count!=expectedCount||count<1)return false;
+  if(observedScoped&&(board.length<19||board[17]!=observedRevision||board[18]!=observedQuestion))return false;
+  if(count<=4)return board[14]==0;
+  int all=count==LIMIT?-1:(1<<count)-1;
+  return (eligibilitySeen&all)==all&&(eligibilityAllowed&all)==0;
+ }
  int token(){return token;}
  int position(int team){return queue[team];}
  int received(int team){return received[team];}

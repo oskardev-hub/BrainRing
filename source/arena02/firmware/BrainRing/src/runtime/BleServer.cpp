@@ -8,6 +8,7 @@
 #include "ClassicOperator.h"
 #include "ArenaTournament.h"
 #include "OperatorWeb.h"
+#include "ScenarioRuntime.h"
 #include "BlePressureRecovery.h"
 #if defined(USING_NIMBLE_ARDUINO_HEADERS)
 #include "nimble/porting/nimble/include/os/os_mbuf.h"
@@ -220,7 +221,7 @@ class MetadataRead : public NimBLECharacteristicCallbacks {
     String value = "{\"product\":\"BrainRing\",\"lightingBackend\":\"wled\",\"wledUi\":false,\"wled\":true,\"wifiBle\":true,\"ip\":\"" + ip +
       "\",\"quizVersion\":\"" + String(WLED_RELEASE_NAME) + "\",\"wifiSta\":" + (sta ? "true" : "false") +
       ",\"wifiConfigured\":" + (wifiConfigured() ? "true" : "false") +
-      ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"scoreBits\":32,\"scoreHistoryVersion\":2,\"wiredIndicatorSettings\":" + String(indicatorSettingsAvailable ? 1 : 0) + ",\"settingsState\":" + String(unsigned(settingsState.load())) + "}";
+      ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"scoreBits\":32,\"scoreHistoryVersion\":2,\"classicRetry\":1,\"teamNameCodepoints\":40,\"wiredIndicatorSettings\":" + String(indicatorSettingsAvailable ? 1 : 0) + ",\"settingsState\":" + String(unsigned(settingsState.load())) + "}";
     // Only the subscribed current BLE owner receives a diagnostic session map.
     xSemaphoreTake(lock,portMAX_DELAY);const bool diagOwner=connected&&statusSubscribed&&blePeer.owner==info.getConnHandle();const uint32_t diagEpoch=blePeer.epoch;xSemaphoreGive(lock);
     if(diagOwner&&value.endsWith("}")){value.remove(value.length()-1);value+=",\"diagBoot\":"+String(quizDiagBootId())+",\"diagEpoch\":"+String(diagEpoch)+"}";}
@@ -267,6 +268,7 @@ void reconcileCommandSession(){
  xSemaphoreGive(lock);
 }
 static bool arenaBleAllows(const AudioRequest &request, uint8_t phase) {
+    if(sessionRecoveryBlockedLocked()&&CommandIngress::classicAction(request)&&request.packet[2]!=3)return false;
     if (!operatorArenaActive()) return true;
     const uint8_t *p = request.packet;
     // Arena owns the mode until its explicit Exit. A lamp editor must not
@@ -300,7 +302,7 @@ static bool arenaBleAllows(const AudioRequest &request, uint8_t phase) {
         if (phase == 7) action = Action::Restart;
         else if (phase == 4) action = Action::Next;
         else if (phase == 2 && request.packet[2] == 1) action = Action::Skip;
-        else if (phase == 0) action = Action::Open;
+        else if (phase == 0) action = request.packet[2] == 1 ? Action::Retry : Action::Open;
         else action = request.packet[2] == 0 ? Action::Correct : Action::Wrong;
         break;
       case 2: action = Action::Open; break; // simulated team input is also limited to a live question
@@ -354,7 +356,7 @@ void applyCoreCommand(const AudioRequest &request){
                         (beforePhase != core.live.phase || beforeGeneration != core.generation);
     // No observer or durable receipt may see a buzzer verdict without the
     // corresponding tournament award/stage transition.
-    if (accepted) operatorArenaSync(receivedAt);
+    if (accepted) {if(sessionRecoveryBlockedLocked()&&request.packet[0]==0x55&&request.packet[2]==3)sessionRecoveryResetLocked();operatorArenaSync(receivedAt);}
     const uint8_t afterPhase=core.live.phase;
     xSemaphoreGive(lock);
     quizDiag(BrDiag::CommandResult,request.epoch,CommandIngress::sequence(request),packet[0],accepted?0:!layoutValid?1:!commandValid?2:3,afterPhase);
@@ -366,7 +368,7 @@ void applyCoreCommand(const AudioRequest &request){
                        : packet[2] == 6                         ? 4
                        : packet[2] == 3                         ? 8
                        : (beforePhase == 3 || beforePhase == 6) ? (packet[2] == 1 ? 7 : 6)
-                       : beforePhase == 0                       ? 3
+                       : beforePhase == 0                       ? (packet[2] == 1 ? 2 : 3)
                        : beforePhase == 4                       ? 1
                        : beforePhase == 2                       ? 4
                                                                 : 8;

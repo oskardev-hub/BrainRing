@@ -34,7 +34,7 @@ final class TransportEvents implements MiniBle.Listener {
  public void snapshot(int[] values){
   if(retired)return;
   ControllerSnapshot next=ControllerSnapshot.decode(values);
-  if(next!=null){latest=next;phase=values[0];}
+  if(next!=null){latest=next;phase=values[0];roster.observeSnapshot(values);}
   MiniBle.Listener s=subscriber;if(s!=null)s.snapshot(values);
  }
  public void hydrationComplete(){

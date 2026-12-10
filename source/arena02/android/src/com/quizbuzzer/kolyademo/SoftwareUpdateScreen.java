@@ -122,6 +122,7 @@ final class SoftwareUpdateScreen {
   else if(working){heading="Перевіряємо оновлення…";action="Перевіряємо…";}
   else if(appNew()){heading="Доступне оновлення";action="Оновити все";}
   else if(mode==RECOVER){heading="Потрібно відновити контролер";action="Відновити роботу";}
+  else if(host.otaNotice.prepared(host.otaNotice.preparedRelease)){heading="Прошивка готова до встановлення";action=host.otaNotice.firmwareAllowed()?"Встановити та перезапустити":"Перевірити застосунок";}
   else if(mode==AVAILABLE&&host.otaNotice.prepared(latest)){heading="Прошивка готова до встановлення";action="Оновити все";}
   else if(mode==AVAILABLE){heading="Доступне оновлення";action="Оновити все";}
   else if(mode==ERROR||appError){heading="Не вдалося перевірити";action="Перевірити оновлення";}
@@ -132,7 +133,7 @@ final class SoftwareUpdateScreen {
    heading="Доступне оновлення кнопок";action="Оновити все";
   }
   else if(mode==CURRENT&&appChecked){
-   heading=buttonPending>0?(buttonState==6?"Оновлення кнопок триває":buttonState==5?"Оновлення кнопок не завершено":"Кнопки очікують оновлення"):buttonPending==0&&buttonCachePresent?"Оновлень немає":"Контролер і застосунок актуальні";
+   heading=buttonPending>0?(buttonState==6?"Оновлення кнопок триває":buttonState==5?"Оновлення кнопок не завершено":"Кнопки очікують оновлення"):"Контролер і застосунок актуальні";
    action=buttonPending>0&&buttonState!=6&&buttonCachePresent?"Оновити все":"Перевірити оновлення";
   }
   else{heading="Перевірте оновлення";action="Перевірити оновлення";}
@@ -145,7 +146,7 @@ final class SoftwareUpdateScreen {
   host.put(appVersion,AppUpdateCatalog.installedLabel(host)+(appNew()&&shown!=null?" → "+shown.version+" ("+shown.code+")":appChecked&&!appError?" · ✓":""));
   host.put(buttonVersion,!host.mini.connected()?"Не підключено":
    buttonUpdateAvailable()?"Доступне оновлення":buttonPending>0?(buttonState==6?"Оновлення триває":buttonState==5?"Не завершено · "+buttonPending:"Очікують оновлення: "+buttonPending):
-   buttonPending==0&&buttonCachePresent?"Актуальні · ✓":mode==USB?"Версії — у меню кнопок":"Стан уточнюється");
+   buttonPending==0&&buttonCachePresent?"Передачі немає · перевірте версії":mode==USB?"Версії — у меню кнопок":"Стан уточнюється");
   host.put(primary,action);primary.setEnabled(mode==RECOVER&&host.mini.connected()&&!planned&&!preparing&&!buttonTransfer||!working&&!retryRequested&&buttonState!=6);
   cancelWaiting.setVisibility(host.otaNotice.manual.canCancelWaiting()&&buttonState!=6?View.VISIBLE:View.GONE);
   progress.busy(working||buttonState==6);progress.setVisibility(working||buttonState==6?View.VISIBLE:View.GONE);
@@ -353,6 +354,11 @@ final class SoftwareUpdateScreen {
   if(mode==RECOVER&&host.mini.connected()&&!UpdateCoordinator.busy(host)){close();ManagedUpdateScreen.show(host);return;}
   if(!canOpenPanel()||appChecking||mode==CHECKING)return;
   installMessage="";
+  if(!appNew()&&host.otaNotice.prepared(host.otaNotice.preparedRelease)){
+   if(host.otaNotice.firmwareAllowed()){int release=host.otaNotice.preparedRelease;close();ManagedUpdateScreen.showAndInstall(host,release);}
+   else checkApp();
+   return;
+  }
   AppUpdateCatalog app=appNew()?appOffer():null;
   int lamp=mode==AVAILABLE&&host.mini.connected()?latest:0;
   int buttons=lamp>0?(nextLampButton>0?nextLampButton:lamp):installed>0&&host.mini.connected()&&(buttonPending>0||buttonUpdateAvailable())?buttonTarget():0;

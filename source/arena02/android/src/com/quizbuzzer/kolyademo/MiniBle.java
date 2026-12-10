@@ -276,6 +276,8 @@ public final class MiniBle {
   String audioError = "";
 
   int snapshotReadRetries, readStartFailures, writeStartFailures;
+  long snapshotNotificationRevision,snapshotReadNotificationRevision;
+  boolean gameSnapshotRequested;
 
   long lastMetadataPoll;
 
@@ -585,6 +587,9 @@ public final class MiniBle {
   FirmwareBleLink ota;
   boolean suiteAvailable, fastWrites, checkpointProbeRequested;
   public boolean suiteSupported(){return ready&&suiteAvailable;}
+  boolean classicRetryCapability;
+  int teamNameCodepoints=24;
+  public boolean classicRetrySupported(){return ready&&classicRetryCapability;}
   public boolean teamCommand(int kind,int index,int color,int enabled){if(ota!=null)return false;byte[]p=MiniPacket.packet(0x6e,0);p[2]=(byte)kind;p[3]=(byte)index;p[4]=(byte)(color>>16);p[5]=(byte)(color>>8);p[6]=(byte)color;p[7]=(byte)(kind==3?color>>>24:enabled);if(kind==3){p[4]=(byte)color;p[5]=(byte)(color>>>8);p[6]=(byte)(color>>>16);}MiniPacket.checksum(p);if(!ready||commands.size()>=32)return false;retryExplicit(p);commands.addLast(p);flush();return true;}
   public boolean wirelessCommand(byte[]p) {if(ota!=null)return false;
     if(!ready||soundTransfer!=null||p==null||p.length!=20||p[0]!=0x6a||commands.size()>=31)return false;
@@ -734,7 +739,8 @@ public final class MiniBle {
           boolean writeQueued = flush();
           if (!writeQueued && !busy && !awaitingAck && !quizReturning()) {
             if(diagnosticRequested&&now>=diagnosticDeadline)endDiagnostic("Capture deadline");
-            if(diagnosticRequested&&now>=diagnosticNotBefore&&readStage!=diagnosticField){readStage=diagnosticField;}else if(scoreHistoryRequested&&supportsScoreHistory()&&now>=scoreHistoryPollAt){
+            if(gameSnapshotRequested){gameSnapshotRequested=false;readStage=0;}
+            else if(diagnosticRequested&&now>=diagnosticNotBefore&&readStage!=diagnosticField){readStage=diagnosticField;}else if(scoreHistoryRequested&&supportsScoreHistory()&&now>=scoreHistoryPollAt){
               scoreHistoryRequested=false;scoreHistoryPollAt=now+2000;readStage=12;
             } else if (readStage == 4)
               readStage = 5;

@@ -99,9 +99,10 @@ public final class RehearsalFile {
     for (int i = 0; i < count; ++i) {
       JSONObject team = teams.optJSONObject(i);
       if (team == null) throw new JSONException("Некоректна команда");
-      String name = string(team, "name", 48, true);
-      if (name.trim().isEmpty() || name.codePointCount(0, name.length()) > 24)
-        throw new JSONException("Назва команди: 1–24 символи");
+      String name = string(team, "name", 80, true);
+      try{TeamNames.encode(name);}catch(IllegalArgumentException error){
+        throw new JSONException("Назва команди: 1–40 символів, до 96 байтів UTF-8");
+      }
       for (int n = 0; n < name.length(); ++n)
         if (Character.isISOControl(name.charAt(n))) throw new JSONException("Некоректна назва команди");
       integer(team, "score", -Integer.MAX_VALUE, Integer.MAX_VALUE, true);

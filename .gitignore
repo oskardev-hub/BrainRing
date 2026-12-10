@@ -18,3 +18,6 @@ node_modules/
 *.jks
 *.keystore
 .env*
+# Built from canonical firmware web sources by export-operator-assets.py.
+/source/arena02/android/assets/operator/
+/source/arena02/android/assets/scenarios/

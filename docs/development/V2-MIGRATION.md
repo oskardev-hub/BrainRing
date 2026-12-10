@@ -468,3 +468,78 @@ The final negative cases include durable-storage NACK followed by matching RAM r
 Fresh resources, all 134 production Java files, D8 and alignment checks pass with the exact official compile API 37 JAR. The final Java source hashes match both final UI manifests and the APK build manifest. Canonical Android web assets match final `OperatorPages.cpp` SHA256 `e70f713a8a0ba25e575bfca126606e8bb8302c831b310b5b60cd52cc71970f54` byte for byte. The final **unsigned, non-installable** `BrainRing_Android_0.4.0_532_UNSIGNED-NOT-INSTALLABLE.apk` is 558333 bytes, SHA256 `c3e4cbacdedd2284c8782c141695a60ef57019358f73019afee34201dbe0baa0`; it replaces the provisional build evidence, not a signed release. No signing credentials were accessed or substitute key generated.
 
 The final builds run locally. A separate source-transfer request to zoom-vnic was blocked by automatic approval review; that transfer was not executed or bypassed. The earlier private APK signing-configuration search remains blocked. The unsigned APK is not an installable update; no replacement key/package, production OTA package/catalog or physical acceptance is implied. Actual USB/NVS/RF/GPIO/battery/phone/provider/projector/OS checks remain the explicit equipment rehearsal in the tournament guide. The historical arbitrary JSON/JSONL scenario editor is not the current fixed tournament engine; local Classic rehearsal JSON is documented separately.
+
+## Work 2026-12-10 — 533 scenario integration and complete semantic repair
+
+The owner explicitly requested implemented fixes and semantic reading of working code/comments,
+not another readiness report. The review inventories and concrete defects are recorded in
+[533-ANDROID-REVIEW.md](533-ANDROID-REVIEW.md), [533-FIRMWARE-REVIEW.md](533-FIRMWARE-REVIEW.md)
+and [533-WEB-DESKTOP-REVIEW.md](533-WEB-DESKTOP-REVIEW.md). These identify actual reviewed paths;
+vendor code and missing original media are not claimed as reconstructed project intent.
+
+The previously disconnected generic editor now has a production controller path beside Classic
+and fixed Bible Arena: validated Package, pure Engine, transactional Library, Service, compact
+Journal, combined Checkpoint, physical HostGesture, explicit private/public projections, HTTP/TLS
+adapters and RuntimeLoop/SettingsRuntime integration. The route is `/arena/scenarios`, with the
+existing BrowserAccess authority. No second pairing authority or client-owned scoring was added.
+Seven question types, layered rules, bounded32-team/300-question packages, ability effects,
+manual verdicts, numeric/auction settlement, full-question replay compensation and rehearsal are
+controller decisions. Immutable source SHA, boot/session/revision scope and a persisted bounded
+command ledger fence old/duplicate commands. Library uploads use device+attempt+base on every
+chunk; partial transfer cannot replace the existing package.
+
+Ordinary persistence now stores the original SessionProgress prefix, generic Game and command
+ledger in a BRS2 envelope with checked generation/CRC and read-back. Source and compact BRJ2
+journal are validated on recovery; speculative suffixes are truncated to the confirmed checkpoint.
+Missing source yields a technical pause; corrupted committed data blocks ordinary mutation and
+preserves evidence until explicit new start. New-record corruption cannot fall back silently to
+stale532 scores. Running timers are captured on a copy and recover paused.9600 awards consume
+201616 bytes in300 batches. History is bounded/chunked and two ArduinoJson string-lifetime bugs
+found by real browser export are covered by regression tests.
+
+Classic fixes include same-question Retry without score/history loss, refusal of all-blocked Open,
+clean removed roster state, updated final winner and shared radio/pairing admission. Generic host
+intent tolerates only the precise current-answer expiry transition, rejects unrelated revisions,
+and uses250ms debounce plus1500ms guard only after verdict/skip. Team names consistently admit
+40 Unicode codepoints/96 UTF-8 bytes; older Android writes remain capability-gated.
+
+Android now uses document/generation-scoped HTTP replies, exact bounded byte transfer, system
+text-document import/export and native queued cancellation. A late READ cannot regress a newer
+NOTIFY. Stale button/settings confirmations reject against current MAC/connection/generation.
+The visible signed `.brota` entry now uses the existing authenticated LAN uploader rather than
+rejected legacy BLE image opcodes; signature/role/version checks and explicit activation remain.
+Button StagedOta reconciliation handles proven USB replacement/rollback without advancing the
+acceptance floor or treating storage errors as success. Active generic gameplay blocks local OTA,
+button transfer and activation, including the asynchronous checkpoint admission race; active OTA
+work also blocks scenario start. A merely cached verified file does not block normal play.
+
+Canonical web handles drafts, typed editor values, cancellation, multi-client conflicts, finished
+history and32-team Classic results. Public DTOs allowlist disclosed content; media elements survive
+score-only polls and stop on disconnect. The browser caught a focused-button destruction race:
+a later Space could become Next. Unchanged-revision polls now update timer anchors without
+replacing controls; the regression waits900ms before keyboard activation. The local PC helper
+retains an explicit lamp and validates cross-origin mutation before proxying.
+
+Final evidence: host80/80, web9/9, real Chromium11/11, radio3/3; actual signed staging/button26,
+managed/checkpoint60 and frozen migrations18; scenario Engine6/Service6/Host4 UBSan groups.
+Android final production Java passes61 JVM programs, all79 UI classes pass639 cases on SDK23/26/32/35,
+and an independent SDK36/37 group passes18. Targeted retries are not counted again. Android resources,
+D8, official compile API37 and alignment pass; current Windows/macOS1.0.3 cross-builds and Go tests pass.
+Final artifact checksums and environment boundaries are in [533-BUILD.md](../tournament/533-BUILD.md).
+
+Lamp2160050 fits the unchanged app slot: raw BIN1766192/1769472,3280 bytes spare; static RAM119268.
+LTO is enabled at compile and link; pinned canonical minification and a single shared asset definition
+avoid duplicate bytes. The unstarted WLED legacy WebSocket server is excluded; BrainRing HTTP/TLS is
+unchanged in ownership. Large history scratch moved to TaskMemory, reducing the real scenarioWeb
+frame2512→1488 bytes. This does not establish hardware stack high-water or RF/heap/power robustness.
+BRGAME03 fields/codecs are unchanged; exact reviewed source hash0bb2664e753f8dbd5f25e8378f686020 maps
+to ABI65728fd8114ff198de568a6075f09f27. Active generic sessions cannot use that older maintenance codec.
+
+The final APK533 is explicitly unsigned and non-installable until signed with the established
+production certificate. No alternate key, production OTA approval or physical flashing occurred.
+The original four ARENA-card effects and complete original media archive remain unavailable;
+configurable examples remain labelled templates. The owner subsequently explicitly authorized
+source publication and the full release in the existing private oskardev-hub/BrainRing repository.
+The recovered local commit is 0d1897b69fb7e75f0ebb6b7b894559ab4010a1e7. Its final artifact and
+verification-manifest hashes match the recovered source. Publication preserves the remote main
+history and other repository files; the repository visibility and signing identities stay unchanged.

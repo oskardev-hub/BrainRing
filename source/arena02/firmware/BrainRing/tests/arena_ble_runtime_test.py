@@ -35,6 +35,9 @@ void reconcileLocked() {
 bool desktopActive() { return false; }
 bool suiteActive() { return false; }
 bool managedHeld() { return false; }
+bool recoveryBlocked=false;
+bool sessionRecoveryBlockedLocked() { return recoveryBlocked; }
+void sessionRecoveryResetLocked() { recoveryBlocked=false; }
 bool canResizeTeams(uint8_t) { return true; }
 bool canRemoveTeam(uint8_t) { return true; }
 bool operatorArenaActive() { return Arena::active(arena); }
@@ -153,6 +156,11 @@ int main() {
   // Editing an unused lamp preset remains presentation-only during Arena.
   core.config(0x48,lamp.packet);lamp.packet[5]=22;lamp.packet[17]=10;ControllerCore::checksum(lamp.packet);
   assert(send(lamp) && !core.lamp.mode && core.lamp.brightness==22 && core.live.phase==3);
+  // A damaged complete checkpoint cannot accept an ordinary verdict. The
+  // operator's explicit restart is the sole Classic recovery escape.
+  arena.stage=Arena::Off;core.finishGame(8500);recoveryBlocked=true;
+  assert(!send(packet(11,0)) && recoveryBlocked);
+  assert(send(packet(11,3)) && !recoveryBlocked && core.live.phase==0);
   puts("PASS production BLE: Arena mode/final/hint and score guards, independent indicators, immediate award, retry ACK, stable roster, rename journal and setup bounds");
 }
 '''

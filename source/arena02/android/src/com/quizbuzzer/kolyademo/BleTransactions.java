@@ -35,6 +35,7 @@ final class BleTransactions {
       BluetoothGattCharacteristic tx=svc==null?null:svc.getCharacteristic(host.readIds[0]);
       if(tx==null)return;
       host.readGate.begin(host.readIds[0]);host.busy=true;quizStatusRead=true;
+      host.snapshotReadNotificationRevision=host.snapshotNotificationRevision;
       host.operationAt=android.os.SystemClock.elapsedRealtime();
       if(!gatt.readCharacteristic(tx)){host.readGate.cancel();host.busy=false;quizStatusRead=false;host.flush();}
     }catch(SecurityException|IllegalStateException e){
@@ -92,7 +93,7 @@ final class BleTransactions {
     int[] board=status==0?MiniPacket.snapshot(value,MiniBle.SCOPED_TX.equals(host.readIds[0])):null;
     // A game-mode notification can confirm the switch before this GATT
     // read returns. An older lamp-mode read must not replace that snapshot.
-    if(board!=null&&(quizReturning||!quizReturnError.isEmpty())){
+    if(board!=null&&host.snapshotReadNotificationRevision==host.snapshotNotificationRevision&&(quizReturning||!quizReturnError.isEmpty())){
       host.boardSnapshot=board.clone();host.ackTime=android.os.SystemClock.elapsedRealtime();
       acceptModeSnapshot(board);
       if(host.ready)host.listener.snapshot(board);
@@ -159,7 +160,11 @@ final class BleTransactions {
           host.busy = false;
           host.h.removeCallbacks(host.writeRetry);
         }
-        host.status("Контролер не прийняв команду. Перевірте стан гри й повторіть дію");
+        boolean open=host.inFlight[2]==0&&host.inFlight[5]==Game.READING;
+        host.status(open&&host.classicRetrySupported()
+          ?"Контролер не прийняв дозвіл. Якщо всі команди заблоковані, повторіть це питання або пропустіть його"
+          :"Контролер не прийняв команду. Перевірте стан гри й повторіть дію");
+        host.gameSnapshotRequested=true;
         host.flush();
         return;
       }
@@ -197,6 +202,7 @@ final class BleTransactions {
     }
     int[] board = MiniPacket.snapshot(value, MiniBle.SCOPED_TX.equals(host.readIds[0]));
     if (board != null) {
+      host.snapshotNotificationRevision++;
       host.boardSnapshot = board.clone();
       acceptModeSnapshot(board);
       host.ackTime = android.os.SystemClock.elapsedRealtime();
@@ -336,12 +342,14 @@ final class BleTransactions {
 
   boolean canSaveName(int team, String name) {
     if(host.ota!=null)return false;
-    return host.namesSupported() && host.commands.size() + TeamNames.packets(team, name).size() <= 32;
+    try{return host.namesSupported()&&name.codePointCount(0,name.length())<=host.teamNameCodepoints
+        && host.commands.size() + TeamNames.packets(team, name).size() <= 32;}
+    catch(IllegalArgumentException|NullPointerException error){return false;}
   }
 
   boolean teamName(int team, String name) {
     if(host.ota!=null)return false;
-    if (!host.namesSupported())
+    if (!canSaveName(team,name))
       return false;
     java.util.List<byte[]> packets = TeamNames.packets(team, name);
     if (host.commands.size() + packets.size() > 32)

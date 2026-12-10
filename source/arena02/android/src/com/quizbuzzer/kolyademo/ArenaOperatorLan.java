@@ -8,11 +8,15 @@ import java.util.Locale;
 /** Narrow adapter for the current lamp operator API. No DNS, redirects or browser TLS overrides. */
 final class ArenaOperatorLan {
  static final String API="/arena/api/v2/";
+ static final String SCENARIOS="/arena/scenarios/api/v1/";
  static final int REPLY_LIMIT=16384;
+ static final int SCENARIO_REPLY_LIMIT=128*1024,SCENARIO_CHUNK_LIMIT=8192;
  static final class Reply {
   final int status; final byte[] body; final String cookie;
+  final java.util.Map<String,String> headers;
   Reply(int status,byte[] body){this(status,body,null);}
-  Reply(int status,byte[] body,String cookie){this.status=status;this.body=body;this.cookie=cookie;}
+  Reply(int status,byte[] body,String cookie){this(status,body,cookie,new java.util.HashMap<String,String>());}
+  Reply(int status,byte[] body,String cookie,java.util.Map<String,String> headers){this.status=status;this.body=body;this.cookie=cookie;this.headers=java.util.Collections.unmodifiableMap(new java.util.HashMap<>(headers));}
  }
  static boolean privateAddress(String ip) {
   if(ip==null||!ip.matches("(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,2})){3}"))return false;
@@ -49,35 +53,64 @@ final class ArenaOperatorLan {
    return parse(new BufferedInputStream(socket.getInputStream()));
   }
  }
+ static boolean scenarioAllowed(boolean audience,String method,String path,String token,String contentType,byte[] bytes){
+  if(path==null||token==null||bytes==null||(!token.isEmpty()&&!token.matches("[0-9a-f]{32}"))||bytes.length>SCENARIO_CHUNK_LIMIT)return false;
+  if(!path.startsWith(SCENARIOS)||path.length()>512||!path.substring(SCENARIOS.length()).matches("[A-Za-z]+(?:\\?[A-Za-z0-9_.~%&=+!()'\\-]*)?"))return false;
+  String endpoint=path.substring(SCENARIOS.length()).split("\\?",2)[0];
+  if(audience)return "GET".equals(method)&&"public".equals(endpoint)&&bytes.length==0;
+  if("GET".equals(method))return bytes.length==0&&java.util.Arrays.asList("hello","state","public","scenarios","scenario","question","history","journal","devices").contains(endpoint);
+  if(!"application/json".equals(contentType)&&!"application/octet-stream".equals(contentType)&&!"application/x-ndjson".equals(contentType))return false;
+  if("POST".equals(method))return java.util.Arrays.asList("cmd","pair","logout").contains(endpoint)||
+   bytes.length==0&&path.matches(java.util.regex.Pattern.quote(SCENARIOS)+"scenario\\?upload=[0-9a-f]{24}&cancel=1");
+  if("PUT".equals(method))return "scenario".equals(endpoint);
+  return "DELETE".equals(method)&&bytes.length==0&&java.util.Arrays.asList("scenario","history").contains(endpoint);
+ }
+ static Reply callScenario(String ip,boolean audience,String method,String path,String token,String contentType,byte[] bytes,String cookie)throws IOException{
+  if(!privateAddress(ip)||!scenarioAllowed(audience,method,path,token,contentType,bytes)||cookie==null||!cookie.matches("([0-9a-f]{32})?"))throw new IOException("invalid scenario request");
+  try(Socket socket=new Socket()){
+   socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(5000);
+   String head=method+" "+path+" HTTP/1.1\r\nHost: "+ip+"\r\nX-BrainRing: 1\r\nConnection: close\r\n";
+   if(!audience&&!token.isEmpty())head+="X-BR-Token: "+token+"\r\n";
+   if(!audience&&!cookie.isEmpty())head+="Cookie: br_web_http="+cookie+"\r\n";
+   if(!"GET".equals(method))head+="Content-Type: "+contentType+"\r\nContent-Length: "+bytes.length+"\r\n";
+   OutputStream out=socket.getOutputStream();out.write((head+"\r\n").getBytes(StandardCharsets.US_ASCII));out.write(bytes);out.flush();
+   return parse(new BufferedInputStream(socket.getInputStream()),SCENARIO_REPLY_LIMIT);
+  }
+ }
  static Reply parse(InputStream in)throws IOException {
+  return parse(in,REPLY_LIMIT);
+ }
+ static Reply parse(InputStream in,int limit)throws IOException {
   try {
    String[] status=line(in).split(" ",3);
    if(status.length<2||!status[0].startsWith("HTTP/")||!status[1].matches("[1-5][0-9][0-9]"))throw new IOException("invalid status");
    int code=Integer.parseInt(status[1]),length=-1;boolean chunked=false;String cookie=null;
+   java.util.Map<String,String> headers=new java.util.HashMap<>();
    for(int i=0;;i++){
     String line=line(in);if(line.isEmpty())break;if(i==48)throw new IOException("too many headers");
     int split=line.indexOf(':');if(split<1)throw new IOException("invalid header");
     String key=line.substring(0,split).toLowerCase(Locale.ROOT),value=line.substring(split+1).trim();
-    if(key.equals("content-length")){length=Integer.parseInt(value);if(length<0||length>REPLY_LIMIT)throw new IOException("too large");}
+    if(key.equals("content-length")){length=Integer.parseInt(value);if(length<0||length>limit)throw new IOException("too large");}
     else if(key.equals("transfer-encoding"))chunked="chunked".equalsIgnoreCase(value);
+    else if(key.equals("x-total")||key.equals("content-type"))headers.put(key,value);
     else if(key.equals("set-cookie")&&value.startsWith("br_web_http=")){
      String raw=value.split(";",2)[0].substring("br_web_http=".length());
      if(raw.matches("([0-9a-f]{32})?"))cookie=raw;
     }
    }
    ByteArrayOutputStream body=new ByteArrayOutputStream();
-   if(code==204||code==304)return new Reply(code,new byte[0]);
+   if(code==204||code==304)return new Reply(code,new byte[0],cookie,headers);
    if(chunked){
     for(int c=0;c<256;c++){
      int n=Integer.parseInt(line(in).split(";",2)[0].trim(),16);
-     if(n==0)return new Reply(code,body.toByteArray(),cookie);
-     if(n<0||n>REPLY_LIMIT-body.size())throw new IOException("too large");
+     if(n==0)return new Reply(code,body.toByteArray(),cookie,headers);
+     if(n<0||n>limit-body.size())throw new IOException("too large");
      copy(in,body,n);if(!line(in).isEmpty())throw new IOException("invalid chunk");
     }
     throw new IOException("too many chunks");
    }else if(length>=0)copy(in,body,length);
-   else{byte[] buffer=new byte[2048];for(int n;(n=in.read(buffer))>=0;){if(n>REPLY_LIMIT-body.size())throw new IOException("too large");body.write(buffer,0,n);}}
-   return new Reply(code,body.toByteArray(),cookie);
+   else{byte[] buffer=new byte[2048];for(int n;(n=in.read(buffer))>=0;){if(n>limit-body.size())throw new IOException("too large");body.write(buffer,0,n);}}
+   return new Reply(code,body.toByteArray(),cookie,headers);
   }catch(NumberFormatException invalid){throw new IOException("invalid HTTP length",invalid);}
  }
  private static String line(InputStream in)throws IOException{

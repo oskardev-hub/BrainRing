@@ -8,6 +8,7 @@
 #include <mbedtls/sha256.h>
 #include "OperatorWeb.h"
 #include "ClassicProgress.h"
+#include "ScenarioRuntime.h"
 
 namespace BrainRingRuntime {
 namespace {
@@ -57,7 +58,9 @@ OperatorApi::Flags flagsLocked() {
   OperatorApi::Flags f;
   f.boot = opBoot;
   f.maintenance = suiteActive();
-  f.available = !f.maintenance && !desktopActive();
+  f.scenariosActive=scenarioActiveLocked();f.scenariosSession=scenarioSessionLocked();
+  f.recoveryFailed=sessionRecoveryBlockedLocked();
+  f.available = !f.maintenance && !desktopActive() && !f.scenariosActive && !f.recoveryFailed;
   f.durable = classicCheckpointCurrentLocked() && operatorArenaCurrentLocked();
   f.heapFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   f.heapLargest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -78,11 +81,12 @@ uint32_t arenaSignature() {
 } // namespace
 
 // Called by the loop with the lock held, after inputs and timers.
-void operatorArenaSync(uint32_t now) { OperatorApi::arenaSync(op, core, now); }
-bool operatorArenaActive() { return Arena::active(op.arena); }
+void operatorArenaSync(uint32_t now) { if(!scenarioActiveLocked())OperatorApi::arenaSync(op,core,now);scenarioSyncLocked(now); }
+bool operatorFixedArenaActive(){return Arena::active(op.arena);}
+bool operatorArenaActive() { return Arena::active(op.arena)||scenarioActiveLocked(); }
 bool operatorArenaSetupLocked() { return op.arena.stage == Arena::Setup; }
-bool operatorArenaHostControlLocked() { return Arena::hostControlsGameplay(op.arena); }
-bool operatorClassicActionAllowedLocked(uint8_t action) { return Arena::classicAllowed(op.arena, core, action); }
+bool operatorArenaHostControlLocked() { return !scenarioActiveLocked()&&Arena::hostControlsGameplay(op.arena); }
+bool operatorClassicActionAllowedLocked(uint8_t action) { return !scenarioActiveLocked()&&Arena::classicAllowed(op.arena, core, action); }
 // The tournament never replaces the saved classic rules.
 void operatorArenaClassicRules(ControllerCore &copy) { if (Arena::active(op.arena)) Arena::classicRules(op.arena, copy); }
 bool operatorArenaCurrentLocked() {
@@ -122,6 +126,13 @@ void operatorBegin() {
     nvs.end();
   }
   accessLock=xSemaphoreCreateMutex();
+}
+
+uint32_t operatorAuthorizedDevice(const char *token,OperatorWeb::Peer peer) {
+  if(!takeAccess(pdMS_TO_TICKS(20)))return 0;
+  const auto *device=access.authorized(token,peer.tls,millis());char proof[33]={};
+  if(!device&&OperatorApi::cookieValue(peer.cookies,peer.tls,proof))device=access.credential(proof,peer.tls,digest);
+  const uint32_t id=device?device->id:0;xSemaphoreGive(accessLock);return id;
 }
 
 bool operatorAccessRead(uint8_t index, uint8_t *frame) {
@@ -226,7 +237,10 @@ OperatorWeb::Reply operatorWeb(OperatorWeb::Route route, const char *token, bool
       break;
     default: {
       const Flags f = flagsLocked();
-      const Outcome result = request(op, core, body, f.available, now, randomWord, runtimeQuizEntry);
+      char requested[24]={};field(body,"op",requested,sizeof requested);
+      const bool explicitRecovery=f.recoveryFailed&&!strcmp(requested,"restart")&&!f.maintenance&&!desktopActive();
+      const Outcome result = request(op, core, body, f.available||explicitRecovery, now, randomWord, runtimeQuizEntry, canResizeTeams);
+      if(explicitRecovery&&result.result==Result::Accepted)sessionRecoveryResetLocked();
       if (result.result == Result::Accepted) { action = result.action; team = result.team; roundToken = result.token; }
       const bool ok = result.result == Result::Accepted || result.result == Result::Duplicate;
       o.raw("{\"ok\":"); o.boolean(ok); o.raw(",\"res\":\""); o.raw(resultName(result.result)); o.raw("\",\"state\":");

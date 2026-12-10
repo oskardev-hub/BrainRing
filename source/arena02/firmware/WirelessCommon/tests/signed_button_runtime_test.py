@@ -41,12 +41,12 @@ FLASH=r'''
 constexpr int ESP_OK=0,ESP_PARTITION_TYPE_APP=0,ESP_PARTITION_SUBTYPE_ANY=0;
 struct esp_partition_t{uint32_t address,size;std::vector<uint8_t>bytes;};
 inline esp_partition_t parts[2]={{0x10000,0x1b0000,std::vector<uint8_t>(0x1b0000,0xff)},{0x1c0000,0x1b0000,std::vector<uint8_t>(0x1b0000,0xff)}};
-inline int running=0,selected=0,otaEnds=0,otaCommits=0;inline bool failWrite=false,failSelect=false;
+inline int running=0,selected=0,otaEnds=0,otaCommits=0;inline bool failWrite=false,failSelect=false,failRead=false;
 inline uint32_t openOffset=0,openSize=0;
 using esp_ota_handle_t=uint32_t;using esp_err_t=int;using esp_partition_iterator_t=int;
 inline const esp_partition_t*esp_ota_get_running_partition(){return &parts[running];}
 inline const esp_partition_t*esp_ota_get_next_update_partition(const void*){return &parts[1-running];}
-inline int esp_partition_read(const esp_partition_t*p,uint32_t at,void*out,size_t n){if(!p||at>p->size||n>p->size-at)return -1;memcpy(out,p->bytes.data()+at,n);return 0;}
+inline int esp_partition_read(const esp_partition_t*p,uint32_t at,void*out,size_t n){if(failRead||!p||at>p->size||n>p->size-at)return -1;memcpy(out,p->bytes.data()+at,n);return 0;}
 inline int esp_ota_begin(const esp_partition_t*p,uint32_t size,esp_ota_handle_t*h){if(size>p->size)return -1;*h=p==&parts[0]?1:2;auto&v=parts[*h-1];std::fill(v.bytes.begin(),v.bytes.end(),0xff);openOffset=0;openSize=size;return 0;}
 inline int esp_ota_write(esp_ota_handle_t h,const void*b,size_t n){if(failWrite||openOffset+n>openSize)return -1;memcpy(parts[h-1].bytes.data()+openOffset,b,n);openOffset+=n;return 0;}
 inline int esp_ota_end(esp_ota_handle_t){++otaEnds;return openOffset==openSize?0:-1;}
@@ -116,6 +116,8 @@ struct {bool restarted=false;void restart(){restarted=true;selected==running?voi
 ButtonOta::Incoming incoming(uint8_t type){ButtonOta::Incoming r;r.sourceEpoch=ButtonOta::sourceEpoch.load();memcpy(r.mac,binding.mac,6);r.packet=Packet();r.packet.type=type;r.packet.session=123;r.packet.total=approval.manifest.buttonSize;memcpy(r.packet.digest,approval.manifest.buttonHash,32);return r;}
 Packet dispatch(ButtonOta::Incoming r){size_t n=acks.size();seal(r.packet);assert(ButtonOta::receive(r.mac,reinterpret_cast<const uint8_t*>(&r.packet),sizeof(r.packet)));ButtonOta::loop(++clockMs);assert(acks.size()==n+1);return acks.back();}
 void authorize(bool onboarding=false){for(unsigned at=0;at<sizeof(approval);){auto r=incoming(AUTHORIZE);r.packet.offset=at;r.packet.status=onboarding;r.packet.length=std::min<unsigned>(192,sizeof(approval)-at);memcpy(r.packet.data,(const uint8_t*)&approval+at,r.packet.length);auto a=dispatch(r);assert(a.status==0&&a.offset==at+r.packet.length);at+=r.packet.length;}assert(ButtonOta::authorized);}
+void buttonActivation(){ButtonOta::setup();auto&s=ButtonOta::staged;assert(s.begin(approval,2));assert(s.write(0,image.data(),image.size()));assert(s.finish());assert(s.activate(2));}
+uint32_t buttonFloor(){Preferences p;p.begin("br-ota2",false);return p.getUInt("floor",0);}
 
 int main(int argc,char**argv){
  auto raw=load(argv[2]);assert(raw.size()==sizeof(approval));memcpy(&approval,raw.data(),sizeof(approval));image=load(argv[3]);assert(approvedRelease(approval));std::string test=argv[1];
@@ -133,6 +135,27 @@ int main(int argc,char**argv){
  else if(test=="boot_accept"){StagedOta s;stage(s);assert(s.activate(2));running=selected;StagedOta reboot;assert(reboot.open("stage"));assert(!reboot.acceptRunning(false));assert(reboot.acceptRunning(true)&&reboot.status().state==0);StagedOta again;assert(again.open("stage")&&again.status().state==0);}
  else if(test=="rollback_floor"){Preferences p;p.begin("stage",false);p.putUInt("floor",approval.manifest.release+1);StagedOta s;assert(s.open("stage")&&!s.begin(approval,2)&&selected==running);}
  else if(test=="button_usb_floor"){assert(BRAINRING_BUTTON_RELEASE>approval.manifest.release);ButtonOta::setup();ButtonOta::setSource(binding.mac);authorize();assert(dispatch(incoming(BEGIN)).status!=0&&!ButtonOta::active&&selected==running);}
+ else if(test=="button_usb_replacement"){
+  buttonActivation();running=selected;parts[running].bytes[100]^=1;
+  ButtonOta::loop(clockMs);assert(ButtonOta::staged.status().state==0&&buttonFloor()==0&&selected==running);
+  StagedOta reopened;assert(reopened.open("br-ota2")&&reopened.status().state==0);
+  assert(ButtonOta::staged.begin(approval,2)); // obsolete transaction no longer blocks a valid upload
+ }
+ else if(test=="button_rollback_reconcile"){
+  buttonActivation();assert(selected!=running);ButtonOta::loop(clockMs);
+  assert(ButtonOta::staged.status().state==0&&buttonFloor()==0&&selected==running);
+ }
+ else if(test=="button_reconcile_read_error"){
+  buttonActivation();running=selected;failRead=true;ButtonOta::loop(clockMs);
+  assert(ButtonOta::staged.status().state==2&&buttonFloor()==0);
+  failRead=false;ButtonOta::loop(++clockMs);assert(ButtonOta::staged.status().state==2&&buttonFloor()==0);
+  clockMs+=5000;ButtonOta::loop(clockMs);assert(ButtonOta::staged.status().state==0&&buttonFloor()==approval.manifest.release);
+ }
+ else if(test=="button_reconcile_storage_error"){
+  buttonActivation();running=selected;parts[running].bytes[100]^=1;writesLeft=0;ButtonOta::loop(clockMs);
+  assert(ButtonOta::staged.status().state==2&&buttonFloor()==0);
+  writesLeft=-1;clockMs+=5000;ButtonOta::loop(clockMs);assert(ButtonOta::staged.status().state==0&&buttonFloor()==0);
+ }
  else if(test=="activation_failure"){StagedOta s;stage(s);failSelect=true;assert(!s.activate(2)&&selected==running);failSelect=false;assert(s.activate(2)&&selected!=running);}
  else if(test=="admission"){ManagedAdmission n;n.state=ManagedAdmission::EXISTING;assert(n.gameplay()&&!n.begin(true,true,true,true));n.state=ManagedAdmission::NEW_NODE;assert(!n.gameplay()&&!n.begin(false,true,true,true));assert(n.begin(true,true,true,true)&&!n.gameplay());assert(n.transferred()&&!n.gameplay());assert(!n.confirmed(1,approval.manifest.buttonHash,false));assert(n.confirmed(1,approval.manifest.buttonHash,true)&&n.gameplay());}
  else if(test=="button_unsigned"){ButtonOta::setup();ButtonOta::setSource(binding.mac);assert(dispatch(incoming(BEGIN)).status==5&&selected==running);}
@@ -201,7 +224,7 @@ def run():
         # A second binary exercises the opposite USB/version admission rule.
         compile_args=["g++","-std=c++17","-Wno-deprecated-declarations","-fsanitize=undefined","-fno-sanitize-recover=all","-I"+str(inc),str(cpp),"-lcrypto"]
         subprocess.run(compile_args+["-DBRAINRING_BUTTON_RELEASE="+str(release-1),"-o",str(exe)],check=True)
-        scenarios="stage restore_stage cancel cancel_activation cancel_power_cut torn_stage_record bad_readback bad_signature post_stage_corruption incomplete_transfer wrong_offset boot_accept rollback_floor activation_failure admission button_unsigned button_wrong_binding button_low_power button_in_use button_enrollment button_stage_activate auth_identity auth_bad_replay binding_epoch".split()
+        scenarios="stage restore_stage cancel cancel_activation cancel_power_cut torn_stage_record bad_readback bad_signature post_stage_corruption incomplete_transfer wrong_offset boot_accept rollback_floor activation_failure admission button_unsigned button_wrong_binding button_low_power button_in_use button_enrollment button_stage_activate auth_identity auth_bad_replay binding_epoch button_usb_replacement button_rollback_reconcile button_reconcile_read_error button_reconcile_storage_error".split()
         for scenario in scenarios:subprocess.run([str(exe),scenario,manifest,image],check=True)
         newer=d/"newer-usb"
         subprocess.run(compile_args+["-DBRAINRING_BUTTON_RELEASE="+str(release+1),"-o",str(newer)],check=True)

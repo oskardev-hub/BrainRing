@@ -12,7 +12,7 @@ public class DesignPreviewTest {
   a.localMode=false;a.remoteMode=true;a.mini.ready=true;a.game.externalControl=true;a.build();capture((View)a.root.getParent(),"02c-connected",width,height);a.mini.ready=false;a.localMode=true;
   a.game.newGame();a.game.externalControl=false;a.page=2;a.settingsSection=0;a.build();capture((View)a.root.getParent(),"03b-rules",width,height);a.localMode=false;a.page=1;a.build();capture((View)a.root.getParent(),"03-teams",width,height);a.page=2;a.settingsSection=1;a.build();capture((View)a.root.getParent(),"04-device",width,height);
   a.settingsSection=2;a.build();capture((View)a.root.getParent(),"04b-help",width,height);a.mini.ready=true;a.wirelessScreen.show();byte[] p=new byte[20];p[0]=0x6b;p[1]=4;p[6]=0;p[7]=1;p[14]=(byte)(4020&255);p[15]=(byte)(4020>>8);p[18]=(byte)136;MiniPacket.checksum(p);a.wirelessScreen.receive(p);capture(a.wirelessScreen.dialog.getWindow().getDecorView(),"05-buttons",width-24,Math.min(height-60,650));
-  p=new byte[20];p[0]=0x6d;p[1]=4;int[] vals={1,0,2,4,35,50,10,1,10,10,255,0,0};for(int i=0;i<13;i++)p[i+3]=(byte)vals[i];MiniPacket.checksum(p);a.wirelessScreen.awaiting=0;a.wirelessScreen.receive(p);capture(a.wirelessScreen.optionsDialog.getWindow().getDecorView(),"06-button-options",width-24,Math.min(height-60,650));
+  p=new byte[20];p[0]=0x6d;p[1]=4;int[] vals={1,0,2,4,35,50,10,1,10,10,255,0,0};for(int i=0;i<13;i++)p[i+3]=(byte)vals[i];MiniPacket.checksum(p);a.wirelessScreen.openOptions(0);a.wirelessScreen.receive(p);capture(a.wirelessScreen.optionsDialog.getWindow().getDecorView(),"06-button-options",width-24,Math.min(height-60,650));
   a.mini.ready=false;c.pause().stop().destroy();
  }
 }

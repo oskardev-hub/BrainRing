@@ -43,6 +43,7 @@ final class BleHandshake {
         return;
       }
       host.readGate.begin(host.readIds[host.readStage]);
+      if(host.readStage==0)host.snapshotReadNotificationRevision=host.snapshotNotificationRevision;
       host.busy = true;
       host.operationAt = android.os.SystemClock.elapsedRealtime();
       if (source.readCharacteristic(c)) {
@@ -181,6 +182,8 @@ final class BleHandshake {
     host.soundTransfer = null;
     host.audioAvailable = false;
     host.indicatorCharacteristic=host.indicatorCapability=false;host.lastIndicator=null;
+    host.classicRetryCapability=false;
+    host.teamNameCodepoints=24;
     host.suiteAvailable = host.deviceMetadata = host.profilesAvailable = false;
     host.h.removeCallbacks(host.readRetry);host.h.removeCallbacks(host.writeRetry);host.h.removeCallbacks(host.subscribeRetry);
     host.subscribing=false;host.subscriptionWritePending=false;

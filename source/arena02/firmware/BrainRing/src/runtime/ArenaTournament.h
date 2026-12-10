@@ -595,7 +595,7 @@ inline Res command(Game &g, ControllerCore &core, Op op, const Args &a, uint32_t
       if (a.hasState && (a.state < 0 || a.state > 1 ||
           (!a.state && !(core.activeMask & ~(1u << t))))) return Res::Invalid;
       if (a.name) {
-        if (!a.nameLength || a.nameLength > 64 || !validUtf8(a.name, a.nameLength)) return Res::Invalid;
+        if (!a.nameLength || a.nameLength > 96 || !validUtf8(a.name, a.nameLength)) return Res::Invalid;
         memset(core.teamNames[t], 0, sizeof core.teamNames[t]);
         memcpy(core.teamNames[t], a.name, a.nameLength);
       }

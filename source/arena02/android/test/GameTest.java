@@ -45,4 +45,12 @@ public class GameTest{
  g=new Game();g.adoptController(Game.WON,2,7,100);ok(g.phase==Game.WON&&g.winner==1&&g.round==7,"phone adopts independent controller winner");
  g=new Game();g.adoptController(Game.EXPIRED,3,8,100);ok(g.phase==Game.EXPIRED&&g.winner==2&&g.answerLeft==0,"reconnect preserves expired accepted answer");
  g=new Game();g.adoptController(Game.WON,2,3,7000,100);ok(g.answerLeft==7000,"reconnect adopts remaining controller time");g.timeoutMode=1;g.timeoutFromController(200);ok(g.phase==Game.OPEN&&g.rejected[1],"controller expiry resolves once according to rule");
+ g=new Game();g.round=8;g.question="Українське питання";g.falseStartBlock=g.falseStartPoint=true;g.falseStartPenalty=2;g.maxQuestions=8;
+ for(int i=0;i<4;i++){g.scores[i]=10;g.press(i,200+i);g.release(i,210+i);}g.open(220);
+ ok(g.round==8&&g.phase==Game.READING&&!g.anyEligible(),"all false starts never silently skip or finish the final question");
+ String journal=g.history.toString();g.held[2]=true;ok(g.retrySameQuestion(230),"explicit retry accepted during reading");
+ ok(g.round==8&&g.question.equals("Українське питання")&&g.scores[0]==8&&g.history.toString().contains(journal.substring(1,journal.length()-1)),"retry preserves question scores and earlier history");
+ ok(g.anyEligible()&&g.falseStarts[0]==0&&g.attempts[0]==0&&g.earlyTeam==-1,"retry clears per-question attempts and false starts");
+ g.open(240);ok(g.phase==Game.ARMING,"retry retains release guard for a held button");g.release(2,250);ok(g.phase==Game.OPEN&&!g.retrySameQuestion(260),"retry cannot close an open question");
+ g.phase=Game.READING;g.externalControl=true;ok(!g.retrySameQuestion(270),"local retry cannot mutate the authoritative controller mirror");
  System.out.println("PASS "+checks+" game checks");}}

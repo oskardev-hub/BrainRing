@@ -100,7 +100,7 @@ final class LocalWifiUpdater {
  long lastDebugPoll=0;
  void debug(String msg){if(Looper.myLooper()==Looper.getMainLooper())mini.otaDebug("role="+role+" "+msg);else work.post(()->mini.otaDebug("role="+role+" "+msg));}
 
- boolean tcpVerified=false,buttonCacheSatisfied=false;long resumeNextConnect=0;
+ boolean tcpVerified=false,buttonCacheSatisfied=false,importedFile=false;long resumeNextConnect=0;
  void flashProgress(long bytes){
   synchronized(flowLock){flashReady=true;acknowledgedBytes=Math.max(acknowledgedBytes,bytes);flowLock.notifyAll();}
  }
@@ -131,6 +131,22 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
  static boolean permissionGranted(MainActivity h){String p=Build.VERSION.SDK_INT>=33?Manifest.permission.NEARBY_WIFI_DEVICES:Manifest.permission.ACCESS_FINE_LOCATION;return h.checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
 
  static void start(MainActivity h,int role,int recovery){start(h,role,recovery,false);}
+ static void startFile(MainActivity h,int role,SignedFirmwareFile file){
+  String problem=SignedFirmwareUploader.fileProblem(h);
+  if(problem!=null){fileRejected(h,problem);return;}
+  if(!h.foreground||UpdateLane.operationsBusy(h)||h.otaNotice.manual.active()){h.toast("Дочекайтеся завершення поточного оновлення");return;}
+  if(file==null||role!=1&&role!=2){h.toast("Некоректний пакет оновлення");return;}
+  try{file.verifyServerSignature();}catch(Exception e){fileRejected(h,"Підпис пакета не підтверджено");return;}
+  int release=SignedFirmwareFile.word(file.envelope,12),installed=PhoneOtaCatalog.installed(h.mini.firmwareVersion);
+  if(release<=0||role==1&&release<=installed){fileRejected(h,"Вибраний пакет не новіший за встановлену прошивку контролера");return;}
+  if(role==2&&!PhoneOtaCatalog.unified(installed)){h.toast("Ця версія не підтримує оновлення кнопок");return;}
+  LocalWifiUpdater u=new LocalWifiUpdater(h,role,role==1?release:0);
+  u.importedFile=true;u.file=file;if(role==2)u.requestedButtonRelease=release;
+  if(!u.register()){h.toast("Інше оновлення триває");return;}
+  h.otaNotice.preparationMessage="";if(role==2)h.otaNotice.buttonPreparationMessage="";
+  u.open();u.stage(0,"Перевіряємо готовність контролера до вибраного файлу…");u.preflight(h.now()+20000);
+ }
+ static void fileRejected(MainActivity h,String why){h.otaNotice.preparationProblem(why);h.toast(why);}
  static void start(MainActivity h,int role,int recovery,boolean automatic){
   if(automatic&&(role==1||!h.otaNotice.automaticButtonPreparationAllowed()))return;
   if(!h.otaNotice.firmwareAllowed()){
@@ -223,6 +239,12 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
  void download(){
   if(!current()||!confirmed)return;
   MainActivity host=ui();if(host==null||!promote()){finish("Не вдалося зберегти сеанс оновлення");return;}
+  if(importedFile){
+   if(role==2&&cachedButtonRelease>requestedButtonRelease){finish("На контролері збережено новішу прошивку кнопок. Виберіть відповідний пакет.");return;}
+   // The selected package is already bounded, hashed and signature-checked;
+   // importing it must not silently replace it with a catalogue download.
+   stage(0,"Передаємо перевірений файл із телефону…");hotspot();return;
+  }
   stage(0,role==1?"Перевіряємо та зберігаємо файли лампи й кнопок…":"Перевіряємо збережену прошивку кнопок…");
   final int requestedButton=requestedButtonRelease;
   
@@ -565,5 +587,17 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   if(host==null&&pinned){ManualUpdatePlan.detachedStageResult(app,planId,address,role,role==1?recoveryRelease:requestedButtonRelease);repository.finishDetachedUpdate();}
   if(host==null||!host.foreground){repository.pauseAfterUpdate(host==null?null:host.updateSessionLease(),mini);if((host==null||!mini.connected())&&!AppInstaller.needsService())app.stopService(new Intent(app,ConnectionService.class));}
   else if(pinned)repository.refreshAfterStage();
+  if(importedFile&&why==null&&host!=null&&host.foreground&&(role==1?handingOffFirmware:buttonCacheSatisfied))showImportedResult(host,release);
+  else if(importedFile&&why!=null&&host!=null&&host.foreground)new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Передавання зупинено").setMessage(why).setPositiveButton("Зрозуміло",null).show();
+ }
+ void showImportedResult(final MainActivity host,final int release){
+  final boolean lamp=role==1;
+  new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(lamp?"Прошивку підготовлено":"Прошивку кнопок збережено")
+   .setMessage(lamp?"Файл записано та перевірено контролером. Поточна прошивка ще працює; встановлення потребує окремого підтвердження.":"Файл збережено на контролері. У меню оновлень виберіть потрібні кнопки; їхні встановлені версії ще не змінилися.")
+   .setNegativeButton("Пізніше",null).setPositiveButton(lamp&&host.otaNotice.firmwareAllowed()?"Встановити та перезапустити":"Відкрити оновлення",(d,w)->{
+    if(host.destroyed||!host.foreground||!host.ownsSession()||!sameController()||lamp&&!host.otaNotice.prepared(release)){host.toast("Контролер змінився. Перевірте стан оновлення.");return;}
+    if(lamp&&host.otaNotice.firmwareAllowed())ManagedUpdateScreen.showAndInstall(host,release);
+    else {SoftwareUpdateScreen.show(host);if(!lamp&&host.softwareUpdates!=null){host.softwareUpdates.cachedButtonRelease=release;host.softwareUpdates.buttonPanel();}}
+   }).show();
  }
 }

@@ -18,7 +18,36 @@ struct ControllerCore {
   }
   uint8_t teamCount=4;
   ControllerCore(){for(unsigned i=4;i<TEAMS;i++){snprintf(teamNames[i],97,"Команда %u",i+1);static const uint32_t palette[]={0x008cff,0x00e5ff,0xff21c9,0xffb000,0x55ff55,0xa855ff,0xffffff,0xff5555};colors[i]=palette[i%8];}clearQueue();}
-  bool resizeTeams(unsigned n){if(n<1||n>TEAMS||(!lamp.mode&&live.phase!=0&&live.phase!=4&&live.phase!=7))return false;if(n!=teamCount)scoreJournal.clear();for(unsigned i=teamCount;i<n;i++)activeMask|=1u<<i;teamCount=n;if(n<32)activeMask&=(1u<<n)-1;if(!activeMask)activeMask=1;refreshMask();dirty=true;generation++;return true;}
+  bool resizeTeams(unsigned n) {
+    if (n < 1 || n > TEAMS || (!lamp.mode && live.phase != 0 && live.phase != 4 && live.phase != 7))
+      return false;
+    if (n == teamCount) return true;
+    scoreJournal.clear();
+    // Labels/colors remain saved presets, but removing a slot removes its
+    // participation in this game. Growing the roster must behave identically
+    // before and after reboot, never resurrect hidden scores or used attempts.
+    const unsigned first = n < teamCount ? n : teamCount;
+    for (unsigned i = first; i < TEAMS; ++i) {
+      scores[i] = 0; attempts[i] = 0;
+      nameReceived[i] = nameLength[i] = 0;
+    }
+    const uint32_t retained = first == 32 ? UINT32_MAX : (1u << first) - 1u;
+    falseStartSeenMask &= retained;
+    falseStartBlockedMask &= retained;
+    for (unsigned i = teamCount; i < n; ++i) activeMask |= 1u << i;
+    teamCount = uint8_t(n);
+    if (n < 32) activeMask &= (1u << n) - 1u;
+    if (!activeMask) activeMask = 1;
+    unsigned kept = 0;
+    for (unsigned i = 0; i < queueCount; ++i) if (queue[i] < n) queue[kept++] = queue[i];
+    queueCount = uint8_t(kept);
+    for (unsigned i = kept; i < TEAMS; ++i) queue[i] = 255;
+    if (cueTeam >= int(n)) { cueTeam = -1; cueActive = false; }
+    if (live.phase == 7) setResultTeam();
+    else if (live.team > n) setTeam(-1);
+    refreshMask(); dirty = true; ++generation;
+    return true;
+  }
   static uint32_t removeMaskBit(uint32_t bits,unsigned i){
     const uint32_t low=i==0?0u:(1u<<i)-1u;
     return (bits&low)|(i==31?0u:((bits>>(i+1))<<i));
@@ -164,6 +193,9 @@ struct ControllerCore {
     for (int i = 0; i < teamCount; i++)
       if (eligible(i))
         live.mask |= 1u << i;
+    // Participation/removal can change a finished game's winner. Keep the
+    // reported team consistent with leadingTeams and the reboot projection.
+    if (live.phase == 7) setResultTeam();
   }
   void choose(int i, uint32_t now) {
     generation++;
@@ -186,6 +218,14 @@ struct ControllerCore {
     for (int i = 0; i < teamCount; i++)
       attempts[i] = 0;
     refreshMask();
+  }
+  bool retryQuestion(uint32_t now) {
+    if (lamp.mode || live.phase != 0) return false;
+    // An explicit retry re-arms this question, never a new game. Keep every
+    // score/journal entry (including false-start penalties already assessed).
+    reading(false, now, true);
+    cueAt = 0; cueActive = false;
+    return true;
   }
   void complete(uint8_t scene, int team, uint32_t now) {
     cueScene = scene;
@@ -337,14 +377,13 @@ struct ControllerCore {
     }
     if (live.phase == 0) {
       if (longPress) {
-        cueAt = 0;
-        cueActive = false;
-        return 2;
+        return retryQuestion(now) ? 2 : -1;
       }
       refreshMask();
       if (live.mask == 0) {
-        complete(9, -1, now);
-        return 4;
+        // With nobody eligible, opening cannot silently consume the question.
+        // The operator explicitly chooses retry or skip; a hold retries here.
+        return -1;
       }
       live.phase = 2;
       live.scene = 1;

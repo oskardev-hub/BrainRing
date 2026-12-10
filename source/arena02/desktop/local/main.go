@@ -162,7 +162,10 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden host", http.StatusForbidden)
 		return
 	}
-	if strings.HasPrefix(r.URL.Path, "/local/") && r.Method == http.MethodPost && !sameOrigin(r, g) {
+	// The helper removes Origin before forwarding to the lamp. Validate it
+	// here for every mutation, including scenario imports and deletes, rather
+	// than turning a cross-site request into a trusted same-origin one.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !sameOrigin(r, g) {
 		http.Error(w, "forbidden origin", http.StatusForbidden)
 		return
 	}
@@ -231,7 +234,8 @@ func sameOrigin(r *http.Request, g *gateway) bool {
 	}
 	if o := r.Header.Get("Origin"); o != "" {
 		u, err := url.Parse(o)
-		return err == nil && g.localHost(u.Host)
+		return err == nil && u.Scheme == "http" && u.User == nil && u.Path == "" && u.RawQuery == "" &&
+			g.localHost(u.Host) && strings.EqualFold(u.Host, r.Host)
 	}
 	return true
 }
@@ -350,6 +354,23 @@ func existingHelper(client *http.Client, base string) bool {
 	return state.Version == 1 && state.Lamp != nil && (state.App == "" || state.App == "BibleArenaLocal")
 }
 
+// A saved address is the operator's choice just as much as -lamp is. Do not
+// replace an unreachable selected lamp with a different mDNS device when the
+// program starts again. Discovery only fills an empty configuration.
+func (g *gateway) discover(ctx context.Context) {
+	if g.target() != "" {
+		return
+	}
+	if g.probe(ctx, "brainring.local") != nil {
+		return
+	}
+	if err := g.setTarget("brainring.local"); err != nil {
+		log.Printf("cannot save discovered lamp: %v", err)
+	} else {
+		log.Printf("lamp found as brainring.local")
+	}
+}
+
 // fail tells the operator why the helper cannot start (there is no terminal).
 func fail(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
@@ -423,33 +444,15 @@ func main() {
 		}
 	}
 
-	// The lamp announces itself as brainring.local over mDNS; use it when the
-	// saved address stopped answering (new DHCP lease) or none is saved yet.
+	// The lamp announces itself as brainring.local over mDNS. Discovery fills
+	// an empty setup; changing an established destination is an explicit action.
 	srv := &http.Server{Handler: g, ReadHeaderTimeout: 10 * time.Second}
 	for _, l := range listeners {
 		go srv.Serve(l)
 	}
-	func() {
-		// A supplied address is an explicit operator choice. An unavailable lamp
-		// must not silently redirect this session to another controller on mDNS.
-		if *lampFlag != "" {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if cur := g.target(); cur != "" && g.probe(ctx, cur) == nil {
-			return
-		}
-		ctx2, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel2()
-		if g.probe(ctx2, "brainring.local") == nil {
-			if err := g.setTarget("brainring.local"); err != nil {
-				log.Printf("cannot save discovered lamp: %v", err)
-			} else {
-				log.Printf("lamp found as brainring.local")
-			}
-		}
-	}()
+	ctxDiscovery, cancelDiscovery := context.WithTimeout(context.Background(), 3*time.Second)
+	g.discover(ctxDiscovery)
+	cancelDiscovery()
 	log.Printf("Bible Arena Local on %s, lamp %q", u, g.target())
 	fmt.Println("Bible Arena Local працює:", u+"arena")
 	if !*noBrowser {

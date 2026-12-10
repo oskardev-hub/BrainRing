@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,10 @@ import (
 	"testing"
 	"time"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func newGateway(t *testing.T, lamp string) *gateway {
 	return &gateway{port: 8742, cfgPath: filepath.Join(t.TempDir(), "lamp.txt"), lamp: lamp, allowLoop: true,
@@ -68,6 +73,31 @@ func TestTargetSaveFailurePreservesLiveAddress(t *testing.T) {
 	left, _ := filepath.Glob(filepath.Join(filepath.Dir(bad), "lamp-*.tmp"))
 	if len(left) != 0 {
 		t.Fatal("failed save left temporary files", left)
+	}
+}
+
+func TestDiscoveryPreservesSavedLamp(t *testing.T) {
+	g := newGateway(t, "192.168.1.10")
+	calls := 0
+	g.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.Host != "brainring.local" {
+			t.Fatal("unexpected discovery address", r.URL.Host)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"v":2}`)), Header: make(http.Header)}, nil
+	})
+	g.discover(context.Background())
+	if calls != 0 || g.target() != "192.168.1.10" {
+		t.Fatal("discovery changed or probed an explicitly saved destination")
+	}
+	g.lamp = ""
+	g.discover(context.Background())
+	if calls != 1 || g.target() != "brainring.local" {
+		t.Fatal("empty setup did not discover the lamp")
+	}
+	stored, err := os.ReadFile(g.cfgPath)
+	if err != nil || string(stored) != "brainring.local\n" {
+		t.Fatal("discovered target not durably saved", err)
 	}
 }
 
@@ -132,6 +162,13 @@ func TestProxyAndGuards(t *testing.T) {
 	}
 	if g.target() != addr {
 		t.Fatal("target changed")
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		for _, origin := range []string{"http://evil.example", "https://localhost:8742", "http://127.0.0.1:8742"} {
+			if w := do(g, method, "/arena/api/v2/scenario?id=test", "localhost:8742", map[string]string{"Origin": origin}, "{}"); w.Code != http.StatusForbidden {
+				t.Fatalf("cross-origin %s reached lamp (%q): %d", method, origin, w.Code)
+			}
+		}
 	}
 	// Setup from the helper's own page probes the lamp and saves it.
 	form := url.Values{"lamp": {lamp.URL}}.Encode()

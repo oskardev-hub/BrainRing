@@ -273,8 +273,6 @@ public final class Game {
       return;
     if (!anyEligible()) {
       log("Немає доступних команд");
-      if (falseStartBlock)
-        finish(now);
       return;
     }
     checkpoint(now, "Дозвіл відповідей");
@@ -284,6 +282,26 @@ public final class Game {
     clearOrder();
     gate(now);
     log("Питання " + round + (question.length() > 0 ? " [" + question + "]" : "") + ": " + (phase == OPEN ? "відповіді дозволено" : "очікуємо відпускання кнопок"));
+  }
+
+  /** Prepare the same question again. Already applied score changes remain. */
+  public boolean retrySameQuestion(long now) {
+    if (externalControl || phase != READING) return false;
+    checkpoint(now, "Повторення питання");
+    winner = earlyTeam = -1;
+    resolved = false;
+    outcome = 0; outcomeUntil = 0;
+    reactionMs = wonAt = openedAt = 0;
+    result = "";
+    answerLeft = seconds * 1000L; lastTick = now;
+    clearOrder();
+    for (int i = 0; i < teamCount; i++) {
+      attempts[i] = falseStarts[i] = 0;
+      rejected[i] = excluded[i] = false;
+    }
+    // A physically held button still has to be released before opening.
+    log("Питання " + round + ": повторна підготовка; рахунок збережено");
+    return true;
   }
 
   private void choose(int i, long now) {

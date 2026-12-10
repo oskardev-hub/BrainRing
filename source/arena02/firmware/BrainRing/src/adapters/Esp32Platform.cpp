@@ -9,6 +9,7 @@
 #include "OperatorWeb.h"
 #include "ArenaHttp.h"
 #include "ArenaHttps.h"
+#include "ScenarioHttp.h"
 #include <ESPmDNS.h>
 namespace BrainRingRuntime { bool arenaPublicWeb(char *out); }
 #include <esp_task_wdt.h>
@@ -131,6 +132,7 @@ void begin(){
  }).setFilter(exact("/arena/api/v1/public"));
  // Known Arena routes are registered first. Unknown paths in this namespace
  // must not fall through to the framework's default 500 response.
+ ScenarioHttp::install(applicationServer);
  applicationServer.on("/arena",HTTP_ANY,[](AsyncWebServerRequest *request){
   request->send(404,ArenaHttp::JsonType,"{\"res\":\"not_found\"}");
  });

@@ -26,6 +26,9 @@ void xSemaphoreTake(int,int) {}
 void xSemaphoreGive(int) {}
 bool desktopHost(bool,uint32_t) { return false; }
 bool desktopActive() { return false; }
+bool scenarioActiveLocked() { return false; }
+int scenarioHostEdgeLocked(bool,uint32_t) { assert(false);return -1; }
+int scenarioHostPollLocked(uint32_t) { assert(false);return -1; }
 bool operatorCheckActive() { return check.active(core); }
 void operatorCheckEnd() { check.end(); }
 bool operatorArenaHostControlLocked() { return Arena::hostControlsGameplay(arena); }

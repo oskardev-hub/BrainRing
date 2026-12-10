@@ -16,7 +16,7 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowToast;
 
-@RunWith(RobolectricTestRunner.class) @Config(sdk=35)
+@RunWith(RobolectricTestRunner.class) @Config(sdk=35,shadows=ReadableGattShadow.class)
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class SignedFileEntryTest {
@@ -28,6 +28,7 @@ public class SignedFileEntryTest {
   }
   @After public void cleanup() {
     SignedFirmwareUploader uploader=SignedFirmwareUploader.get(a); if(uploader!=null)uploader.finish(null);
+    LocalWifiUpdater local=LocalWifiUpdater.get(a);if(local!=null)local.finish(null);
     screen.close(); a.finish(); controller.pause().stop().destroy();
   }
   void openPicker() {
@@ -111,5 +112,44 @@ public class SignedFileEntryTest {
     assertTrue(uploader.closed);assertFalse(UpdateCoordinator.busy(a));assertNull(a.mini.ota);
     assertTrue(a.otaNotice.preparationMessage.contains("Файл не відповів вчасно"));
     assertTrue(input.closed.await(2,java.util.concurrent.TimeUnit.SECONDS));
+  }
+  SignedFirmwareUploader verifiedDocument()throws Exception {
+    openPicker();SignedFirmwareUploader uploader=SignedFirmwareUploader.get(a);assertNotNull(uploader);
+    Uri uri=Uri.parse("content://signed-package-provider/official.brota");
+    Shadows.shadowOf(a.getApplicationContext().getContentResolver()).registerInputStream(uri,new java.io.ByteArrayInputStream(PublicUpdateFixtures.signedPackage()));
+    a.onActivityResult(SignedFirmwareUploader.PICK,Activity.RESULT_OK,new Intent().setData(uri));
+    RehearsalScreenTest.await(()->uploader.file!=null||uploader.closed);assertNotNull(uploader.file);return uploader;
+  }
+  @Test public void verifiedFileUsesLocalWifiStagingInsteadOfRetiredBleImageCommands()throws Exception {
+    SignedFirmwareUploader uploader=verifiedDocument();SignedFirmwareFile selected=uploader.file;
+    uploader.dialog.getButton(-1).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    assertTrue(uploader.closed);assertNull(SignedFirmwareUploader.get(a));
+    LocalWifiUpdater local=LocalWifiUpdater.get(a);assertNotNull(local);assertTrue(local.importedFile);assertSame(selected,local.file);
+    assertEquals(1,local.role);assertEquals(OtaCommandJournalTest.TARGET,local.recoveryRelease);
+    OtaCommandJournalTest.respond(a,16,3,0,0);OtaCommandJournalTest.respond(a,17,3,0,0);
+    assertTrue(local.confirmed);assertTrue(local.permissionPending);assertNull(a.mini.ota);
+    assertNull(local.network);assertFalse(local.ownsMetadata);assertFalse(local.handingOffFirmware);
+    // An imported file has not authorized either installation or activation.
+    assertNull(ManagedUpdateScreen.get(a));assertFalse(a.otaNotice.prepared(OtaCommandJournalTest.TARGET));
+  }
+  @Test public void changedConnectionCannotStartVerifiedFileFromOldConfirmation()throws Exception {
+    SignedFirmwareUploader uploader=verifiedDocument();a.mini.firmwareVersion="OTA2_LOCAL_2160040";
+    uploader.dialog.getButton(-1).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    assertTrue(uploader.closed);assertNull(LocalWifiUpdater.get(a));assertNull(a.mini.ota);
+    assertTrue(a.otaNotice.preparationMessage.contains("Контролер змінився"));
+  }
+  @Test public void preparedImportedFileRemainsReachableWithoutFirmwareCatalogueOrAutomaticActivation()throws Exception {
+    SignedFirmwareFile file=OtaCommandJournalTest.signedFixture();int release=SignedFirmwareFile.word(file.envelope,12);
+    LocalWifiUpdater local=new LocalWifiUpdater(a,1,release);local.importedFile=true;local.file=file;assertTrue(local.register());
+    local.handingOffFirmware=true;local.finish(null);
+    assertTrue(a.otaNotice.prepared(release));assertNull(ManagedUpdateScreen.get(a));assertNull(a.mini.ota);
+    screen.mode=SoftwareUpdateScreen.ERROR;screen.render();
+    assertEquals("Прошивка готова до встановлення",screen.status.getText().toString());
+    assertEquals("Перевірити застосунок",screen.primary.getText().toString());
+    // Catalog verification remains required. The successful file transfer
+    // itself neither weakens this gate nor sends an activation command.
+    a.otaNotice.appCatalogueChecked=true;screen.render();
+    assertEquals("Встановити та перезапустити",screen.primary.getText().toString());
+    assertNull(ManagedUpdateScreen.get(a));assertNull(a.mini.ota);
   }
 }

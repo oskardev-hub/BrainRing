@@ -68,12 +68,12 @@ int main() {
   CHECK(ok(send(pc, "a_team", "team=2&name=%D0%95%D0%BA%D0%BB%D0%B5%D0%B7%D1%96%D0%B0%D1%81%D1%82%D0%B8")));
   CHECK(ok(send(pc, "a_team", "team=3&name=5.45")));
   CHECK(ok(send(pc, "a_team", "team=4&name=%D0%A2%D0%B5%D1%82%D0%B5%D0%BB%D0%B5%D1%81%D1%82%D0%B0%D0%B9")));
-  { // The longest Cyrillic name: 24 letters (core limit) = 48 UTF-8 bytes = 144 encoded characters.
+  { // Forty Cyrillic letters fit both the advertised and 96-byte wire bounds.
     std::string body = "team=3&name=";
-    for (int i = 0; i < 24; ++i) body += "%D0%94";
-    CHECK(ok(send(pc, "a_team", body.c_str())) && strlen(core.teamNames[2]) == 48);
+    for (int i = 0; i < 40; ++i) body += "%D0%94";
+    CHECK(ok(send(pc, "a_team", body.c_str())) && strlen(core.teamNames[2]) == 80);
     body += "%D0%94";
-    CHECK(send(pc, "a_team", body.c_str()) == Result::Invalid); // 25 letters: over the limit
+    CHECK(send(pc, "a_team", body.c_str()) == Result::Invalid); // 41 letters: over the limit
     CHECK(ok(send(pc, "a_team", "team=3&name=5.45")));
   }
   CHECK(send(pc, "a_team", "team=4&name=%C3%28") == Result::Invalid); // invalid UTF-8

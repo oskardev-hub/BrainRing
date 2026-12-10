@@ -26,7 +26,7 @@ BrainOta::FastOffer fastOffer={};
 WiFiClient fastClient;uint8_t fastState=0;uint32_t fastAt=0,fastStarted=0,fastConnectAt=0;
 void stopFast(){fastClient.stop();WiFi.disconnect(false,false);esp_wifi_set_channel(savedChannel,WIFI_SECOND_CHAN_NONE);memset(&fastOffer,0,sizeof(fastOffer));fastState=0;}
 #endif
-uint32_t touched=0,rebootAt=0;
+uint32_t touched=0,rebootAt=0,nextActivationCheck=0;
 uint32_t transferEpoch=0;
 constexpr uint32_t TIMEOUT_MS=30000;
 
@@ -265,7 +265,15 @@ void pollFast(uint32_t now){
 void loop(uint32_t now){
   if(finished&&uint32_t(now-rebootAt)>=500){ESP.restart();return;}
   if(active&&!finished&&transferEpoch!=sourceEpoch.load()){resetTransfer();return;}
-  if(bootHealth.ready&&staged.status().state==2)staged.acceptRunning(true);
+  // Reconcile only after boot, never while this process awaits its explicit
+  // INSTALL restart. A different USB/rollback image retires the obsolete
+  // transaction without advancing the signed floor. Unreadable flash or NVS
+  // leaves the record intact; bounded retry avoids hashing every input tick.
+  if(!finished&&bootHealth.ready&&staged.status().state==2&&
+      (!nextActivationCheck||int32_t(now-nextActivationCheck)>=0)){
+    nextActivationCheck=now+5000;
+    staged.reconcileActivation(true,2);
+  }
 #if defined(ARDUINO)
   if(fastState){pollFast(now);now=millis();}
 #endif

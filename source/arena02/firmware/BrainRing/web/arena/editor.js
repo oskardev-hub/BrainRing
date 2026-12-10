@@ -10,34 +10,53 @@ const RULE_UA = {
 };
 const Editor = {
   pkg: null, sel: { kind: 'pkg' }, baseRev: null, remoteId: null, file: null, dirty: false, check: { errors: [], warnings: [] }, timer: null,
+  revision: 0, saving: false, draftFailed: false,
   show() {
     if (!this.pkg) {
-      const draft = localStorage.getItem('br.draft');
-      if (draft) { try { const d = JSON.parse(draft); this.pkg = d.pkg; this.baseRev = d.baseRev; this.remoteId = d.remoteId; this.dirty = true; } catch (e) { /* ignore */ } }
+      let draft = null; try { draft = localStorage.getItem('br.scenarios.draft'); } catch (e) { this.draftFailed = true; }
+      if (draft) { try {
+        const d = JSON.parse(draft);
+        // Incomplete values are legitimate drafts, malformed container shapes
+        // are not: never let an old/corrupt draft break the whole editor.
+        if (!this.editableShape(d.pkg)) throw Error('draft');
+        this.pkg = d.pkg; this.baseRev = d.baseRev; this.remoteId = d.remoteId; this.dirty = true;
+      } catch (e) { this.draftFailed = true; toast('Не вдалося відкрити збережену чернетку. Імпортуйте резервний JSON.', 5000, 'bad'); } }
     }
     if (!this.pkg) this.pkg = BRPack.newPackage('new-game', 'Нова гра');
     this.render();
   },
+  editableShape(p) {
+    try { this.checkFormShape(p); return Array.isArray(p.blocks); } catch (e) { return false; }
+  },
   async load(pkg, baseRev, file, remoteId) {
+    const v = BRPack.validate(pkg);
+    if (v.errors.length) { await notify('Сценарій не пройшов перевірку', v.errors.slice(0, 20).join('\n')); return false; }
     if (this.dirty && this.pkg && !await ask('Замінити вміст редактора?', 'У редакторі є незбережені зміни. Вони буде втрачені.', 'Замінити', { danger: true })) return false;
+    clearTimeout(this.timer); this.revision++;
     this.pkg = pkg; this.baseRev = baseRev; this.file = file; this.remoteId = remoteId || null; this.sel = { kind: 'pkg' }; this.dirty = !!file;
-    this.revalidate(); this.render();
+    this.persistDraft(); this.revalidate(); this.render(); return true;
   },
   async openRemote(id, rev) {
     try {
-      const text = await BR.download(`scenario?id=${encodeURIComponent(id)}`);
-      this.load(BRPack.fromJsonl(text), rev, null, id);
-      showTab('editor');
+      const text = await BR.download(`scenario?id=${encodeURIComponent(id)}`, BRPack.LIMITS.packageBytes);
+      if (await this.load(BRPack.fromJsonl(text), rev, null, id)) showTab('editor');
     } catch (e) { notify('Не вдалося завантажити', e.message); }
   },
   changed() {
-    this.dirty = true;
+    this.dirty = true; this.revision++;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.revalidate();
-      localStorage.setItem('br.draft', JSON.stringify({ pkg: this.pkg, baseRev: this.baseRev, remoteId: this.remoteId }));
+      this.persistDraft();
       this.renderStatus(); this.renderTree();
     }, 300);
+  },
+  persistDraft() {
+    try {
+      if (this.dirty) localStorage.setItem('br.scenarios.draft', JSON.stringify({ pkg: this.pkg, baseRev: this.baseRev, remoteId: this.remoteId }));
+      else localStorage.removeItem('br.scenarios.draft');
+      this.draftFailed = false;
+    } catch (e) { this.draftFailed = true; }
   },
   revalidate() { this.check = BRPack.validate(this.pkg); },
   // ---------------------------------------------------------------- layout
@@ -48,10 +67,10 @@ const Editor = {
       el('div', { class: 'panel row' },
         el('b', { class: 'grow' }, this.pkg.title || this.pkg.id, this.remoteId ? el('span', { class: 'muted' }, ` · на лампі, версія ${this.baseRev}`) : el('span', { class: 'muted' }, ' · чернетка')),
         el('span', { id: 'edStatus' }),
-        el('button', { class: 'primary', onclick: () => this.save() }, 'Зберегти на лампу'),
+        el('button', { class: 'primary', id: 'edSave', disabled: this.saving, onclick: () => this.save() }, this.saving ? 'Зберігаємо…' : 'Зберегти на лампу'),
         el('button', { onclick: () => saveText(`${this.pkg.id}.json`, JSON.stringify(this.pkg, null, 2)) }, 'Експорт JSON'),
         el('button', { onclick: () => saveText(`${this.pkg.id}.jsonl`, BRPack.toJsonl(this.pkg), 'application/x-ndjson') }, 'Експорт JSONL'),
-        el('button', { onclick: async () => { if (await ask('Почати новий сценарій?', this.dirty ? 'Незбережені зміни в редакторі буде втрачено.' : '', 'Почати новий')) { this.dirty = false; this.load(BRPack.newPackage('new-game', 'Нова гра'), null, null); } } }, 'Новий')),
+        el('button', { onclick: () => this.load(BRPack.newPackage('new-game', 'Нова гра'), null, 'Нова гра') }, 'Новий')),
       el('div', { id: 'edChecks' }),
       el('div', { class: 'editor' }, el('div', { class: 'panel tree', id: 'edTree' }), el('div', { class: 'panel', id: 'edForm' })));
     this.renderStatus(); this.renderTree(); this.renderForm();
@@ -60,10 +79,12 @@ const Editor = {
     const s = document.getElementById('edStatus'); if (!s) return;
     const { errors, warnings } = this.check;
     s.className = 'pill ' + (errors.length ? 'bad' : warnings.length ? 'warn' : 'ok');
-    s.textContent = errors.length ? `помилок: ${errors.length}` : warnings.length ? `попереджень: ${warnings.length}` : 'перевірено';
+    s.textContent = (errors.length ? `помилок: ${errors.length}` : warnings.length ? `попереджень: ${warnings.length}` : 'перевірено') + (this.dirty ? ' · є зміни' : '');
+    const save = document.getElementById('edSave'); if (save) { save.disabled = this.saving; save.textContent = this.saving ? 'Зберігаємо…' : 'Зберегти на лампу'; }
     const c = document.getElementById('edChecks');
     c.replaceChildren(errors.length || warnings.length ? el('details', { class: 'panel' }, el('summary', {}, 'Результат перевірки'),
-      errors.length ? el('div', { class: 'errors' }, errors.join('\n')) : null, warnings.length ? el('div', { class: 'warnings' }, warnings.join('\n')) : null) : '');
+      errors.length ? el('div', { class: 'errors' }, errors.join('\n')) : null, warnings.length ? el('div', { class: 'warnings' }, warnings.join('\n')) : null) : '',
+      this.draftFailed ? el('p', { class: 'banner warn' }, 'Браузер не зберіг чернетку. Експортуйте JSON перед закриттям сторінки.') : '');
   },
   renderTree() {
     const t = document.getElementById('edTree'); if (!t) return;
@@ -90,6 +111,7 @@ const Editor = {
   text(obj, key, label, opts) {
     opts = opts || {};
     const input = opts.area ? el('textarea', { rows: opts.rows || 3 }) : el('input', { type: opts.type || 'text' });
+    input.setAttribute('aria-label', label);
     input.value = obj[key] !== undefined ? obj[key] : '';
     input.addEventListener('input', () => {
       let v = input.value;
@@ -101,8 +123,12 @@ const Editor = {
     return el('label', {}, label, input);
   },
   select(obj, key, label, options, def) {
-    const s = el('select', {}, options.map(([v, t]) => el('option', { value: v, selected: (obj[key] === undefined ? def : obj[key]) === v }, t)));
-    s.addEventListener('change', () => { if (s.value === def && key !== 'type' && key !== 'kind') delete obj[key]; else obj[key] = s.value; this.changed(); this.renderTree(); this.renderForm(); });
+    const s = el('select', { 'aria-label': label }, options.map(([v, t], i) => el('option', { value: String(i), selected: (obj[key] === undefined ? def : obj[key]) === v }, t)));
+    s.addEventListener('change', () => {
+      const value = options[s.selectedIndex][0];
+      if (value === def && !['type', 'kind', 'col', 'row'].includes(key)) delete obj[key]; else obj[key] = value;
+      this.changed(); this.renderTree(); this.renderForm();
+    });
     return el('label', {}, label, s);
   },
   rulesForm(owner, label) {
@@ -134,7 +160,23 @@ const Editor = {
     const area = el('textarea', { rows: 12, spellcheck: 'false' });
     area.value = JSON.stringify(obj, null, 2);
     return el('details', {}, el('summary', {}, 'JSON (усі поля, зокрема невідомі редактору)'), area,
-      el('button', { onclick: () => { try { apply(JSON.parse(area.value)); this.changed(); this.renderTree(); this.renderForm(); } catch (e) { notify('Помилка JSON', e.message); } } }, 'Застосувати JSON'));
+      el('button', { onclick: () => { try {
+        const value = JSON.parse(area.value);
+        this.checkFormShape(value); apply(value); this.changed(); this.renderTree(); this.renderForm();
+      } catch (e) { notify('Помилка JSON', e.message); } } }, 'Застосувати JSON'));
+  },
+  replaceFields(obj, value) {
+    for (const k of Object.keys(obj)) delete obj[k];
+    for (const [k, v] of Object.entries(value)) Object.defineProperty(obj, k, { value: v, writable: true, configurable: true, enumerable: true });
+  },
+  checkFormShape(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Потрібен JSON-об’єкт, не список або порожнє значення.');
+    for (const key of ['blocks', 'questions', 'abilities', 'teams', 'media', 'clues']) if (value[key] !== undefined) {
+      if (!Array.isArray(value[key])) throw Error(key + ': потрібен список');
+      value[key].forEach(v => { if (key !== 'teams' || typeof v !== 'string') this.checkFormShape(v); });
+    }
+    for (const key of ['columns', 'rows', 'awards', 'types']) if (value[key] !== undefined && !Array.isArray(value[key])) throw Error(key + ': потрібен список');
+    for (const key of ['rules', 'auction']) if (value[key] !== undefined && (!value[key] || typeof value[key] !== 'object' || Array.isArray(value[key]))) throw Error(key + ': потрібен об’єкт');
   },
   // ---------------------------------------------------------------- forms
   pkgForm() {
@@ -142,9 +184,39 @@ const Editor = {
     return el('div', {}, el('h2', {}, 'Загальне'),
       el('div', { class: 'grid2' }, this.text(p, 'title', 'Назва гри'), this.text(p, 'id', 'Ідентифікатор (латиниця, до 15 символів)'), this.text(p, 'language', 'Мова'), this.text(p, 'author', 'Автор')),
       this.text(p, 'description', 'Опис', { area: true }),
+      this.teamsForm(),
       el('p', { class: 'muted' }, 'Правила нижче діють для всієї гри; блок або питання можуть їх перевизначити.'),
       this.rulesForm(p, 'Правила гри'),
-      this.rawJson(Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'blocks')), v => { const blocks = p.blocks; for (const k of Object.keys(p)) delete p[k]; Object.assign(p, v); p.blocks = blocks; }));
+      this.rawJson(Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'blocks')), v => { const blocks = p.blocks; this.replaceFields(p, v); p.blocks = blocks; }));
+  },
+  teamsForm() {
+    const p = this.pkg, teams = p.teams || [];
+    const palette = ['#008cff', '#ffb000', '#34c980', '#ec6590', '#9776e8', '#26c6da'];
+    const list = el('div');
+    const edit = (i, key, value) => {
+      if (typeof p.teams[i] === 'string') p.teams[i] = { name: p.teams[i] };
+      p.teams[i][key] = value; this.changed();
+    };
+    teams.forEach((team, i) => {
+      const name = typeof team === 'string' ? team : team.name;
+      const input = el('input', { value: name, maxlength: 80, 'aria-label': `Назва команди ${i + 1}` });
+      input.addEventListener('input', () => edit(i, 'name', input.value));
+      const color = el('input', { type: 'color', value: team.color || palette[i % palette.length], 'aria-label': `Колір команди ${i + 1}` });
+      color.addEventListener('input', () => edit(i, 'color', color.value));
+      list.append(el('div', { class: 'row' }, el('span', {}, `${i + 1}.`), el('label', { class: 'grow' }, 'Назва', input), el('label', {}, 'Колір', color),
+        el('button', { class: 'small bad', 'aria-label': `Видалити команду ${i + 1}`, onclick: () => { p.teams.splice(i, 1); if (!p.teams.length) delete p.teams; this.changed(); this.renderForm(); } }, 'Видалити')));
+    });
+    const current = typeof App !== 'undefined' && App.state && App.state.teams;
+    return el('details', { class: 'panel', open: !!teams.length }, el('summary', {}, `Команди (${teams.length || 'з лампи'})`),
+      el('p', { class: 'muted' }, 'До 32 команд. Назва — до 40 символів і 96 байтів UTF-8. Без власного списку гра використає поточні команди лампи. Склад застосовується при старті сценарію.'), list,
+      el('div', { class: 'row' },
+        el('button', { disabled: teams.length >= 32, onclick: () => { (p.teams ||= []).push({ name: `Команда ${teams.length + 1}`, color: palette[teams.length % palette.length] }); this.changed(); this.renderForm(); } }, '+ команда'),
+        current && current.length ? el('button', { onclick: async () => {
+          const snapshot = current.map(t => ({ name: t.name, color: t.color }));
+          if (teams.length && !await ask('Замінити список команд?', 'Назви й кольори буде скопійовано з поточних налаштувань лампи. Рахунок не переноситься.', 'Замінити')) return;
+          if (this.pkg !== p) return;
+          p.teams = snapshot; this.changed(); this.renderForm();
+        } }, 'Скопіювати команди з лампи') : null));
   },
   abilitiesForm() {
     const p = this.pkg; p.abilities = p.abilities || [];
@@ -154,10 +226,8 @@ const Editor = {
         this.select(a, 'effect', 'Ефект', BRPack.EFFECTS.map(e => [e, { manual: 'ручний (лише облік)', multiplier: 'множник балів', shield: 'щит від штрафу', extraAttempt: 'додаткова спроба', extraTime: 'додатковий час', consult: 'допомога наставника (час)', bonus: 'бонус балів' }[e]]), 'manual'),
         this.text(a, 'value', 'Значення (множник, секунди, бали)', { type: 'number' }), this.text(a, 'cost', 'Ціна в балах', { type: 'number' }),
         this.text(a, 'limit', 'Ліміт на команду (0 — без)', { type: 'number' }), this.text(a, 'grant', 'Видається на старті', { type: 'number' }),
-        this.select(a, 'public', 'Видно на екрані', [['true', 'так'], ['false', 'ні']], 'true')),
+        this.select(a, 'public', 'Видно на екрані', [[true, 'так'], [false, 'ні']], true)),
       el('button', { class: 'bad small', onclick: () => { p.abilities.splice(i, 1); this.changed(); this.renderForm(); } }, 'Видалити'))));
-    // "public" select stores strings: normalize
-    for (const a of p.abilities) if (typeof a.public === 'string') a.public = a.public === 'true';
     return el('div', {}, el('h2', {}, 'Карти, бонуси й допомоги'),
       el('p', { class: 'muted' }, 'Ефекти виконує лампа. «Ручний» ефект лише фіксується в журналі — його наслідки ведучий вносить сам.'), list,
       el('button', { onclick: () => { p.abilities.push({ id: 'card' + (p.abilities.length + 1), title: 'Нова карта', effect: 'manual' }); this.changed(); this.renderForm(); } }, '+ карта'));
@@ -180,7 +250,7 @@ const Editor = {
       el('div', { class: 'row' },
         el('button', { disabled: bi === 0, onclick: () => this.moveBlock(bi, -1) }, '↑'), el('button', { disabled: bi === this.pkg.blocks.length - 1, onclick: () => this.moveBlock(bi, 1) }, '↓'),
         el('button', { class: 'bad', onclick: async () => { if (await ask('Видалити блок?', 'Блок буде видалено разом з усіма питаннями.', 'Видалити', { danger: true })) { this.pkg.blocks.splice(bi, 1); this.sel = { kind: 'pkg' }; this.changed(); this.renderTree(); this.renderForm(); } } }, 'Видалити блок')),
-      this.rawJson(Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'questions')), v => { const qs = b.questions; for (const k of Object.keys(b)) delete b[k]; Object.assign(b, v); if (qs) b.questions = qs; }));
+      this.rawJson(Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'questions')), v => { const qs = b.questions; this.replaceFields(b, v); if (qs) b.questions = qs; }));
     return box;
   },
   questionForm(bi, qi) {
@@ -194,9 +264,6 @@ const Editor = {
         b.kind === 'board' ? this.text(q, 'price', 'Ціна (порожньо — ціна рядка)', { type: 'number' }) : null),
       this.text(q, 'text', 'Текст питання', { area: true, rows: 4 }), this.text(q, 'answer', 'Відповідь (бачить лише ведучий до показу)', { area: true, rows: 2 }),
       this.text(q, 'notes', 'Нотатки ведучого (ніколи не показуються)', { area: true, rows: 2 }), this.text(q, 'props', 'Реквізит', {}));
-    // board selects store strings: normalize to numbers
-    if (typeof q.col === 'string') q.col = Number(q.col);
-    if (typeof q.row === 'string') q.row = Number(q.row);
     if (type === 'cascade') {
       q.clues = q.clues || [{ text: '', price: 300 }, { text: '', price: 200 }, { text: '', price: 100 }];
       const list = el('div');
@@ -221,7 +288,7 @@ const Editor = {
         el('button', { disabled: qi === 0, onclick: () => this.moveQuestion(bi, qi, -1) }, '↑'), el('button', { disabled: qi === b.questions.length - 1, onclick: () => this.moveQuestion(bi, qi, 1) }, '↓'),
         el('button', { onclick: () => this.duplicate(bi, qi) }, 'Дублювати'),
         el('button', { class: 'bad', onclick: () => { b.questions.splice(qi, 1); this.sel = { kind: 'block', b: bi }; this.changed(); this.renderTree(); this.renderForm(); } }, 'Видалити')),
-      this.rawJson(q, v => { for (const k of Object.keys(q)) delete q[k]; Object.assign(q, v); }));
+      this.rawJson(q, v => this.replaceFields(q, v)));
     return box;
   },
   mediaForm(q) {
@@ -230,22 +297,30 @@ const Editor = {
       const row = el('div', { class: 'row' }, el('span', { class: 'pill' }, m.type), el('span', { class: 'grow' }, m.src || (m.sha256 || '').slice(0, 12)),
         this.select(m, 'show', 'Коли', [['question', 'з питанням'], ['answer', 'з відповіддю'], ['host', 'лише ведучому']], 'question'),
         el('button', { class: 'small bad', onclick: () => { q.media.splice(i, 1); if (!q.media.length) delete q.media; this.changed(); this.renderForm(); } }, '×'));
-      Media.get(m.sha256).then(b => { if (!b && m.sha256) row.append(el('span', { class: 'pill warn' }, 'файлу немає на цьому ПК')); });
+      Media.get(m.sha256).catch(() => null).then(b => { if (!b && m.sha256) row.append(el('span', { class: 'pill warn' }, 'файлу немає на цьому ПК')); });
       list.append(row);
     });
     const file = el('input', { type: 'file', accept: 'image/*,audio/*,video/*' });
     file.addEventListener('change', async () => {
       const f = file.files[0]; if (!f) return;
-      const hash = await Media.put(f);
-      const type = f.type.startsWith('image') ? 'image' : f.type.startsWith('audio') ? 'audio' : 'video';
-      q.media = q.media || []; q.media.push({ type, src: 'media/' + f.name, sha256: hash });
-      this.changed(); this.renderForm();
+      if (!/^(image|audio|video)\//.test(f.type) || !f.size || f.size > 512 * 1024 * 1024) { notify('Медіафайл не підтримується', 'Виберіть зображення, аудіо або відео до 512 МБ.'); return; }
+      if ((q.media || []).length >= 16) { notify('Забагато файлів', 'До одного питання можна додати 16 медіафайлів.'); return; }
+      const pkg = this.pkg; file.disabled = true;
+      try {
+        const hash = await Media.put(f);
+        // A file picker/hash may finish after another scenario was opened.
+        if (this.pkg !== pkg || !pkg.blocks.some(b => (b.questions || []).includes(q))) return;
+        const type = f.type.startsWith('image') ? 'image' : f.type.startsWith('audio') ? 'audio' : 'video';
+        q.media = q.media || []; q.media.push({ type, src: 'media/' + f.name, sha256: hash });
+        this.changed(); this.renderForm();
+      } catch (e) { notify('Не вдалося зберегти медіа', 'Перевірте вільне місце й дозвіл на локальне сховище. Файл не додано до сценарію.'); }
+      finally { file.disabled = false; file.value = ''; }
     });
     return el('details', { open: !!(q.media && q.media.length) }, el('summary', {}, `Медіа (${(q.media || []).length})`),
       el('p', { class: 'muted' }, 'Файли зберігаються в браузері цього комп\'ютера (за SHA-256), не на лампі. На інших комп\'ютерах додайте ті самі файли — вони впізнаються за хешем.'), list, file);
   },
   // ---------------------------------------------------------------- structure ops
-  uniqueId(prefix) { const used = new Set(); for (const b of this.pkg.blocks) for (const q of b.questions || []) used.add(q.id); let i = 1; while (used.has(prefix + i)) i++; return prefix + i; },
+  uniqueId(prefix) { prefix = BRPack.slug(prefix).slice(0, 10); const used = new Set(); for (const b of this.pkg.blocks) for (const q of b.questions || []) used.add(q.id); let i = 1; while (used.has(prefix + i)) i++; return prefix + i; },
   addBlock() {
     const used = new Set(this.pkg.blocks.map(b => b.id)); let i = this.pkg.blocks.length + 1; while (used.has('b' + i)) i++;
     this.pkg.blocks.push({ id: 'b' + i, title: `Блок ${i}`, kind: 'sequence', questions: [] });
@@ -277,23 +352,36 @@ const Editor = {
   moveQuestion(bi, qi, d) { const a = this.pkg.blocks[bi].questions; [a[qi], a[qi + d]] = [a[qi + d], a[qi]]; this.sel = { kind: 'q', b: bi, q: qi + d }; this.changed(); this.renderTree(); this.renderForm(); },
   // ---------------------------------------------------------------- save
   async save() {
+    if (this.saving) return;
     this.revalidate(); this.renderStatus();
     if (this.check.errors.length) { notify('Виправте помилки перед збереженням', this.check.errors.slice(0, 15).join('\n')); return; }
-    const id = this.pkg.id;
-    // Overwriting a different scenario with the same id needs confirmation.
-    const lib = await BR.json('GET', 'scenarios');
-    const existing = (lib.scenarios || []).find(s => s.id === id);
-    let base = this.remoteId === id ? this.baseRev : null;
-    if (existing && this.remoteId !== id && !await ask('Замінити сценарій на лампі?', `На лампі вже є сценарій «${(existing.meta || {}).title || id}» з таким самим ідентифікатором.`, 'Замінити', { danger: true })) return;
-    if (existing && base === null) base = existing.meta.rev;
-    const r = await BR.upload(id, BRPack.toJsonl(this.pkg), base);
-    if (r.ok) {
-      this.baseRev = r.rev; this.remoteId = id; this.dirty = false; localStorage.removeItem('br.draft');
-      toast(`Збережено на лампу: ${r.questions} питань, версія ${r.rev}`); this.render();
-    } else if (r.err === 'conflict') {
-      if (await ask('Сценарій змінено на іншому пристрої', `На лампі вже версія ${r.rev}. Перезаписати її вашою? «Скасувати» залишить вашу копію в редакторі без змін.`, 'Перезаписати', { danger: true })) { this.baseRev = r.rev; this.save(); }
-    } else notify('Лампа не прийняла сценарій', `${explain(r)}${r.line ? ` (рядок ${r.line})` : ''}`);
+    const pkg = this.pkg, id = pkg.id, revision = this.revision, text = BRPack.toJsonl(pkg);
+    this.saving = true; this.renderStatus();
+    try {
+      // Save an immutable snapshot. Edits made while the lamp is answering
+      // remain dirty and use the returned revision for the next save.
+      const lib = await BR.scenarios();
+      if (lib.status !== 200 || !Array.isArray(lib.scenarios)) throw Error(explain(lib));
+      const existing = lib.scenarios.find(s => s.id === id);
+      let base = this.remoteId === id ? this.baseRev : 0;
+      if (existing && this.remoteId !== id && !await ask('Замінити сценарій на лампі?', `На лампі вже є сценарій «${(existing.meta || {}).title || id}» з таким самим ідентифікатором.`, 'Замінити', { danger: true })) return;
+      if (this.pkg !== pkg || this.revision !== revision) { toast('Сценарій змінено. Натисніть «Зберегти» для поточної версії.'); return; }
+      if (existing && (base === null || base === 0)) base = existing.meta.rev;
+      let r = await BR.upload(id, text, base);
+      if (r.err === 'conflict' && Number.isInteger(r.rev) && await ask('Сценарій змінено на іншому пристрої', r.rev === 0 ? 'Сценарій видалено з лампи. Створити його з вашої чернетки заново?' : `На лампі вже версія ${r.rev}. Перезаписати її вашою? «Скасувати» збереже вашу чернетку.`, r.rev === 0 ? 'Створити заново' : 'Перезаписати', { danger: true })) {
+        if (this.pkg !== pkg || this.revision !== revision) { toast('Сценарій змінено. Повторіть збереження.'); return; }
+        r = await BR.upload(id, text, r.rev);
+      }
+      if (r.ok) {
+        if (this.pkg === pkg && this.pkg.id === id) {
+          this.baseRev = r.rev; this.remoteId = id; this.dirty = this.revision !== revision; this.persistDraft(); this.renderStatus();
+        }
+        toast(`Збережено на лампу: ${r.questions} питань, версія ${r.rev}${this.dirty ? '. Нові правки ще не збережено.' : ''}`);
+      } else await notify('Лампа не прийняла сценарій', `${explain(r)}${r.line ? ` (рядок ${r.line})` : ''}`);
+    } catch (e) { await notify('Не вдалося зберегти сценарій', `${e.message}. Чернетка залишається в редакторі.`); }
+    finally { this.saving = false; this.renderStatus(); }
   }
 };
 window.Editor = Editor;
-window.addEventListener('beforeunload', e => { if (Editor.dirty) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('pagehide', () => { if (Editor.dirty) Editor.persistDraft(); });
+window.addEventListener('beforeunload', e => { if (Editor.dirty) { Editor.persistDraft(); e.preventDefault(); e.returnValue = ''; } });

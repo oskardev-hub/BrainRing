@@ -4,6 +4,7 @@ public class WledProfilesTest {
  static void ok(boolean v){if(!v)throw new AssertionError();}
  public static void main(String[] args){
   ok(WledCatalog.IDS.length==215&&WledCatalog.PALETTES.length==72);
+  ok(WledCatalog.ids(true)[0]==0&&"Solid".equals(WledCatalog.NAMES[WledCatalog.ids(true)[0]]));
   Set<Integer> ids=new HashSet<Integer>();for(int fx:WledCatalog.IDS){ok(ids.add(fx)&&!WledCatalog.NAMES[fx].equals("Reserved"));ok(WledCatalog.defaults(fx).valid());}
   LedSettings s=new LedSettings();s.effects[2]=41;s.effects[3]=41;s.profiles[2][41].speed=0;s.profiles[3][41].speed=255;s.profiles[2][41].color=0xff123456;s.profiles[2][41].color2=0xffabcdef;s.profiles[2][41].color3=0xff000000;s.profiles[2][41].intensity=219;s.profiles[2][41].palette=71;s.profiles[2][41].c1=255;s.profiles[2][41].c2=0;s.profiles[2][41].c3=31;s.profiles[2][41].options=7;s.profiles[2][41].reverse=true;s.profiles[2][41].mirror=true;
   s.effects[2]=100;s.profile(2).speed=29;s.effects[2]=41;ok(s.profile(2).speed==0&&s.profile(3).speed==255);

@@ -1,5 +1,6 @@
 #include "RuntimeContext.h"
 #include "OperatorWeb.h"
+#include "ScenarioRuntime.h"
 #include "../../../WirelessCommon/ReleaseVersion.h"
 
 extern "C" bool verifyRollbackLater(){return true;}
@@ -161,6 +162,7 @@ void setup() {
   loadExtraTeams();
   core.lamp.mode = true;
   core.lamp.changedAt = millis();
+  scenarioBegin();
   restoreClassicProgress(core.lamp.changedAt);
   restoreArenaProgress(core.lamp.changedAt);
   // Power-on goes straight back to the game, no button press: a saved classic

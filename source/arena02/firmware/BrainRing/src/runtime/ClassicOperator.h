@@ -13,7 +13,7 @@ enum class Result : uint8_t {
   Accepted, Stale, Unavailable, Invalid, Conflict, OutOfOrder
 };
 enum class Action : uint8_t {
-  Open, Correct, Wrong, Next, Skip, Finish, Restart, UndoScore
+  Open, Correct, Wrong, Next, Skip, Finish, Restart, UndoScore, Retry
 };
 
 inline uint16_t get16(const uint8_t *p) {
@@ -54,6 +54,8 @@ inline int apply(ControllerCore &core, Action action, uint32_t now) {
       return 8;
     case Action::UndoScore:
       return core.undoLastScore(now) ? 0 : -1;
+    case Action::Retry:
+      return core.retryQuestion(now) ? 2 : -1;
   }
   return -1;
 }

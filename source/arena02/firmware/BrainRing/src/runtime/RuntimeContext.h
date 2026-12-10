@@ -149,7 +149,7 @@ bool managedLocalWifi();
 namespace BrainRingRuntime {void desktopLoop(uint32_t);bool desktopActive();void desktopPersistentSettings(ControllerCore &);bool desktopAllowsButtonWake();bool desktopOwned(IPAddress,uint32_t);void desktopSound(uint8_t);bool desktopHost(bool,uint32_t);void desktopCancelHost();}
 
 
-namespace BrainRingRuntime {bool managedGameplayAllowed(const uint8_t*);bool managedNewBinding(const uint8_t*);bool managedReceive(const uint8_t*,const uint8_t*,int);bool managedReserved();bool managedHeld();bool managedButtonWifi();bool managedButtonBusy();uint32_t managedButtonCacheRelease();uint8_t managedCommand(uint8_t);uint8_t managedSelectButtons(const uint8_t*,uint32_t);void managedStatus(uint8_t*);void managedLoop(uint32_t);void managedCheckpointBarrier(uint32_t);}
+namespace BrainRingRuntime {bool managedGameplayAllowed(const uint8_t*);bool managedNewBinding(const uint8_t*);bool managedReceive(const uint8_t*,const uint8_t*,int);bool managedBusy();bool managedReserved();bool managedHeld();bool managedButtonWifi();bool managedButtonBusy();uint32_t managedButtonCacheRelease();uint8_t managedCommand(uint8_t);uint8_t managedSelectButtons(const uint8_t*,uint32_t);void managedStatus(uint8_t*);void managedLoop(uint32_t);void managedCheckpointBarrier(uint32_t);}
 
 namespace BrainRingRuntime {bool managedBootHealthy();bool managedBootPrerequisites();}
 

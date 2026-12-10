@@ -34,6 +34,24 @@ public class ArenaOperatorLanTest {
   rejects("HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\n\r\n");
   rejects("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffff\r\n");
   rejects("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n{}");
+  String scenario=ArenaOperatorLan.SCENARIOS;
+  byte[] chunk=new byte[8192];
+  String upload="0123456789abcdef01234567";
+  check(ArenaOperatorLan.scenarioAllowed(false,"PUT",scenario+"scenario?id=cup&upload="+upload+"&offset=8000&final=1&base=4",t,"application/octet-stream",chunk),"bounded binary scenario chunk");
+  check(ArenaOperatorLan.scenarioAllowed(false,"POST",scenario+"scenario?upload="+upload+"&cancel=1",t,"application/json",new byte[0]),"cancel only this upload");
+  check(!ArenaOperatorLan.scenarioAllowed(false,"POST",scenario+"scenario?cancel=1",t,"application/json",new byte[0]),"no unscoped cancellation");
+  check(!ArenaOperatorLan.scenarioAllowed(false,"POST",scenario+"scenario?upload="+upload+"&cancel=1",t,"application/json",new byte[1]),"no cancellation body");
+  check(!ArenaOperatorLan.scenarioAllowed(true,"POST",scenario+"scenario?upload="+upload+"&cancel=1",t,"application/json",new byte[0]),"public cannot cancel upload");
+  check(!ArenaOperatorLan.scenarioAllowed(false,"PUT",scenario+"scenario?id=cup",t,"application/octet-stream",new byte[8193]),"oversize scenario chunk rejected");
+  check(ArenaOperatorLan.scenarioAllowed(true,"GET",scenario+"public?rev=-1","","",new byte[0]),"scenario public projection");
+  check(!ArenaOperatorLan.scenarioAllowed(true,"GET",scenario+"question?q=3",t,"",new byte[0]),"audience cannot read answers");
+  check(!ArenaOperatorLan.scenarioAllowed(true,"PUT",scenario+"scenario?id=cup",t,"application/octet-stream",chunk),"audience cannot edit");
+  check(!ArenaOperatorLan.scenarioAllowed(false,"GET",scenario+"../state",t,"",new byte[0]),"no scenario path traversal");
+  check(!ArenaOperatorLan.scenarioAllowed(false,"POST",scenario+"cmd",t,"application/json\r\nHost:example.com",new byte[0]),"no content type injection");
+  r=parse("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Total: 96000\r\nContent-Type: application/x-ndjson\r\n\r\n{}");
+  check("96000".equals(r.headers.get("x-total")),"chunk total preserved");
+  r=parse("HTTP/1.1 204 No Content\r\nSet-Cookie: br_web_http=; Path=/arena\r\n\r\n");
+  check("".equals(r.cookie),"logout cookie clearing preserved on empty response");
   System.out.println("PASS modern Arena LAN adapter: Wi-Fi discovery, private IPv4, current protocol, read-only stage, bounded HTTP parser");
  }
 }

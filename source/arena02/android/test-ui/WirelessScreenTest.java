@@ -23,8 +23,13 @@ public class WirelessScreenTest {
  }
  @Test public void batteryCurveIsMonotonicAndUnknownIsNotZero(){assertEquals(-1,BatteryLevel.percent(0));assertEquals(10,BatteryLevel.percent(3500));assertEquals(100,BatteryLevel.percent(4200));int last=-1;for(int mv=2500;mv<=4500;mv++){int value=BatteryLevel.percent(mv);assertTrue(value>=last);last=value;}}
  @Test public void optionsDialogSavesValidatedThirteenByteProfile(){
-  a.mini.ready=true;WirelessScreen s=a.wirelessScreen;s.show();s.rows[0]=new byte[20];s.rows[0][8]=2;byte[]p=new byte[20];p[0]=0x6d;p[1]=4;p[2]=0;int[]n={1,0,2,4,35,50,10,1,10,60,255,0,0};for(int i=0;i<13;i++)p[i+3]=(byte)n[i];MiniPacket.checksum(p);assertTrue(WirelessScreen.response(p));s.awaiting=0;s.receive(p);
+  a.mini.ready=true;WirelessScreen s=a.wirelessScreen;s.show();s.rows[0]=new byte[20];s.rows[0][8]=2;byte[]p=new byte[20];p[0]=0x6d;p[1]=4;p[2]=0;int[]n={1,0,2,4,35,50,10,1,10,60,255,0,0};for(int i=0;i<13;i++)p[i+3]=(byte)n[i];MiniPacket.checksum(p);assertTrue(WirelessScreen.response(p));s.openOptions(0);s.receive(p);
   android.app.AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertTrue(d.isShowing());org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();a.mini.commands.clear();d.getButton(-1).performClick();org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertFalse(a.mini.commands.isEmpty());byte[]sent=a.mini.commands.peekLast();assertEquals(4,sent[2]);assertEquals(35,sent[8]);assertEquals(10,sent[12]);
+ }
+ @Test public void pendingOptionsDoNotOpenForAReplacementButton(){
+  WirelessScreen s=a.wirelessScreen;s.show();s.rows[0]=new byte[20];s.rows[0][8]=2;s.openOptions(0);assertEquals(0,s.awaiting);
+  s.rows[0][8]=3;byte[]p=MiniPacket.packet(0x6d,0);int[]n={1,0,2,4,35,50,10,1,10,10,255,0,0};for(int i=0;i<13;i++)p[i+3]=(byte)n[i];MiniPacket.checksum(p);s.receive(p);
+  assertEquals(-1,s.awaiting);assertNull(s.optionsDialog);
  }
  @Test public void buttonMenuHasOnlyButtonActions(){
   WirelessScreen s=a.wirelessScreen;s.show();byte[] p=new byte[20];p[0]=0x6b;p[1]=4;p[6]=1;p[7]=1;p[18]=(byte)132;MiniPacket.checksum(p);s.receive(p);

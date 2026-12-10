@@ -25,7 +25,8 @@ if args.group in ('all', 'host'):
             checks.append((p.stem, p))
 if args.group in ('all', 'web'):
     checks.append(('embedded-web-parity', [sys.executable, str(FW / 'tools/operator_web_build.py'), '--check']))
-    for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs'):
+    checks.append(('scenario-embedded-parity', [sys.executable, str(FW / 'tools/arena_web_build.py'), '--check']))
+    for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs', 'scenario_client_test.cjs'):
         checks.append((Path(name).stem, ['node', str(FW / 'tools/lamp-sim' / name)]))
     for name in ('season.test.cjs', 'stage_popup.test.cjs'):
         checks.append((Path(name).stem, ['node', '--test', str(FW / 'tools/lamp-sim' / name)]))
@@ -41,17 +42,19 @@ if args.group == 'browser':
     chrome = os.environ.get('BR_CHROMIUM')
     if chrome and (not Path(chrome).is_file() or not os.access(chrome, os.X_OK)):
         parser.error('BR_CHROMIUM must name an installed executable compatible with this host')
-    # The simulator serves two self-contained pages, just as the firmware does.
-    # Raw HTML still references season.js, which its tiny HTTP server does not serve.
+    # Exercise canonical minified bytes, identical to firmware/Android exports.
     sys.path.insert(0, str(FW / 'tools'))
     from operator_web_build import read_page
+    from arena_web_build import export as export_scenarios
     pages = args.output / 'browser-pages'
     pages.mkdir(exist_ok=True)
     for name in ('console.html', 'public.html'):
         (pages / name).write_text(read_page(name), encoding='utf-8')
+    export_scenarios(str(pages))
     for name in ('operator_keyboard.e2e.cjs', 'operator_media_test.cjs',
                  'operator_confirmation_scope.cjs', 'operator_poll_race.cjs',
-                 'operator_setup_options.e2e.cjs', 'classic_flow_e2e.cjs', 'network_e2e.cjs'):
+                 'operator_setup_options.e2e.cjs', 'classic_flow_e2e.cjs', 'network_e2e.cjs',
+                 'operator_533_regressions.cjs', 'scenario_e2e.cjs'):
         checks.append((Path(name).stem, ['node', str(FW / 'tools/lamp-sim' / name), str(sim), str(pages)]))
     checks.append(('arena_e2e', ['node', str(FW / 'tools/lamp-sim/arena_e2e.cjs'), str(sim), str(pages), str(args.output / 'arena-screens')]))
     helper = os.environ.get('BR_LOCAL_HELPER')

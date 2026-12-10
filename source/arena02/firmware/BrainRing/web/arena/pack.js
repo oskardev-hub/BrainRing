@@ -26,7 +26,7 @@
     if (obj === undefined || obj === null) return;
     if (!isObj(obj)) { errors.push(`${where}: rules must be an object`); return; }
     for (const [k, v] of Object.entries(obj)) {
-      const spec = RULES[k];
+      const spec = Object.prototype.hasOwnProperty.call(RULES, k) ? RULES[k] : null;
       if (!spec) { warnings.push(`${where}: unknown rule '${k}' is ignored`); continue; }
       let ok = true;
       if (spec[0] === 'bool') ok = typeof v === 'boolean';
@@ -50,7 +50,7 @@
     if (!Array.isArray(teams) || teams.length > 32) errors.push('teams: list of at most 32');
     else teams.forEach((t, i) => {
       const name = isObj(t) ? (t.name === undefined ? 'x' : t.name) : null;
-      if (typeof name !== 'string' || !name.length || name.length > 40) errors.push(`teams[${i}]: name 1..40 characters`);
+      if (typeof name !== 'string' || !name.length || [...name].length > 40 || utf8(name) > 96) errors.push(`teams[${i}]: name 1..40 characters, up to 96 UTF-8 bytes`);
       if (isObj(t) && t.color !== undefined && !(typeof t.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.color))) errors.push(`teams[${i}].color must look like #rrggbb`);
     });
     let abilities = pkg.abilities === undefined ? [] : pkg.abilities;
@@ -71,7 +71,8 @@
         const v = a[k] === undefined ? 0 : a[k];
         if (!isInt(v) || v < lo || v > hi) errors.push(`${w}.${k} ${lo}..${hi}`);
       }
-      for (const t of a.types || []) if (!TYPES.includes(t)) errors.push(`${w}.types: unknown type '${t}'`);
+      if (a.types !== undefined && !Array.isArray(a.types)) errors.push(`${w}.types must be a list`);
+      else for (const t of a.types || []) if (!TYPES.includes(t)) errors.push(`${w}.types: unknown type '${t}'`);
       if (a.public !== undefined && typeof a.public !== 'boolean') errors.push(`${w}.public must be true/false`);
       if (!a.title) warnings.push(`${w}: no title, the id will be shown`);
     });
@@ -95,7 +96,7 @@
       let cols = null, rows = null;
       if (kind === 'board') {
         cols = b.columns; rows = b.rows;
-        if (!Array.isArray(cols) || cols.length < 1 || cols.length > 12) { errors.push(`${w}.columns: 1..12 category titles`); cols = []; }
+        if (!Array.isArray(cols) || cols.length < 1 || cols.length > 12 || !cols.every(c => typeof c === 'string')) { errors.push(`${w}.columns: 1..12 category titles`); cols = []; }
         if (!Array.isArray(rows) || rows.length < 1 || rows.length > 16 || !rows.every(p => isInt(p) && p >= -9999 && p <= 9999)) { errors.push(`${w}.rows: 1..16 prices`); rows = []; }
       }
       const cells = new Set();
@@ -166,13 +167,11 @@
 
   // Controller storage form: header line + one line per question. Lossless.
   function toJsonl(pkg) {
-    const header = {};
-    for (const [k, v] of Object.entries(pkg)) if (k !== 'blocks') header[k] = v;
+    const header = Object.fromEntries(Object.entries(pkg).filter(([k]) => k !== 'blocks'));
     header.blocks = [];
     const lines = [];
     for (const b of pkg.blocks) {
-      const hb = {};
-      for (const [k, v] of Object.entries(b)) if (k !== 'questions') hb[k] = v;
+      const hb = Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'questions'));
       const qs = b.questions || [];
       hb.n = qs.length;
       header.blocks.push(hb);
@@ -184,9 +183,12 @@
     const lines = text.split('\n').filter(l => l.trim());
     if (!lines.length) throw new Error('empty package');
     const header = JSON.parse(lines[0]);
+    if (!isObj(header) || !Array.isArray(header.blocks)) throw new Error('package header must contain a blocks list');
     let pos = 1;
-    for (const b of header.blocks || []) {
-      const n = b.n || 0; delete b.n;
+    for (const b of header.blocks) {
+      if (!isObj(b) || !isInt(b.n) || b.n < 0 || b.n > LIMITS.questions) throw new Error('block question count must be an integer from 0 to 300');
+      const n = b.n; delete b.n;
+      if (pos + n > lines.length) throw new Error('question count does not match the header');
       b.questions = lines.slice(pos, pos + n).map(l => JSON.parse(l));
       pos += n;
       if (!b.questions.length && b.kind === 'info') delete b.questions;
@@ -198,7 +200,12 @@
   function parse(text) {
     const t = text.replace(/^﻿/, '').trim();
     const firstLine = t.split('\n', 1)[0];
-    try { const one = JSON.parse(t); if (isObj(one)) return one; } catch (e) { /* JSON Lines */ }
+    try {
+      const one = JSON.parse(t);
+      // A JSONL header may be the entire file for an empty/info scenario.
+      // Recognize its explicit counts rather than silently dropping them.
+      if (isObj(one) && !(Array.isArray(one.blocks) && one.blocks.some(b => isObj(b) && Object.prototype.hasOwnProperty.call(b, 'n')))) return one;
+    } catch (e) { /* JSON Lines */ }
     if (firstLine.trim().startsWith('{')) return fromJsonl(t);
     throw new Error('not a Bible Arena package');
   }

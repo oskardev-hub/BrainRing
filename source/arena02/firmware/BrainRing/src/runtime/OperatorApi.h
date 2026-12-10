@@ -202,20 +202,21 @@ struct Access {
 };
 
 // ----------------------------------------------------------------- commands
-enum class Result : uint8_t { Accepted, Duplicate, Stale, Invalid, Unavailable, OutOfOrder, Conflict };
+enum class Result : uint8_t { Accepted, Duplicate, Stale, Invalid, Unavailable, OutOfOrder, Conflict, RosterConflict };
 inline const char *resultName(Result r) {
-  static const char *names[] = {"accepted", "duplicate", "stale", "invalid", "unavailable", "out_of_order", "conflict"};
+  static const char *names[] = {"accepted", "duplicate", "stale", "invalid", "unavailable", "out_of_order", "conflict", "roster_conflict"};
   return names[uint8_t(r)];
 }
 enum class Op : uint8_t {
   Open, Correct, Wrong, Next, Skip, Finish, Restart, Undo, // ClassicOperator actions
-  Quiz, Lamp, ShowScores, HideScores, ScreenGame, ScreenSplash, CheckOn, CheckOff, ScreenAudience, Arena, None
+  Quiz, Lamp, ShowScores, HideScores, ScreenGame, ScreenSplash, CheckOn, CheckOff, ScreenAudience, Arena, Retry, None
 };
 inline Op parseOp(const char *s) {
   static const char *names[] = {"open", "correct", "wrong", "next", "skip", "finish", "restart", "undo",
                                 "quiz", "lamp", "show_scores", "hide_scores", "screen_game", "screen_splash",
                                 "check_on", "check_off", "screen_audience"};
   for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) if (!strcmp(s, names[i])) return Op(i);
+  if (!strcmp(s, "retry")) return Op::Retry;
   return Arena::parseOp(s) != Arena::Op::None ? Op::Arena : Op::None;
 }
 // The view a client acted on. A verdict is valid only for the exact answer it judged.
@@ -357,7 +358,7 @@ inline Outcome command(State &st, ControllerCore &core, const char *cid, uint32_
   } else if (core.lamp.mode) {
     o.result = Result::Unavailable;
     return o;
-  } else if (!Arena::classicAllowed(st.arena, core, uint8_t(op))) {
+  } else if (!Arena::classicAllowed(st.arena, core, op == Op::Retry ? uint8_t(ClassicOperator::Action::Retry) : uint8_t(op))) {
     o.result = Result::Invalid; // the tournament owns next/finish/restart
   } else {
     st.check.end();
@@ -369,7 +370,7 @@ inline Outcome command(State &st, ControllerCore &core, const char *cid, uint32_
     else if (op == Op::Undo && (view.g != current.g || view.q != current.q)) o.result = Result::Stale;
     else {
       o.token = core.live.roundToken; o.team = core.live.team;
-      o.action = ClassicOperator::apply(core, ClassicOperator::Action(uint8_t(op)), now);
+      o.action = ClassicOperator::apply(core, op == Op::Retry ? ClassicOperator::Action::Retry : ClassicOperator::Action(uint8_t(op)), now);
       // Game progress is saved by its own journal (ClassicProgress), exactly as for
       // the physical host and Android. core.dirty means "settings changed": setting it
       // here rewrote the whole configuration (and took a 7 KB check copy) per verdict.
@@ -425,6 +426,7 @@ inline void arenaPublic(Out &o, const State &st, const ControllerCore &core, uin
   o.raw(","); o.key("chooser"); o.unum(g.stage == Board ? g.chooser + 1u : 0u);
   o.raw(","); o.key("hidden"); o.boolean(g.hidden);
   o.raw(","); o.key("shop"); o.boolean(shopOpen(g));
+  o.raw(","); o.key("shopPrice"); o.unum(g.rules.cardPrice);
   o.raw(","); o.key("cards"); o.boolean(cardsAllowed(g));
   o.raw(","); o.key("cats"); o.raw("[");
   for (unsigned c = 0; c < Categories; ++c) {
@@ -599,7 +601,8 @@ inline void storeReceipt(Arena::Game &g, const char *cid, uint32_t n, uint32_t h
 // with the same (cid, n) never acts twice: RAM ledger for this boot, and for
 // tournament actions also the persisted receipts (survive a lamp restart).
 inline Outcome request(State &st, ControllerCore &core, const char *body, bool available, uint32_t now,
-                       uint32_t (*random)(), void (*enterQuiz)(ControllerCore &, uint32_t) = plainQuizEntry) {
+                       uint32_t (*random)(), void (*enterQuiz)(ControllerCore &, uint32_t) = plainQuizEntry,
+                       bool (*resizeAllowed)(uint8_t) = nullptr) {
   View v; uint32_t n = 0, x = 0; char cid[24] = {}, name[24] = {};
   field(body, "cid", cid, sizeof cid); field(body, "op", name, sizeof name); number(body, "n", n);
   if (number(body, "g", x)) v.g = x;
@@ -637,6 +640,8 @@ inline Outcome request(State &st, ControllerCore &core, const char *body, bool a
   // Entering from the classic game has no tournament revision to compare; the
   // engine still refuses it unless the classic game is between questions.
   else if (v.ar != g.rev && !(aop == Arena::Op::Enter && g.stage == Arena::Off)) o.result = Result::Stale;
+  else if (aop == Arena::Op::TeamCount && resizeAllowed && a.count >= 2 && a.count <= int32_t(Arena::MaxTeams) &&
+           !resizeAllowed(uint8_t(a.count))) o.result = Result::RosterConflict;
   else {
     st.check.end();
     const Arena::Res r = Arena::command(g, core, aop, a, now, random);
@@ -656,6 +661,8 @@ inline Outcome request(State &st, ControllerCore &core, const char *body, bool a
 // ---------------------------------------------------------------- snapshots
 struct Flags {
   bool available = true, durable = true, maintenance = false; uint32_t boot = 0;
+  bool scenariosActive = false; uint32_t scenariosSession = 0;
+  bool recoveryFailed=false;
   // Internal heap of the lamp (bytes) for on-site measurements; 0 when unknown (simulator).
   uint32_t heapFree = 0, heapLargest = 0, heapMin = 0;
   // External PSRAM (0 when the board has none or it failed to start).
@@ -690,8 +697,13 @@ inline void operatorState(Out &o, const State &st, const ControllerCore &core, u
   o.raw(","); o.key("tk"); o.unum(core.live.roundToken);
   o.raw(","); o.key("lamp"); o.boolean(core.lamp.mode);
   o.raw(","); o.key("available"); o.boolean(f.available);
+  o.raw(",\"scenariosActive\":"); o.boolean(f.scenariosActive);
+  o.raw(",\"scenariosSession\":"); o.unum(f.scenariosSession);
+  o.raw(",\"recoveryFailed\":"); o.boolean(f.recoveryFailed);
   o.raw(","); o.key("maintenance"); o.boolean(f.maintenance);
   o.raw(","); o.key("durable"); o.boolean(f.durable);
+  o.raw(","); o.key("retry"); o.boolean(!core.lamp.mode && core.live.phase == 0 && !Arena::active(st.arena) && !f.scenariosActive);
+  o.raw(","); o.key("openError"); o.str(!core.lamp.mode && core.live.phase == 0 && !core.live.mask ? "no-eligible-teams" : "");
   if (f.heapFree) {
     o.raw(","); o.key("heap"); o.raw("{"); o.key("free"); o.unum(f.heapFree);
     o.raw(","); o.key("largest"); o.unum(f.heapLargest); o.raw(","); o.key("min"); o.unum(f.heapMin);
@@ -735,6 +747,9 @@ inline void operatorState(Out &o, const State &st, const ControllerCore &core, u
 // operator notes never exist on the lamp at all.
 inline void publicState(Out &o, const State &st, const ControllerCore &core, uint32_t now, const Flags &f) {
   o.raw("{\"v\":2,"); o.key("boot"); o.unum(f.boot);
+  o.raw(",\"scenariosActive\":"); o.boolean(f.scenariosActive);
+  o.raw(",\"scenariosSession\":"); o.unum(f.scenariosSession);
+  if(f.scenariosActive){o.raw(",\"live\":false}");return;}
   const bool live = f.available && !f.maintenance && !core.lamp.mode;
   o.raw(","); o.key("live"); o.boolean(live);
   if (!live) {
