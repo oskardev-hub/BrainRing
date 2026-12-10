@@ -19,6 +19,7 @@ import zipfile
 PKG = "com.quizbuzzer.kolyademo.brainring"
 CERT = "85b8d0700bac8d823403d4060d61a70f754279c4e423d0db92af60f988d498df"
 CATALOG = "BrainRing_Android_brainring_latest.json"
+CATALOG_STORAGE = "index-inline-v1"
 ROOT = Path(__file__).resolve().parents[2]
 BUILD_PREFIX = []
 IGNORE = {".git", ".pio", "node_modules", "build", "build_output", "dist", "__pycache__", "testclasses", "classes"}
@@ -47,6 +48,11 @@ def atom(path, data):
         with os.fdopen(fd, "wb") as f:
             f.write(data); f.flush(); os.fsync(f.fileno())
         os.replace(tmp, path)
+        dfd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -268,13 +274,30 @@ def publish_android(ota, apk, info):
     with contextlib.ExitStack() as stack:
         for n in (".apk-publish.lock",".bootstrap-publish.lock"):
             lock=stack.enter_context((b/n).open("a")); fcntl.flock(lock,fcntl.LOCK_EX)
+        require(policy.get("android_catalog_storage")==CATALOG_STORAGE,
+                "Deploy and verify the index-inline Android catalog reader before enabling publication")
         require(not c.is_symlink() and not i.is_symlink() and not dest.is_symlink(),"Refuse symlink in live catalogue")
-        oldc=c.read_bytes(); oldi=i.read_bytes(); current=json.loads(oldc); idx=json.loads(oldi)
+        oldi=i.read_bytes(); idx=json.loads(oldi)
+        previous=idx.get(CATALOG,{})
+        text=previous.get("content_utf8")
+        require(text is None or isinstance(text,str),"Invalid inline Android catalog")
+        oldc=c.read_bytes() if text is None else text.encode("utf-8")
+        require(previous.get("delivery")=="manual-bootstrap" and previous.get("size")==len(oldc)
+                and previous.get("sha256")==hashlib.sha256(oldc).hexdigest(),"Catalogue/index mismatch")
+        current=json.loads(oldc)
         require(current.get("schema")==1 and current.get("package")==PKG,"Refuse different Android package")
-        require(idx.get(CATALOG,{}).get("sha256")==hashlib.sha256(oldc).hexdigest(),"Catalogue/index mismatch")
+        current_name=f"BrainRing_{current['versionName']}_Android{current['versionCode']}.apk"
+        require(re.fullmatch(r"BrainRing_[0-9]+\.[0-9]+\.[0-9]+_Android[1-9][0-9]*\.apk",current_name)
+                and current.get("path")=="/bootstrap/"+current_name,"Invalid current Android asset path")
+        current_apk=b/current_name
+        current_row=idx.get(current_name,{})
+        require(not current_apk.is_symlink() and current_apk.is_file()
+                and current_row.get("delivery")=="manual-bootstrap"
+                and current_row.get("size")==current_apk.stat().st_size
+                and current_row.get("sha256")==current.get("sha256")==sha(current_apk),
+                "Current Android asset/index mismatch")
         if current["versionCode"]==info["versionCode"]:
-            require(current.get("path")=="/bootstrap/"+name and current.get("sha256")==h and dest.is_file() and sha(dest)==h
-                    and idx.get(name,{}).get("sha256")==h,"Same version already published with different bytes")
+            require(current_name==name and current.get("sha256")==h,"Same version already published with different bytes")
             return
         require(current["versionCode"]<info["versionCode"],"Refuse Android downgrade")
         require((not dest.exists()) or sha(dest)==h,"New filename already contains different bytes")
@@ -284,12 +307,11 @@ def publish_android(ota, apk, info):
         nxt={"schema":1,"package":PKG,"versionName":info["versionName"],"versionCode":info["versionCode"],"path":"/bootstrap/"+name,"sha256":h}
         raw=enc(nxt)
         idx[name]={"delivery":"manual-bootstrap","size":len(data),"sha256":h,"channel":"manual-app-release","hardware_tested":False}
-        idx[CATALOG]={**idx[CATALOG],"size":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}
+        idx[CATALOG]={**previous,"size":len(raw),"sha256":hashlib.sha256(raw).hexdigest(),"content_utf8":raw.decode("utf-8")}
+        # The immutable APK is durable before the single generation pointer changes.
+        # Keep the old legacy file as-is for an explicit pre-migration rollback.
         if not dest.exists():atom(dest,data)
-        try:
-            atom(c,raw);atom(i,enc(idx))
-        except BaseException:
-            atom(c,oldc);atom(i,oldi);raise
+        atom(i,enc(idx))
 
 def publish(args):
     job=normal(args.job); bt=normal(args.build_tools); ota=normal(args.ota_root)

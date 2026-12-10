@@ -13,6 +13,10 @@ from urllib.parse import urlsplit, parse_qsl
 from release_gate import served_release
 
 
+ANDROID_CATALOG = "BrainRing_Android_brainring_latest.json"
+ANDROID_CATALOG_STORAGE = "index-inline-v1"
+
+
 def handler(repository, publickey):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -23,10 +27,32 @@ def handler(repository, publickey):
                     folder=Path(repository).parent/'bootstrap';index=folder/'index.json'
                     if not index.exists():self.send_error(404);return
                     records=json.loads(index.read_text());record=records.get(bootstrap[1]);target=folder/bootstrap[1]
-                    if not record or record.get('delivery')!='manual-bootstrap' or target.is_symlink():self.send_error(404);return
-                    data=target.read_bytes()
-                    if len(data)!=record['size'] or digest(data).hex()!=record['sha256']:raise ValueError('Bootstrap changed')
-                    self.send_response(200);self.send_header('Content-Type','application/octet-stream');self.send_header('Content-Length',str(len(data)));self.send_header('Content-Disposition','attachment; filename="'+bootstrap[1]+'"');self.send_header('X-BrainRing-Delivery','manual-bootstrap-only');self.end_headers();self.wfile.write(data);return
+                    if not record or record.get('delivery') != 'manual-bootstrap':
+                        self.send_error(404); return
+                    is_android = bootstrap[1] == ANDROID_CATALOG
+                    if 'content_utf8' in record:
+                        content = record['content_utf8']
+                        if not is_android or not isinstance(content, str):
+                            raise ValueError('Unexpected inline bootstrap entry')
+                        data = content.encode('utf-8')
+                        if not 1 <= len(data) <= 4096:
+                            raise ValueError('Invalid inline Android catalog size')
+                    else:
+                        if target.is_symlink():
+                            self.send_error(404); return
+                        data = target.read_bytes()
+                    if len(data) != record['size'] or digest(data).hex() != record['sha256']:
+                        raise ValueError('Bootstrap changed')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/octet-stream')
+                    self.send_header('Content-Length', str(len(data)))
+                    self.send_header('Content-Disposition', 'attachment; filename="' + bootstrap[1] + '"')
+                    self.send_header('X-BrainRing-Delivery', 'manual-bootstrap-only')
+                    if is_android:
+                        self.send_header('X-BrainRing-Android-Catalog-Storage', ANDROID_CATALOG_STORAGE)
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 if path.path == '/health'  and not path.query:
                     current=served_release(repository,publickey)
                     data=json.dumps({'service':'brainring-ota','policy':'approved-only','current_release':current[0] if current else None}).encode()
