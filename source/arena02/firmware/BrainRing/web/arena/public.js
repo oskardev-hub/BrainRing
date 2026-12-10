@@ -68,7 +68,10 @@
         if (!Array.isArray(r.teams) || !Number.isInteger(r.rev)) throw Error('bad public state');
         if (state && state.session && !r.session) { freeMedia(); location.replace('/arena/public'); return; }
         if (state && (state.boot !== r.boot || state.session !== r.session)) { freeMedia(); lastScores = {}; lastKey = ''; }
-        state = r; rev = state.rev; fetchedAt = performance.now(); lastOk = Date.now(); stale = false; render();
+        state = r; fetchedAt = performance.now(); stale = false;
+        // Do not acknowledge an unrendered snapshot: retry it on the next poll.
+        try { render(); } catch (error) { rev = -1; lastKey = ''; throw error; }
+        rev = r.rev; lastOk = Date.now();
       } else if (r.status === 204 && state) { lastOk = Date.now(); stale = false; }
     } catch (e) { /* keep the last picture: a short Wi-Fi gap must not blank the projector */ }
     finally {
@@ -102,12 +105,20 @@
     barEl = svg.lastChild; barEl.setAttribute('stroke-dasharray', '282.7'); barEl.setAttribute('stroke-dashoffset', String(282.7 * (1 - t.left / t.total)));
     return h('div', { class: 'clock' }, svg, timerEl);
   }
-  setInterval(() => {
-    if (stale || !timerEl || !timerEl.dataset.running) return;
-    const left = Math.max(0, Number(timerEl.dataset.left) - (performance.now() - fetchedAt));
+  function updateTimer() {
+    if (stale || !timerEl || !timerEl.parentNode) return;
+    const total = Number(timerEl.dataset.total);
+    const elapsed = timerEl.dataset.running ? Math.max(0, performance.now() - fetchedAt) : 0;
+    const left = Math.max(0, Math.min(total, Number(timerEl.dataset.left) - elapsed));
     timerEl.textContent = fmt(left); timerEl.parentNode.classList.toggle('low', left < 5000);
-    if (barEl) barEl.setAttribute('stroke-dashoffset', String(282.7 * (1 - left / Number(timerEl.dataset.total))));
-  }, 100);
+    if (barEl && total > 0) barEl.setAttribute('stroke-dashoffset', String(282.7 * (1 - left / total)));
+  }
+  function refreshTimer(t) {
+    if (!timerEl || !t || !t.total) return;
+    timerEl.dataset.left = t.left; timerEl.dataset.total = t.total; timerEl.dataset.running = t.running ? '1' : '';
+    updateTimer();
+  }
+  setInterval(updateTimer, 100);
   function freeMedia() {
     if (!mediaEntry) return;
     mediaEntry.active = false;
@@ -148,14 +159,20 @@
   function render() {
     const s = state;
     // Re-rendering identical media would restart videos: keep the DOM when nothing visible changed.
-    const key = JSON.stringify([s.boot, s.session, s.title, s.scenario, s.mode, s.view, s.phase, s.question, s.teams, s.cells, s.ranking, s.block, s.team, s.consult, s.technical, s.used, s.bid, s.timer && s.timer.total, s.timer && s.timer.running]);
-    if (key === lastKey) { if (timerEl && s.timer) { timerEl.dataset.left = s.timer.left; timerEl.dataset.total = s.timer.total; } return; }
-    lastKey = key;
-    document.body.dataset.view = s.view || '';
-    document.body.classList.toggle('blank', s.view === 'blank');
+    const t = s.mode === 'classic' ? s.timer : s.consult || s.timer;
+    // Elapsed time is not a visual scene change. In particular a mentor
+    // countdown must not rebuild the question/media on every snapshot.
+    const consult = s.consult && { ...s.consult, left: undefined };
+    const key = JSON.stringify([s.boot, s.session, s.title, s.scenario, s.mode, s.view, s.phase, s.question, s.teams, s.cells, s.ranking, s.block, s.team, consult, s.technical, s.used, s.bid, s.buzzer, t && t.total, t && t.running]);
+    if (key === lastKey) { refreshTimer(t); return; }
     if (s.view !== 'question' || !s.question) freeMedia();
+    timerEl = barEl = null;
     const parts = view(s);
     screenEl.replaceChildren(...parts);
+    document.body.dataset.view = s.view || '';
+    document.body.classList.toggle('blank', s.view === 'blank');
+    lastKey = key;
+    refreshTimer(t);
   }
   function view(s) {
     if (s.mode === 'lamp') return [h('div', { class: 'center' }, logo())];
@@ -199,6 +216,10 @@
     }
     return g;
   }
+  function teamName(s, index) {
+    const team = s.teams[index];
+    return team ? team.name : null;
+  }
   function question(s) {
     const q = s.question || {};
     const floor = s.phase === 'answer' && s.team >= 0 ? s.teams[s.team] : null;
@@ -211,12 +232,12 @@
       q.clues && q.clues.length ? h('ol', { class: 'clues' }, q.clues.map(c => h('li', {}, c))) : null,
       media(q.media),
       q.answer ? h('div', { class: 'answer' }, q.answer) : null,
-      q.values ? h('div', { class: 'sub' }, q.values.map(v => `${s.teams[v.team].name}: ${v.value}`).join('   ')) : null,
-      s.bid ? h('div', { class: 'sub' }, `Ставка ${s.teams[s.bid.team].name}: ${s.bid.value}`) : null,
+      q.values ? h('div', { class: 'sub' }, q.values.filter(v => teamName(s, v.team) !== null).map(v => `${teamName(s, v.team)}: ${v.value}`).join('   ')) : null,
+      s.bid && teamName(s, s.bid.team) !== null ? h('div', { class: 'sub' }, `Ставка ${teamName(s, s.bid.team)}: ${s.bid.value}`) : null,
       floor ? h('div', { class: 'floor', style: { '--c': floor.color } }, floor.name) : null,
       s.phase === 'open' ? h('div', { class: 'call' }, s.buzzer === false ? 'Очікуємо відповідь команди' : 'Тисніть кнопку!') : s.phase === 'writing' ? h('div', { class: 'sub' }, 'Пишемо відповіді') : s.phase === 'bidding' ? h('div', { class: 'sub' }, 'Ставки') : null,
-      s.consult ? h('div', { class: 'used' }, `Допомога наставника: ${s.teams[s.consult.team].name}`) : null,
-      s.used && s.used.length ? h('div', { class: 'used' }, s.used.map(u => `${s.teams[u.team].name}: ${abilityTitle(s, u.ability)}`).join(' · ')) : null,
+      s.consult && teamName(s, s.consult.team) !== null ? h('div', { class: 'used' }, `Допомога наставника: ${teamName(s, s.consult.team)}`) : null,
+      s.used && s.used.length ? h('div', { class: 'used' }, s.used.filter(u => teamName(s, u.team) !== null).map(u => `${teamName(s, u.team)}: ${abilityTitle(s, u.ability)}`).join(' · ')) : null,
       timer(s.consult || s.timer));
   }
   function logo() { return h('div', { class: 'logo' }, h('i'), h('b', {}, 'BRAINRING')); }
@@ -224,3 +245,8 @@
   poll();
 })();
 
+
+
+[executed on device: zoom-vnic (3b0e1357-0f03-4f96-bf59-9cf94ad820fc)]
+
+Note: you've used 85% of this month's Desktop Commander usage. Visit https://mcp.desktopcommander.app/ to learn more about usage and resets.
