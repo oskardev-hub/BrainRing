@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
  * No GitHub credentials are accepted or stored on the device. */
 final class ReleaseAssetSource {
  static final String PUBLIC_REPOSITORY = ""; // owner/name, public release assets only
+ static final String BRAINRING_ANDROID_CATALOG_ROUTE = "/bootstrap/BrainRing_Android_brainring_latest.json";
  private static final String LEGACY = "https://brainring-ota.oskarpp.pp.ua";
  private static final Pattern REPOSITORY = Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}");
  private static final Pattern EXACT = Pattern.compile("/v2/releases/([1-9][0-9]{0,9})/(manifest[.]bin|lamp[.]bin|button[.]bin)");
@@ -21,6 +22,7 @@ final class ReleaseAssetSource {
   if("/v2/current/manifest.bin".equals(route))return "BrainRing_OTA_current_manifest.bin";
   if("/v2/current/package.brota".equals(route))return "BrainRing_OTA_current_package.brota";
   if("/bootstrap/BrainRing_Android_latest.json".equals(route))return "BrainRing_Android_latest.json";
+  if(BRAINRING_ANDROID_CATALOG_ROUTE.equals(route))return "BrainRing_Android_brainring_latest.json";
   if("/bootstrap/BrainRing_recovery.json".equals(route))return "BrainRing_recovery.json";
   Matcher exact=EXACT.matcher(route);
   if(exact.matches())return "BrainRing_OTA_"+exact.group(1)+"_"+exact.group(2);

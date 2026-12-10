@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 /** HTTPS catalogue, fixed origin and canonical filenames. Android's installer
  * independently requires the installed package's signing certificate. */
 final class AppUpdateCatalog {
- static final String ROUTE="/bootstrap/BrainRing_Android_brainring_latest.json";
+ static final String ROUTE=ReleaseAssetSource.BRAINRING_ANDROID_CATALOG_ROUTE;
  final int code;final String version,path,sha256;
  private AppUpdateCatalog(int c,String v,String p,String hash){code=c;version=v;path=p;sha256=hash;}
  static int installed(Context c){

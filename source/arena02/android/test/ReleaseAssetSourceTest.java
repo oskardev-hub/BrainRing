@@ -16,6 +16,12 @@ public class ReleaseAssetSourceTest {
   equal(ReleaseAssetSource.asset("/v2/releases/2160037/button.bin"),"BrainRing_OTA_2160037_button.bin");
   equal(ReleaseAssetSource.asset("/v2/releases/2160037/manifest.bin"),"BrainRing_OTA_2160037_manifest.bin");
   equal(ReleaseAssetSource.asset("/bootstrap/BrainRing_Android_latest.json"),"BrainRing_Android_latest.json");
+  String currentAndroidRoute="/bootstrap/BrainRing_Android_brainring_latest.json";
+  equal(ReleaseAssetSource.asset(currentAndroidRoute),"BrainRing_Android_brainring_latest.json");
+  equal(ReleaseAssetSource.initial("",currentAndroidRoute).toString(),"https://brainring-ota.oskarpp.pp.ua"+currentAndroidRoute);
+  equal(ReleaseAssetSource.initial("example/BrainRing-Releases",currentAndroidRoute).toString(),"https://github.com/example/BrainRing-Releases/releases/latest/download/BrainRing_Android_brainring_latest.json");
+  rejected(currentAndroidRoute+"?x=1");
+  rejected("/bootstrap/BrainRing_Android_other_latest.json");
   equal(ReleaseAssetSource.asset("/bootstrap/BrainRing_0.2.16_Android501.apk"),"BrainRing_0.2.16_Android501.apk");
   equal(ReleaseAssetSource.asset("/bootstrap/BrainRing_buttons_2160037.json"),"BrainRing_buttons_2160037.json");
   equal(ReleaseAssetSource.asset("/bootstrap/BrainRing_recovery.json"),"BrainRing_recovery.json");
