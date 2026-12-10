@@ -218,8 +218,10 @@ public class MainActivity extends Activity {
           startupRequested = true;
           mini.audioCommand(startupPacket(0));
         }
-        if (miniStatus != null)
-          put(miniStatus, value);
+        if (miniStatus != null) {
+          if (connectionProgress != null) deviceScreen.renderConnectionStatus(value);
+          else put(miniStatus, value);
+        }
         quizGameScreen.refreshReturnToQuiz();
         if (!destroyed && root != null && mini != null && (shownConnection != mini.connected() || shownActivity != mini.active())) {
           shownConnection = mini.connected();

@@ -93,7 +93,10 @@ final class WifiScreen {
   boolean available=host.mini!=null&&editorGeneration==host.mini.connectionGeneration&&host.mini.connected()&&!saving&&!scanning();
   if(saveButton!=null)saveButton.setEnabled(available);
   if(list!=null)for(int i=0;i<list.getChildCount();i++)list.getChildAt(i).setEnabled(available);
-  if(webButton!=null)webButton.setEnabled(!saving);
+  if(webButton!=null){
+   webButton.setEnabled(!saving);
+   host.put((TextView)webButton,actualIp.isEmpty()?"Доступ комп’ютера":"Відкрити пульт і табло");
+  }
   boolean known=savedNetwork();
   if(forgetButton!=null){forgetButton.setVisibility(known?View.VISIBLE:View.GONE);forgetButton.setEnabled(available);}
   if(retryButton!=null){
@@ -164,7 +167,8 @@ final class WifiScreen {
   if(!send(new byte[][]{WifiSettings.packet(5,0,0)})){buttons();return;}
   scanRequested=true;scanBaseline=lastGeneration;sawScanning=false;
   scanDeadline=SystemClock.uptimeMillis()+26000;
-  resetResults();notice("Лампа шукає мережі 2,4 ГГц…");buttons();
+  notice(networks.isEmpty()?"Лампа шукає мережі 2,4 ГГц…":"Оновлюємо список. Нижче залишено попередні результати.");
+  buttons();
  }
  private void resetResults(){
   resultCount=0;networks.clear();list.removeAllViews();Arrays.fill(parts,0);Arrays.fill(listed,false);
@@ -187,8 +191,11 @@ final class WifiScreen {
   editing=scanRequested=saving=scanWhenReady=sawScanning=resultsLoading=manualOpen=autoScanned=false;
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
   // Status card: what the lamp is doing now and what to do next.
-  status=host.text("Отримуємо стан лампи…",17,host.INK);host.bold(status);box.addView(status);
-  detail=host.text("",13,host.MUTED);box.addView(detail);detail.setVisibility(View.GONE);
+  LinearLayout networkCard=host.card();
+  TextView networkLabel=host.text("СТАН МЕРЕЖІ ЛАМПИ",12,host.MUTED);host.bold(networkLabel);networkCard.addView(networkLabel);host.gap(networkCard,4);
+  status=host.text("Отримуємо стан лампи…",20,host.INK);host.bold(status);networkCard.addView(status);
+  detail=host.text("",14,host.MUTED);networkCard.addView(detail);detail.setVisibility(View.GONE);
+  box.addView(networkCard);
   feedback=host.text("",13,host.ACC);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
   box.addView(feedback);feedback.setVisibility(View.GONE);
   actions=host.col();box.addView(actions);
@@ -241,14 +248,14 @@ final class WifiScreen {
   host.gap(box,8);
   manualButton=host.textAction("Ввести приховану мережу вручну",v->editNetwork("",true,true));
   box.addView(manualButton);box.addView(manual);setManual(false);
+  host.gap(box,12);
+  webButton=host.button("Доступ комп’ютера",host.SOFT,host.ACC,v->{close();host.arenaScreen.show();});
+  box.addView(webButton);
   host.gap(box,8);
   disableButton=host.textAction("Вимкнути Wi-Fi лампи",v->changeSavedConnection(false));
   box.addView(disableButton);disableButton.setVisibility(View.GONE);
   forgetButton=host.textAction("Забути збережену мережу",v->forgetNetwork());
-  box.addView(forgetButton);forgetButton.setVisibility(View.GONE);host.gap(box,12);
-  box.addView(host.text("Доступ комп’ютера / Екран для залу",15,host.INK));
-  webButton=host.button("Доступ комп’ютера",host.SOFT,host.ACC,v->{close();host.arenaScreen.show();});
-  box.addView(webButton);
+  box.addView(forgetButton);forgetButton.setVisibility(View.GONE);
   scroll=new ProductScrollView(host);scroll.addView(box);
   dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Wi-Fi лампи").setView(scroll)
       .setPositiveButton("Закрити",null).create();
@@ -437,7 +444,7 @@ final class WifiScreen {
    return;
   }
   scanRequested=false;
-  if(count==0){notice("Лампа не знайшла мереж 2,4 ГГц. Перевірте роутер або введіть назву вручну.");buttons();return;}
+  if(count==0){resetResults();notice("Лампа не знайшла мереж 2,4 ГГц. Перевірте роутер або введіть назву вручну.");buttons();return;}
   if(count>LIMIT){scanFailed("Отримано некоректний список мереж. Повторіть пошук.");return;}
   resetResults();resultCount=count;resultsLoading=true;scanDeadline=SystemClock.uptimeMillis()+22000;
   notice("Отримуємо список мереж…");
@@ -445,7 +452,7 @@ final class WifiScreen {
  }
  private void receiveNetwork(byte[] p){
   int i=p[3]&255,part=p[4]&255,len=p[5]&255;
-  if(i>=LIMIT||part>=PARTS||len==0||len>32||listed[i])return;
+  if(!resultsLoading||i>=resultCount||i>=LIMIT||part>=PARTS||len==0||len>32||listed[i])return;
   int off=part*11;
   if(off<len)System.arraycopy(p,8,names[i],off,Math.min(11,len-off));
   parts[i]|=1<<part;

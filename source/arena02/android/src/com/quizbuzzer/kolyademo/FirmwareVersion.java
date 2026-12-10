@@ -7,13 +7,13 @@ import java.util.regex.Pattern;
 final class FirmwareVersion {
  private static final String SEMVER="[0-9]+\\.[0-9]+\\.[0-9]+";
  private static final Pattern OTA=Pattern.compile("(?:BrainRing_(?:Arena_"+SEMVER+"_)?)?OTA2_LOCAL_([0-9]{1,10})");
- private static final Pattern USB=Pattern.compile("BrainRing_Arena_("+SEMVER+")_ACCESS_USB_([0-9]{1,10})");
+ private static final Pattern USB=Pattern.compile("BrainRing_Arena_("+SEMVER+")_ACCESS(?:_USB)?_([0-9]{1,10})");
  private static final Pattern CANDIDATE=Pattern.compile("BrainRing_Arena_"+SEMVER+"_OTA2_CANDIDATE");
  private FirmwareVersion(){}
  private static int number(String text){
   try{int value=Integer.parseInt(text);return value>0?value:0;}catch(NumberFormatException e){return 0;}
  }
- /** Known build for feature gates; this does not authorize an update channel. */
+ /** Known build for feature gates; ACCESS and ACCESS_USB are manual-install builds. */
  static int build(String name){
   int ota=otaBuild(name);if(ota>0)return ota;
   if(name==null)return 0;

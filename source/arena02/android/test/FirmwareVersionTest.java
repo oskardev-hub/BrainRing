@@ -12,6 +12,10 @@ public final class FirmwareVersionTest {
    check(FirmwareVersion.build(name)>0&&FirmwareVersion.otaBuild(name)==FirmwareVersion.build(name),"legacy channel: "+name);
    check(!FirmwareVersion.usb(name),"legacy OTA is not labelled USB");
   }
+  String released="BrainRing_Arena_0.4.0_ACCESS_2160051";
+  check(FirmwareVersion.build(released)==2160051&&FirmwareVersion.usb(released),"535 lamp is recognized as a manual-install image");
+  check(FirmwareVersion.usbLabel(released).equals("0.4.0 (2160051)")&&FirmwareVersion.managedState(released),"manual build retains telemetry and checkpoint features");
+  check(FirmwareVersion.otaBuild(released)==0,"a recognized manual build never enters the signed OTA path");
   String candidate="BrainRing_Arena_0.2.16_OTA2_CANDIDATE";
   check(FirmwareVersion.managedState(candidate)&&FirmwareVersion.otaBuild(candidate)==0,"candidate recovery does not authorize a release");
   for(String name:new String[]{null,"","2160047","other_2160047","OTA2_LOCAL_2160047evil","xOTA2_LOCAL_2160047","OTA2_LOCAL_-1","OTA2_LOCAL_0","OTA2_LOCAL_2147483648",live+"_OTA2_LOCAL_9999999",live+"\n"})

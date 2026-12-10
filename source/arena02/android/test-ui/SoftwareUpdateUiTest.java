@@ -21,7 +21,7 @@ public class SoftwareUpdateUiTest {
  @Test public void disconnectedState(){assertEquals("Не підключено",s.version.getText().toString());assertEquals("Контролер не підключено",s.status.getText().toString());assertEquals("Перевірити оновлення",s.primary.getText().toString());assertEquals(android.view.View.GONE,s.extra.getVisibility());}
  @Test public void emptyQueueDoesNotClaimButtonsHaveInstalledTheCachedImage(){s.mode=SoftwareUpdateScreen.CURRENT;s.appChecked=true;s.buttonPending=0;s.buttonCachePresent=true;s.render();assertEquals("Контролер і застосунок актуальні",s.status.getText().toString());assertFalse(s.buttonVersion.getText().toString().contains("Актуальні"));assertEquals("Перевірити оновлення",s.primary.getText().toString());}
  @Test public void networkErrorNeverClaimsUpToDate(){s.mode=SoftwareUpdateScreen.ERROR;s.render();assertEquals("Не вдалося перевірити",s.status.getText().toString());}
- @Test public void availableStateShowsVersionAndOneAction(){s.installed=2160009;s.latest=2160010;s.mode=SoftwareUpdateScreen.AVAILABLE;s.render();assertEquals("Доступне оновлення",s.status.getText().toString());assertTrue(s.version.getText().toString().contains("0.2.16 (10)"));assertEquals("Оновити все",s.primary.getText().toString());}
+ @Test public void availableStateShowsVersionAndOneAction(){s.installed=2160009;s.latest=2160010;s.mode=SoftwareUpdateScreen.AVAILABLE;s.render();assertEquals("Доступне оновлення лампи",s.status.getText().toString());assertTrue(s.version.getText().toString().contains("0.2.16 (10)"));assertEquals("Підготувати оновлення",s.primary.getText().toString());}
  @Test public void recoveryIsContextual(){s.mode=SoftwareUpdateScreen.RECOVER;s.render();assertEquals("Відновити роботу",s.primary.getText().toString());assertEquals(android.view.View.GONE,s.extra.getVisibility());}
  @Test public void versionRowDoesNotInventButtonVersion(){assertEquals("Не підключено",s.buttonVersion.getText().toString());assertEquals("Версія невідома",a.wirelessScreen.versionText(0));}
  @Test public void reportedVersionMustMatchButtonIdentity(){
@@ -43,13 +43,25 @@ public class SoftwareUpdateUiTest {
   return AppUpdateCatalog.parse(item.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
  }
  @Test public void bothUpdatesOfferAppFirst()throws Exception{
-  s.mode=SoftwareUpdateScreen.AVAILABLE;s.appLatest=newerApp();a.otaNotice.observeApp(s.appLatest);s.render();
+  a.mini.ready=true;s.mode=SoftwareUpdateScreen.AVAILABLE;s.appLatest=newerApp();a.otaNotice.observeApp(s.appLatest);s.render();
   assertEquals("Оновити все",s.primary.getText().toString());
   assertFalse(a.otaNotice.firmwareAllowed());
   a.otaNotice.startFirmware(s.appLatest);
   assertTrue(LocalWifiUpdater.get(a)==null);
   assertNull(a.otaNotice.afterFirmware);
   a.otaNotice.observeApp(null);assertFalse(a.otaNotice.firmwareAllowed());assertTrue(a.otaNotice.appRequired());
+ }
+ @Test public void updateAppWithoutLampExplainsSeparation()throws Exception{
+  s.appLatest=newerApp();a.otaNotice.observeApp(s.appLatest);s.render();
+  assertEquals("Оновити застосунок",s.primary.getText().toString());
+  assertTrue(s.statusHint.getText().toString().contains("без лампи"));
+ }
+ @Test public void currentManualImageIsNotShownAsAnUnknownOtaBuild(){
+  a.mini.ready=true;a.mini.firmwareVersion="BrainRing_Arena_0.4.0_ACCESS_2160051";
+  s.check();
+  assertEquals(SoftwareUpdateScreen.USB,s.mode);
+  assertTrue(s.version.getText().toString().contains("2160051"));
+  assertEquals(0,PhoneOtaCatalog.installed(a.mini.firmwareVersion));
  }
  @Test public void firmwareAllowedOnlyAfterCurrentAppVerified()throws Exception{
   assertFalse(a.otaNotice.firmwareAllowed());

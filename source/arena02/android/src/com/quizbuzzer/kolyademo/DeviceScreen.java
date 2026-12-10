@@ -25,14 +25,18 @@ final class DeviceScreen {
     host.body.setGravity(Gravity.TOP);
     LinearLayout welcome=host.col();welcome.setGravity(Gravity.CENTER_VERTICAL);
     LinearLayout hero=host.card();hero.setPadding(host.dp(22),host.dp(24),host.dp(22),host.dp(18));hero.setBackground(host.shape(host.WHITE,28,host.LINE));
-    TextView tag=host.text(host.mini.active()?"ПІДКЛЮЧЕННЯ":"ПОЧАТОК ГРИ",11,host.ACC);
-    tag.setVisibility(View.GONE);
+    boolean connecting=host.mini.active();
     hero.setGravity(Gravity.CENTER_HORIZONTAL);
-    hero.addView(new ConnectionArtwork(host),new LinearLayout.LayoutParams(host.dp(76),host.dp(76)));host.gap(hero,18);
-    TextView title=host.text(host.mini.active()?"Підключення":"Підключіть Bible Arena",22,host.INK);
-    title.setGravity(Gravity.CENTER);title.setTextSize(24);host.bold(title);hero.addView(title);host.gap(hero,8);
-    TextView note=host.text(host.mini.active()?"Тримайте контролер поруч.":"Увімкніть контролер і оберіть його зі списку.",14,host.MUTED);note.setGravity(Gravity.CENTER);hero.addView(note);host.gap(hero,8);
-    host.miniStatus=host.text(host.mini.active()&&host.mini.label().equals("Контролер не підключено")?"Шукаємо контролер…":host.mini.label(),12,host.MUTED);host.miniStatus.setGravity(Gravity.CENTER);hero.addView(host.miniStatus);host.miniStatus.setVisibility(host.mini.active()?View.VISIBLE:View.GONE);host.gap(hero,4);
+    hero.addView(new ConnectionArtwork(host),new LinearLayout.LayoutParams(host.dp(58),host.dp(58)));
+    host.gap(hero,12);
+    TextView tag=host.text("BLUETOOTH",12,host.ACC);host.bold(tag);hero.addView(tag);host.gap(hero,3);
+    TextView title=host.text(connecting?"Підключення":"Підключіть Bible Arena",24,host.INK);
+    title.setGravity(Gravity.CENTER);host.bold(title);hero.addView(title);host.gap(hero,8);
+    TextView note=host.text(connecting?"Тримайте телефон поруч із лампою.":"Увімкніть лампу й оберіть її зі списку. Для гри Wi-Fi не потрібен.",14,host.MUTED);
+    note.setGravity(Gravity.CENTER);hero.addView(note);host.gap(hero,8);
+    host.miniStatus=host.text("",14,host.INK);host.miniStatus.setGravity(Gravity.CENTER);
+    host.miniStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    hero.addView(host.miniStatus);renderConnectionStatus(host.mini.label());host.gap(hero,4);
     host.connectionProgress=new ExpressiveProgress(host,"Підключення контролера");
     hero.addView(host.connectionProgress,new LinearLayout.LayoutParams(-1,host.dp(16)));
     host.connectionProgress.busy(host.mini.active()&&!host.mini.connected());host.gap(hero,8);
@@ -52,6 +56,17 @@ final class DeviceScreen {
     welcome.addView(help);welcome.addView(steps);
     welcome.addView(host.textAction("Тренування без контролера",v->host.trainingOptions()));
     host.body.addView(welcome,new LinearLayout.LayoutParams(-1,-2,1));
+  }
+
+  void renderConnectionStatus(String value){
+    TextView line=host.miniStatus;if(line==null||host.mini==null)return;
+    String visible=connectionLabel(value,host.mini.active());
+    host.put(line,visible);
+    line.setVisibility(visible.isEmpty()?View.GONE:View.VISIBLE);
+  }
+  static String connectionLabel(String value,boolean active){
+    if(value==null||value.isEmpty()||value.equals("Контролер не підключено"))return active?"Шукаємо контролер…":"";
+    return value;
   }
 
   private void connectionStep(LinearLayout parent,String number,String title,String note) {
