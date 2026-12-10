@@ -3,7 +3,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 public final class WifiSettings {
  public static byte[] packet(int op,int index,int part){byte[]p=new byte[20];p[0]=0x66;p[1]=4;p[2]=(byte)op;p[3]=(byte)index;p[4]=(byte)part;MiniPacket.checksum(p);return p;}
- public static boolean response(byte[]p){if(p==null||p.length!=20||(p[0]&255)!=0x67||p[1]!=4)return false;int sum=0;for(byte b:p)sum^=b&255;return sum==0&&(p[2]&255)<=2;}
+ public static boolean response(byte[]p){if(p==null||p.length!=20||(p[0]&255)!=0x67||p[1]!=4)return false;int sum=0;for(byte b:p)sum^=b&255;return sum==0&&(p[2]&255)<=3;}
  public static byte[][] save(String ssid,String password,boolean enabled){
   byte[]s=ssid.getBytes(StandardCharsets.UTF_8),k=password.getBytes(StandardCharsets.UTF_8);
   if(s.length<1||s.length>32||ssid.indexOf('\0')>=0)throw new IllegalArgumentException("Введіть назву мережі (до 32 байтів)");

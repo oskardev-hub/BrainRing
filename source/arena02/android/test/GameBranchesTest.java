@@ -4,8 +4,8 @@ import java.util.HashSet;
 public class GameBranchesTest {
  public static void main(String[] args) {
   Game edge=new Game();edge.scores[0]=1;edge.adjustScore(0,Integer.MAX_VALUE,1);
-  if(edge.scores[0]!=9999)throw new AssertionError("positive score overflow");
-  edge.adjustScore(0,Integer.MIN_VALUE,2);if(edge.scores[0]!=-9999)throw new AssertionError("negative score overflow");
+  if(edge.scores[0]!=Integer.MAX_VALUE)throw new AssertionError("positive score overflow");
+  edge.scores[0]=-1;edge.adjustScore(0,Integer.MIN_VALUE,2);if(edge.scores[0]!=-Integer.MAX_VALUE)throw new AssertionError("negative score overflow");
   Random random=new Random(339);int phases=0;
   for(int trial=0;trial<256;trial++){
    Game g=new Game();g.autoAdvance=(trial&1)!=0;g.useQueue=(trial&2)!=0;g.falseStartBlock=(trial&4)!=0;g.falseStartPoint=(trial&8)!=0;
@@ -27,7 +27,7 @@ public class GameBranchesTest {
     if(g.phase<0||g.phase>7||g.winner< -1||g.winner>3||g.round<1||g.answerLeft<0||g.history.size()>150)throw new AssertionError("state invariant");
     if((g.phase==Game.WON||g.phase==Game.EXPIRED)&&g.winner<0)throw new AssertionError("answer without team");
     if(g.order.size()>4||new HashSet<Integer>(g.order).size()!=g.order.size())throw new AssertionError("queue duplication");
-    for(int score:g.scores)if(score< -9999||score>9999)throw new AssertionError("score bounds");
+    for(int score:g.scores)if(score==Integer.MIN_VALUE)throw new AssertionError("score bounds");
    }
   }
   Game result=new Game();result.colors[0]=0xffff0000;result.colors[1]=0xff0000ff;result.colors[2]=0xff00ff00;result.colors[3]=0xffffff00;

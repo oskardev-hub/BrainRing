@@ -22,10 +22,11 @@ uint32_t esp_random() { return 42; }
 uint32_t millis() { return 100; }
 namespace BrainRingRuntime {
 ControllerCore core;
-bool desktop = false, maintenance = false;
+bool desktop = false, maintenance = false, tournament = false;
 uint32_t managedSnapshotTime(uint32_t t) { assert(held); return t; }
 bool desktopActive() { assert(held); return desktop; }
 bool suiteActive() { assert(held); return maintenance; }
+bool operatorArenaActive() { assert(held); return tournament; }
 }
 '''
 scenarios = r'''
@@ -49,7 +50,9 @@ int main() {
   assert(arenaPublicWeb(frame) && frame[22]=='0' && frame[23]=='0');
   maintenance=false;core.lamp.mode=true;
   assert(arenaPublicWeb(frame) && frame[22]=='0' && frame[23]=='0');
-  puts("PASS public HTTP runtime adapter: nonblocking lock, no game mutation, maintenance and lamp redaction");
+  core.lamp.mode=false;core.finishGame(100);tournament=true;
+  assert(arenaPublicWeb(frame) && frame[22]=='0' && frame[23]=='0');
+  puts("PASS public HTTP runtime adapter: nonblocking lock, no game mutation, maintenance, lamp and Arena owner redaction");
 }
 '''
 with tempfile.TemporaryDirectory() as directory:

@@ -28,9 +28,9 @@ int main() {
   }
   c.scores[0]=-5;c.scores[1]=-2;c.scores[2]=-2;c.scores[3]=-9;c.finishGame(0xfffffff0u);
   assert(c.leadingTeams()==6&&c.resultColor(uint32_t(0xfffffff0u+2800u))==0x00ff00);
-  HostGesture host;host.down(c,1000);assert(host.release(c,1100)==8);
+  HostGesture host;host.down(c,1000);assert(host.release(c,1100)==-1&&c.live.phase==7);host.down(c,3000);assert(host.release(c,3100)==8);
   assert(c.live.phase==0&&c.question==1);for(int i=0;i<4;i++)assert(c.scores[i]==0);
-  assert(host.release(c,1200)==-1);
+  assert(host.release(c,3200)==-1);
   ControllerCore automatic;automatic.maxQuestions=1;automatic.scores[0]=10;automatic.colors[0]=0x123456;
   automatic.button(false,0);automatic.press(1,10);assert(automatic.button(false,20)==6);
   assert(automatic.live.phase==7&&automatic.live.team==1&&automatic.scores[1]==1);

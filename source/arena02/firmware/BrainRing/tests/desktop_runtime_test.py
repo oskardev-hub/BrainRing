@@ -10,6 +10,7 @@ desktop = "\n".join(line for line in desktop.splitlines() if not line.startswith
 platform = r'''
 #include "HostGesture.h"
 #include "ClassicOperator.h"
+#include "ArenaTournament.h"
 #include "PublicProjection.h"
 #include "DurableClassicReceipt.h"
 #include <algorithm>
@@ -71,6 +72,10 @@ struct Input {};
 Input host;
 HostGesture hostGesture;
 ControllerCore core;
+Arena::Game arena;
+bool operatorArenaActive() { return Arena::active(arena); }
+bool operatorClassicActionAllowedLocked(uint8_t action) { return Arena::classicAllowed(arena,core,action); }
+void operatorArenaSync(uint32_t at) { Arena::sync(arena,core,at); }
 bool hold = false;
 bool checkpointCurrent = true;
 bool receiptCurrent = true;
@@ -328,6 +333,17 @@ int main() {
   desktopLoop(clockMs);
   assert(!desktopActive() && core.generation == revision && core.question == question);
   assert(core.scores[0] == 0 && core.scores[1] == 0);
+  // Legacy history stays byte-for-byte v1 when its range suffices. A wide
+  // journal is available through explicit v2, never a false 16-bit undo delta.
+  assert(send(0)==0);
+  core.changeScore(0,163200,ScoreJournal::Correct);
+  history=frame(ClassicOperator::History);history[31]=ClassicOperator::Version;
+  assert(exchange(history,ClassicOperator::HistoryReply)==uint8_t(Result::Unavailable));
+  history[31]=ClassicOperator::HistoryVersion;history[30]=core.scoreJournal.count-1;
+  assert(exchange(history,ClassicOperator::HistoryReply)==0 && response[9]==2 && response[30]==1 && response[59]==1);
+  assert(ScoreJournal::get(response.data()+41,4)==163200 && response[46]==ScoreJournal::Correct);
+  assert(exchange(command(classicState(),Action::UndoScore),Reply)==0 && core.scores[0]==0);
+  puts("PASS UDP history v1 compatibility and explicit v2 exact wide delta");
   core.lamp.mode = false;
   core.resizeTeams(32);
   core.scores[0] = -123;
@@ -338,6 +354,14 @@ int main() {
   assert(ClassicOperator::get16(response.data() + 31) == uint16_t(-123));
   publicPoll(1);
   assert(ClassicOperator::get16(response.data() + 33) == 456);
+  arena.stage = Arena::Final;
+  arena.teams = Arena::MaxTeams;
+  assert(send(0) == 0);
+  assert(exchange(command(classicState(), Action::Restart), Reply) == uint8_t(Result::Unavailable));
+  assert(send(8, 1) == 2 && !desktopActive());
+  assert(core.live.phase == 7 && core.scores[0] == -123 && core.scores[17] == 456);
+  publicPoll(1);assert(response[11]==0);noPublicScores();
+  puts("PASS desktop transport and scoped command preserve Arena final score");
   hold = true;
   publicPoll(1);
   assert(response[11] == 0);

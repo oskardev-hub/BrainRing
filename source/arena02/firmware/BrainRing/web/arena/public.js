@@ -28,8 +28,31 @@
   if (channel) channel.onmessage = () => poll();
   const fsButton = document.getElementById('fullscreen');
   if (native) document.body.classList.add('fs'); // an external display is already full screen
-  fsButton.addEventListener('click', () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}));
-  document.addEventListener('fullscreenchange', () => document.body.classList.toggle('fs', !!document.fullscreenElement));
+  const fullscreenMode = matchMedia('(display-mode: fullscreen)');
+  const updateFullscreen = () => {
+    const fillsScreen = screen.width > 0 && screen.height > 0 &&
+      Math.abs(innerWidth - screen.width) <= 4 && Math.abs(innerHeight - screen.height) <= 4;
+    document.body.classList.toggle('fs', !!document.fullscreenElement || fullscreenMode.matches || fillsScreen);
+  };
+  const hintFullscreen = () => { fsButton.textContent = 'На весь екран · натисніть F11 у браузері'; };
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(hintFullscreen);
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(hintFullscreen);
+    else hintFullscreen();
+  };
+  fsButton.addEventListener('click', toggleFullscreen);
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+        event.target.closest?.('input,textarea,select,[contenteditable]')) return;
+    if (event.code === 'KeyF' || event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      toggleFullscreen();
+    }
+  });
+  document.addEventListener('fullscreenchange', updateFullscreen);
+  addEventListener('resize', updateFullscreen);
+  fullscreenMode.addEventListener?.('change', updateFullscreen);
+  updateFullscreen();
 
   function h(tag, attrs, ...kids) {
     const e = document.createElement(tag);

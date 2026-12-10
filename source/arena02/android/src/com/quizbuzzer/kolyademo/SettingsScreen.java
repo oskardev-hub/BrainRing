@@ -346,7 +346,7 @@ final class SettingsScreen {
     if (host.settingsSection == 1) { deviceView(); return; }
     if (host.settingsSection == 2) {
       LinearLayout full=host.card();
-      host.heading(full,"Довідка Bible Arena","Кнопки, сценарії Arena, публічний екран, Wi‑Fi, оновлення, безпека акумуляторів. Пошук працює без інтернету.");
+      host.heading(full,"Довідка Bible Arena","Кнопки, турнір Bible Arena, публічний екран, Wi‑Fi, оновлення, безпека акумуляторів. Пошук працює без інтернету.");
       full.addView(host.button("Відкрити довідку",host.ACC,host.ON_ACC,v->HelpScreen.show(host)));
       settingsCard(full);
       DeviceScreen.addGuide(host, host.body);
@@ -462,8 +462,8 @@ final class SettingsScreen {
     if(!host.mini.connected())summary.addView(host.button("Підключити контролер",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){host.selectPage(0);}}));
     else {TextView version=host.text("Контролер · "+SoftwareUpdateScreen.installedVersion(host.mini.firmwareVersion),14,UiPalette.SUCCESS);host.bold(version);summary.addView(version);}
     host.body.addView(summary);host.gap(host.body,6);
-    String[] titles={"Безпроводові кнопки","Wi-Fi","Arena · сценарії, табло, ПК","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Історія гри","Оновлення ПЗ"};
-    String[] notes={"","","Пульт сценаріїв, другий екран, доступ комп’ютерів","","","","","",""};
+    String[] titles={"Безпроводові кнопки","Wi-Fi","Arena · турнір, табло, ПК","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Історія гри","Оновлення ПЗ"};
+    String[] notes={"","","Пульт турніру й класики, другий екран, доступ комп’ютерів","","","","","",""};
     int[] icons={7,9,9,10,11,12,13,3,14};
     String[] groups={"Підключення","Світло та звук","Історія та оновлення"};
     int[] starts={0,3,7,9};

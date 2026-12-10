@@ -22,7 +22,10 @@ final class TeamExtension {
   boolean persistent=changed||game.active[u.team]!=active||game.rejected[u.team]!=rejected||game.attempts[u.team]!=u.attempts||game.colors[u.team]!=u.color;
   game.active[u.team]=active;game.rejected[u.team]=rejected;game.attempts[u.team]=u.attempts;game.colors[u.team]=u.color;
   // Scores for base four teams are provided by the fresh hydration score read.
-  if(!historical||u.team>=4){persistent|=game.scores[u.team]!=u.score;game.scores[u.team]=u.score;}
+  if((!historical||u.team>=4)&&(u.wideScore||(game.wideScoreMask&(1<<u.team))==0)){
+   persistent|=game.scores[u.team]!=u.score;game.scores[u.team]=u.score;
+   if(u.wideScore)game.wideScoreMask|=1<<u.team;
+  }
   rebuildQueue();
   if(persistent)host.save(false);
   if(host.root!=null){if(changed)host.build();else host.render();}

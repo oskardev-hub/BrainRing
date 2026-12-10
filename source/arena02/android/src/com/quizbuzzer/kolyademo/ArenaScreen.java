@@ -1,188 +1,250 @@
 package com.quizbuzzer.kolyademo;
+
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.os.Build;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.View;
-import android.widget.*;
-import org.json.JSONArray;
-import org.json.JSONObject;
-/**
- * Bible Arena from the phone: approves computers that ask for access to the
- * lamp's web console (the lamp shows "Підтвердіть доступ через Android"),
- * lists and revokes trusted devices, and opens the console in this phone's
- * browser with a one-time ticket. Everything goes over the BLE tunnel; the lamp
- * stays the only authority.
- */
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** Network access stays with the lamp. The phone only confirms requests over its owner link. */
 final class ArenaScreen {
- final MainActivity host;
- AlertDialog dialog,request;LinearLayout pendingBox,devicesBox;TextView status;
- long lastPoll;boolean polling;long requestShownId;final java.util.Map<Long,Long> snoozed=new java.util.HashMap<>();
- final String cid="android-"+Long.toHexString(new java.security.SecureRandom().nextLong()&0xffffffffffL);int n=0;
- String address="",firmware="";
- ArenaScreen(MainActivity h){host=h;}
+ private final MainActivity host;
+ private final BrowserAccessFrame[] devices=new BrowserAccessFrame[BrowserAccessFrame.LIMIT];
+ private AlertDialog dialog,request;
+ private LinearLayout pendingBox,devicesBox;
+ private TextView status,addressLabel;
+ private BrowserAccessFrame pending;
+ private int nextRead,action;
+ private long actionId,actionUntil,nextAt,shownId,snoozedId,snoozedUntil,lastNetworkStatus;
+ private boolean approvedFlow,https,tapRequested;
+ private int legacyCode=-1;
 
- boolean live(){return !host.destroyed&&host.foreground&&host.mini!=null&&host.mini.connected()&&ArenaTunnel.available(host.mini);}
- /** Called from the activity ticker: look for computers waiting for approval. */
+ ArenaScreen(MainActivity host){this.host=host;}
+
  void tick(){
-  long now=android.os.SystemClock.elapsedRealtime();
-  boolean open=dialog!=null&&dialog.isShowing();
-  if(polling||now-lastPoll<(open?2000:4000)||!live()||!ArenaTunnel.idle(host.mini))return;
-  lastPoll=now;polling=true;
-  ArenaTunnel.call(host.mini,"GET","/arena/api/v2/pairing",null,(code,body)->{polling=false;if(code==200)pairing(body);});
- }
- void pairing(String body){
-  try{
-   JSONArray list=new JSONObject(body).optJSONArray("pair");
-   if(pendingBox!=null&&dialog!=null&&dialog.isShowing())renderPending(list);
-   if(list==null||list.length()==0||(request!=null&&request.isShowing()))return;
-   long now=android.os.SystemClock.elapsedRealtime();
-   for(int i=0;i<list.length();i++){
-    JSONObject q=list.getJSONObject(i);long id=q.optLong("id");Long until=snoozed.get(id);
-    if(until!=null&&until>now)continue;
-    ask(id,q.optString("name","Комп’ютер"),q.optInt("code"));return;
-   }
-  }catch(Exception e){host.mini.record("ARENA pairing parse "+e.getClass().getSimpleName());}
- }
- // ---- In the background (screen off, another app): a computer waiting for access
- // must not wait unseen. Poll gently over the live BLE session and notify once per request.
- static final String ACCESS_CHANNEL="brainring_arena_access";static final int ACCESS_NOTIFICATION=432;
- final java.util.Set<Long> notified=new java.util.HashSet<>();
- final Runnable background=new Runnable(){public void run(){
-  if(host.destroyed||host.foreground)return;
-  if(!polling&&host.mini!=null&&host.mini.connected()&&ArenaTunnel.available(host.mini)&&ArenaTunnel.idle(host.mini)){
-   polling=true;
-   ArenaTunnel.call(host.mini,"GET","/arena/api/v2/pairing",null,(code,body)->{polling=false;if(code==200&&!host.foreground)notifyPending(body);});
+  if(host.destroyed||!host.foreground||host.mini==null||!host.mini.connected())return;
+  final long now=SystemClock.elapsedRealtime();
+  if(action!=0&&now>=actionUntil){
+   snoozedId=actionId;snoozedUntil=now+4000;action=0;
+   host.toast("Не вдалося підтвердити дію. Повторіть її.");
   }
-  host.handler.postDelayed(this,5000);
- }};
- void backgrounded(){host.handler.removeCallbacks(background);host.handler.postDelayed(background,3000);}
- void foregrounded(){
-  host.handler.removeCallbacks(background);lastPoll=0;
-  android.app.NotificationManager nm=(android.app.NotificationManager)host.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
-  if(nm!=null)nm.cancel(ACCESS_NOTIFICATION);
- }
- void notifyPending(String body){
-  android.app.NotificationManager nm=(android.app.NotificationManager)host.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
-  if(nm==null)return;
-  try{
-   JSONArray list=new JSONObject(body).optJSONArray("pair");
-   if(list==null||list.length()==0){nm.cancel(ACCESS_NOTIFICATION);return;}
-   JSONObject q=list.getJSONObject(list.length()-1);long id=q.optLong("id");
-   if(!notified.add(id))return;
-   if(android.os.Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new android.app.NotificationChannel(ACCESS_CHANNEL,"Запити доступу Arena",android.app.NotificationManager.IMPORTANCE_HIGH));
-   android.content.Intent back=new android.content.Intent(host,MainActivity.class).setFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP|android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
-   android.app.PendingIntent pi=android.app.PendingIntent.getActivity(host,1,back,android.app.PendingIntent.FLAG_UPDATE_CURRENT|android.app.PendingIntent.FLAG_IMMUTABLE);
-   android.app.Notification.Builder b=android.os.Build.VERSION.SDK_INT>=26?new android.app.Notification.Builder(host,ACCESS_CHANNEL):new android.app.Notification.Builder(host);
-   b.setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("Запит доступу до пульта Arena")
-    .setContentText("«"+q.optString("name","Комп’ютер")+"» · код "+q.optInt("code")+". Відкрийте Bible Arena, щоб дозволити чи відхилити.")
-    .setContentIntent(pi).setAutoCancel(true).setCategory(android.app.Notification.CATEGORY_MESSAGE);
-   if(android.os.Build.VERSION.SDK_INT<26)b.setPriority(android.app.Notification.PRIORITY_HIGH).setDefaults(android.app.Notification.DEFAULT_ALL);
-   nm.notify(ACCESS_NOTIFICATION,b.build());
-  }catch(Exception e){host.mini.record("ARENA notify "+e.getClass().getSimpleName());}
- }
- /** Android 13+: ask once, when the person opens Arena, for permission to show access requests. */
- void askNotificationPermission(){
-  if(android.os.Build.VERSION.SDK_INT<33)return;
-  if(host.checkSelfPermission("android.permission.POST_NOTIFICATIONS")==android.content.pm.PackageManager.PERMISSION_GRANTED)return;
-  android.content.SharedPreferences p=host.getSharedPreferences("arena",0);
-  if(p.getBoolean("askedNotifications",false))return;
-  p.edit().putBoolean("askedNotifications",true).apply();
-  host.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},84);
+  if(now<nextAt||host.mini.busy||host.mini.awaitingAck||host.mini.pendingChanges())return;
+  if(action!=0){
+   if(send(BrowserAccessFrame.read(BrowserAccessFrame.RESULT)))nextAt=now+550;
+   return;
+  }
+  if(!open()&&!tapRequested)return;
+  if(!approvedFlow||lastNetworkStatus==0||now-lastNetworkStatus>=12000){
+   if(host.mini.readWifiStatus())nextAt=now+(approvedFlow?650:3000);
+   return;
+  }
+  if(tapRequested||nextRead==BrowserAccessFrame.LIMIT){
+   if(send(BrowserAccessFrame.read(BrowserAccessFrame.SUMMARY))){
+    nextRead=0;tapRequested=false;nextAt=now+650;
+   }
+  }else if(send(BrowserAccessFrame.read(nextRead))){
+   nextRead++;nextAt=now+(nextRead==BrowserAccessFrame.LIMIT?4500:400);
+  }
  }
 
- void ask(final long id,String name,int code){
-  if(host.destroyed||!host.foreground)return;
-  requestShownId=id;
-  request=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Доступ до пульта Arena")
-   .setMessage("«"+name+"» просить керувати грою з браузера.\n\nКод на екрані комп’ютера: "+code+"\n\nДозволяйте лише якщо код збігається і це ваш комп’ютер.")
-   .setNegativeButton("Відхилити",(d,w)->command("pair.deny",id,"Запит відхилено"))
-   .setNeutralButton("Пізніше",(d,w)->snoozed.put(id,android.os.SystemClock.elapsedRealtime()+60000))
-   .setPositiveButton("Дозволити",(d,w)->command("pair.approve",id,"Доступ надано · комп’ютер відкриє пульт"))
-   .create();
-  request.setCanceledOnTouchOutside(false);
-  request.setOnCancelListener(d->snoozed.put(id,android.os.SystemClock.elapsedRealtime()+60000));
-  request.show();
+ void networkStatus(byte[] p){
+  if(p.length!=20||p[14]!=(byte)0xa7)return;
+  lastNetworkStatus=SystemClock.elapsedRealtime();
+  if(p[16]==(byte)0xc2){
+   approvedFlow=true;https=p[17]!=0;legacyCode=-1;
+  }else if(p[16]==(byte)0xc1){
+   int code=(p[17]&255)|((p[18]&255)<<8);
+   if(code>=1000&&code<=9999)legacyCode=code;
+  }
+  renderNetwork();
  }
- void command(String op,long id,final String ok){
-  String body="{\"cid\":\""+cid+"\",\"n\":"+(++n)+",\"op\":\""+op+"\""+(id!=0?",\"id\":"+id:"")+"}";
-  ArenaTunnel.call(host.mini,"POST","/arena/api/v2/cmd",body,(code,text)->{
-   if(code==200&&text.contains("\"ok\":true"))host.toast(ok);
-   else host.toast(code==0?text:"Лампа відхилила дію: застарілий запит");
-   lastPoll=0;if(dialog!=null&&dialog.isShowing())refresh();
-  });
+
+ void receive(BrowserAccessFrame frame){
+  if(host.mini==null||!host.mini.linkEstablished())return;
+  approvedFlow=true;
+  if(frame.index==BrowserAccessFrame.SUMMARY){
+   pending=frame.id==0?null:frame;renderPending();
+   if(shownId!=0&&(pending==null||shownId!=pending.id))closeRequest();
+   if(pending!=null&&host.foreground&&action==0&&
+       (snoozedId!=pending.id||SystemClock.elapsedRealtime()>=snoozedUntil))ask(pending);
+  }else if(frame.index==BrowserAccessFrame.RESULT){
+   if(action!=0&&frame.action==action&&frame.id==actionId&&frame.value!=BrowserAccessFrame.WAITING){
+    final int completed=action;
+    action=0;nextRead=0;nextAt=0;
+    if(frame.value==BrowserAccessFrame.APPROVED)
+     host.toast(completed==BrowserAccessFrame.APPROVE?"Доступ надано":"Доступ відкликано");
+    else if(frame.value==BrowserAccessFrame.DENIED)host.toast("Запит відхилено");
+    else {
+     snoozedId=actionId;snoozedUntil=SystemClock.elapsedRealtime()+4000;
+     host.toast(frame.value==BrowserAccessFrame.FULL?"Список заповнений. Відкличте один старий доступ.":
+         frame.value==BrowserAccessFrame.STORAGE?"Лампа не зберегла зміну. Повторіть.":"Запит уже завершився.");
+    }
+    renderPending();
+   }
+  }else{
+   BrowserAccessFrame previous=devices[frame.index];
+   devices[frame.index]=frame.id==0?null:frame;
+   if((previous==null)!=(devices[frame.index]==null)||
+       (previous!=null&&previous.id!=frame.id)||frame.index==BrowserAccessFrame.LIMIT-1)renderDevices();
+  }
+ }
+
+ private boolean send(byte[] packet){
+  return host.mini!=null&&host.mini.connected()&&host.foreground&&
+      host.mini.wifiCommands(new byte[][]{packet});
+ }
+ private void decide(int selected,long id){
+  if(action!=0||!send(BrowserAccessFrame.decision(selected,id))){
+   host.toast("Bluetooth зайнятий або від’єднаний. Повторіть дію.");return;
+  }
+  action=selected;actionId=id;actionUntil=SystemClock.elapsedRealtime()+7000;nextAt=0;
+ }
+ void commandRejected(int op){
+  if(op==10&&action!=0){
+   action=0;snoozedId=actionId;snoozedUntil=SystemClock.elapsedRealtime()+4000;
+   host.toast("Лампа зараз зайнята. Повторіть дію.");
+  }
+  nextAt=SystemClock.elapsedRealtime()+1500;
+ }
+ void backgrounded(){closeRequest();}
+ void foregrounded(){
+  if(host.updateSessionLease()!=null)host.updateSessionLease().repository.accessNotifications.clear();
+  pending=null;tapRequested=approvedFlow;nextAt=0;renderPending();
+ }
+ void openPending(){
+  tapRequested=true;snoozedId=0;nextAt=0;
+  if(host.foreground){if(!open())show();tick();}
+ }
+ void linkChanged(){
+  if(host.mini==null||host.mini.linkEstablished())return;
+  pending=null;approvedFlow=https=false;legacyCode=-1;action=0;nextRead=0;nextAt=0;lastNetworkStatus=0;
+  java.util.Arrays.fill(devices,null);
+  closeRequest();renderNetwork();renderPending();renderDevices();
+ }
+ void destroy(){
+  closeRequest();
+  if(dialog!=null)dialog.dismiss();
+ }
+ private boolean open(){return dialog!=null&&dialog.isShowing();}
+ private void closeRequest(){
+  AlertDialog current=request;
+  request=null;shownId=0;
+  if(current!=null)current.dismiss();
+ }
+
+ private void ask(BrowserAccessFrame item){
+  if(request!=null||host.destroyed||!host.foreground)return;
+  shownId=item.id;
+  AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog)
+      .setTitle("Дозволити доступ до пульта?")
+      .setMessage("На комп’ютері має бути цей код\n\n"+item.comparison+"\n\n"+
+          browserLabel(item)+"\nПідтверджуйте лише запит, який ви щойно надіслали.")
+      .setNegativeButton("Відхилити",(d,w)->decide(BrowserAccessFrame.DENY,item.id))
+      .setNeutralButton("Пізніше",(d,w)->snooze(item.id))
+      .setPositiveButton("Дозволити",(d,w)->decide(BrowserAccessFrame.APPROVE,item.id))
+      .create();
+  request=window;
+  window.setCanceledOnTouchOutside(false);
+  window.setOnCancelListener(d->snooze(item.id));
+  window.setOnDismissListener(d->{if(request==window){request=null;shownId=0;}});
+  window.show();
+ }
+ private void snooze(long id){
+  snoozedId=id;snoozedUntil=SystemClock.elapsedRealtime()+30000;
+ }
+ private String browserLabel(BrowserAccessFrame item){
+  return (item.address.isEmpty()?"Браузер":("Браузер · "+item.address))+(item.tls?" · HTTPS":" · HTTP");
+ }
+ private void requestNotifications(){
+  AccessNotifications access=host.updateSessionLease().repository.accessNotifications;
+  if(access.permitted()){host.toast("Сповіщення про запити ввімкнено");return;}
+  if(Build.VERSION.SDK_INT>=33&&host.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+      !=android.content.pm.PackageManager.PERMISSION_GRANTED){
+   host.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},84);
+   return;
+  }
+  Intent settings=Build.VERSION.SDK_INT>=26?
+      new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,host.getPackageName()):
+      new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+host.getPackageName()));
+  host.startActivity(settings);
  }
 
  void show(){
-  if(host.mini==null||!host.mini.connected()){
-   if(!host.arenaModernConsole.remembered()&&host.arenaConsole.remembered())host.arenaConsole.show();
-   else host.arenaModernConsole.show();
-   return;
-  }
-  if(!ArenaTunnel.available(host.mini)){host.arenaModernConsole.show();return;}
-  askNotificationPermission();
+  if(open())return;
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
-  status=host.text("Зв’язуємося з лампою…",13,host.ACC);box.addView(status);host.gap(box,8);
-  box.addView(host.button("Відкрити пульт Arena",host.ACC,host.ON_ACC,v->{if(dialog!=null)dialog.dismiss();host.arenaConsole.show();}));host.gap(box,6);
-  box.addView(host.button("Відкрити в браузері телефона",host.SOFT,host.ACC,v->openHere()));host.gap(box,6);
-  box.addView(host.button("Адреса для комп’ютера",host.SOFT,host.ACC,v->shareAddress()));host.gap(box,12);
-  TextView ph=host.text("Запити на доступ",14,host.MUTED);host.bold(ph);box.addView(ph);
-  pendingBox=host.col();box.addView(pendingBox);host.gap(box,12);
-  TextView dh=host.text("Довірені пристрої",14,host.MUTED);host.bold(dh);box.addView(dh);
-  devicesBox=host.col();box.addView(devicesBox);host.gap(box,12);
-  box.addView(host.text("Комп’ютер відкриває http://brainring.local/arena (або IP лампи), натискає «Запросити доступ», а цей телефон підтверджує. "
-   +"Втрачено телефон: підключіть інший Android до лампи — Bluetooth-власник лампи довірений автоматично. Без телефона: утримуйте BOOT на лампі 3 с, щоб підтвердити найновіший запит.",12,host.MUTED));
-  ScrollView scroll=new ScrollView(host);scroll.addView(box);
-  dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Arena · сценарії та комп’ютери").setView(scroll).setPositiveButton("Готово",null).create();
-  dialog.show();refresh();
+  status=host.text("",14,host.ACC);box.addView(status);
+  addressLabel=host.text("",14,host.INK);box.addView(addressLabel);host.gap(box,8);
+  box.addView(host.button("Копіювати адресу пульта",host.ACC,host.ON_ACC,v->copy(consoleUrl())));
+  box.addView(host.textAction("Копіювати адресу табло для залу",v->copy(consoleUrl()+"/public")));
+  box.addView(host.text("1. Відкрийте адресу пульта в Chrome на комп’ютері.\n"+
+      "2. Натисніть «Запросити доступ» і звірте код на телефоні.\n"+
+      "3. У пульті натисніть «Екран для залу».",13,host.MUTED));host.gap(box,12);
+  box.addView(host.text("Запит на підтвердження",16,host.INK));
+  pendingBox=host.col();box.addView(pendingBox);host.gap(box,10);
+  box.addView(host.text("Довірені браузери",16,host.INK));
+  devicesBox=host.col();box.addView(devicesBox);
+  box.addView(host.textAction("Сповіщення про запити",v->requestNotifications()));
+  box.addView(host.textAction("Пульт на цьому телефоні",v->{
+   if(dialog!=null)dialog.dismiss();
+   host.arenaModernConsole.show();
+  }));
+  box.addView(host.text("Збережений доступ діє для цього профілю браузера й тієї самої адреси з протоколом. Після відкликання або очищення даних браузера потрібне нове підтвердження.",12,host.MUTED));
+  ProductScrollView scroll=new ProductScrollView(host);scroll.addView(box);
+  AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Доступ комп’ютера")
+      .setView(scroll).setPositiveButton("Готово",null).create();
+  dialog=window;
+  window.setOnDismissListener(d->{if(dialog==window){dialog=null;pendingBox=devicesBox=null;status=addressLabel=null;}});
+  window.show();nextAt=0;nextRead=0;
+  renderNetwork();renderPending();renderDevices();tick();
  }
- void refresh(){
-  ArenaTunnel.call(host.mini,"GET","/arena/api/v2/hello",null,(code,body)->{
-   if(code!=200){if(status!=null)host.put(status,code==0?body:"Лампа відповіла кодом "+code);return;}
-   try{JSONObject j=new JSONObject(body);address=j.optString("address","");firmware=j.optString("fw","");
-    if(status!=null)host.put(status,(address.isEmpty()?"Лампа не в мережі Wi‑Fi: налаштуйте Wi‑Fi у розділі «Wi‑Fi».":"Пульт: http://"+address+"/arena")+"\nArena "+firmware);
-   }catch(Exception e){if(status!=null)host.put(status,"Невідома відповідь лампи");}
-  });
-  ArenaTunnel.call(host.mini,"GET","/arena/api/v2/pairing",null,(code,body)->{if(code==200)try{renderPending(new JSONObject(body).optJSONArray("pair"));}catch(Exception ignored){}});
-  ArenaTunnel.call(host.mini,"GET","/arena/api/v2/devices",null,(code,body)->{if(code==200)try{renderDevices(new JSONObject(body).optJSONArray("devices"));}catch(Exception ignored){}});
+ private String consoleUrl(){return (https?"https":"http")+"://brainring.local/arena";}
+ private void copy(String url){
+  ClipboardManager clipboard=host.getSystemService(ClipboardManager.class);
+  if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Bible Arena",url));host.toast("Адресу скопійовано");}
  }
- void renderPending(JSONArray list)throws org.json.JSONException{
-  if(pendingBox==null)return;pendingBox.removeAllViews();
-  if(list==null||list.length()==0){pendingBox.addView(host.text("Немає запитів",13,host.MUTED));return;}
-  for(int i=0;i<list.length();i++){
-   final JSONObject q=list.getJSONObject(i);final long id=q.optLong("id");
-   LinearLayout row=host.row();
-   row.addView(host.text(q.optString("name")+" · код "+q.optInt("code"),13,host.INK),new LinearLayout.LayoutParams(0,-2,1));
-   row.addView(host.button("Так",host.ACC,host.ON_ACC,v->command("pair.approve",id,"Доступ надано")));
-   row.addView(host.button("Ні",host.SOFT,UiPalette.DANGER,v->command("pair.deny",id,"Запит відхилено")));
-   pendingBox.addView(row);
+ void renderNetwork(){
+  if(!open()||status==null)return;
+  LampNetwork lan=host.mini==null?null:host.mini.lampNetwork;
+  String ip=lan==null?"":lan.address;
+  status.setText(ip.isEmpty()?"Підключіть лампу до Wi-Fi для доступу з комп’ютера.":"Лампа в мережі · "+ip);
+  addressLabel.setText(consoleUrl()+(ip.isEmpty()?"":("\nЗапасна адреса HTTP: http://"+ip+"/arena"))+
+      (legacyCode>=1000?"\nКод для попередньої версії лампи: "+legacyCode:""));
+  addressLabel.setTextIsSelectable(true);
+ }
+ private void renderPending(){
+  if(!open()||pendingBox==null)return;
+  pendingBox.removeAllViews();
+  if(pending==null)pendingBox.addView(host.text("Немає активних запитів",13,host.MUTED));
+  else{
+   BrowserAccessFrame item=pending;
+   pendingBox.addView(host.button(browserLabel(item)+" · "+item.comparison,host.SOFT,host.INK,v->ask(item)));
+   if(item.value>1)pendingBox.addView(host.text("Запитів у черзі: "+item.value,12,host.MUTED));
   }
  }
- void renderDevices(JSONArray list)throws org.json.JSONException{
-  if(devicesBox==null)return;devicesBox.removeAllViews();
-  if(list==null||list.length()==0){devicesBox.addView(host.text("Жодного комп’ютера ще не підтверджено",13,host.MUTED));return;}
-  for(int i=0;i<list.length();i++){
-   final JSONObject d=list.getJSONObject(i);final long id=d.optLong("id");
-   LinearLayout row=host.row();
-   row.addView(host.text(d.optString("name")+("android".equals(d.optString("kind"))?" · телефон":""),13,host.INK),new LinearLayout.LayoutParams(0,-2,1));
-   row.addView(host.button("Відкликати",host.SOFT,UiPalette.DANGER,v->command("device.revoke",id,"Доступ відкликано")));
-   devicesBox.addView(row);
+ private void renderDevices(){
+  if(!open()||devicesBox==null)return;
+  devicesBox.removeAllViews();
+  boolean any=false;
+  for(BrowserAccessFrame device:devices){
+   if(device==null)continue;
+   any=true;
+   devicesBox.addView(host.button(browserLabel(device)+" · Відкликати",host.SOFT,host.INK,
+       v->confirmRevocation(device)));
   }
-  devicesBox.addView(host.button("Відкликати всі",host.SOFT,UiPalette.DANGER,v->new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Відкликати всі пристрої?")
-   .setMessage("Усі комп’ютери та браузери втратять доступ до пульта. Гра на лампі не зупиняється.").setNegativeButton("Скасувати",null)
-   .setPositiveButton("Відкликати",(dd,w)->command("device.revokeAll",0,"Усі пристрої відкликано")).show()));
+  if(any)devicesBox.addView(host.textAction("Відкликати всі браузери",v->confirmRevocation(null)));
+  else devicesBox.addView(host.text("Ще немає довірених браузерів",13,host.MUTED));
  }
- void openHere(){
-  if(address.isEmpty()){host.toast("Лампа ще не в мережі Wi‑Fi");return;}
-  ArenaTunnel.call(host.mini,"POST","/arena/api/v2/ticket","{}",(code,body)->{
-   if(code!=200){host.toast(code==0?body:"Лампа не видала посилання");return;}
-   try{
-    String t=new JSONObject(body).getString("ticket");
-    if(!t.matches("[0-9a-f]{32}"))throw new IllegalArgumentException();
-    host.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("http://"+address+"/arena/api/v2/claim?t="+t)));
-   }catch(Exception e){host.toast("Не вдалося відкрити браузер");}
-  });
- }
- void shareAddress(){
-  final String url=address.isEmpty()?"http://brainring.local/arena":"http://"+address+"/arena";
-  android.content.ClipboardManager clip=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-  if(clip!=null){clip.setPrimaryClip(android.content.ClipData.newPlainText("Bible Arena",url));host.toast("Скопійовано: "+url);}
+ private void confirmRevocation(BrowserAccessFrame device){
+  new ProductDialog.Builder(host,R.style.ProductDialog)
+      .setTitle(device==null?"Відкликати всі браузери?":"Відкликати доступ браузера?")
+      .setMessage(device==null?"Пульт у всіх браузерах знову запитає дозвіл. Поточна гра триватиме.":browserLabel(device))
+      .setNegativeButton("Скасувати",null).setPositiveButton("Відкликати",(d,w)->{
+       decide(device==null?BrowserAccessFrame.REVOKE_ALL:BrowserAccessFrame.REVOKE,device==null?0:device.id);
+      }).show();
  }
 }

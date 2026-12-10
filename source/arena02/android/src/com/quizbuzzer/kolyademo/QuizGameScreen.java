@@ -16,12 +16,22 @@ import java.util.ArrayList;
 final class QuizGameScreen {
 
   private final MainActivity host;
+  private TextView returnHint,returnButton;
+
+  void refreshReturnToQuiz() {
+    if(returnHint==null||returnButton==null||host.mini==null)return;
+    boolean pending=host.mini.quizReturning();String problem=host.mini.quizReturnError();
+    host.put(returnHint,pending?"Чекаємо підтвердження від лампи…":(!problem.isEmpty()?problem:"Контролер зараз у режимі світильника."));
+    host.put(returnButton,pending?"Повертаємося…":(!problem.isEmpty()?"Повторити":"Повернутися до гри"));
+    returnButton.setEnabled(!pending);
+  }
 
   QuizGameScreen(MainActivity host) {
     this.host = host;
   }
 
   void roundView() {
+    returnHint=returnButton=null;
     if (!host.mini.connected() && !host.localMode) {
       host.connectionView();
       return;
@@ -29,9 +39,14 @@ final class QuizGameScreen {
     if(host.mini.connected()&&host.controllerLampMode){
       host.dashboardReady=false;
       LinearLayout panel=host.card();
-      host.heading(panel,"Повернення до гри","Контролер зараз не в ігровому режимі.");
-      panel.addView(host.button("Повернутися до гри",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){LightSettings next=host.lamp.copy();next.mode=false;if(!host.mini.lampCommand(next))host.toast("Зачекайте завершення поточної дії");}}));
-      host.body.addView(panel);return;
+      host.heading(panel,"Повернення до гри","");
+      returnHint=host.text("",14,host.MUTED);panel.addView(returnHint);host.gap(panel,10);
+      returnButton=host.button("Повернутися до гри",host.ACC,host.ON_ACC,v->{
+        if(!host.mini.returnToQuiz(host.lamp))host.toast("Зачекайте завершення поточної дії");
+        refreshReturnToQuiz();
+      });
+      panel.addView(returnButton);
+      refreshReturnToQuiz();host.body.addView(panel);return;
     }
     host.dashboardReady = true;
     TextView localExit=null;

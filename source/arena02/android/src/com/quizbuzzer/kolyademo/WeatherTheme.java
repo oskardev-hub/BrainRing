@@ -6,7 +6,10 @@ import android.view.View;
 import java.util.WeakHashMap;
 /** Shared light rig: weather hue + slow moving highlights on every surface. */
 final class WeatherTheme {
- int top=0xff14243b,bottom=0xff0c192c,surface=0xff182b41,soft=0xff345470,line=0x667799bc,accent=0xffc3dfff,muted=0xffb9c9dd,highlight=0xff375574;
+ SeasonPalette calendar = SeasonPalette.current();
+ int top=calendar.top,bottom=calendar.bottom,surface=calendar.surface,soft=calendar.raised;
+ int line=alpha(calendar.line,102),accent=calendar.accent,muted=mix(calendar.accent,0xffb8c4cb,.65f),highlight=calendar.raised;
+ void calendar(SeasonPalette next){calendar=next;}
  final WeakHashMap<GradientDrawable,int[]> shapes=new WeakHashMap<>();
  final WeakHashMap<TextView,Integer> text=new WeakHashMap<>();
  final WeakHashMap<View,Boolean> artwork=new WeakHashMap<>();
@@ -34,12 +37,15 @@ final class WeatherTheme {
  GradientDrawable dialog(float radius,int stroke){GradientDrawable d=new GradientDrawable();d.setCornerRadius(radius);int[] a={UiPalette.SURFACE,UiPalette.LINE,stroke,1};apply(d,a);shapes.put(d,a);return d;}
  void update(int t,int b){update(t,b,0xffb5d6ff,.5f);}
  boolean update(int t,int b,int hue,float shine){
-  int nextAccent=0xffc3dfff,nextHighlight=0xff375574;
-  if(top==t&&bottom==b&&accent==nextAccent&&highlight==nextHighlight)return false;
+  int nextAccent=mix(calendar.accent,hue,.12f);
+  int nextHighlight=mix(calendar.raised,hue,.10f);
+  int nextSurface=mix(calendar.surface,t,.16f);
+  int nextLine=alpha(calendar.line,102);
+  if(top==t&&bottom==b&&accent==nextAccent&&highlight==nextHighlight&&surface==nextSurface&&line==nextLine)return false;
   top=t;bottom=b;accent=nextAccent;highlight=nextHighlight;
-  surface=0xff182b41;
-  soft=0xff345470;line=0x667799bc;
-  muted=0xffb9c9dd;
+  surface=nextSurface;
+  soft=calendar.raised;line=nextLine;
+  muted=mix(calendar.accent,0xffb8c4cb,.65f);
   for(java.util.Map.Entry<GradientDrawable,int[]> e:shapes.entrySet()){GradientDrawable d=e.getKey();if(d!=null)apply(d,e.getValue());}
   for(java.util.Map.Entry<TextView,Integer> e:text.entrySet()){TextView v=e.getKey();if(v!=null&&v.getCurrentTextColor()!=ink(e.getValue()))v.setTextColor(ink(e.getValue()));}
   for(View v:artwork.keySet())if(v!=null)v.invalidate();

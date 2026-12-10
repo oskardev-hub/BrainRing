@@ -1,0 +1,28 @@
+name: Tournament regression checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tournament-checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y g++ libssl-dev python3-cryptography nodejs
+      - name: Check source release counters
+        run: python3 source/arena02/tools/check-release-version.py --previous-firmware 2160047 --previous-android 530
+      - name: Exercise actual game, storage, web, radio and signed-update code
+        run: /usr/bin/python3 scripts/check-tournament.py --jobs 4

@@ -41,7 +41,7 @@ public class ManagedUpdateUiTest {
  @Test public void appOfferDoesNotRequireControllerConnection()throws Exception{
   MainActivity h=activity.get();
   org.json.JSONObject item=new org.json.JSONObject();
-  item.put("schema",1);item.put("package","com.quizbuzzer.kolyademo.arena.bletest");item.put("versionCode",999);item.put("versionName","0.2.16");item.put("path","/bootstrap/BrainRing_0.2.16_Android999.apk");item.put("sha256",new String(new char[64]).replace((char)0,'0'));
+  item.put("schema",1);item.put("package",LegacyBrainRing.CURRENT_PACKAGE);item.put("versionCode",999);item.put("versionName","0.2.16");item.put("path","/bootstrap/BrainRing_0.2.16_Android999.apk");item.put("sha256",new String(new char[64]).replace((char)0,'0'));
   h.otaNotice.afterFirmware=AppUpdateCatalog.parse(item.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
   h.mini.ready=false;screen.restartAccepted();
   assertNotNull(h.otaNotice.readyApp);assertTrue(screen.committed);

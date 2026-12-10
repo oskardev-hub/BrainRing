@@ -7,6 +7,7 @@ constexpr uint8_t Command = 15;
 constexpr uint8_t History = 16, HistoryReply = 4;
 constexpr uint8_t Reply = 3;
 constexpr uint8_t Version = 1;
+constexpr uint8_t HistoryVersion = 2; // one complete 32-bit entry per page
 
 enum class Result : uint8_t {
   Accepted, Stale, Unavailable, Invalid, Conflict, OutOfOrder

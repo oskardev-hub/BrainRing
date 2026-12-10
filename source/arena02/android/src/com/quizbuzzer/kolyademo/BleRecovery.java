@@ -22,12 +22,9 @@ final class BleRecovery {
   void connect(BluetoothDevice d) { connect(d, host.compatibilityMode && host.adaptiveConnection); }
 
   void connect(BluetoothDevice d, final boolean scanFirst) {
-    host.disconnect();
-    if (!host.foregroundAllowed) {
-      host.radioRestoreDevice = d;
-      host.status("Відновимо зв’язок після повернення в застосунок");
+    if (!host.foregroundAllowed)
       return;
-    }
+    host.disconnect();
     host.retryDevice = d;
     host.seekFreshAdvertisement = scanFirst;
     host.connectRetries = 0;
@@ -145,8 +142,7 @@ final class BleRecovery {
         android.os.SystemClock.elapsedRealtime() - host.attemptAt < 2000;
     BluetoothDevice device = host.retryDevice;
     if (!host.foregroundAllowed) {
-      final boolean resume = !host.userDetached && host.hadReadySession &&
-          device != null && BlePolicy.retry(code, 0);
+      final boolean resume = host.hadReadySession && host.mayRestore(device) && BlePolicy.retry(code, 0);
       host.disconnect();
       if (resume)
         host.radioRestoreDevice = device;
@@ -193,9 +189,9 @@ final class BleRecovery {
     host.h.removeCallbacks(host.retryConnect);
     // Retire an in-flight connection/handshake before a delayed Android callback
     // can subscribe and switch the lamp into quiz mode while the app is hidden.
-    if (!host.ready && (host.retryDevice != null || host.gatt != null)) {
+    if (!host.keepGatt() && (host.retryDevice != null || host.gatt != null)) {
       BluetoothDevice device = host.retryDevice;
-      boolean resume = !host.userDetached && device != null;
+      boolean resume = host.mayRestore(device);
       host.disconnect();
       if (resume)
         host.radioRestoreDevice = device;
@@ -215,14 +211,25 @@ final class BleRecovery {
     try {
       host.foregroundAllowed = true;
       if(host.userDetached)return;
-      if (host.ready) {
+      if (host.keepGatt()) {
         long now = android.os.SystemClock.elapsedRealtime();
         host.ackTime = now;
         if (host.busy || host.servicesRequested)
           host.operationAt = now;
-        if (host.awaitingAck)
+        if (host.awaitingAck){
           host.ackDeadline = now + 4000;
+          if(host.busy&&!host.writePending)host.h.post(host.writeRetry);
+        }
+        if(!host.ready){
+          host.h.removeCallbacks(host.connectTimeout);
+          host.h.postDelayed(host.connectTimeout,30000);
+          if (!host.busy && !host.servicesRequested) {
+            if (host.serviceRefresh) host.rediscoverServices(host.gatt);
+            else host.requestRead(host.gatt);
+          }
+        }
       }
+      if(!host.mayRestore(host.radioRestoreDevice))host.radioRestoreDevice=null;
       if (host.radioRestoreDevice != null) {
         BluetoothAdapter a = host.adapter();
         if (a != null && a.isEnabled()) {
@@ -256,6 +263,8 @@ final class BleRecovery {
     host.audioAvailable = false;
     host.radioRestoreDevice = null;
     host.connectionGeneration++;
+    host.lampNetwork.reset();
+    host.resetQuizReturn();
     host.listener.sessionReset();
     host.readGate.cancel();
     host.reconnectScan = false;

@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Immutable controller-owned audit tail; local rehearsal remains separate. */
 final class ControllerScoreHistory {
- static final int CAPACITY=16, SIZE=238;
+ static final int CAPACITY=16, SIZE=270, LEGACY_SIZE=238;
  static final class Entry {
   final long id,target; final int question,delta,team,reason;
   Entry(long id,long target,int question,int delta,int team,int reason){
@@ -24,19 +24,22 @@ final class ControllerScoreHistory {
   long result=0;for(int i=0;i<n;i++)result|=(long)(b[p+i]&255)<<(8*i);return result;
  }
  static ControllerScoreHistory decode(byte[] b){
-  if(b==null||b.length!=SIZE||b[0]!='B'||b[1]!='J'||b[2]!=1||(b[3]!=1&&b[3]!=3))return null;
+  if(b==null||b.length<4||b[0]!='B'||b[1]!='J'||(b[3]!=1&&b[3]!=3))return null;
+  final boolean wide=b[2]==2;
+  if(wide?b.length!=SIZE:b[2]!=1||b.length!=LEGACY_SIZE)return null;
+  final int entrySize=wide?16:14;
   int checksum=0;for(byte v:b)checksum^=v&255;if(checksum!=0)return null;
   long next=get(b,8,4);int count=b[12]&255;if(next==0||count>CAPACITY)return null;
   ArrayList<Entry> list=new ArrayList<>();
   for(int i=0;i<CAPACITY;i++){
-   int p=13+14*i;
-   if(i>=count){for(int k=0;k<14;k++)if(b[p+k]!=0)return null;continue;}
+   int p=13+entrySize*i;
+   if(i>=count){for(int k=0;k<entrySize;k++)if(b[p+k]!=0)return null;continue;}
    long id=get(b,p,4),target=get(b,p+4,4);
-   int question=(int)get(b,p+8,2),delta=(short)get(b,p+10,2),team=b[p+12]&255,reason=b[p+13]&255;
-   if(id==0||delta==0||delta<-19998||delta>19998||team>=32||reason<1||reason>4||
+   int question=(int)get(b,p+8,2),delta=wide?(int)get(b,p+10,4):(short)get(b,p+10,2),team=b[p+entrySize-2]&255,reason=b[p+entrySize-1]&255;
+   if(id==0||delta==0||delta==Integer.MIN_VALUE||!wide&&(delta<-19998||delta>19998)||team>=32||reason<1||reason>4||
       (reason==1&&delta<0)||((reason==2||reason==3)&&delta>0)||(reason==4?target==0:target!=0))return null;
    if(i>0){Entry prev=list.get(i-1);if(id!=(prev.id==0xffffffffL?1:prev.id+1))return null;
-    if(reason==4&&(prev.reason==4||target!=prev.id||team!=prev.team||delta!=-prev.delta))return null;}
+    if(reason==4&&(prev.reason==4||target!=prev.id||team!=prev.team||(long)delta!=-(long)prev.delta))return null;}
    list.add(new Entry(id,target,question,delta,team,reason));
   }
   if(count>0){long id=list.get(count-1).id;if(next!=(id==0xffffffffL?1:id+1))return null;}

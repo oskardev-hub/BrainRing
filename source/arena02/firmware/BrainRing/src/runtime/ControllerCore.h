@@ -10,6 +10,12 @@
 #include "../../../WirelessCommon/Capacity.h"
 struct ControllerCore {
   static constexpr unsigned TEAMS=BrainRadio::TEAM_CAPACITY;
+  // Full tournament totals include repeated all-in auction wins. Keep a
+  // symmetric signed range so every accepted journal delta has a safe inverse.
+  static constexpr int32_t ScoreMin = -INT32_MAX, ScoreMax = INT32_MAX;
+  static int16_t legacyScore(int32_t value) {
+    return int16_t(value < INT16_MIN ? INT16_MIN : value > INT16_MAX ? INT16_MAX : value);
+  }
   uint8_t teamCount=4;
   ControllerCore(){for(unsigned i=4;i<TEAMS;i++){snprintf(teamNames[i],97,"Команда %u",i+1);static const uint32_t palette[]={0x008cff,0x00e5ff,0xff21c9,0xffb000,0x55ff55,0xa855ff,0xffffff,0xff5555};colors[i]=palette[i%8];}clearQueue();}
   bool resizeTeams(unsigned n){if(n<1||n>TEAMS||(!lamp.mode&&live.phase!=0&&live.phase!=4&&live.phase!=7))return false;if(n!=teamCount)scoreJournal.clear();for(unsigned i=teamCount;i<n;i++)activeMask|=1u<<i;teamCount=n;if(n<32)activeMask&=(1u<<n)-1;if(!activeMask)activeMask=1;refreshMask();dirty=true;generation++;return true;}
@@ -64,7 +70,7 @@ struct ControllerCore {
   uint8_t cueScene = 0;
   int cueTeam = -1;
   uint8_t attempts[TEAMS] = {0, 0, 0, 0}, queue[TEAMS] = {255, 255, 255, 255}, queueCount = 0;
-  int16_t scores[TEAMS] = {0, 0, 0, 0};
+  int32_t scores[TEAMS] = {0, 0, 0, 0};
   uint16_t question = 1;
   uint16_t inputRound = 1;
   uint32_t inputRoundAt = 0;
@@ -208,10 +214,10 @@ struct ControllerCore {
       clearQueue();
     }
   }
-  void wrong(uint32_t now) {
+  bool wrong(uint32_t now) {
     int i = live.team - 1;
-    if (i < 0)
-      return;
+    if (i < 0 || !canChangeScore(unsigned(i), -int(wrongPenalty)))
+      return false;
     if (attempts[i] < 255)
       attempts[i]++;
     changeScore(i, -int(wrongPenalty), ScoreJournal::Wrong);
@@ -222,7 +228,7 @@ struct ControllerCore {
     refreshMask();
     if (wrongMode == 1 || live.mask == 0) {
       complete(4, i, now);
-      return;
+      return true;
     }
     if (useQueue) {
       while (queueCount) {
@@ -232,7 +238,7 @@ struct ControllerCore {
         queue[--queueCount] = 255;
         if (eligible(next)) {
           choose(next, now);
-          return;
+          return true;
         }
       }
     }
@@ -241,6 +247,7 @@ struct ControllerCore {
     live.phase = 2;
     live.scene = 1;
     openedAt = now;
+    return true;
   }
   // Each team can be penalized once per question, independently of the first visual cue owner.
   int press(int i, uint32_t now) {
@@ -261,6 +268,10 @@ struct ControllerCore {
         return -1;
       falseStartSeenMask |= bit;
       if (first) {
+        if (falseStartPoint && !canChangeScore(unsigned(i), -int(falseStartPenalty))) {
+          falseStartSeenMask &= ~bit;
+          return -1;
+        }
         if (falseStartBlock) {
           falseStartBlockedMask |= bit;
           refreshMask();
@@ -316,11 +327,10 @@ struct ControllerCore {
     if (live.phase == 3 || live.phase == 6) {
       int i = live.team - 1;
       if (longPress) {
-        wrong(now);
-        return 7;
+        return wrong(now) ? 7 : -1;
       }
       if (i >= 0) {
-        changeScore(i, points, ScoreJournal::Correct);
+        if (!changeScore(i, points, ScoreJournal::Correct)) return -1;
         complete(3, i, now);
       }
       return 6;
@@ -385,7 +395,7 @@ struct ControllerCore {
     if (live.phase == 4) reading(true,now,true);
   }
   uint32_t leadingTeams() const {
-    int best = -32768;
+    int32_t best = ScoreMin;
     uint32_t mask = 0;
     for (int i = 0; i < teamCount; i++) if (activeMask & (1u << i)) {
       if (scores[i] > best) { best = scores[i]; mask = 1u << i; }
@@ -485,17 +495,19 @@ struct ControllerCore {
   void config(uint8_t kind, uint8_t *b) const;
   bool accept(const uint8_t *p, size_t n, uint32_t now, int *teamPress = nullptr);
   void snapshot(uint8_t *b, uint32_t now = 0) const;
-  ScoreJournal scoreJournal; // appended after the 7112-byte previous core layout
-  void changeScore(unsigned team, int delta, ScoreJournal::Reason reason, uint32_t target = 0) {
-    if (team >= teamCount) return;
-    int value = int(scores[team]) + delta;
-    if (value < -9999) value = -9999;
-    if (value > 9999) value = 9999;
-    const int actual = value - scores[team];
-    if (!actual) return;
-    scores[team] = value;
-    scoreJournal.append(question, team, actual, reason, target);
+  ScoreJournal scoreJournal; // raw OTA migration uses the frozen 530 layout
+  bool canChangeScore(unsigned team, int64_t delta) const {
+    if (team >= teamCount || delta < ScoreMin || delta > ScoreMax) return false;
+    const int64_t value = int64_t(scores[team]) + delta;
+    return value >= ScoreMin && value <= ScoreMax;
+  }
+  bool changeScore(unsigned team, int64_t delta, ScoreJournal::Reason reason, uint32_t target = 0) {
+    if (!canChangeScore(team, delta)) return false;
+    if (!delta) return true;
+    scores[team] = int32_t(int64_t(scores[team]) + delta);
+    scoreJournal.append(question, team, int32_t(delta), reason, target);
     ++generation;
+    return true;
   }
   // Score-only compensation, not replay of attempts or timers. Restrict to
   // stable phases; a new score or roster change invalidates the shown revision.
@@ -504,9 +516,7 @@ struct ControllerCore {
     const auto *last = scoreJournal.lastUndoable();
     if (!last || last->team >= teamCount) return false;
     const auto e = *last;
-    const int value = int(scores[e.team]) - e.delta;
-    if (value < -9999 || value > 9999) return false;
-    changeScore(e.team, -int(e.delta), ScoreJournal::Compensation, e.id);
+    if (!changeScore(e.team, -int64_t(e.delta), ScoreJournal::Compensation, e.id)) return false;
     if (live.phase == 7) { setResultTeam(); resultsAt = now; }
     return true;
   }

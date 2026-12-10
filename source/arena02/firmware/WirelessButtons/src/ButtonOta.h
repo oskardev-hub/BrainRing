@@ -2,6 +2,7 @@
 #include "AppImageGuard.h"
 #include "OtaFlash.h"
 #include "StagedOta.h"
+#include "ReleaseVersion.h"
 
 // Flash, binding reads and ACKs all run in loop(), on the same task as pairing.
 namespace ButtonOta {
@@ -31,7 +32,7 @@ constexpr uint32_t TIMEOUT_MS=30000;
 
 void setup(){
   queue=xQueueCreate(8,sizeof(Incoming));
-  staged.open("br-ota2");
+  staged.open("br-ota2",BRAINRING_BUTTON_RELEASE,2);
   Serial.println("BRAINRING_ROLE_BUTTON_S3_V1");
 }
 

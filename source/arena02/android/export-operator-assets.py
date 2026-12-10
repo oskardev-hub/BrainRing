@@ -3,16 +3,18 @@
 from pathlib import Path
 import argparse
 import shutil
+import sys
 
 parser = argparse.ArgumentParser()
 parser.add_argument("assets", type=Path)
 args = parser.parse_args()
 here = Path(__file__).resolve().parent
-source = here.parent / "firmware" / "BrainRing" / "web" / "operator"
+sys.path.insert(0, str(here.parent / "firmware" / "BrainRing" / "tools"))
+from operator_web_build import read_page
 destination = args.assets / "operator"
 destination.mkdir(exist_ok=True, parents=True)
 for name in ("console.html", "public.html"):
-    html = (source / name).read_text(encoding="utf-8")
+    html = read_page(name)
     if "</head>" not in html:
         raise ValueError(f"{name} has no head")
     html = html.replace("</head>", '<script src="/arena/android-local.js"></script>\n</head>', 1)

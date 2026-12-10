@@ -18,7 +18,7 @@ final class CheckpointRecovery {
   if(g==null){checked=null;heldStatus=null;return false;}
   if(checked!=null&&checked!=g){checked=null;heldStatus=null;}
   if(blocked||attempt!=null||!host.foreground||host.destroyed||!FirmwareBleLink.available(m)
-     ||PhoneOtaCatalog.installed(m.firmwareVersion)<2160025)return false;
+     ||FirmwareVersion.build(m.firmwareVersion)<2160025)return false;
   if(heldStatus!=null&&checked==g){
    if(!ProductDialog.hasOpen(host)){
     byte[] b=heldStatus;heldStatus=null;ManagedUpdateScreen.showRecoveryStatus(host,b);

@@ -7,6 +7,8 @@ import android.widget.ScrollView;
 
 /** Full-height scroll plane with independent floating bottom controls. */
 final class FloatingPageLayout extends LinearLayout {
+ private View topNotice;
+ void setTopNotice(View notice){topNotice=notice;requestLayout();}
  private int safeTop,safeBottom,safeLeft,safeRight,outer,topSpace,bottomSpace;
  FloatingPageLayout(Context c){super(c);setOrientation(VERTICAL);setClipToPadding(false);}
  void configure(int outer,int topSpace,int bottomSpace){
@@ -21,14 +23,14 @@ final class FloatingPageLayout extends LinearLayout {
  private int occupied(View v){LayoutParams lp=(LayoutParams)v.getLayoutParams();return v.getMeasuredHeight()==0?0:v.getMeasuredHeight()+lp.topMargin+lp.bottomMargin;}
  @Override protected void onMeasure(int wSpec,int hSpec){
   int w=MeasureSpec.getSize(wSpec),h=MeasureSpec.getSize(hSpec);setMeasuredDimension(w,h);
-  ScrollView s=scroll();int dock=0;
+  ScrollView s=scroll();int dock=0,notice=0;
   for(int i=0;i<getChildCount();i++){
    View child=getChildAt(i);if(child==s||child.getVisibility()==GONE)continue;
    measureChildWithMargins(child,wSpec,0,MeasureSpec.makeMeasureSpec(Math.max(0,h-safeBottom-bottomSpace),MeasureSpec.AT_MOST),0);
-   dock+=occupied(child);
+   if(child==topNotice)notice=occupied(child);else dock+=occupied(child);
   }
   if(s!=null){
-   if(s.getChildCount()>0){View body=s.getChildAt(0);int top=safeTop+topSpace,bottom=safeBottom+bottomSpace+dock+topSpace;
+   if(s.getChildCount()>0){View body=s.getChildAt(0);int top=safeTop+topSpace+notice,bottom=safeBottom+bottomSpace+dock+topSpace;
     if(body.getPaddingTop()!=top||body.getPaddingBottom()!=bottom)body.setPadding(body.getPaddingLeft(),top,body.getPaddingRight(),bottom);
    }
    s.measure(MeasureSpec.makeMeasureSpec(Math.max(0,w-getPaddingLeft()-getPaddingRight()),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
@@ -37,9 +39,14 @@ final class FloatingPageLayout extends LinearLayout {
  @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
   ScrollView s=scroll();int left=getPaddingLeft(),right=getWidth()-getPaddingRight();
   if(s!=null&&s.getVisibility()!=GONE)s.layout(left,0,right,getHeight());
+  if(topNotice!=null&&topNotice.getVisibility()!=GONE){
+   LayoutParams lp=(LayoutParams)topNotice.getLayoutParams();
+   int x=left+lp.leftMargin,y=safeTop+topSpace+lp.topMargin;
+   topNotice.layout(x,y,x+topNotice.getMeasuredWidth(),y+topNotice.getMeasuredHeight());
+  }
   int y=getHeight()-safeBottom-bottomSpace;
   for(int i=getChildCount()-1;i>=0;i--){
-   View child=getChildAt(i);if(child==s||child.getVisibility()==GONE)continue;
+   View child=getChildAt(i);if(child==s||child==topNotice||child.getVisibility()==GONE)continue;
    LayoutParams lp=(LayoutParams)child.getLayoutParams();int height=child.getMeasuredHeight();
    if(height==0){child.layout(left,y,left,y);continue;}
    y-=lp.bottomMargin;int x=left+lp.leftMargin;

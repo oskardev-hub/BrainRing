@@ -7,7 +7,7 @@ import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import java.io.*;
 public final class AppUpdateProvider extends ContentProvider {
- static final String AUTH="com.quizbuzzer.kolyademo.arena.bletest.updates";
+ static final String AUTH=LegacyBrainRing.CURRENT_PACKAGE+".updates";
  static File file(Context c){return new File(c.getCacheDir(),"brainring-update.apk");}
  static final Uri URI=Uri.parse("content://"+AUTH+"/update.apk");
  public boolean onCreate(){return true;}

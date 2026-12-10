@@ -28,11 +28,11 @@ Result values in order are accepted, stale, unavailable, invalid, conflicting re
 
 ## Browser console and hall screen
 
-The lamp serves the operator console at `http://<controller-ip>/arena` (4-digit
-pairing code) and the read-only hall screen at `/arena/public`, both over the
-organizers' LAN (API v2). The address and code are shown in Android: Settings →
-Wi‑Fi → «Пульт на комп’ютері та екран залу». No internet, no lamp hotspot, no
-HTTPS on the lamp.
+The lamp serves the operator console at `/arena` and the read-only hall screen
+at `/arena/public` over the organizers' LAN (API v2). Use the address shown in
+Android: Settings → Wi‑Fi → «Пульт на комп’ютері та екран залу», then approve
+that browser's access request on the phone. Access is tied to the browser and
+the selected HTTP or HTTPS origin. Internet access is not required for gameplay.
 
 ### Bible Arena Local (recommended for a projector)
 
@@ -45,9 +45,11 @@ Chrome; no terminal, certificates or Chrome flags.
 1. Windows: unzip `BibleArenaLocal-Windows-<ver>.zip`, run `BibleArenaLocal.exe`.
    macOS: unzip `BibleArenaLocal-Mac-<ver>.zip`, move the app to Applications,
    first launch with right-click → Open. The binaries are unsigned, so
-   SmartScreen/Gatekeeper ask once (see `ПРОЧИТАЙ-*.txt` in each archive).
+   Windows/macOS may require approval under the organizer's security policy
+   (see `ПРОЧИТАЙ-*.txt` in each archive). Real OS/projector launch is a separate
+   acceptance check, not established by cross-compilation.
 2. Chrome opens the console. Enter the lamp address once (saved in
-   the user config folder, `BibleArena/lamp.txt`), then the code.
+   the user config folder, `BibleArena/lamp.txt`), then approve access in Android.
 3. Extend the displays (Win+P → Extend; macOS: Displays, mirroring off).
 4. Press «Екран для залу» and allow «Manage windows on all displays». With
    several external screens the console asks which one and remembers it.
@@ -67,6 +69,6 @@ hall window inside the browser (BroadcastChannel); it never goes through the
 lamp. The hall screen receives only the public projection: no answers, hidden
 scores, queue, tokens or console data.
 
-Build (Go 1.22+, zip): `cd local && bash build.sh` → `dist/*.zip` and
+Build (Go 1.24.7+, Python 3): `cd local && bash build.sh` → `dist/*.zip` and
 `SHA256SUMS.txt`. Tests: `go test ./...`. Simulated end-to-end check:
 `firmware/BrainRing/tools/lamp-sim/stage_e2e.cjs`.

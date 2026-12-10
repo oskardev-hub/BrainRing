@@ -8,6 +8,15 @@ public class SoftwareUpdateUiTest {
  @Before public void setup(){activity=Robolectric.buildActivity(MainActivity.class).setup();a=activity.get();a.mini.ready=false;s=new SoftwareUpdateScreen(a);s.open(false);}
  @After public void close(){s.close();activity.pause().stop().destroy();}
  @Test public void currentVersionDisplayDoesNotExposeBuildLabels(){assertEquals("0.2.16 (4)",SoftwareUpdateScreen.installedVersion("BrainRing_Arena_0.2.16_OTA2_LOCAL_2160004"));assertEquals("Невідома",SoftwareUpdateScreen.installedVersion(""));}
+ @Test public void actualUsbReleaseHasCapabilitiesButDoesNotOfferAnOtaChannel(){
+  a.mini.ready=true;a.mini.firmwareVersion="BrainRing_Arena_0.4.0_ACCESS_USB_2160047";
+  assertEquals("0.4.0 (2160047)",SoftwareUpdateScreen.installedVersion(a.mini.firmwareVersion));
+  assertEquals(0,PhoneOtaCatalog.installed(a.mini.firmwareVersion));
+  assertFalse(LocalWifiUpdater.supported(a));
+  s.check();assertEquals(SoftwareUpdateScreen.USB,s.mode);assertEquals(0,s.latest);
+  assertTrue(s.status.getText().toString().contains("через USB"));
+  assertEquals("Перевірити застосунок",s.primary.getText().toString());
+ }
  @Test public void newerSignedReleaseOnly(){assertEquals(SoftwareUpdateScreen.AVAILABLE,SoftwareUpdateScreen.result(2160004,2160005,true));assertEquals(SoftwareUpdateScreen.CURRENT,SoftwareUpdateScreen.result(2160004,2160004,true));assertEquals(SoftwareUpdateScreen.CURRENT,SoftwareUpdateScreen.result(2160004,2160002,true));assertEquals(SoftwareUpdateScreen.UNKNOWN,SoftwareUpdateScreen.result(0,2160002,true));assertEquals(SoftwareUpdateScreen.ERROR,SoftwareUpdateScreen.result(2160004,0,false));}
  @Test public void disconnectedState(){assertEquals("Не підключено",s.version.getText().toString());assertEquals("Контролер не підключено",s.status.getText().toString());assertEquals("Перевірити оновлення",s.primary.getText().toString());assertEquals(android.view.View.GONE,s.extra.getVisibility());}
  @Test public void currentState(){s.mode=SoftwareUpdateScreen.CURRENT;s.appChecked=true;s.buttonPending=0;s.buttonCachePresent=true;s.render();assertEquals("Оновлень немає",s.status.getText().toString());assertEquals("Перевірити оновлення",s.primary.getText().toString());}
@@ -27,7 +36,7 @@ public class SoftwareUpdateUiTest {
  @Test public void extraAndBack(){s.advanced.performClick();assertEquals(android.view.View.VISIBLE,s.extra.getVisibility());s.advanced.performClick();assertEquals(android.view.View.GONE,s.extra.getVisibility());a.onBackPressed();assertNull(a.softwareUpdates);assertEquals(android.view.View.VISIBLE,a.root.getVisibility());}
  private AppUpdateCatalog newerApp()throws Exception{
   org.json.JSONObject item=new org.json.JSONObject();
-  item.put("schema",1);item.put("package","com.quizbuzzer.kolyademo.arena.bletest");
+  item.put("schema",1);item.put("package",a.getPackageName());
   item.put("versionCode",999);item.put("versionName","0.2.16");
   item.put("path","/bootstrap/BrainRing_0.2.16_Android999.apk");
   item.put("sha256",new String(new char[64]).replace('\0','0'));

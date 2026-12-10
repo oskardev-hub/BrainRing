@@ -9,7 +9,7 @@ import java.util.regex.Matcher;
 
 /** Software update dialog with independent component states. */
 final class SoftwareUpdateScreen {
- static final int CHECKING=0,CURRENT=1,AVAILABLE=2,ERROR=3,UNKNOWN=4,DISCONNECTED=5,UNCHECKED=6,RECOVER=7;
+ static final int CHECKING=0,CURRENT=1,AVAILABLE=2,ERROR=3,UNKNOWN=4,DISCONNECTED=5,UNCHECKED=6,RECOVER=7,USB=8;
  final MainActivity host;
  AlertDialog dialog,childDialog;
  TextView status,version,appVersion,buttonVersion,primary,advanced,controllerActivity,cancelWaiting;
@@ -32,6 +32,7 @@ final class SoftwareUpdateScreen {
  static String installedVersion(String raw){
   int sequence=PhoneOtaCatalog.installed(raw);
   if(sequence>0)return catalogVersion(sequence);
+  if(FirmwareVersion.usb(raw))return FirmwareVersion.usbLabel(raw);
   if(raw==null||raw.isEmpty())return "Невідома";
   Matcher m=Pattern.compile("[0-9]+[.][0-9]+[.][0-9]+").matcher(raw);
   return m.find()?m.group():"Невідома";
@@ -124,6 +125,7 @@ final class SoftwareUpdateScreen {
   else if(mode==AVAILABLE){heading="Доступне оновлення";action="Оновити все";}
   else if(mode==ERROR||appError){heading="Не вдалося перевірити";action="Перевірити оновлення";}
   else if(mode==DISCONNECTED){heading="Контролер не підключено";action="Перевірити оновлення";}
+  else if(mode==USB){heading="Прошивка контролера оновлюється через USB";action="Перевірити застосунок";}
   else if(mode==UNKNOWN){heading="Версія контролера невідома";action="Перевірити оновлення";}
   else if(mode==CURRENT&&appChecked&&buttonUpdateAvailable()){
    heading="Доступне оновлення кнопок";action="Оновити все";
@@ -142,7 +144,7 @@ final class SoftwareUpdateScreen {
   host.put(appVersion,AppUpdateCatalog.installedLabel(host)+(appNew()&&shown!=null?" → "+shown.version+" ("+shown.code+")":appChecked&&!appError?" · ✓":""));
   host.put(buttonVersion,!host.mini.connected()?"Не підключено":
    buttonUpdateAvailable()?"Доступне оновлення":buttonPending>0?(buttonState==6?"Оновлення триває":buttonState==5?"Не завершено · "+buttonPending:"Очікують оновлення: "+buttonPending):
-   buttonPending==0&&buttonCachePresent?"Актуальні · ✓":"Стан уточнюється");
+   buttonPending==0&&buttonCachePresent?"Актуальні · ✓":mode==USB?"Версії — у меню кнопок":"Стан уточнюється");
   host.put(primary,action);primary.setEnabled(mode==RECOVER&&host.mini.connected()&&!planned&&!preparing&&!buttonTransfer||!working&&!retryRequested&&buttonState!=6);
   cancelWaiting.setVisibility(host.otaNotice.manual.canCancelWaiting()&&buttonState!=6?View.VISIBLE:View.GONE);
   progress.busy(working||buttonState==6);progress.setVisibility(working||buttonState==6?View.VISIBLE:View.GONE);
@@ -209,6 +211,7 @@ final class SoftwareUpdateScreen {
  void check(){
   if(closed)return;installMessage="";final int run=++generation;connectionKey=key();installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);
   if(!host.mini.connected()){mode=DISCONNECTED;render();return;}
+  if(FirmwareVersion.usb(host.mini.firmwareVersion)){mode=USB;latest=buttonLatest=0;render();nextActivity=0;return;}
   mode=CHECKING;render();
   new Thread(new Runnable(){public void run(){
    int found=0,buttons=0,newLampButtons=0;boolean success=false;int connectedRelease=installed;
@@ -234,7 +237,8 @@ final class SoftwareUpdateScreen {
  boolean recoveryChecking;
  void recovery(){
   if(closed||recoveryChecking||childDialog!=null&&childDialog.isShowing())return;
-  if(!host.mini.connected()||installed<=0){host.toast("Підключіть контролер");return;}
+  if(!host.mini.connected()){host.toast("Підключіть контролер");return;}
+  if(installed<=0){host.toast(FirmwareVersion.usb(host.mini.firmwareVersion)?"Для цієї прошивки використовуйте підписаний USB-випуск":"Канал оновлення контролера не підтверджено");return;}
   recoveryChecking=true;final String target=key();final int current=installed;
   new Thread(new Runnable(){public void run(){
    int seq=0;try{seq=PhoneOtaCatalog.recovery(current);}catch(Exception ignored){}
@@ -261,7 +265,7 @@ final class SoftwareUpdateScreen {
   String current=lamp?installedVersion(host.mini.firmwareVersion):AppUpdateCatalog.installedLabel(host);
   String next=lamp?catalogVersion(target):offer==null?"Невідома":offer.version+" ("+offer.code+")";
   AlertDialog.Builder b=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(lamp?"Контролер":"Застосунок")
-   .setMessage("Встановлено: "+current+(available?"\nДоступно: "+next:"\n"+(lamp&&appNew()?"Спочатку оновіть застосунок":mode==CHECKING||appChecking?"Перевіряємо оновлення…":(lamp?mode==CURRENT:appChecked&&!appError&&offer!=null)?"Встановлено актуальну версію":(lamp?mode==ERROR:appError)?"Не вдалося перевірити версію":"Версію ще не перевірено")))
+   .setMessage("Встановлено: "+current+(available?"\nДоступно: "+next:"\n"+(lamp&&FirmwareVersion.usb(host.mini.firmwareVersion)?"Ця прошивка контролера оновлюється через USB. Ігрові функції доступні.":lamp&&appNew()?"Спочатку оновіть застосунок":mode==CHECKING||appChecking?"Перевіряємо оновлення…":(lamp?mode==CURRENT:appChecked&&!appError&&offer!=null)?"Встановлено актуальну версію":(lamp?mode==ERROR:appError)?"Не вдалося перевірити версію":"Версію ще не перевірено")))
    .setNegativeButton("Закрити",null);
   if(available)b.setPositiveButton("Оновити",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){
    if(closed||lamp&&!selectedController.equals(key())){host.toast("Контролер змінився. Повторіть перевірку.");return;}
@@ -283,6 +287,7 @@ final class SoftwareUpdateScreen {
  void buttonPanel(){
   if(!canOpenPanel()||childDialog!=null&&childDialog.isShowing())return;
   if(!host.mini.connected()){host.toast("Підключіть контролер");return;}
+  if(FirmwareVersion.usb(host.mini.firmwareVersion)){host.toast("OTA-канал цієї USB-прошивки недоступний. Версії пристроїв — у меню «Безпроводові кнопки».");return;}
   if(installed<2160025){host.toast("Спочатку оновіть контролер до 0.2.16 (25)");return;}
   final String controller=key();
   LinearLayout list=host.col();ScrollView scroll=new ProductScrollView(host);scroll.addView(list);
@@ -333,7 +338,7 @@ final class SoftwareUpdateScreen {
   installMessage="";
   AppUpdateCatalog app=appNew()?appOffer():null;
   int lamp=mode==AVAILABLE&&host.mini.connected()?latest:0;
-  int buttons=lamp>0?(nextLampButton>0?nextLampButton:lamp):host.mini.connected()&&(buttonPending>0||buttonUpdateAvailable())?buttonTarget():0;
+  int buttons=lamp>0?(nextLampButton>0?nextLampButton:lamp):installed>0&&host.mini.connected()&&(buttonPending>0||buttonUpdateAvailable())?buttonTarget():0;
   if(app!=null||lamp>0||buttons>0){
    if(!host.otaNotice.manual.begin(app,lamp,buttons,null))host.toast("Не вдалося розпочати оновлення. Перевірте підключення.");
    render();return;

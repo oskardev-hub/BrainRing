@@ -1,116 +1,582 @@
 package com.quizbuzzer.kolyademo;
+
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.view.View;
 import android.widget.*;
 import java.nio.charset.StandardCharsets;
-final class WifiScreen {
- final MainActivity host;AlertDialog dialog,confirmation;EditText ssid,password;TextView status,feedback;LinearLayout list;Switch enabled;CheckBox openNetwork;View saveButton,scanButton,forgetButton,webButton;String webUrl="",consoleUrl="";int consoleCode=-1;LinearLayout manual;TextView manualButton;boolean autoScan,resultsLoading,manualOpen;int scanRetries;
- final byte[][] names=new byte[8][32];final int[] lengths=new int[8],parts=new int[8],rssis=new int[8];final boolean[] secured=new boolean[8],listed=new boolean[8];
- byte[]saved=new byte[32];String savedName="",submittedName="";boolean savedEnabled=false,submittedEnabled=false,haveStatus=false;long saveDeadline=0;int savedParts=0,savedLength=0,lastGeneration=-1,scanBaseline=-1;byte[][] pendingResults;long scanDeadline;boolean scanWhenReady=false,sawScanning=false;boolean scanRequested=false,editing=false,saving=false,applying=false;
- final Runnable poll=new Runnable(){public void run(){if(dialog!=null&&dialog.isShowing()){
-  long now=android.os.SystemClock.uptimeMillis();
-  if((scanRequested||scanWhenReady||resultsLoading)&&now>scanDeadline){scanRequested=false;scanWhenReady=false;resultsLoading=false;pendingResults=null;resultCount=0;notice("Не вдалося отримати список мереж. Спробуйте ще раз.");}
-  if(saving&&now>saveDeadline){saving=false;notice("Не вдалося підтвердити збереження. Перевірте стан мережі та повторіть.");}
-  if(!host.mini.connected()){if(haveStatus){haveStatus=false;savedParts=0;lastGeneration=-1;scanRequested=false;scanWhenReady=false;resultsLoading=false;pendingResults=null;resultCount=0;list.removeAllViews();autoScan=true;}host.put(status,"Контролер від’єднано.");buttons();host.handler.postDelayed(this,1500);return;}
-  if(autoScan&&haveStatus&&savedParts==7&&!saving&&!editing&&!scanRequested&&!scanWhenReady&&!resultsLoading&&!host.mini.busy&&!host.mini.pendingChanges()&&lastGeneration>=0){autoScan=false;startScan();}
-  else if(!host.mini.busy&&!host.mini.pendingChanges()){
-   if(pendingResults!=null)pumpResults();
-   else if(scanRequested||scanWhenReady)host.mini.readWifiStatus();
-   else if(savedParts!=7){for(int i=0;i<3;i++)if((savedParts&(1<<i))==0){host.mini.wifiCommands(new byte[][]{WifiSettings.packet(7,i,0)});break;}}
-   else if(!scanRequested&&!scanWhenReady){boolean missing=false;for(int i=0;i<resultCount&&!missing;i++)for(int j=0;j<3;j++)if((parts[i]&(1<<j))==0){host.mini.wifiCommands(new byte[][]{WifiSettings.packet(6,i,j)});missing=true;break;}if(!missing)host.mini.readWifiStatus();}
-   else host.mini.readWifiStatus();
-  }
-  confirmSave();buttons();host.handler.postDelayed(this,700);
- }}};
- int resultCount=0;
- void notice(String text){if(feedback!=null){host.put(feedback,text);feedback.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);}}
- void buttons(){boolean available=host.mini!=null&&host.mini.connected()&&!saving&&!scanRequested&&!scanWhenReady&&!resultsLoading;if(saveButton!=null)saveButton.setEnabled(available);if(webButton!=null){webButton.setVisibility(haveStatus&&!webUrl.isEmpty()?View.VISIBLE:View.GONE);webButton.setEnabled(haveStatus&&host.mini.connected()&&!webUrl.isEmpty());}if(forgetButton!=null){forgetButton.setVisibility(haveStatus&&savedParts==7&&!savedName.isEmpty()?View.VISIBLE:View.GONE);forgetButton.setEnabled(available);}if(scanButton!=null){scanButton.setEnabled(available);if(scanButton instanceof TextView)host.put((TextView)scanButton,scanRequested||scanWhenReady||resultsLoading?"Пошук мереж…":"Знайти мережі");}if(ssid!=null)ssid.setEnabled(!saving);if(password!=null)password.setEnabled(!saving&&(openNetwork==null||!openNetwork.isChecked()));if(enabled!=null)enabled.setEnabled(!saving);if(openNetwork!=null)openNetwork.setEnabled(!saving);}
- void confirmSave(){
-  if(!saving||writesPending()||savedParts!=7||!haveStatus||!submittedName.equals(savedName)||submittedEnabled!=savedEnabled)return;
-  saving=false;editing=false;applying=true;password.setText("");applying=false;notice("Налаштування збережено.");buttons();
- }
- WifiScreen(MainActivity h){host=h;}
- void startScan(){scanWhenReady=false;autoScan=false;resultsLoading=false;if(send(new byte[][]{WifiSettings.packet(5,0,0),WifiSettings.packet(0,0,0)})){scanRequested=true;scanBaseline=lastGeneration;sawScanning=false;pendingResults=null;scanDeadline=android.os.SystemClock.uptimeMillis()+25000;list.removeAllViews();java.util.Arrays.fill(parts,0);java.util.Arrays.fill(listed,false);resultCount=0;notice("Шукаємо мережі поблизу контролера…");buttons();}}
- boolean writesPending(){if(host.mini.inFlight!=null&&host.mini.inFlight[0]==0x66&&((host.mini.inFlight[2]&255)>=1&&(host.mini.inFlight[2]&255)<=4||host.mini.inFlight[2]==8)&&host.mini.awaitingAck)return true;for(byte[] command:host.mini.commands)if(command[0]==0x66&&((command[2]&255)>=1&&(command[2]&255)<=4||command[2]==8))return true;return false;}
- void pumpResults(){if(pendingResults!=null&&host.mini!=null&&host.mini.wifiCommands(pendingResults)){pendingResults=null;scanRequested=false;resultsLoading=true;notice("Отримуємо список мереж…");buttons();}}
- boolean send(byte[][]p){if(host.mini==null||!host.mini.wifiCommands(p)){notice("Bluetooth зайнятий або контролер не підключено. Повторіть після завершення передачі.");return false;}return true;}
- EditText field(LinearLayout box,String label,boolean secret){box.addView(host.text(label,13,host.MUTED));EditText f=new EditText(host);f.setSingleLine();f.setTextColor(host.INK);f.setInputType(secret?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);box.addView(f);return f;}
- void show(){if(!host.requireEsp())return;close();webUrl="";consoleUrl="";consoleCode=-1;savedParts=0;savedLength=0;savedName="";haveStatus=false;resultCount=0;lastGeneration=-1;editing=false;scanRequested=false;saving=false;pendingResults=null;scanWhenReady=false;sawScanning=false;autoScan=true;resultsLoading=false;manualOpen=false;scanRetries=0;java.util.Arrays.fill(parts,0);java.util.Arrays.fill(listed,false);
-  LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
-  box.addView(host.text("Мережі 2,4 ГГц",13,host.MUTED));
-  status=host.text("Перевіряємо підключення контролера…",13,host.ACC);box.addView(status);feedback=host.text("",12,host.MUTED);box.addView(feedback);feedback.setVisibility(View.GONE);
-  webButton=host.button("Пульт на комп’ютері та екран залу",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){
-   if(!haveStatus||!host.mini.connected()||webUrl.isEmpty())return;
-   final String ip=android.net.Uri.parse(webUrl).getHost();final int code=consoleCode;
-   new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Пульт на комп’ютері та екран залу")
-    .setMessage(BrowserGuide.text(ip,code))
-    .setNegativeButton("Копіювати адресу",(d,w)->{android.content.ClipboardManager clip=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);if(clip!=null){clip.setPrimaryClip(android.content.ClipData.newPlainText("Bible Arena",ip));host.toast("Адресу лампи скопійовано");}})
-    .setPositiveButton("Готово",null).show();
-  }});box.addView(webButton);webButton.setVisibility(View.GONE);
-  enabled=new Switch(host);enabled.setText("Підключатися до роутера");enabled.setTextColor(host.INK);enabled.setChecked(false);box.addView(enabled);host.gap(box,8);enabled.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton b,boolean checked){if(!applying)editing=true;}});
-  manual=host.col();ssid=field(manual,"Назва мережі",false);password=field(manual,"Пароль мережі",true);password.setHint("Введіть пароль Wi-Fi");
-  openNetwork=new CheckBox(host);openNetwork.setText("Мережа без пароля");manual.addView(openNetwork);openNetwork.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton b,boolean checked){password.setEnabled(!checked&&!saving);if(checked)password.setText("");}});
-  saveButton=host.button("Зберегти та підключити",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){
-   if(saving||scanRequested||scanWhenReady||resultsLoading)return;
-   String name=ssid.getText().toString(),pass=password.getText().toString();
-   boolean toggleOnly=haveStatus&&savedParts==7&&name.equals(savedName)&&!name.isEmpty()&&pass.isEmpty()&&!openNetwork.isChecked()&&PhoneOtaCatalog.installed(host.mini.firmwareVersion)>=2160015&&enabled.isChecked()!=savedEnabled;
-   if(!toggleOnly&&pass.isEmpty()&&!openNetwork.isChecked()){notice("Введіть пароль. Для відкритої мережі позначте «Мережа без пароля».");return;}
-   if(openNetwork.isChecked()&&!pass.isEmpty()){notice("Для відкритої мережі очистьте пароль.");return;}
-   try{if(send(toggleOnly?new byte[][]{WifiSettings.packet(8,enabled.isChecked()?1:0,0),WifiSettings.packet(0,0,0),WifiSettings.packet(7,0,0),WifiSettings.packet(7,1,0),WifiSettings.packet(7,2,0)}:WifiSettings.save(name,pass,enabled.isChecked()))){editing=true;saving=true;submittedName=name;submittedEnabled=enabled.isChecked();savedParts=0;haveStatus=false;saveDeadline=android.os.SystemClock.uptimeMillis()+45000;notice("Зберігаємо налаштування…");buttons();}}catch(IllegalArgumentException e){notice(e.getMessage());}
-  }});manual.addView(saveButton);
-  scanButton=host.button("Знайти мережі",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){if(scanRequested||scanWhenReady||saving||resultsLoading)return;scanRetries=0;if(lastGeneration<0){if(send(new byte[][]{WifiSettings.packet(0,0,0)})){scanWhenReady=true;scanDeadline=android.os.SystemClock.uptimeMillis()+25000;notice("Готуємо пошук мереж…");buttons();}}else startScan();}});box.addView(scanButton);host.gap(box,8);
-  android.text.TextWatcher draftWatcher=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int d){}public void onTextChanged(CharSequence s,int a,int b,int c){if(!applying)editing=true;}public void afterTextChanged(android.text.Editable e){}};
-  ssid.addTextChangedListener(draftWatcher);password.addTextChangedListener(draftWatcher);
-  list=host.col();box.addView(list);
-  manualButton=host.textAction("Ввести назву вручну",new View.OnClickListener(){public void onClick(View v){autoScan=false;setManual(true);if(savedName.isEmpty())enabled.setChecked(true);ProductDialog.resize(dialog,true);}});box.addView(manualButton);box.addView(manual);setManual(false);host.gap(box,12);
-  forgetButton=host.button("Забути мережу",host.WHITE,UiPalette.DANGER,new View.OnClickListener(){public void onClick(View v){confirmation=new ProductDialog.Builder(host,R.style.ProductDialog).setMessage("Видалити збережену мережу з контролера? Гра та Bluetooth залишаться доступними.").setNegativeButton("Скасувати",null).setPositiveButton("Забути",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){if(send(new byte[][]{WifiSettings.packet(4,0,0),WifiSettings.packet(0,0,0),WifiSettings.packet(7,0,0),WifiSettings.packet(7,1,0),WifiSettings.packet(7,2,0)})){editing=true;saving=true;submittedName="";submittedEnabled=false;savedParts=0;haveStatus=false;saveDeadline=android.os.SystemClock.uptimeMillis()+45000;ssid.setText("");password.setText("");enabled.setChecked(false);notice("Видаляємо збережену мережу…");buttons();}}}).show();}});box.addView(forgetButton);forgetButton.setVisibility(View.GONE);
-  ScrollView scroll=new ProductScrollView(host);scroll.addView(box);dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Wi-Fi").setView(scroll).setPositiveButton("Закрити",null).create();dialog.setOnDismissListener(new DialogInterface.OnDismissListener(){public void onDismiss(DialogInterface d){if(dialog!=d)return;host.handler.removeCallbacks(poll);if(confirmation!=null){confirmation.dismiss();confirmation=null;}if(password!=null)password.setText("");dialog=null;}});dialog.show();
-  send(new byte[][]{WifiSettings.packet(0,0,0),WifiSettings.packet(7,0,0),WifiSettings.packet(7,1,0),WifiSettings.packet(7,2,0)});host.handler.postDelayed(poll,1200);buttons();
- }
- void setManual(boolean open){manualOpen=open;manual.setVisibility(open?View.VISIBLE:View.GONE);manualButton.setVisibility(open?View.GONE:View.VISIBLE);}
- void receive(byte[]p){if(dialog==null||!WifiSettings.response(p))return;int kind=p[2]&255;
-  if(kind==0){int state=p[3]&255;if(state>5||p[14]!=(byte)0xa7)return;
-   String[]states={"Wi-Fi вимкнено","Немає з’єднання","Підключення до роутера…","Підключено","Не вдалося підключитися — перевірте мережу і пароль","Сканування мереж…"};
-   String ip=(p[6]&255)+"."+(p[7]&255)+"."+(p[8]&255)+"."+(p[9]&255);
-   status.setText((state==0?"Не підключено до роутера":states[state])+(state==3?"\nIP-адреса: "+ip+" · сигнал "+((p[10]&255)-128)+" dBm":""));
-   webUrl=state==3&&p[15]==1&&!ip.equals("0.0.0.0")?"http://"+ip+"/arena/public":"";
-   // 0xC1 marks lamps that serve the PC operator console; older lamps leave 16..18 zero.
-   consoleCode=!webUrl.isEmpty()&&p[16]==(byte)0xC1?((p[17]&255)|((p[18]&255)<<8)):-1;consoleUrl=consoleCode>=1000&&consoleCode<=9999?"http://"+ip+"/arena":"";haveStatus=true;savedEnabled=p[4]!=0;if(!editing){applying=true;enabled.setChecked(savedEnabled);applying=false;}confirmSave();
-   int gen=p[12]&255,count=p[11]&255;
-   lastGeneration=gen;
-   if(scanWhenReady){startScan();return;}
-   if(scanRequested && pendingResults==null){
-    if(state==5)sawScanning=true;
-    if(scanBaseline<0 && !sawScanning)scanBaseline=gen;
-    if(state!=5 && (p[13]&255)==3 && (sawScanning || gen!=scanBaseline)){scanRequested=false;pendingResults=null;if(scanRetries++==0){notice("Повторюємо пошук мереж…");final AlertDialog owner=dialog;host.handler.postDelayed(new Runnable(){public void run(){if(dialog==owner&&owner.isShowing()&&!saving&&!scanRequested)startScan();}},1200);}else notice("Лампа повідомила про помилку сканування (код 3). Можна ввести назву вручну.");buttons();return;}
-    if(state!=5 && count<=8 && ((scanBaseline>=0 && gen!=scanBaseline)||sawScanning)){
-     list.removeAllViews();java.util.Arrays.fill(parts,0);java.util.Arrays.fill(listed,false);
-     resultCount=count;pendingResults=new byte[count*3][];
-     for(int i=0;i<count;i++)for(int j=0;j<3;j++)pendingResults[i*3+j]=WifiSettings.packet(6,i,j);
-     if(count==0){list.addView(host.text("Мереж не знайдено. Введіть назву вручну.",13,host.MUTED));pendingResults=null;scanRequested=false;buttons();}
-     else pumpResults();
-    }
-   }
-  }else if(kind==1){final int index=p[3]&255,part=p[4]&255,len=p[5]&255;if(index>=8||part>=3||len>32)return;lengths[index]=len;rssis[index]=(p[6]&255)-128;secured[index]=p[7]!=0;int off=part*11;if(off<len)System.arraycopy(p,8,names[index],off,Math.min(11,len-off));parts[index]|=1<<part;if(parts[index]==7&&!listed[index]){listed[index]=true;final String name=new String(names[index],0,len,StandardCharsets.UTF_8);list.addView(host.button(name+"  ·  "+rssis[index]+" dBm"+(secured[index]?"  🔒":"  відкрита"),host.WHITE,host.INK,new View.OnClickListener(){public void onClick(View v){if(saving)return;setManual(true);ssid.setText(name);password.setText("");openNetwork.setChecked(!secured[index]);enabled.setChecked(true);editing=true;}}));ProductDialog.spaceContent(list);if(resultsLoading){boolean done=true;for(int j=0;j<resultCount;j++)done&=listed[j];if(done){resultsLoading=false;notice("Оберіть мережу зі списку.");buttons();}}}
-  }else{int part=p[3]&255,len=p[4]&255;if(part>=3||len>32)return;savedLength=len;int off=part*14;if(off<len)System.arraycopy(p,5,saved,off,Math.min(14,len-off));savedParts|=1<<part;if(savedParts==7){savedName=new String(saved,0,savedLength,StandardCharsets.UTF_8);confirmSave();if(!editing){applying=true;ssid.setText(savedName);applying=false;setManual(manualOpen||!savedName.isEmpty());}buttons();}}
+import java.util.ArrayList;
+import java.util.Arrays;
 
+/**
+ * Lamp Wi-Fi: one status card (state, step, reason, next action), a network list
+ * sorted by signal, and a separate password window for secured networks.
+ * The BLE protocol (0x66 requests / 0x67 replies) is unchanged.
+ */
+final class WifiScreen {
+ private static final int LIMIT=8, PARTS=3;
+ // The lamp gives each join attempt 12 seconds. Show the measured step before it times out.
+ private static final long SLOW_JOIN_MS=8000;
+ private static final int WIFI_PROGRESS_RELEASE=2160047;
+ private static final int LEGACY_AUTH_FAILURE=1, AUTH_NEGOTIATION_FAILURE=6;
+ final MainActivity host;
+ AlertDialog dialog,confirmation,passwordDialog;
+ EditText ssid,password,dialogPassword;
+ TextView status,detail,feedback,manualButton,passwordLabel,selectedLabel,ssidLabel,listTitle,passwordError;
+ LinearLayout list,manual,actions;
+ ProductScrollView scroll;
+ Switch enabled;
+ CheckBox openNetwork,showPassword;
+ View saveButton,scanButton,forgetButton,webButton,retryButton,disableButton,changePassword,newPasswordButton;
+ String webUrl="",actualIp="";
+ int wifiState=-1,failure,step,rssi;
+
+ final byte[][] names=new byte[LIMIT][32];
+ final int[] parts=new int[LIMIT];
+ final boolean[] listed=new boolean[LIMIT];
+ final byte[] saved=new byte[32];
+ /** Complete scan results; the list shows them deduplicated and sorted by signal. */
+ final ArrayList<Network> networks=new ArrayList<>();
+ String savedName="",submittedName="";
+ boolean savedEnabled,submittedEnabled,haveStatus,editing,saving,applying,manualOpen,reuseSelected,changingPassword,autoScanned;
+ int savedParts,lastGeneration=-1,scanBaseline=-1,resultCount;
+ boolean scanRequested,scanWhenReady,resultsLoading,sawScanning;
+ long scanDeadline,saveDeadline,lastStatusAt,joinSince;
+
+ static final class Network {
+  final String name;final boolean secured;final int rssi;
+  Network(String name,boolean secured,int rssi){this.name=name;this.secured=secured;this.rssi=rssi;}
  }
- void transportStatus(String message) {
-  if (dialog == null || !(saving || scanRequested || scanWhenReady || resultsLoading))
-    return;
-  boolean disconnected = !host.mini.linkEstablished();
-  boolean rejected = message != null && (message.contains("відхил") ||
-      message.contains("не прийняв") || message.contains("Не вдалося") || message.contains("ESP не"));
-  if (!disconnected && !rejected)
-    return;
-  saving = scanRequested = scanWhenReady = resultsLoading = false;
-  pendingResults = null;
-  resultCount = 0;
-  notice(disconnected ? "Зв’язок втрачено. Введені параметри залишено."
-                      : "Контролер відхилив дію. Перевірте стан гри та повторіть.");
+
+ WifiScreen(MainActivity host){this.host=host;}
+
+ private boolean scanning(){return scanRequested||scanWhenReady||resultsLoading;}
+ private final Runnable poll=new Runnable(){public void run(){
+  if(dialog==null||!dialog.isShowing()||!host.foreground)return;
+  long now=SystemClock.uptimeMillis();
+  if(scanning()&&now>=scanDeadline)scanFailed("Лампа не завершила пошук. Повторіть або введіть назву мережі вручну.");
+  if(saving&&now>=saveDeadline){saving=false;notice("Лампа не підтвердила збереження. Перевірте Bluetooth і повторіть.");}
+  if(!host.mini.connected()){
+   if(!host.mini.linkEstablished())clearStatus();
+   headline(host.mini.linkEstablished()?"Оновлюємо дані лампи…":"Лампа від’єднана від Bluetooth",
+       host.mini.linkEstablished()?"":"Wi-Fi лампи налаштовується через Bluetooth. Підключіть лампу на головному екрані.");
+   buttons();host.handler.postDelayed(this,1200);return;
+  }
+  if(!host.mini.busy&&!host.mini.pendingChanges()){
+   if(resultsLoading)readNextNetworkPart();
+   else if(scanning()||!haveStatus||now-lastStatusAt>=1800)host.mini.readWifiStatus();
+   else if(savedParts!=7){
+    for(int i=0;i<PARTS;i++)if((savedParts&(1<<i))==0){request(7,i,0);break;}
+   }
+  }
+  confirmSave();updateStatus();buttons();host.handler.postDelayed(this,scanning()?400:700);
+ }};
+
+ void backgrounded(){host.handler.removeCallbacks(poll);}
+ void foregrounded(){if(dialog!=null){backgrounded();lastStatusAt=0;host.handler.post(poll);}}
+
+ void notice(String text){
+  if(feedback==null)return;
+  host.put(feedback,text);feedback.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);
+ }
+ private void headline(String title,String hint){
+  if(status==null)return;
+  host.put(status,title);
+  if(detail!=null){host.put(detail,hint);detail.setVisibility(hint.isEmpty()?View.GONE:View.VISIBLE);}
+ }
+ private boolean savedNetwork(){return haveStatus&&savedParts==7&&!savedName.isEmpty();}
+ void buttons(){
+  boolean available=host.mini!=null&&host.mini.connected()&&!saving&&!scanning();
+  if(saveButton!=null)saveButton.setEnabled(available);
+  if(list!=null)for(int i=0;i<list.getChildCount();i++)list.getChildAt(i).setEnabled(available);
+  if(webButton!=null)webButton.setEnabled(!saving);
+  boolean known=savedNetwork();
+  if(forgetButton!=null){forgetButton.setVisibility(known?View.VISIBLE:View.GONE);forgetButton.setEnabled(available);}
+  if(retryButton!=null){
+   boolean retry=known&&(wifiState==0||wifiState==1||wifiState==4||slowJoin());
+   retryButton.setVisibility(retry?View.VISIBLE:View.GONE);retryButton.setEnabled(available);
+  }
+  if(newPasswordButton!=null){
+   boolean legacyHelp=!reportsWifiProgress()&&(wifiState==4||slowJoin());
+   boolean ask=known&&savedEnabled&&wifiState!=3&&(authFailure()||legacyHelp);
+   newPasswordButton.setVisibility(ask?View.VISIBLE:View.GONE);newPasswordButton.setEnabled(available);
+  }
+  if(disableButton!=null){disableButton.setVisibility(known&&savedEnabled?View.VISIBLE:View.GONE);disableButton.setEnabled(available);}
+  if(scanButton!=null){
+   scanButton.setEnabled(available);
+   host.put((TextView)scanButton,scanning()?"Пошук мереж…":networks.isEmpty()?"Знайти мережі":"Оновити список");
+  }
+  if(ssid!=null)ssid.setEnabled(!saving);
+  if(password!=null)password.setEnabled(!saving&&(openNetwork==null||!openNetwork.isChecked()));
+  if(enabled!=null)enabled.setEnabled(!saving);
+  if(openNetwork!=null)openNetwork.setEnabled(!saving);
+ }
+
+ private boolean writesPending(){
+  if(host.mini.awaitingAck&&settingWrite(host.mini.inFlight))return true;
+  for(byte[] command:host.mini.commands)if(settingWrite(command))return true;
+  return false;
+ }
+ private static boolean settingWrite(byte[] packet){
+  if(packet==null||packet[0]!=0x66)return false;
+  int op=packet[2]&255;
+  return op>=1&&op<=4||op==8;
+ }
+ void confirmSave(){
+  if(!saving||writesPending()||savedParts!=7||!haveStatus||
+      !submittedName.equals(savedName)||submittedEnabled!=savedEnabled)return;
+  saving=editing=false;
+  applying=true;password.setText("");showPassword.setChecked(false);applying=false;
+  setManual(false);
+  notice(submittedEnabled?"Налаштування збережено на лампі. Хід підключення показано вгорі.":"Налаштування збережено. Wi-Fi лампи вимкнено.");
   buttons();
  }
- void close(){host.handler.removeCallbacks(poll);if(confirmation!=null){confirmation.dismiss();confirmation=null;}AlertDialog previous=dialog;dialog=null;if(previous!=null)previous.dismiss();if(password!=null)password.setText("");}
+
+ private void clearStatus(){
+  haveStatus=false;savedParts=0;lastGeneration=-1;
+  webUrl=actualIp="";wifiState=-1;failure=step=0;joinSince=0;
+ }
+ private boolean request(int op,int a,int b){
+  return host.mini.wifiCommands(new byte[][]{WifiSettings.packet(op,a,b)});
+ }
+ private boolean send(byte[][] packets){
+  if(host.mini==null||!host.mini.wifiCommands(packets)){
+   notice("Bluetooth зайнятий. Повторіть після завершення передачі.");
+   return false;
+  }
+  return true;
+ }
+ private void beginScan(){
+  if(scanning()||saving)return;
+  if(lastGeneration>=0){startScan();return;}
+  if(send(new byte[][]{WifiSettings.packet(0,0,0)})){
+   scanWhenReady=true;scanDeadline=SystemClock.uptimeMillis()+6000;
+   notice("Отримуємо стан Wi-Fi лампи…");buttons();
+  }
+ }
+ void startScan(){
+  scanWhenReady=false;
+  if(!send(new byte[][]{WifiSettings.packet(5,0,0)})){buttons();return;}
+  scanRequested=true;scanBaseline=lastGeneration;sawScanning=false;
+  scanDeadline=SystemClock.uptimeMillis()+26000;
+  resetResults();notice("Лампа шукає мережі 2,4 ГГц…");buttons();
+ }
+ private void resetResults(){
+  resultCount=0;networks.clear();list.removeAllViews();Arrays.fill(parts,0);Arrays.fill(listed,false);
+  if(listTitle!=null)listTitle.setVisibility(View.GONE);
+ }
+ private void scanFailed(String text){
+  scanWhenReady=scanRequested=resultsLoading=false;
+  resultCount=0;notice(text);buttons();
+ }
+ private void readNextNetworkPart(){
+  for(int i=0;i<resultCount;i++)
+   for(int part=0;part<PARTS;part++)if((parts[i]&(1<<part))==0){request(6,i,part);return;}
+ }
+
+ void show(){
+  if(!host.requireEsp())return;
+  close();
+  clearStatus();savedName="";lastStatusAt=0;
+  editing=scanRequested=saving=scanWhenReady=sawScanning=resultsLoading=manualOpen=autoScanned=false;
+  LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
+  // Status card: what the lamp is doing now and what to do next.
+  status=host.text("Отримуємо стан лампи…",17,host.INK);host.bold(status);box.addView(status);
+  detail=host.text("",13,host.MUTED);box.addView(detail);detail.setVisibility(View.GONE);
+  feedback=host.text("",13,host.ACC);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  box.addView(feedback);feedback.setVisibility(View.GONE);
+  actions=host.col();box.addView(actions);
+  retryButton=host.button("Повторити підключення",host.ACC,host.ON_ACC,v->changeSavedConnection(true));
+  actions.addView(retryButton);retryButton.setVisibility(View.GONE);
+  newPasswordButton=host.button("Ввести пароль ще раз",host.SOFT,host.ACC,v->askPassword(savedName));
+  actions.addView(newPasswordButton);newPasswordButton.setVisibility(View.GONE);
+  host.gap(box,12);
+  // Networks.
+  scanButton=host.button("Знайти мережі",host.ACC,host.ON_ACC,v->beginScan());box.addView(scanButton);
+  host.gap(box,6);
+  listTitle=host.text("Мережі поруч з лампою · 2,4 ГГц",13,host.MUTED);box.addView(listTitle);listTitle.setVisibility(View.GONE);
+  list=host.col();box.addView(list);resetResults();
+  // Hidden network / manual entry.
+  manual=host.col();
+  selectedLabel=host.text("",15,host.INK);manual.addView(selectedLabel);
+  ssidLabel=host.text("Назва мережі (SSID)",13,host.MUTED);manual.addView(ssidLabel);
+  ssid=new EditText(host);ssid.setSingleLine(true);ssid.setTextColor(host.INK);
+  ssid.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);manual.addView(ssid);
+  passwordLabel=host.text("Пароль мережі",13,host.MUTED);manual.addView(passwordLabel);
+  password=new EditText(host);password.setSingleLine(true);password.setTextColor(host.INK);
+  password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  if(android.os.Build.VERSION.SDK_INT>=26)password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+  manual.addView(password);
+  showPassword=new CheckBox(host);showPassword.setText("Показати пароль");manual.addView(showPassword);
+  changePassword=host.textAction("Змінити збережений пароль",v->{
+   changingPassword=true;passwordVisibility();password.requestFocus();scrollToSelection();
+  });
+  manual.addView(changePassword);
+  showPassword.setOnCheckedChangeListener((b,show)->{
+   password.setTransformationMethod(show?android.text.method.HideReturnsTransformationMethod.getInstance():
+       android.text.method.PasswordTransformationMethod.getInstance());
+   password.setSelection(password.getText().length());
+  });
+  openNetwork=new CheckBox(host);openNetwork.setText("Мережа без пароля");manual.addView(openNetwork);
+  openNetwork.setOnCheckedChangeListener((b,checked)->{
+   if(checked){password.setText("");showPassword.setChecked(false);}
+   passwordVisibility();buttons();
+  });
+  enabled=new Switch(host);enabled.setText("Підключатися до роутера");enabled.setTextColor(host.INK);
+  enabled.setOnCheckedChangeListener((b,checked)->{if(!applying)editing=true;});manual.addView(enabled);
+  saveButton=host.button("Зберегти та підключити",host.ACC,host.ON_ACC,v->saveNetwork());
+  manual.addView(saveButton);
+  android.text.TextWatcher watcher=new android.text.TextWatcher(){
+   public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+   public void onTextChanged(CharSequence s,int start,int before,int count){if(!applying)editing=true;}
+   public void afterTextChanged(android.text.Editable edit){}
+  };
+  ssid.addTextChangedListener(watcher);password.addTextChangedListener(watcher);
+  host.gap(box,8);
+  manualButton=host.textAction("Ввести приховану мережу вручну",v->editNetwork("",true,true));
+  box.addView(manualButton);box.addView(manual);setManual(false);
+  host.gap(box,8);
+  disableButton=host.textAction("Вимкнути Wi-Fi лампи",v->changeSavedConnection(false));
+  box.addView(disableButton);disableButton.setVisibility(View.GONE);
+  forgetButton=host.textAction("Забути збережену мережу",v->forgetNetwork());
+  box.addView(forgetButton);forgetButton.setVisibility(View.GONE);host.gap(box,12);
+  box.addView(host.text("Доступ комп’ютера / Екран для залу",15,host.INK));
+  webButton=host.button("Доступ комп’ютера",host.SOFT,host.ACC,v->{close();host.arenaScreen.show();});
+  box.addView(webButton);
+  scroll=new ProductScrollView(host);scroll.addView(box);
+  dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Wi-Fi лампи").setView(scroll)
+      .setPositiveButton("Закрити",null).create();
+  dialog.setOnDismissListener(d->{if(dialog==d){dialog=null;cleanup();}});
+  dialog.show();
+  foregrounded();buttons();
+ }
+
+ private void changeSavedConnection(boolean connect){
+  if(savedName.isEmpty()||scanning()||saving)return;
+  if(send(new byte[][]{WifiSettings.packet(8,connect?1:0,0)}))
+   beginSave(savedName,connect,connect?"Підключаємося до «"+savedName+"» зі збереженим паролем…":"Вимикаємо Wi-Fi лампи…");
+ }
+ private void passwordVisibility(){
+  boolean reuse=reuseSelected&&!changingPassword;
+  int visible=openNetwork.isChecked()||reuse?View.GONE:View.VISIBLE;
+  password.setVisibility(visible);passwordLabel.setVisibility(visible);showPassword.setVisibility(visible);
+  changePassword.setVisibility(reuse?View.VISIBLE:View.GONE);
+ }
+ /** A network chosen in the list. Hidden networks use the inline form. */
+ void chooseNetwork(Network n){
+  if(saving||scanning())return;
+  if(n.name.equals(savedName)&&savedNetwork()){
+   if(wifiState==3){notice("Лампа вже підключена до «"+n.name+"».");return;}
+   // The lamp keeps the confirmed password: reconnect without asking for it again,
+   // Older firmware may specifically request password entry. Negotiation
+   // failures on newer firmware can also be retried with the saved settings.
+   if(failure!=LEGACY_AUTH_FAILURE&&canReuse(n.name)){
+    applying=true;ssid.setText(n.name);applying=false;
+    changeSavedConnection(true);return;
+   }
+  }
+  if(!n.secured){
+   applying=true;ssid.setText(n.name);password.setText("");openNetwork.setChecked(true);enabled.setChecked(true);applying=false;
+   editing=true;saveNetwork();return;
+  }
+  askPassword(n.name);
+ }
+ /** Separate password window for a secured network. */
+ void askPassword(String name){
+  if(saving||name.isEmpty())return;
+  applying=true;ssid.setText(name);password.setText("");openNetwork.setChecked(false);enabled.setChecked(true);applying=false;
+  reuseSelected=false;changingPassword=true;editing=true;
+  if(passwordDialog!=null)passwordDialog.dismiss();
+  LinearLayout box=host.col();box.setPadding(host.dp(20),host.dp(8),host.dp(20),host.dp(4));
+  box.addView(host.text("Пароль Wi-Fi для «"+name+"»",15,host.INK));
+  dialogPassword=new EditText(host);dialogPassword.setSingleLine(true);dialogPassword.setTextColor(host.INK);
+  dialogPassword.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  if(android.os.Build.VERSION.SDK_INT>=26)dialogPassword.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+  box.addView(dialogPassword);
+  CheckBox reveal=new CheckBox(host);reveal.setText("Показати пароль");box.addView(reveal);
+  reveal.setOnCheckedChangeListener((b,show)->{
+   dialogPassword.setTransformationMethod(show?android.text.method.HideReturnsTransformationMethod.getInstance():
+       android.text.method.PasswordTransformationMethod.getInstance());
+   dialogPassword.setSelection(dialogPassword.getText().length());
+  });
+  passwordError=host.text("",13,UiPalette.DANGER);passwordError.setVisibility(View.GONE);box.addView(passwordError);
+  box.addView(host.text("Пароль зберігається лише на лампі. Лампа працює з мережами 2,4 ГГц.",12,host.MUTED));
+  final AlertDialog d=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Підключення до мережі").setView(box)
+      .setNegativeButton("Скасувати",null).setPositiveButton("Підключити",null).create();
+  passwordDialog=d;
+  d.setOnShowListener(x->d.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->submitPassword(d)));
+  d.setOnDismissListener(x->{if(passwordDialog==d){passwordDialog=null;dialogPassword=null;}});
+  d.show();
+  dialogPassword.requestFocus();
+ }
+ void submitPassword(AlertDialog d){
+  if(dialogPassword==null)return;
+  String pass=dialogPassword.getText().toString();
+  String problem=pass.isEmpty()?"Введіть пароль мережі.":pass.length()<8?"Пароль Wi-Fi має містити щонайменше 8 символів.":
+      pass.length()>64?"Пароль задовгий (максимум 64 символи).":"";
+  if(problem.isEmpty()){
+   try{WifiSettings.save(ssid.getText().toString(),pass,true);}catch(IllegalArgumentException e){problem=e.getMessage();}
+  }
+  if(!problem.isEmpty()){showPasswordError(problem);return;}
+  applying=true;password.setText(pass);applying=false;
+  if(!saveNetwork()){
+   applying=true;password.setText("");applying=false;
+   showPasswordError(feedback.getText().toString());
+   return;
+  }
+  dialogPassword.setText("");
+  if(passwordDialog==d){passwordDialog=null;dialogPassword=null;}
+  d.dismiss();
+ }
+ private void showPasswordError(String problem){
+  host.put(passwordError,problem);passwordError.setVisibility(View.VISIBLE);
+ }
+ private void editNetwork(String name,boolean secured,boolean manualInput){
+  if(saving)return;
+  reuseSelected=secured&&!manualInput&&canReuse(name);
+  changingPassword=false;
+  ssid.setText(name);password.setText("");showPassword.setChecked(false);openNetwork.setChecked(!secured);
+  enabled.setChecked(true);editing=true;
+  selectedLabel.setText(manualInput?"Прихована мережа":name);
+  ssid.setVisibility(manualInput?View.VISIBLE:View.GONE);
+  ssidLabel.setVisibility(manualInput?View.VISIBLE:View.GONE);
+  openNetwork.setVisibility(manualInput?View.VISIBLE:View.GONE);
+  passwordVisibility();setManual(true);
+  notice(reuseSelected?"Використаємо пароль, збережений на лампі.":"");
+  buttons();
+  ProductDialog.resize(dialog,true);
+  scrollToSelection();
+ }
+ private void scrollToSelection(){
+  ProductScrollView current=scroll;
+  if(current!=null)current.post(()->{if(current==scroll&&manualOpen)current.smoothScrollTo(0,manual.getTop());});
+ }
+ private boolean canReuse(String name){
+  return haveStatus&&savedParts==7&&name.equals(savedName)&&!name.isEmpty()&&
+      FirmwareVersion.build(host.mini.firmwareVersion)>=2160015;
+ }
+ private boolean saveNetwork(){
+  if(saving||scanning()){
+   notice("Дочекайтеся завершення поточної дії та повторіть.");
+   return false;
+  }
+  String name=ssid.getText().toString(), pass=password.getText().toString();
+  boolean reusePassword=canReuse(name)&&pass.isEmpty()&&!openNetwork.isChecked()&&!changingPassword;
+  if(name.isEmpty()){notice("Введіть назву мережі.");return false;}
+  if(!reusePassword&&pass.isEmpty()&&!openNetwork.isChecked()){
+   notice("Введіть пароль. Для відкритої мережі позначте «Мережа без пароля».");return false;
+  }
+  try{
+   byte[][] packets=reusePassword?new byte[][]{WifiSettings.packet(8,enabled.isChecked()?1:0,0)}:
+       WifiSettings.save(name,pass,enabled.isChecked());
+   if(!send(packets))return false;
+   beginSave(name,enabled.isChecked(),"Зберігаємо налаштування на лампі…");
+   return true;
+  }catch(IllegalArgumentException e){notice(e.getMessage());return false;}
+ }
+ private void beginSave(String name,boolean on,String message){
+  editing=saving=true;submittedName=name;submittedEnabled=on;savedParts=0;haveStatus=false;failure=0;
+  joinSince=0;
+  saveDeadline=SystemClock.uptimeMillis()+45000;notice(message);buttons();
+ }
+ private void forgetNetwork(){
+  confirmation=new ProductDialog.Builder(host,R.style.ProductDialog)
+      .setMessage("Видалити збережену мережу з лампи? Гра та Bluetooth залишаться доступними.")
+      .setNegativeButton("Скасувати",null).setPositiveButton("Забути",(d,w)->{
+       if(send(new byte[][]{WifiSettings.packet(4,0,0)})){
+        ssid.setText("");password.setText("");enabled.setChecked(false);
+        beginSave("",false,"Видаляємо збережену мережу…");
+       }
+      }).show();
+ }
+ void setManual(boolean open){
+  manualOpen=open;manual.setVisibility(open?View.VISIBLE:View.GONE);
+  manualButton.setText(open?"Ввести іншу мережу вручну":"Ввести приховану мережу вручну");
+ }
+
+ void receive(byte[] packet){
+  if(dialog==null||!WifiSettings.response(packet))return;
+  int kind=packet[2]&255;
+  if(kind==0)receiveStatus(packet);
+  else if(kind==1)receiveNetwork(packet);
+  else if(kind==2)receiveSaved(packet);
+ }
+ private void receiveStatus(byte[] p){
+  int state=p[3]&255;
+  if(state>5||p[14]!=(byte)0xa7)return;
+  String ip=(p[6]&255)+"."+(p[7]&255)+"."+(p[8]&255)+"."+(p[9]&255);
+  boolean online=(state==3||state==5)&&!"0.0.0.0".equals(ip);
+  actualIp=online?ip:"";
+  wifiState=state;rssi=online?(p[10]&255)-128:0;
+  failure=(p[18]&15);step=(p[18]>>4)&3;
+  if(!joining())joinSince=0;
+  else if(joinSince==0)joinSince=SystemClock.elapsedRealtime();
+  webUrl=online&&p[15]==1?"http://"+ip+"/arena/public":"";
+  haveStatus=true;lastStatusAt=SystemClock.uptimeMillis();savedEnabled=p[4]!=0;
+  if(!editing){applying=true;enabled.setChecked(savedEnabled);applying=false;}
+  updateStatus();confirmSave();buttons();
+  int gen=p[12]&255,count=p[11]&255;
+  lastGeneration=gen;
+  if(scanWhenReady){if(host.foreground)startScan();return;}
+  if(!scanRequested){
+   // Not connected to a router: show the networks right away.
+   if(!autoScanned&&!saving&&host.foreground&&(state==0||state==1||state==4)){autoScanned=true;startScan();}
+   return;
+  }
+  if(state==5){sawScanning=true;return;}
+  if(gen==scanBaseline&&!sawScanning)return;
+  int error=p[13]&255;
+  if(error==3||error==4){
+   scanFailed(error==4?"Пошук перервано під час гри. Повторіть між питаннями.":"Лампа не завершила пошук. Повторіть або введіть назву мережі вручну.");
+   return;
+  }
+  scanRequested=false;
+  if(count==0){notice("Лампа не знайшла мереж 2,4 ГГц. Перевірте роутер або введіть назву вручну.");buttons();return;}
+  if(count>LIMIT){scanFailed("Отримано некоректний список мереж. Повторіть пошук.");return;}
+  resetResults();resultCount=count;resultsLoading=true;scanDeadline=SystemClock.uptimeMillis()+22000;
+  notice("Отримуємо список мереж…");
+  buttons();
+ }
+ private void receiveNetwork(byte[] p){
+  int i=p[3]&255,part=p[4]&255,len=p[5]&255;
+  if(i>=LIMIT||part>=PARTS||len==0||len>32||listed[i])return;
+  int off=part*11;
+  if(off<len)System.arraycopy(p,8,names[i],off,Math.min(11,len-off));
+  parts[i]|=1<<part;
+  int needed=(1<<((len+10)/11))-1;
+  if((parts[i]&needed)!=needed)return;
+  parts[i]=7;
+  listed[i]=true;
+  String name=new String(names[i],0,len,StandardCharsets.UTF_8);
+  addNetwork(new Network(name,p[7]!=0,(p[6]&255)-128));
+  if(resultsLoading){
+   for(int j=0;j<resultCount;j++)if(!listed[j])return;
+   resultsLoading=false;notice(networks.isEmpty()?"":"Виберіть мережу.");buttons();
+  }
+ }
+ /** Keep the strongest entry per name and redraw the list strongest first. */
+ private void addNetwork(Network n){
+  for(int i=0;i<networks.size();i++)if(networks.get(i).name.equals(n.name)){
+   if(networks.get(i).rssi>=n.rssi)return;
+   networks.remove(i);break;
+  }
+  networks.add(n);
+  java.util.Collections.sort(networks,(a,b)->b.rssi-a.rssi);
+  renderNetworks();
+ }
+ private void renderNetworks(){
+  if(list==null)return;
+  list.removeAllViews();
+  for(final Network n:networks){
+   String mark=n.name.equals(savedName)&&savedNetwork()?(wifiState==3?"  ·  підключено":"  ·  збережена"):"";
+   View choice=host.button(bars(n.rssi)+"  "+n.name+(n.secured?"  ·  🔒":"  ·  відкрита")+mark,
+       host.WHITE,host.INK,v->chooseNetwork(n));
+   choice.setEnabled(!saving&&!scanning()&&host.mini.connected());list.addView(choice);
+  }
+  if(listTitle!=null)listTitle.setVisibility(networks.isEmpty()?View.GONE:View.VISIBLE);
+  ProductDialog.spaceContent(list);
+ }
+ static String bars(int dbm){return dbm>=-55?"▂▄▆█":dbm>=-67?"▂▄▆ ":dbm>=-78?"▂▄  ":"▂   ";}
+ private void receiveSaved(byte[] p){
+  int part=p[3]&255,len=p[4]&255;
+  if(part>=PARTS||len>32)return;
+  int off=part*14;
+  if(off<len)System.arraycopy(p,5,saved,off,Math.min(14,len-off));
+  savedParts|=1<<part;
+  if(savedParts!=7)return;
+  savedName=new String(saved,0,len,StandardCharsets.UTF_8);
+  confirmSave();
+  if(!editing){applying=true;ssid.setText(savedName);applying=false;}
+  updateStatus();renderNetworks();buttons();
+ }
+ private boolean reportsWifiProgress(){return FirmwareVersion.build(host.mini.firmwareVersion)>=WIFI_PROGRESS_RELEASE;}
+ private boolean joining(){return wifiState==2&&(step!=0||!reportsWifiProgress());}
+ private boolean slowJoin(){return joining()&&joinSince!=0&&SystemClock.elapsedRealtime()-joinSince>=SLOW_JOIN_MS;}
+ private boolean authFailure(){return failure==LEGACY_AUTH_FAILURE||failure==AUTH_NEGOTIATION_FAILURE;}
+ /** Status card text: state, network, address, current step or the reason of the last failure. */
+ void updateStatus(){
+  if(wifiState<0||status==null)return;
+  String net=savedName.isEmpty()?"":"«"+savedName+"»";
+  switch(wifiState){
+   case 0:
+    if(savedName.isEmpty()||!savedEnabled)headline("Wi-Fi вимкнено або не налаштовано",
+        savedName.isEmpty()?"Для звичайної гри Wi-Fi не потрібен. Він потрібен для екрана в залі й доступу з комп’ютера.":"Збережена мережа "+net+" вимкнена.");
+    else headline("Wi-Fi вимкнено або не налаштовано","");
+    break;
+   case 3:
+    headline("Підключено"+(net.isEmpty()?"":" до "+net)+(actualIp.isEmpty()?"":" · "+actualIp),
+        "Екран для залу й доступ комп’ютера працюють через цю мережу."+(rssi!=0?"  Сигнал "+bars(rssi).trim():""));
+    break;
+   case 5:headline("Пошук мереж 2,4 ГГц…",net.isEmpty()?"":"Збережена мережа: "+net);break;
+   case 2:{
+    String router=net.isEmpty()?"роутера":net;
+    if(!joining()){
+     headline("Очікуємо початку підключення до "+router+"…","Лампа почне підключення, щойно завершиться поточна дія.");
+    }else if(slowJoin()){
+     String hint=step==2?"Лампа ще отримує IP-адресу. Перевірте DHCP на роутері.":
+         step==1?"Лампа ще з’єднується з роутером. Перевірте сигнал і мережу 2,4 ГГц.":"Перевірте, чи роутер доступний.";
+     headline("Підключення до "+router+" затягнулося",hint+" Можна повторити підключення.");
+    }else{
+     String where=step==2?"Роутер прийняв лампу, отримуємо IP-адресу…":step==1?"Лампа з’єднується з роутером…":"";
+     headline("Підключення до "+router+"…",where);
+    }
+    break;
+   }
+   default:{
+    String why=authFailure()?"Перевірте пароль і параметри захисту мережі. Можна повторити підключення або ввести пароль ще раз.":
+        failure==2?"Мережу "+(net.isEmpty()?"":net+" ")+"не знайдено. Перевірте, чи роутер увімкнений і працює на 2,4 ГГц.":
+        failure==3?"Роутер не видав лампі IP-адресу. Перевірте DHCP на роутері.":
+        failure==4?"Сигнал роутера пропав. Лампа сама підключиться знову, щойно мережа повернеться.":
+        wifiState==1?"Лампа сама підключиться знову, щойно мережа повернеться.":
+        "Перевірте роутер і пароль. Можна повторити підключення.";
+    headline(wifiState==1?"Зв’язок із роутером втрачено":
+        authFailure()?"Не вдалося пройти автентифікацію Wi-Fi":"Немає підключення до "+(net.isEmpty()?"роутера":net),why);
+   }
+  }
+  renderStatusMarks();
+ }
+ private int renderedState=-2;
+ private void renderStatusMarks(){if(renderedState!=wifiState){renderedState=wifiState;renderNetworks();}}
+ void networkChanged(){
+  if(dialog==null||host.mini==null)return;
+  LampNetwork actual=host.mini.lampNetwork;
+  if(!webUrl.isEmpty()&&actual.known&&actual.address.isEmpty()){
+   webUrl=actualIp="";wifiState=1;lastStatusAt=0;updateStatus();
+   buttons();
+  }
+ }
+ void commandRejected(int op,int reason){
+  if(dialog==null)return;
+  if(scanning())scanFailed(op==5?"Лампа зараз не може почати пошук. Завершіть поточне питання або оновлення й повторіть.":"Не вдалося отримати список мереж. Повторіть пошук.");
+  else if(saving){
+   saving=false;lastStatusAt=0;joinSince=0;
+   notice(reason==2?"Лампа не зберегла налаштування. Повторіть збереження.":"Лампа відхилила зміну під час питання. Завершіть питання й повторіть.");
+   buttons();
+  }
+ }
+ void transportStatus(String message){
+  if(dialog==null)return;
+  if(!host.mini.linkEstablished()&&!host.mini.connected()){
+   clearStatus();
+   if(scanning())scanFailed("Bluetooth втрачено. Після підключення повторіть пошук.");
+   if(saving){saving=false;notice("Bluetooth втрачено до підтвердження. Перевірте стан після підключення.");}
+   buttons();
+  }else if(saving&&message!=null&&message.contains("Контролер не прийняв зміну")){
+   commandRejected(3,0);
+  }
+ }
+ private void cleanup(){
+  backgrounded();
+  if(confirmation!=null){confirmation.dismiss();confirmation=null;}
+  if(passwordDialog!=null){AlertDialog d=passwordDialog;passwordDialog=null;d.dismiss();}
+  if(dialogPassword!=null){dialogPassword.setText("");dialogPassword=null;}
+  if(password!=null)password.setText("");
+ }
+ void close(){
+  AlertDialog current=dialog;dialog=null;
+  if(current!=null)current.dismiss();
+  cleanup();
+ }
 }

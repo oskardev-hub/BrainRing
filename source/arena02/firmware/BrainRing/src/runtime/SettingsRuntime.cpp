@@ -5,6 +5,10 @@
 #include "SettingsWork.h"
 #include "TaskMemory.h"
 #include "ClassicProgress.h"
+#include "ArenaTournament.h"
+#include "OperatorWeb.h"
+#include "SessionProgress.h"
+#include "SessionNvs.h"
 
 namespace BrainRingRuntime {
 namespace {
@@ -14,7 +18,12 @@ TaskMemory::Object<ControllerCore> saved;
 ClassicProgress committedGame, pendingGame;
 uint32_t committedRoster = 0, pendingRoster = 0, retryGameAt = 0;
 bool gameStored = false, recoverGame = false, gameRetry = false;
-bool writeConfig = false, writeGame = false;
+bool sessionRestored = false, sessionNeedsMigration = false;
+bool writeConfig = false, writeGame = false, writeArena = false;
+// Bible Arena tournament record, captured under the lock, written by the worker.
+uint8_t pendingArena[Arena::RecordSize];
+uint32_t pendingArenaSignature = 0;
+using ArenaJournal = SettingsJournal<Arena::RecordSize>;
 
 bool sendResult(const SettingsWork::Ack &key, bool ok) {
   if (!key.present) return true;
@@ -36,47 +45,70 @@ bool sendResult(const SettingsWork::Ack &key, bool ok) {
   return true;
 }
 
-bool storeConfig() {
-  static uint8_t record[SettingsRecord::SIZE];
-  SettingsRecord::encode(*saved, record);
-  // The round-trip check copy lives only for this save (7 KB of heap, not static RAM).
-  auto check=TaskMemory::make<ControllerCore>(*saved);
-  bool valid = false;
-  if (check) {
-    check->live.phase = 0;
-    check->live.team = 0;
-    valid = SettingsRecord::decode(record, sizeof(record), *check);
-  }
-  SettingsFiles files("/brainring-config-");
-  SettingsNvs nvs("brconfig45");
-  SettingsReplicas<SettingsRecord::SIZE, SettingsNvs, SettingsFiles> replicas(nvs, files);
-  const bool stored = valid && SettingsJournal<SettingsRecord::SIZE>::save(replicas, record) &&
-                      saveExtraTeams(*saved);
-  quizLog("SETTINGS worker=%s nvs=%u fs=%u seq=%u valid=%u", stored ? "PASS" : "FAIL",
-          unsigned(replicas.primaryWritten), unsigned(replicas.secondaryWritten),
-          unsigned(work.ack.sequence), unsigned(valid));
-  quizDiag(BrDiag::Storage,0,work.ack.sequence,stored,replicas.primaryWritten,replicas.secondaryWritten);
-  return stored;
+bool storeSession() {
+  auto memory = TaskMemory::internalBuffer(SessionProgress::Size);
+  if (!memory || !saved) return false;
+  auto *record = reinterpret_cast<uint8_t *>(memory.get());
+  SessionProgress::encode(*saved, pendingGame, pendingArena, record);
+  // A verified byte write is insufficient if the session cannot be decoded.
+  // Validate the complete commit before publishing a durable receipt.
+  auto checked = TaskMemory::make<ControllerCore>();
+  auto arena = TaskMemory::make<Arena::Game>();
+  ClassicProgress progress;
+  if (!checked || !arena || !SessionProgress::decode(record, *checked, progress, *arena, 0)) return false;
+  checked.reset(); arena.reset();
+  SettingsNvs nvs("brsession1");
+  SettingsFiles files("/brainring-session-");
+  SessionNvs<SettingsNvs> compressed(nvs);
+  SessionStorage<SessionNvs<SettingsNvs>, SettingsFiles> storage(compressed, files);
+  const bool ok = storage.save(record);
+  quizLog("SESSION record=%s nvs=%u fs=%u", ok ? "PASS" : "FAIL",
+          unsigned(storage.primaryWritten), unsigned(storage.secondaryWritten));
+  quizDiag(BrDiag::Storage, 0, work.ack.sequence, ok, storage.primaryWritten, storage.secondaryWritten);
+  return ok;
 }
 
-bool storeGame() {
-  uint8_t data[ClassicProgress::Size];
-  pendingGame.encode(data, pendingRoster);
-  SettingsNvs nvs("brgame1");
-  SettingsFiles files("/brainring-game-");
-  ClassicProgressBackend<SettingsNvs> primary(nvs);
-  ClassicProgressBackend<SettingsFiles> secondary(files);
-  SettingsReplicas<ClassicProgress::Size, decltype(primary), decltype(secondary)> replicas(primary, secondary);
-  return ClassicProgress::Journal::save(replicas, data);
+bool restoreSession(uint32_t now) {
+  auto memory = TaskMemory::internalBuffer(SessionProgress::Size);
+  auto next = TaskMemory::make<ControllerCore>(core);
+  auto arena = TaskMemory::make<Arena::Game>();
+  if (!memory || !next || !arena) return false;
+  auto *record = reinterpret_cast<uint8_t *>(memory.get());
+  SettingsNvs nvs("brsession1");
+  SettingsFiles files("/brainring-session-");
+  SessionNvs<SettingsNvs> compressed(nvs);
+  SessionStorage<SessionNvs<SettingsNvs>, SettingsFiles> storage(compressed, files);
+  ClassicProgress recovered;
+  if (!storage.load(record)) return false;
+  if (!SessionProgress::decode(record, *next, recovered, *arena, now)) {
+    quizLog("SESSION recovery: incompatible record");
+    return false;
+  }
+  // Publish only after settings, roster, classic history and Arena all validate.
+  const bool bootLamp = core.lamp.mode;
+  core = *next;
+  core.lamp.mode = bootLamp;
+  durableClassicReceipt = recovered.receipt;
+  if (!operatorArenaRestore(record + SessionProgress::ArenaOffset, now)) return false;
+  committedGame = ClassicProgress::capture(core, durableClassicReceipt);
+  committedRoster = ClassicProgress::roster(core);
+  sessionRestored = gameStored = true;
+  settingsState = 1;
+  quizLog("SESSION recovery: question=%u phase=%u", unsigned(core.question), unsigned(core.live.phase));
+  return true;
 }
 }
 
 void restoreClassicProgress(uint32_t now) {
   durableClassicReceipt = DurableClassicReceipt();
   const ClassicProgress fresh = ClassicProgress::capture(core, durableClassicReceipt);
-  gameStored = recoverGame = false;
+  gameStored = recoverGame = sessionRestored = sessionNeedsMigration = false;
   committedGame = fresh;
   committedRoster = ClassicProgress::roster(core);
+  if (restoreSession(now)) {
+    recoverGame = !fresh.matches(committedGame);
+    return;
+  }
   uint8_t data[ClassicProgress::Size];
   SettingsNvs nvs("brgame1");
   SettingsFiles files("/brainring-game-");
@@ -92,9 +124,46 @@ void restoreClassicProgress(uint32_t now) {
   recovered.restore(core, now);
   durableClassicReceipt = recovered.receipt;
   committedGame = recovered;
-  gameStored = true;
+  gameStored = sessionNeedsMigration = true;
   recoverGame = !fresh.matches(recovered);
   quizLog("CLASSIC recovery: question=%u phase=%u", unsigned(recovered.question), unsigned(recovered.phase));
+}
+
+// Legacy 530 migration only. New sessions have already restored the full
+// configuration, roster, game and Arena as one generation above.
+void restoreArenaProgress(uint32_t now) {
+  if (sessionRestored) return;
+  SettingsNvs nvs("brarena1");
+  SettingsFiles files("/brainring-arena-");
+  SettingsReplicas<Arena::RecordSize, SettingsNvs, SettingsFiles> replicas(nvs, files);
+  auto storage=TaskMemory::internalBuffer(Arena::RecordSize);
+  if(!storage){quizLog("ARENA recovery: no internal scratch space");return;}
+  auto *data=reinterpret_cast<uint8_t*>(storage.get());
+  if (!ArenaJournal::load(replicas, data)) {
+    using Legacy = SettingsJournal<Arena::LegacyRecordSize>;
+    auto old = TaskMemory::internalBuffer(Arena::LegacyRecordSize);
+    if (!old) return;
+    SettingsReplicas<Arena::LegacyRecordSize, SettingsNvs, SettingsFiles> legacy(nvs, files);
+    if (!Legacy::load(legacy, reinterpret_cast<uint8_t *>(old.get())) ||
+        !Arena::migrateLegacy(reinterpret_cast<uint8_t *>(old.get()), data)) return;
+  }
+  const ClassicProgress before = ClassicProgress::capture(core, durableClassicReceipt);
+  const bool ok = operatorArenaRestore(data, now);
+  if (ok) {
+    // 530 could leave two independently valid but inconsistent generations.
+    // Preserve its authoritative Arena score; do not retain an undo journal
+    // based on another total (which could turn a zero score into a negative).
+    if (memcmp(before.scores, core.scores, sizeof(before.scores))) {
+      core.scoreJournal.clear();
+      durableClassicReceipt = DurableClassicReceipt();
+      quizLog("SESSION migration: discarded inconsistent legacy score history");
+    }
+    committedGame = ClassicProgress::capture(core, durableClassicReceipt);
+    committedRoster = ClassicProgress::roster(core);
+    sessionNeedsMigration = gameStored = true;
+    recoverGame = true;
+  }
+  quizLog("ARENA recovery: %s", ok ? (operatorArenaActive() ? "tournament restored" : "template restored") : "incompatible roster or record");
 }
 
 bool consumeClassicRecovery() {
@@ -104,7 +173,9 @@ bool consumeClassicRecovery() {
 }
 
 bool classicCheckpointCurrentLocked() {
-  return (!work.busy() || !writeGame) && ClassicProgress::capture(core, durableClassicReceipt).matches(committedGame);
+  return (!work.busy() || !writeGame) && !sessionNeedsMigration && !core.dirty &&
+         ClassicProgress::roster(core) == committedRoster &&
+         ClassicProgress::capture(core, durableClassicReceipt).matches(committedGame);
 }
 
 bool classicReceiptCurrentLocked() {
@@ -114,7 +185,7 @@ bool classicReceiptCurrentLocked() {
 bool settingsWorkBusy() { return work.busy(); }
 
 void runSettingsWork() {
-  const bool ok = (!writeConfig || storeConfig()) && (!writeGame || storeGame());
+  const bool ok = storeSession();
   saved.reset();
   // Publish only after writes and read-back checks finish.
   work.complete(ok);
@@ -145,13 +216,21 @@ void serviceSettings(bool allowSave) {
       committedRoster = pendingRoster;
       xSemaphoreGive(lock);
       gameStored = true;
+      sessionNeedsMigration = false;
       gameRetry = false;
+    }
+    if (writeArena && ok) {
+      Arena::Game stored; memcpy(&stored, pendingArena, sizeof stored);
+      xSemaphoreTake(lock, portMAX_DELAY);
+      operatorArenaStored(pendingArenaSignature, Arena::active(stored));
+      xSemaphoreGive(lock);
     }
     if (sendResult(work.ack, ok)) work.retire();
     return;
   }
 
   xSemaphoreTake(lock, portMAX_DELAY);
+  if (allowSave) operatorArenaSync(millis());
   const SettingsWork::Ack key{pendingAck, pendingSequence, pendingAckEpoch};
   const bool dirty = core.dirty || (key.present && settingsState.load() == 3);
   const bool classic = !desktopActive();
@@ -169,27 +248,30 @@ void serviceSettings(bool allowSave) {
     changed = changed || rosterId != committedRoster;
   }
 
-  if (allowSave && (dirty || changed)) {
-    if (!settingsWorkerAvailable() || (changed && gameRetry && int32_t(millis() - retryGameAt) < 0)) {
+  uint32_t arenaSignature = 0;
+  const bool arena = allowSave && operatorArenaPendingLocked(pendingArena, arenaSignature);
+
+  if (allowSave && classic && (dirty || changed || arena || sessionNeedsMigration)) {
+    if (!settingsWorkerAvailable() || (gameRetry && int32_t(millis() - retryGameAt) < 0)) {
       xSemaphoreGive(lock);
       return;
     }
+    // Capture all fields under the same lock, even a label-only edit. No
+    // independent config/score/Arena record is written after this point.
     writeConfig = dirty;
-    writeGame = changed;
-    if (writeConfig) {
-      saved=TaskMemory::make<ControllerCore>(core);
-      if (!saved) {
-        settingsState=3;
-        xSemaphoreGive(lock);
-        return; // Keep the settings dirty and retry when memory is available.
-      }
-      desktopPersistentSettings(*saved);
-      core.dirty = false;
+    writeGame = writeArena = true;
+    saved = TaskMemory::make<ControllerCore>(core);
+    if (!saved) {
+      settingsState = 3;
+      xSemaphoreGive(lock);
+      return;
     }
-    if (writeGame) {
-      pendingGame = current;
-      pendingRoster = rosterId;
-    }
+    desktopPersistentSettings(*saved);
+    operatorArenaClassicRules(*saved);
+    operatorArenaCaptureLocked(pendingArena, pendingArenaSignature);
+    pendingGame = current;
+    pendingRoster = ClassicProgress::roster(core);
+    core.dirty = false;
     work.begin(key);
     xSemaphoreGive(lock);
     if (!scheduleSettingsWork()) { saved.reset(); work.complete(false); }

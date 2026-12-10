@@ -63,3 +63,18 @@ h1{font-size:8vh;margin:0;letter-spacing:-.01em;font-weight:750}
 body.blank,body.blank #screen{background:#000}
 .used{font-size:2.6vh;color:var(--gold)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+:root{--bg:var(--season-bg,#0b0d0c);--panel:var(--season-surface,#171b18)}
+body{background:radial-gradient(90vw 70vh at 50% -10vh,var(--season-top,#2a2618),transparent 65%),var(--bg);overflow:auto}
+#screen{height:auto;min-height:100dvh;padding-bottom:max(60px,3vh)}
+body.fs #screen{padding-bottom:3vh}
+.view>*{min-width:0}
+.q,.answer,.title,.cat,.floor,.rank,.sub{overflow-wrap:anywhere}
+.team b{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.logo b{font-size:min(9vh,10vw)}
+@media(max-width:650px){
+ .scores,.scores.compact{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}
+ .center{gap:1.5vh}
+ h1,.pause{font-size:min(8vh,11vw)}
+ .q,.answer{font-size:min(5.4vh,7vw)}
+}

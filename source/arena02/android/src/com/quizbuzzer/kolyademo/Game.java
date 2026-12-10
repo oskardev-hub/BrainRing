@@ -12,6 +12,7 @@ public final class Game {
     for(int i=teamCount;i<count;i++)active[i]=true;
     for(int i=count;i<MAX_TEAMS;i++){active[i]=held[i]=false;pressTimes[i]=-1;}
     teamCount=count;
+    wideScoreMask&=count==MAX_TEAMS?-1:(1<<count)-1;
     for(java.util.Iterator<Integer> it=order.iterator();it.hasNext();)if(it.next()>=count)it.remove();
     if(earlyTeam>=count)earlyTeam=-1;
     if(winner>=count){winner=-1;resolved=false;if(phase==WON||phase==EXPIRED||phase==PAUSED){phase=READING;pausedPhase=READING;}}
@@ -28,6 +29,7 @@ public final class Game {
     names[last]="Команда "+(last+1);colors[last]=new int[]{0xff008cff,0xff00e5ff,0xffff21c9,0xffffb000,0xff55ff55,0xffa855ff,0xffffffff,0xffff5555}[last%8];
     scores[last]=attempts[last]=penaltyThrough[last]=falseStarts[last]=0;active[last]=held[last]=manual[last]=rejected[last]=excluded[last]=false;pressTimes[last]=-1;
     teamCount=last;
+    int lower=(1<<index)-1;wideScoreMask=(wideScoreMask&lower)|((wideScoreMask>>>1)&~lower);
     if(!controllerConfirmed){
       for(int i=order.size()-1;i>=0;i--){int team=order.get(i);if(team==index)order.remove(i);else if(team>index)order.set(i,team-1);}
       winner=winner==index?-1:winner>index?winner-1:winner;
@@ -51,6 +53,9 @@ public final class Game {
   public String endReason = "";
 
   public final int[] penaltyThrough = new int[MAX_TEAMS], scores = new int[MAX_TEAMS], falseStarts = new int[MAX_TEAMS];
+  // Session-only evidence: a later legacy clamped frame must not narrow a score.
+  int wideScoreMask;
+  static int scoreValue(long value){return (int)Math.max(-Integer.MAX_VALUE,Math.min(Integer.MAX_VALUE,value));}
 
   public final long[] pressTimes = new long[MAX_TEAMS];
 
@@ -304,7 +309,7 @@ public final class Game {
         if (falseStartBlock)
           excluded[i] = true;
         if (falseStartPoint)
-          scores[i] = Math.max(-9999, scores[i] - falseStartPenalty);
+          scores[i] = scoreValue((long)scores[i] - falseStartPenalty);
       }
       log(names[i] + ": фальстарт" + (falseStartBlock ? " — пропуск цього питання" : "") + (falseStartPoint ? " — −" + falseStartPenalty + " балів" : ""));
       return false;
@@ -360,7 +365,7 @@ public final class Game {
       return;
     checkpoint(now, "Правильна відповідь");
     int oldScore = scores[winner];
-    scores[winner] = Math.min(9999, oldScore + points);
+    scores[winner] = scoreValue((long)oldScore + points);
     int awarded = scores[winner] - oldScore;
     resolved = true;
     phase = DONE;
@@ -377,7 +382,7 @@ public final class Game {
     if ((phase != WON && phase != EXPIRED) || resolved)
       return;
     checkpoint(now, "Неправильна відповідь");
-    int target = Math.max(-9999, scores[winner] - wrongPenalty);
+    int target = scoreValue((long)scores[winner] - wrongPenalty);
     int deducted = scores[winner] - target;
     log(names[winner] + ": неправильна відповідь" + (deducted > 0 ? " · −" + deducted + " бал" : wrongPenalty > 0 ? " · ліміт рахунку" : ""));
     scores[winner] = target;
@@ -666,7 +671,7 @@ public final class Game {
     int rank = 0, previous = 10000;
     for (int n = 0; n < ids.size(); n++) {
       int i = ids.get(n);
-      if (scores[i] != previous)
+      if (n == 0 || scores[i] != previous)
         rank = n + 1;
       previous = scores[i];
       if (n > 0)
@@ -846,7 +851,7 @@ public final class Game {
   public void adjustScore(int i, int delta, long now) {
     if (i < 0 || i >= teamCount)
       return;
-    int target = (int) Math.max(-9999L, Math.min(9999L, (long) scores[i] + delta));
+    int target = scoreValue((long)scores[i] + delta);
     if (target == scores[i])
       return;
     checkpoint(now, "Корекція рахунку");

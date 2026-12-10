@@ -92,6 +92,41 @@ public class SessionRepositoryTest {
   }finally{next.repository.unpinStage(ticket);UpdateCoordinator.release(ticket);}
   assertFalse(next.repository.updateRecoveryAllowed(next,ticket,next.transport,address));
  }
+ @Test public void backgroundRetainsGattWhileHydratingAndDisablesDiscovery(){
+  SessionRepository.Lease lease=open(new Observer());link(lease);
+  MiniBle mini=lease.transport;BluetoothGatt old=mini.gatt;
+  mini.hadReadySession=true;mini.ready=false;mini.busy=true;
+  lease.repository.pause(lease,false);
+  assertSame(old,mini.gatt);
+  assertFalse(mini.foregroundAllowed);
+  assertFalse(lease.repository.scan(lease));
+  assertFalse(lease.repository.connect(lease,BluetoothAdapter.getDefaultAdapter().getRemoteDevice("AA:BB:CC:DD:EE:01")));
+  mini.connectTimeout.run();
+  assertSame(old,mini.gatt);
+  mini.ready=true;mini.busy=false;
+  lease.repository.resume(lease);
+  assertSame(old,mini.gatt);
+  assertTrue(mini.foregroundAllowed);
+ }
+ @Test public void backgroundLossDefersOnlyAStillRememberedPeer(){
+  SessionRepository.Lease lease=open(new Observer());link(lease);
+  MiniBle mini=lease.transport;mini.hadReadySession=true;
+  BluetoothDevice peer=BluetoothAdapter.getDefaultAdapter().getRemoteDevice("AA:BB:CC:DD:EE:FF");
+  mini.retryDevice=peer;
+  android.content.SharedPreferences prefs=context.getSharedPreferences("demo",0);
+  prefs.edit().putBoolean("rememberController",true).putString("controllerAddress",peer.getAddress()).commit();
+  lease.repository.pause(lease,false);
+  mini.connectionFailure(257);
+  assertNull(mini.gatt);
+  assertSame(peer,mini.radioRestoreDevice);
+  Shadows.shadowOf(Looper.getMainLooper()).idleFor(31,TimeUnit.SECONDS);
+  assertFalse(mini.active());
+  prefs.edit().putBoolean("rememberController",false).apply();
+  lease.repository.resume(lease);
+  assertNull(mini.radioRestoreDevice);
+  assertFalse(mini.active());
+  assertFalse(lease.repository.reconnectSaved(lease,peer.getAddress()));
+ }
  @Test public void expiredCleanupCannotRetireSuccessorTransport(){
   SessionRepository.Lease first=open(new Observer()),next=open(new Observer());
   link(next);BluetoothGatt g=next.transport.gatt;int gen=next.transport.connectionGeneration;

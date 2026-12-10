@@ -178,3 +178,8 @@ details.panel[open]>summary{margin-bottom:10px}
  #toasts{bottom:150px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+:root{--bg:var(--season-bg,#0f1211)}
+body{background:radial-gradient(ellipse at top,var(--season-top,#1d2721),transparent 60%),var(--bg)}
+.top>*{min-width:0}
+.top button,.top .status,.pill{overflow-wrap:anywhere;white-space:normal}

@@ -76,7 +76,7 @@ final class ManagedUpdateScreen {
  ManagedUpdateScreen(MainActivity h){host=h;app=h.getApplicationContext();mini=h.mini;repository=h.updateSessionLease().repository;}
  static void show(MainActivity h){
   if(!h.requireEsp())return;
-  if(!h.mini.firmwareVersion.contains("OTA2")){
+  if(!FirmwareVersion.managedState(h.mini.firmwareVersion)){
    h.toast("Для оновлення з цієї версії спочатку підключіть контролер через USB.");return;
   }
   if(get(h)!=null)return;ManagedUpdateScreen s=new ManagedUpdateScreen(h);s.recoveryOnly=true;s.open();

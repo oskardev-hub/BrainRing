@@ -27,7 +27,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           if(code==0)host.negotiatedMtu=Math.max(23,mtu);
           if(host.handshakeMtuPending){
             host.handshakeMtuPending=false;host.busy=false;
-            if(!host.foregroundAllowed){host.pauseDiscovery();return;}
+            if(!host.foregroundAllowed||host.serviceRefresh){host.rediscoverServices(source);return;}
             host.record("MTU completed; continue CCCD at MTU="+host.negotiatedMtu);
             host.startSubscription(source);
           }
@@ -122,6 +122,10 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           return;
         host.discoveryStarted = false;
         host.servicesRequested = false;
+        if (!host.foregroundAllowed) {
+          host.rediscoverServices(source);
+          return;
+        }
         host.serviceRefresh = false;
         BluetoothGattService service = source.getService(host.SERVICE);
         BluetoothGattCharacteristic scoped = service == null ? null : service.getCharacteristic(MiniBle.SCOPED_TX);
@@ -209,6 +213,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.rediscoverServices(source);
           return;
         }
+        if(host.finishQuizStatusRead(value,code))return;
         host.record("ATT READ field="+host.readStage+" id="+id+" status="+code+" bytes="+(value==null?-1:value.length)+" mtu="+host.negotiatedMtu+" elapsed="+(android.os.SystemClock.elapsedRealtime()-host.operationAt)+"ms");
         if(host.readStage>=13){host.resourceReadRetries=0;host.ackTime=android.os.SystemClock.elapsedRealtime();host.receiveDiagnostic(value,code);host.flush();return;}
         if(host.readStage==12){
@@ -250,6 +255,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           }
           host.snapshotReadRetries = 0;
           host.boardSnapshot = snapshot.clone();
+          host.acceptModeSnapshot(snapshot);
           if (host.ready)
             host.listener.snapshot(snapshot);
         } else if(host.readStage==11){
@@ -266,7 +272,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.metadataUnavailable=false;host.metadataRetryAt=0;
           String metadataText = new String(value, java.nio.charset.StandardCharsets.UTF_8);
           host.record("ESP metadata · " + metadataText);
-          try{org.json.JSONObject metadata=new org.json.JSONObject(metadataText);host.bindDiagnosticPeer(metadata.optLong("diagBoot",-1),metadata.optLong("diagEpoch",-1));}catch(org.json.JSONException ignored){}
+          try{org.json.JSONObject metadata=new org.json.JSONObject(metadataText);host.bindDiagnosticPeer(metadata.optLong("diagBoot",-1),metadata.optLong("diagEpoch",-1));host.observeLampWifi(metadata);}catch(org.json.JSONException ignored){}
           String key = "\"quizVersion\":\"";
           int start = metadataText.indexOf(key);
           host.suiteAvailable=metadataText.contains("\"suiteUpdate\":true");
@@ -277,7 +283,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             if (end > start)
               host.firmwareVersion = metadataText.substring(start, end);
           }
-          host.fastWrites = PhoneOtaCatalog.installed(host.firmwareVersion) >= 2160005;
+          host.fastWrites = FirmwareVersion.build(host.firmwareVersion) >= 2160005;
           if (!host.firmwareVersion.isEmpty())
             host.record("COMPONENT versions: lamp=" + host.firmwareVersion + "; app=" + BuildInfo.VERSION);
           byte[] frame = new byte[value.length + 1];
@@ -309,7 +315,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             host.status("Не вдалося прочитати налаштування контролера");
             return;
           }
-          boolean keepPending = host.ready && host.readStage == 5 && host.newLamp != null && !Arrays.equals(host.newLamp, host.lastLamp);
+          boolean keepPending = host.ready && host.readStage == 5 && (host.quizReturning() || host.newLamp != null && !Arrays.equals(host.newLamp, host.lastLamp));
           if (!keepPending) {
             if (host.readStage == 5) {
               host.lastLamp = value.clone();

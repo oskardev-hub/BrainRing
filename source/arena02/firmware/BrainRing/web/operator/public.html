@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Bible Arena · Екран для залу</title>
+<script src="/arena/season.js"></script>
 <style>
 :root{--team:#8f9cff;--gold:#f2c46d;--gold2:#e19a3c;--bg:#04050d;
   --serif:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif;
@@ -113,7 +114,7 @@ body.win .halo{background:radial-gradient(40% 45% at 50% 40%,var(--gold),transpa
 .foot{display:flex;justify-content:space-between;align-items:center;color:#ffffff4d;font-size:clamp(12px,1vw,18px);letter-spacing:.08em}
 .fs{background:#ffffff1a;border:1px solid #f2c46d55;color:#fff;border-radius:12px;padding:12px 18px;font-family:inherit;font-weight:650;font-size:15px;cursor:pointer;letter-spacing:.02em;transition:opacity .4s,background .2s}
 .fs:hover{background:#f2c46d26}
-body.full .fs,body.idle .fs{opacity:0;pointer-events:none}
+body.full .fs{display:none}
 .veil{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(80% 70% at 50% 45%,#141038f5,#04050dfc);z-index:3;transition:opacity .5s;text-align:center}
 .veil.off{opacity:0;pointer-events:none}
 .veil .emblem{width:clamp(80px,9vw,160px);height:clamp(80px,9vw,160px);display:block;margin:0 auto 3vh}
@@ -157,8 +158,9 @@ body.full .fs,body.idle .fs{opacity:0;pointer-events:none}
 .mediabox{display:none;position:relative;overflow:hidden;border-radius:1vw;background:#000a;box-shadow:0 0 0 1px #ffffff14,0 30px 80px -30px #000}
 .mediabox img,.mediabox video{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
 .mediabox.zoom img,.mediabox.zoom video{height:auto;object-fit:initial}
+.mediabox .sound{position:absolute;z-index:2;left:12px;bottom:12px;padding:12px 16px;border-radius:12px;border:1px solid #ffffff70;background:#171b2bea;color:#fff;font:700 16px system-ui;cursor:pointer}
 body.media .stage{padding:1.6vh 1.6vw;grid-template-rows:1fr}
-body.media .top,body.media .foot{display:none}
+body.media .top{display:none}
 body.media .center{grid-template-columns:minmax(0,1fr) clamp(240px,23vw,460px);grid-template-rows:auto auto auto auto 1fr;align-content:stretch;column-gap:2vw;row-gap:2.4vh;place-items:center}
 body.media .mediabox{display:block;grid-column:1;grid-row:1/-1;width:100%;height:100%}
 body.media .center>:not(.mediabox){grid-column:2}
@@ -177,7 +179,102 @@ body.media .waitsig{width:clamp(90px,8vw,160px)}
 body.stagewin:not(.full) .gofull{display:grid}
 .gofull button{padding:3vh 4vw;border-radius:2vw;border:2px solid #ffe2a6;background:linear-gradient(135deg,#f6d07e,#e39a3a);color:#1d1204;font:800 clamp(22px,2.6vw,50px)/1.2 "Inter",system-ui,sans-serif;cursor:pointer;box-shadow:0 20px 80px -20px #e39a3a}
 .gofull small{display:block;margin-top:1vh;font-size:.5em;font-weight:600}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.place,.rest,.sbr{opacity:1}}
+
+/* Bible Arena tournament: category board, written answers, auction, announcements. */
+.aboard{display:grid;gap:1.1vh;width:min(88vw,1500px)}
+.arow{display:grid;grid-template-columns:minmax(0,2.3fr) repeat(4,minmax(0,1fr));gap:.8vw;animation:rise .6s cubic-bezier(.16,1,.3,1) backwards}
+.acat{display:flex;align-items:center;gap:1vw;padding:1.3vh 1.4vw;border-radius:1vw;background:linear-gradient(90deg,#f2c46d1c,#ffffff08);border:1px solid #f2c46d33;font:700 clamp(16px,1.9vw,36px)/1.1 var(--serif);text-align:left}
+.acat small{margin-left:auto;font:600 clamp(11px,.9vw,17px)/1 "Inter",system-ui,sans-serif;color:#ffffff70;letter-spacing:.06em}
+.acell{display:grid;place-items:center;border-radius:1vw;font:900 clamp(18px,2.3vw,46px)/1 "Inter",system-ui,sans-serif;color:#fff3d6;background:linear-gradient(180deg,#f2c46d2e,#f2c46d0c);border:1px solid #f2c46d66;box-shadow:inset 0 1px 0 #fff3;transition:opacity .5s,transform .4s,box-shadow .4s}
+.acell.used{opacity:.14;filter:grayscale(1)}
+.acell.now{transform:scale(1.08);box-shadow:0 0 50px -6px var(--gold),inset 0 1px 0 #fff6;background:linear-gradient(180deg,#f6d07e,#e39a3a);color:#1d1204}
+.ainfo{display:flex;flex-wrap:wrap;justify-content:center;gap:1.2vw;max-width:92vw}
+.ainfo span{--c:#f2c46d;display:inline-flex;align-items:center;gap:.8vw;padding:1.2vh 1.6vw;border-radius:999px;background:color-mix(in srgb,var(--c) 16%,#ffffff06);border:1px solid color-mix(in srgb,var(--c) 55%,transparent);font:800 clamp(16px,1.9vw,38px)/1 "Inter",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.ainfo span i{width:clamp(12px,1.1vw,22px);aspect-ratio:1;border-radius:30%;background:var(--c);box-shadow:0 0 14px var(--c)}
+.ainfo span.big{font-size:clamp(28px,4vw,80px);padding:2vh 3vw}
+.chip.out{opacity:.35;filter:grayscale(.7)}
+.chip em{font-style:normal;font-size:.75em;padding:.2em .5em;border-radius:999px;background:#f2c46d33;color:#fff3d6}
+.banner{position:fixed;left:50%;top:13vh;z-index:3;max-width:86vw;padding:2.6vh 3vw;border-radius:2vw;background:linear-gradient(180deg,#241c55f5,#110d2ef5);border:2px solid var(--gold);font:800 clamp(22px,2.7vw,54px)/1.2 "Inter",system-ui,sans-serif;text-align:center;box-shadow:0 20px 80px #000c,0 0 60px #f2c46d44;opacity:0;transform:translate(-50%,-2vh);transition:opacity .5s,transform .5s;pointer-events:none}
+.banner.show{opacity:1;transform:translate(-50%,0)}
+.banner small{display:block;margin-bottom:1vh;font-size:.45em;letter-spacing:.3em;text-transform:uppercase;color:var(--gold)}
+.timer.long b{font-size:clamp(48px,6.4vw,130px);letter-spacing:-.03em}
+body.media .aboard,body.media .ainfo{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.place,.rest,.sbr,.arow{opacity:1}}
+
+/* Windowed/projector layout: let long names wrap, never hide the controls under the stage. */
+.stage,.top,.brand,.center,.board,.podium,.sb,.sbr,.chk,.ck,.ainfo,.arow,.acat{min-width:0}
+.top{gap:.7rem;flex-wrap:wrap}.brand{max-width:100%}.emblem{flex:none}
+.headline,.label,.chip,.row,.ck,.acat,.ainfo span,.banner{overflow-wrap:anywhere}
+.headline,.label,.chip,.row,.ck,.acat,.ainfo span{max-width:100%}
+.label{justify-content:center}.label::before,.label::after,.chip i,.row i{flex:none}
+.view{align-items:safe center;overflow:auto;overscroll-behavior:contain;padding-bottom:max(70px,6vh)}
+.view.off{visibility:hidden}
+.sb.many{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fs:focus-visible,.gofull button:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
+.foot,.gofull{position:fixed;z-index:5;inset:auto max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) auto;max-width:calc(100vw - 20px)}
+.foot{display:flex;justify-content:flex-end;pointer-events:none}
+.foot button{pointer-events:auto}
+body.stagewin .foot,body.full .foot{display:none}
+body.stagewin:not(.full) .gofull{display:block}
+.gofull{background:none;backdrop-filter:none}
+.fs,.gofull button{padding:9px 14px;border-radius:12px;min-height:44px;max-width:100%;font-size:clamp(13px,2vw,16px);line-height:1.15}
+.fs{background:#11152aeb}
+.gofull small{margin:3px 0 0;font-size:.78em}
+@media (max-width:900px),(max-height:670px){
+ body{overflow:hidden auto}
+ .stage{height:auto;min-height:100vh;min-height:100dvh;grid-template-rows:auto 1fr;gap:12px;padding:12px clamp(10px,3vw,24px) 70px}
+ body.full .stage{padding-bottom:12px}
+ .center{grid-template-columns:minmax(0,1fr);gap:clamp(8px,2vh,16px)}
+ .headline{font-size:clamp(28px,9vmin,72px);max-width:min(26ch,100%);line-height:1.08}
+ .headline.small{font-size:clamp(22px,6vmin,48px)}
+ .label{font-size:clamp(12px,4vmin,22px);letter-spacing:.13em}
+ .label::before,.label::after{width:clamp(10px,4vw,35px)}
+ .timer{width:clamp(96px,28vmin,200px)}.timer b{font-size:clamp(36px,13vmin,88px)}
+ .timer.long b{font-size:clamp(28px,10vmin,64px)}
+ .waitsig{width:clamp(68px,23vmin,160px)}
+ .board,.ainfo,.chk,.sb{max-width:100%}
+ .chip,.ck,.sbr,.row{font-size:clamp(13px,3.5vmin,21px)}
+ .podium,.stand,.sb,.chk,.aboard{width:min(100%,88vw)}
+ .place.p1 .blk{height:24vh}.place.p2 .blk{height:17vh}.place.p3 .blk{height:12vh}
+ .place .who{font-size:clamp(13px,4vmin,24px)}
+ .view h2{font-size:clamp(24px,7vmin,48px);margin-bottom:12px}
+ body.media .stage{height:auto;min-height:100vh;min-height:100dvh;padding:12px 12px 70px}
+ body.media.full .stage{padding-bottom:12px}
+ body.media .center{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);grid-template-rows:auto auto auto 1fr;gap:10px}
+ body.media .mediabox{min-height:min(55vh,330px)}
+ body.media .headline{font-size:clamp(20px,5vmin,44px)}
+ body.media .timer{width:clamp(72px,26vmin,160px)}body.media .timer b{font-size:clamp(26px,10vmin,64px)}
+ .word{animation:none;letter-spacing:.15em}
+}
+@media (max-width:550px){
+ .sb.many{grid-template-columns:minmax(0,1fr)}
+ .sbr{grid-template-columns:2ch 15px minmax(0,1fr) auto}
+ .sbr .nm{white-space:normal;overflow-wrap:anywhere}
+ .arow{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+ .arow .acat{grid-column:1/-1;padding:6px;font-size:14px}
+ .arow .acell{min-height:24px;font-size:14px}
+ body.media .center{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;align-content:center}
+ body.media .mediabox{grid-column:1;grid-row:auto;min-height:0;height:min(46vh,260px)}
+ body.media .center>:not(.mediabox){grid-column:1}
+}
+/* Fixed ambient light keeps the audience's attention on the game cues. */
+:root{--bg:var(--season-bg,#04050d)}
+.sky i{animation:none}
+.sky i:nth-child(1){background:var(--season-top,#2c2475);opacity:.7}
+.sky i:nth-child(2){background:var(--season-accent,#5a360f);opacity:.10}
+.sky i:nth-child(3){background:var(--season-surface,#1b3f7a);opacity:.25}
+.rays,.word{animation:none}
+.veil{background:radial-gradient(80% 70% at 50% 45%,var(--season-top,#141038),var(--bg))}
+.veil>div{max-width:calc(100% - 2rem)}
+.veil .word,.veil .msg,.view h2,.view .sub{overflow-wrap:anywhere}
+.veil .msg{display:block}
+.stage{min-height:100dvh;height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;padding-bottom:72px}
+body{overflow:hidden auto}
+body.full .stage{padding-bottom:4vh}
+.center{grid-template-columns:minmax(0,1fr)}
+.chip,.row{min-width:0}
+.chip>span,.row>span,.place .who,.sbr .nm{min-width:0;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:900px),(max-height:670px){body.full .stage{padding-bottom:12px}}
 </style>
 </head>
 <body>
@@ -211,15 +308,19 @@ body.stagewin:not(.full) .gofull{display:grid}
     </div>
     <div class="waitsig hidden" id="waitsig"><span></span></div>
     <div class="bar hidden" id="bar"><i id="barFill"></i></div>
+    <div class="aboard hidden" id="aboard"></div>
+    <div class="ainfo hidden" id="ainfo"></div>
     <div class="podium hidden" id="podium"></div>
     <div class="board" id="board"></div>
   </div>
-  <div class="foot"><span id="status">Екран для залу · лише перегляд</span><button class="fs" id="fs">На весь екран (F)</button></div>
 </div>
+<div class="foot"><button type="button" class="fs" id="fs" title="Клавіша F у табло або F11 у Chrome">На весь екран · F / F11</button></div>
 <div class="view off" id="scoresView"><div><h2>Рахунок</h2><div class="sb" id="sb"></div></div></div>
 <div class="view off" id="checkView"><div><h2>Перевірка кнопок<span class="sub">Натисніть кнопку своєї команди. Бали не нараховуються, гра чекає.</span></h2><div class="chk" id="chk"></div></div></div>
+<div class="view off" id="audienceView"><div><svg class="emblem" style="width:clamp(90px,10vw,190px);height:clamp(90px,10vw,190px);display:block;margin:0 auto 4vh"><use href="#emblem"/></svg><h2>Питання для залу<span class="sub">Підніміть руку, якщо знаєте відповідь</span></h2></div></div>
+<div class="banner" id="banner"></div>
 <div class="view splash off" id="splashView"><div><svg class="emblem"><use href="#emblem"/></svg><span class="word">BIBLE ARENA</span></div></div>
-<div class="gofull" id="gofull"><button id="gofullBtn">На весь екран<small>або клавіша F</small></button></div>
+<div class="gofull" id="gofull"><button type="button" id="gofullBtn">На весь екран<small>F у табло · F11 у Chrome</small></button></div>
 <div class="veil" id="veil"><div><svg class="emblem"><use href="#emblem"/></svg><span class="word">BIBLE ARENA</span><span id="veilText" class="msg pulse">З’єднання з лампою…</span></div></div>
 <script>
 'use strict';
@@ -227,7 +328,7 @@ body.stagewin:not(.full) .gofull{display:grid}
 // public projection (no queue, attempts, rules or undisclosed scores).
 const $=id=>document.getElementById(id);
 const REDUCE=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let s=null,at=0,ok=0,boot=0,shown='';
+let s=null,at=0,ok=0,boot=0,shown='',pollTimer=0,polling=false,failures=0,problem='';
 const TEXT={
   reading:['Увага','Чекаємо сигналу'],
   open:['Кнопки відкриті','Хто перший?'],
@@ -239,45 +340,75 @@ const TEXT={
   pause:['','Пауза']
 };
 
-// Ambient golden dust plus bursts and confetti. Decoration only.
+// Draw feedback bursts only while particles remain. The calendar backdrop is static.
 const fx=(()=>{
-  const c=$('fx'),g=c.getContext('2d');let W=0,H=0,P=[],dust=[];
+  const c=$('fx'),g=c.getContext('2d');let W=0,H=0,P=[],running=false;
   const size=()=>{W=innerWidth;H=innerHeight;c.width=W*devicePixelRatio;c.height=H*devicePixelRatio;};
   addEventListener('resize',size);size();
-  if(!REDUCE)for(let i=0;i<28;i++)dust.push({x:Math.random()*W,y:Math.random()*H,s:.5+Math.random()*1.4,v:.08+Math.random()*.22,p:Math.random()*6});
   function step(t){
     g.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);g.clearRect(0,0,W,H);
-    for(const d of dust){d.y-=d.v;d.x+=Math.sin(t/2000+d.p)*.25;if(d.y<-5){d.y=H+5;d.x=Math.random()*W;}
-      g.globalAlpha=.1+.22*Math.sin(t/1600+d.p)**2;g.fillStyle='#f6d27a';g.beginPath();g.arc(d.x,d.y,d.s,0,7);g.fill();}
     P=P.filter(p=>p.life>0&&p.y<H+40);
     for(const p of P){p.vy+=p.gr;p.vx*=.99;p.x+=p.vx+Math.sin(t/300+p.r)*p.wob;p.y+=p.vy;p.life-=p.d;p.r+=p.vr;
       g.globalAlpha=Math.max(0,Math.min(1,p.life*1.5));g.fillStyle=p.c;g.save();g.translate(p.x,p.y);g.rotate(p.r);
       if(p.round){g.beginPath();g.arc(0,0,p.s/2,0,7);g.fill();}else{g.scale(1,Math.cos(p.r*2));g.fillRect(-p.s/2,-p.s/3,p.s,p.s/1.5);}g.restore();}
-    g.globalAlpha=1;requestAnimationFrame(step);
+    g.globalAlpha=1;
+    running=P.length>0;
+    if(running)requestAnimationFrame(step);
   }
-  if(!REDUCE)requestAnimationFrame(step);
+  function start(){if(!running&&P.length){running=true;requestAnimationFrame(step);}}
   const pal=['#f2c46d','#fff1cf','#e19a3c','#8f9cff','#ff8fb1','#6ee7b7'];
   return{
     burst(x,y,color,n=140,power=12){if(REDUCE)return;for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,v=2+Math.random()*power;
-      P.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-3,gr:.14,wob:0,life:1,d:.006+Math.random()*.01,c:Math.random()<.45?'#f6d27a':color,s:3+Math.random()*5,r:Math.random()*6,vr:(Math.random()-.5)*.3,round:Math.random()<.3});}},
+      P.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-3,gr:.14,wob:0,life:1,d:.006+Math.random()*.01,c:Math.random()<.45?'#f6d27a':color,s:3+Math.random()*5,r:Math.random()*6,vr:(Math.random()-.5)*.3,round:Math.random()<.3});}start();},
     rain(n=260,colors){if(REDUCE)return;const cs=colors&&colors.length?colors.concat('#f2c46d','#fff1cf'):pal;
-      for(let i=0;i<n;i++)P.push({x:Math.random()*W,y:-20-Math.random()*H*.8,vx:(Math.random()-.5)*2,vy:2+Math.random()*3,gr:.03,wob:1.2,life:1,d:.0015+Math.random()*.002,c:cs[i%cs.length],s:7+Math.random()*9,r:Math.random()*6,vr:(Math.random()-.5)*.25,round:false});}
+      for(let i=0;i<n;i++)P.push({x:Math.random()*W,y:-20-Math.random()*H*.8,vx:(Math.random()-.5)*2,vy:2+Math.random()*3,gr:.03,wob:1.2,life:1,d:.0015+Math.random()*.002,c:cs[i%cs.length],s:7+Math.random()*9,r:Math.random()*6,vr:(Math.random()-.5)*.25,round:false});start();}
   };
 })();
 function retrigger(el,cls){el.classList.remove(cls);void el.offsetWidth;el.classList.add(cls);}
 
-async function poll(){
-  try{
-    const r=await fetch('/arena/api/v2/public',{cache:'no-store'});
-    if(r.ok){const d=await r.json();if(d.v===2){ok=Date.now();if(boot&&d.boot!==boot){s=null;}boot=d.boot;const prev=s;s=d;at=performance.now();render(prev);}}
-  }catch(e){}
-  // Fail closed: stale data is hidden rather than shown as current.
-  const stale=!ok||Date.now()-ok>3000;
+function showNetwork(){
+  // Hide stale scores/timers even while a request is waiting for the router.
+  const stale=!ok||Date.now()-ok>3200;
   $('veil').classList.toggle('off',!stale);
-  $('veilText').textContent=ok?'Зв’язок перервано. Відновлюємо…':'З’єднання з лампою…';
-  setTimeout(poll,s&&(s.phase==='open'||s.phase==='answering'||s.check)?200:400);
+  $('veilText').textContent=!stale||!problem?'З’єднання з лампою…':problem;
 }
+async function poll(){
+  if(polling)return;
+  clearTimeout(pollTimer);
+  polling=true;
+  let issue='';
+  const control=new AbortController();
+  const deadline=setTimeout(()=>control.abort(),2800);
+  try{
+    const r=await fetch('/arena/api/v2/public',{cache:'no-store',signal:control.signal});
+    if(!r.ok){
+      issue=r.status===503?'Лампа зайнята. Табло підключиться автоматично.':
+        'Лампа не віддала дані табло (HTTP '+r.status+'). Перевірте адресу лампи.';
+      throw Error('HTTP '+r.status);
+    }
+    const d=await r.json();
+    if(d.v!==2||!Array.isArray(d.teams)){issue='Некоректна відповідь табло. Перевірте адресу лампи.';throw Error('invalid board');}
+    const prev=boot&&d.boot!==boot?null:s;
+    s=d;at=performance.now();render(prev);boot=d.boot;ok=Date.now();
+    problem='';failures=0;
+  }catch(e){
+    problem=issue||'Лампа не відповідає. Перевірте Wi-Fi та адресу лампи. Повторюємо…';
+    failures++;
+  }finally{
+    clearTimeout(deadline);polling=false;showNetwork();
+    const wait=failures?Math.min(2500,400*2**Math.min(failures,3)):
+        s&&(s.phase==='open'||s.phase==='answering'||s.check)?200:400;
+    pollTimer=setTimeout(poll,wait);
+  }
+}
+setInterval(showNetwork,500);
+addEventListener('online',poll);
 function render(prev){
+  stage.observe(s);
+  const A=s.live&&s.arena?s.arena:null;
+  $('aboard').classList.toggle('hidden',!A||A.stage!=='board');
+  $('ainfo').classList.toggle('hidden',!A);
+  if(A){renderArena(prev);return;}
   const team=s.tm&&s.teams?s.teams.find(t=>t.i===s.tm):null;
   document.documentElement.style.setProperty('--team',team?team.color:'#8f9cff');
   const hot=!!team&&(s.phase==='answering'||s.phase==='overtime'||s.phase==='result');
@@ -343,6 +474,114 @@ function renderPodium(){
     row.querySelector('.pl').textContent=r.place;row.querySelector('.nm').textContent=r.t.name;row.querySelector('.sc').textContent=r.t.score;rest.append(row);});
   $('podium').replaceChildren(stand,rest);
 }
+
+// ---------------------------------------------------------------- Bible Arena
+// Only what the lamp publishes for the hall: no answers, no secret cards, no
+// stakes or totals while the scores are hidden.
+const CARD={guard:'Свята варта',double:'Подвоєння ×2',pastor:'Пастор на арену'};
+const tname=i=>{const t=s.teams.find(x=>x.i===i);return t?t.name:'Команда '+i;};
+const tcolor=i=>{const t=s.teams.find(x=>x.i===i);return t?t.color:'#f2c46d';};
+function pill(text,color,big){const e=document.createElement('span');if(color){e.style.setProperty('--c',color);e.innerHTML='<i></i>';}if(big)e.className='big';e.append(document.createTextNode(text));return e;}
+function arenaView(A){
+  const r=A.round,cur=A.cur,v={q:'РАУНД '+r+' З '+A.rounds,label:'',head:'',team:0,info:[]};
+  const curLabel=()=>cur?cur.name+' · '+cur.value+(cur.kind==='ladder'?' · підказка '+(cur.level+1):''):'';
+  switch(A.stage){
+    case 'setup':v.q='';v.label='Bible Arena';v.head='Готуємо арену';break;
+    case 'board':v.label='Категорію обирає';v.team=A.chooser;v.head=A.chooser?tname(A.chooser):'';
+      if(A.shop)v.info.push(pill('Можна придбати Арена-картку · 300'));break;
+    case 'live':{
+      v.q='РАУНД '+r+' · ПИТАННЯ '+(A.played+1);v.label=curLabel()+(cur&&cur.round2?' · друга спроба':'');
+      const [lab,head]=TEXT[s.phase]||['',''];
+      if(cur&&cur.waiting){v.head='Наступна підказка';}
+      else if((s.phase==='answering'||s.phase==='overtime')&&s.tm){v.team=s.tm;v.head=tname(s.tm);if(s.phase==='overtime')v.info.push(pill('Час вийшов'));}
+      else v.head=head;
+      if(lab&&!v.label)v.label=lab;
+      if(A.blocked.length)v.info.push(pill('Не відповідають: '+A.blocked.map(tname).join(', ')));
+      break;}
+    case 'written':v.q='РАУНД '+r+' · ПИТАННЯ '+(A.played+1);v.label=curLabel();
+      v.head=A.pastor?tname(A.pastor.team):A.timer?(A.timer.left>0?'Пишіть відповідь':'Підніміть таблички'):(cur&&cur.kind==='sequence'?'Відновіть порядок подій':'Відповідь — число');
+      if(A.pastor){v.team=A.pastor.team;v.info.push(pill('Допомога наставника'));}
+      if(A.blocked.length)v.info.push(pill('Не відповідають: '+A.blocked.map(tname).join(', ')));
+      break;
+    case 'stakes':v.q='АУКЦІОН · ПИТАННЯ '+A.auction.q+' З '+A.auction.of;v.label='Аукціон';v.head='Робимо ставки';
+      if(A.auction.stakes)A.auction.stakes.forEach((x,k)=>{if(x!==null)v.info.push(pill(tname(k+1)+' · '+x,tcolor(k+1)));});
+      else v.info.push(pill('Ставки приховані'));break;
+    case 'bidding':v.q='АУКЦІОН · ПИТАННЯ '+A.auction.q+' З '+A.auction.of;v.label='Хто назве більше?';
+      if(A.auction.bid){v.team=A.auction.bid.team;v.head=String(A.auction.bid.count);v.info.push(pill(tname(A.auction.bid.team),tcolor(A.auction.bid.team),true));}
+      else v.head='Ваші пропозиції';break;
+    case 'writing':v.q='АУКЦІОН · ПИТАННЯ '+A.auction.q+' З '+A.auction.of;v.label='Пише відповідь';
+      if(A.auction.bid){v.team=A.auction.bid.team;v.head=tname(A.auction.bid.team);v.info.push(pill('Потрібно назвати: '+A.auction.bid.count,tcolor(A.auction.bid.team)));}break;
+    case 'done':{
+      v.q=A.auction?'АУКЦІОН · ПИТАННЯ '+A.auction.q+' З '+A.auction.of:'РАУНД '+r;v.label=cur?curLabel():'Аукціон';
+      const res=A.result||{code:2,teams:[]};
+      if(res.code===2||!res.teams.length)v.head='Ніхто не заробив';
+      else if(res.code===3){v.head='Ставка згоріла';v.team=res.teams[0].i;}
+      else{v.head=res.teams.length===1?tname(res.teams[0].i):'Правильно!';v.team=res.teams.length===1?res.teams[0].i:0;}
+      res.teams.forEach(x=>v.info.push(pill(tname(x.i)+(x.d!==undefined?' '+(x.d>0?'+':'−')+Math.abs(x.d):res.code===3?' ✗':' ✓'),tcolor(x.i))));
+      if(res.answer!==undefined)v.info.push(pill('Правильна відповідь: '+res.answer));
+      break;}
+    case 'break':v.q='';v.label='Перерва';v.head='Скоро продовжимо';break;
+    case 'reveal':v.q='';v.label='Аукціон завершено';v.head='Підраховуємо бали…';break;
+    case 'final':v.q='';v.label='Фінал';v.head='Підсумки гри';break;
+  }
+  return v;
+}
+function renderArena(prev){
+  const A=s.arena,v=arenaView(A),final=A.stage==='final'||s.phase==='final';
+  document.documentElement.style.setProperty('--team',v.team?tcolor(v.team):'#8f9cff');
+  document.body.classList.toggle('hot',!!v.team&&!final);
+  document.body.classList.toggle('win',final);
+  $('q').textContent=v.q;$('mq').textContent=v.q;
+  $('label').textContent=v.label;
+  const h=$('headline'),cls='headline'+(v.team?' team':'')+(final||v.head.length>18?' small':'');
+  if(h.className.replace(' enter','')!==cls)h.className=cls;
+  if(shown!==A.stage+'|'+v.head){h.textContent=v.head;retrigger(h,'enter');
+    if(prev&&v.team&&(A.stage==='live'||A.stage==='done'||A.stage==='writing')){const r=h.getBoundingClientRect();fx.burst(r.left+r.width/2,r.top+r.height/2,tcolor(v.team),60,9);retrigger($('burstrays'),'go');}
+  }
+  shown=A.stage+'|'+v.head;
+  $('waves').classList.toggle('hidden',!(A.stage==='live'&&s.phase==='open'));
+  $('waitsig').classList.toggle('hidden',!(A.stage==='live'&&s.phase==='reading'&&!(A.cur&&A.cur.waiting)));
+  $('ainfo').replaceChildren(...v.info);
+  if(A.stage==='board')renderGrid(A);
+  renderViews(prev);
+  $('podium').classList.toggle('hidden',!final);
+  $('board').classList.toggle('hidden',final);
+  if(final){if(!prev||!prev.arena||prev.arena.stage!=='final'){renderPodium();fx.rain(280,s.teams.slice(0,3).map(t=>t.color));}}
+  else renderBoard(v.team?s.teams.find(t=>t.i===v.team):null,prev);
+  // Arena marks on the team chips: blocked by Holy Guard, playing for double.
+  [...$('board').children].forEach((c,k)=>{const t=s.teams[k];if(!t)return;
+    const out=A.blocked.includes(t.i);c.classList.toggle('out',out);
+    let em=c.querySelector('em');const mark=out?'🛡':A.double.includes(t.i)?'×2':'';
+    if(mark&&!em){em=document.createElement('em');c.append(em);}if(em){em.textContent=mark;em.classList.toggle('hidden',!mark);}});
+  const ev=A.event,pev=prev&&prev.arena&&prev.arena.event;
+  if(ev&&prev&&(!pev||pev.seq!==ev.seq))announce(ev);
+}
+function renderGrid(A){
+  const box=$('aboard'),cur=A.cur,key=JSON.stringify([A.block,A.cats.map(c=>c.cells.map(x=>x[1]?1:0).join('')).join(),cur&&[cur.cat,cur.cell]]);
+  if(box.dataset.key===key)return;box.dataset.key=key;
+  const rows=A.cats.map((c,i)=>({c,i})).filter(x=>x.c.kind!=='auction'&&x.c.block===A.block&&x.c.cells.some(cell=>!cell[1]));
+  box.replaceChildren(...rows.map(({c,i},k)=>{
+    const row=document.createElement('div');row.className='arow';row.style.animationDelay=(k*.06)+'s';
+    const cat=document.createElement('div');cat.className='acat';cat.textContent=c.name;
+    const hint={ladder:'підказки',closest:'письмово',sequence:'письмово'}[c.kind];if(hint){const sm=document.createElement('small');sm.textContent=hint;cat.append(sm);}
+    row.append(cat);
+    c.cells.forEach((cell,j)=>{const d=document.createElement('div');d.className='acell'+(cell[1]?' used':'')+(cur&&cur.cat===i&&cur.cell===j?' now':'');
+      d.textContent=c.kind==='ladder'||c.kind==='sequence'?(j+1):cell[0];row.append(d);});
+    return row;
+  }));
+}
+let bannerTimer=0;
+function announce(ev){
+  const b=$('banner'),who=tname(ev.team);let head='Арена-картка',text='';
+  if(ev.kind==='bought')text=who+' придбали Арена-картку';
+  else if(ev.kind==='used'){head=CARD[ev.card]||'Арена-картка';
+    text=ev.card==='guard'?who+' блокують '+tname(ev.target)+' на 2 питання':ev.card==='double'?who+' подвоюють бали за це питання':who+': пастор на арені';}
+  else if(ev.kind==='pastor'){head='Допомога наставника';text=who;}
+  else return;
+  b.innerHTML='<small></small><span></span>';b.querySelector('small').textContent=head;b.querySelector('span').textContent=text;
+  b.style.borderColor=tcolor(ev.team);b.classList.add('show');clearTimeout(bannerTimer);bannerTimer=setTimeout(()=>b.classList.remove('show'),5500);
+  if(ev.kind==='used'){const r=b.getBoundingClientRect();fx.burst(r.left+r.width/2,r.top+r.height/2,tcolor(ev.team),90,10);}
+}
 // Views chosen by the operator. Only the picture changes; the lamp keeps the game.
 function renderViews(prev){
   const live=!!s.live,final=s.phase==='final';
@@ -351,6 +590,7 @@ function renderViews(prev){
   $('splashView').classList.toggle('off',view!=='splash');
   $('scoresView').classList.toggle('off',!(view==='scores'&&!final));
   $('checkView').classList.toggle('off',!check);
+  $('audienceView').classList.toggle('off',view!=='audience');
   if(view==='scores'&&!final)renderScores(prev);
   if(check)renderCheck();
 }
@@ -390,17 +630,42 @@ function renderCheck(){
 // origin); nothing is stored on the lamp and answers are never sent here.
 const stage=(()=>{
   const ch='BroadcastChannel' in window?new BroadcastChannel('bible-arena-stage'):null;
-  let url=null,fit='whole',id=null;
+  let url=null,fit='whole',id=null,owner=null,lastOwner=0,ready=false,muted=false,error='',reset=false,context=null,generation=0;
+  const contextKey=value=>value?JSON.stringify([value.boot,value.q,value.arena?.cur?.cat,value.arena?.cur?.cell]):null;
+  function remove(){
+    generation++;
+    const box=$('mediabox'),video=box.querySelector('video');if(video){video.pause();video.removeAttribute('src');video.load();}
+    box.replaceChildren();if(url){URL.revokeObjectURL(url);url=null;}
+    document.body.classList.remove('media');ready=muted=false;
+  }
+  function clear(reason){remove();id=null;error=reason||'';reset=true;lastOwner=0;hello();}
   function show(m){
+    if(typeof m.owner!=='string'||m.owner.length>100||m.id!==null&&(typeof m.id!=='string'||!(m.blob instanceof Blob)||!/^(image|video)\//.test(m.blob.type)))return;
+    lastOwner=Date.now();fit=['whole','top','mid','bot'].includes(m.fit)?m.fit:'whole';
+    if(owner===m.owner&&id===m.id&&!reset){place();hello();return;}
+    remove();owner=m.owner;id=m.id;error='';reset=false;context=contextKey(s);
     const box=$('mediabox');
-    if(url){URL.revokeObjectURL(url);url=null;}
-    box.replaceChildren();id=m&&m.id||null;
-    document.body.classList.toggle('media',!!(m&&m.blob));
-    if(!m||!m.blob)return;
+    if(!id){hello();return;}
+    if(s&&(!s.live||s.check||(s.screen||'game')!=='game')){error='Для медіа потрібен екран «Гра» без перевірки кнопок.';hello();return;}
+    document.body.classList.add('media');
     url=URL.createObjectURL(m.blob);
-    const el=document.createElement(m.blob.type.startsWith('video/')?'video':'img');
-    if(el.tagName==='VIDEO'){el.playsInline=true;el.autoplay=true;el.loop=false;el.play().catch(()=>{el.muted=true;el.play().catch(()=>{});});}
-    el.alt='';el.onload=el.onloadedmetadata=()=>place();el.src=url;box.append(el);place();
+    const el=document.createElement(m.blob.type.startsWith('video/')?'video':'img'),token=generation;
+    const loaded=()=>{if(token!==generation)return;ready=true;place();hello();};
+    const failed=()=>{if(token!==generation)return;error='Не вдалося відкрити медіафайл. Виберіть інший формат.';ready=false;document.body.classList.remove('media');hello();};
+    el.alt='';el.onerror=failed;el.onload=loaded;el.onloadedmetadata=place;el.src=url;box.append(el);place();
+    if(el.tagName==='VIDEO'){
+      el.playsInline=true;el.autoplay=true;el.loop=false;
+      el.play().then(loaded,()=>{
+        if(token!==generation)return;
+        el.muted=true;muted=true;
+        el.play().then(()=>{
+          if(token!==generation)return;
+          const sound=document.createElement('button');sound.className='sound';sound.textContent='Увімкнути звук';
+          sound.onclick=()=>{el.muted=false;muted=false;sound.remove();hello();};box.append(sound);loaded();
+        },failed);
+      });
+    }
+    hello();
   }
   function place(){
     const box=$('mediabox'),el=box.firstChild;if(!el)return;
@@ -413,38 +678,78 @@ const stage=(()=>{
   if(ch){
     ch.onmessage=e=>{const m=e.data||{};
       if(m.t==='media')show(m);
-      else if(m.t==='fit'){fit=m.fit||'whole';place();}
+      else if(m.t==='media-owner'&&m.owner===owner)lastOwner=Date.now();
+      else if(m.t==='media-release'&&m.owner===owner)clear('Пульт закрито. Виберіть матеріал знову.');
       else if(m.t==='ping')hello();};
   }
-  function hello(){if(ch)ch.postMessage({t:'stage',stage:STAGE,full:!!document.fullscreenElement,media:id,w:screen.width,h:screen.height});}
-  return{hello,get channel(){return ch}};
+  function hello(){if(ch)ch.postMessage({t:'stage',stage:STAGE,full:fullNow(),media:id,owner,ready,muted,error,reset,live:!!(s&&s.live&&ok&&Date.now()-ok<3200),w:screen.width,h:screen.height});}
+  function observe(value){
+    const next=contextKey(value);
+    if(id&&(!value.live||value.check||(value.screen||'game')!=='game'||context&&context!==next))clear('Екран або питання змінилися. Виберіть матеріал заново.');
+    context=next;
+  }
+  setInterval(()=>{if(id&&lastOwner&&Date.now()-lastOwner>15000)clear('Немає зв’язку з медіапультом. Виберіть матеріал заново.');else hello();},2000);
+  addEventListener('pagehide',()=>{remove();id=null;owner=null;reset=false;});
+  return{hello,observe,get channel(){return ch}};
 })();
 
 const CIRC=603.19;
 function frame(){
   const timer=$('timer'),bar=$('bar');
-  if(s&&s.live&&s.total&&(s.phase==='open'||s.phase==='answering')){
-    const left=Math.max(0,s.left-(performance.now()-at)),p=left/s.total;
-    timer.classList.remove('hidden');bar.classList.remove('hidden');
-    $('tnum').textContent=Math.ceil(left/1000);timer.classList.toggle('urgent',left<5000);
+  const A=s&&s.live&&s.arena;
+  const src=A&&A.stage==='written'&&A.pastor?A.pastor:A&&A.timer&&A.timer.left>0?A.timer:
+            s&&s.live&&s.total&&(s.phase==='open'||s.phase==='answering')&&!(A&&A.stage!=='live')?s:null;
+  if(src){
+    const left=Math.max(0,src.left-(performance.now()-at)),p=left/src.total,sec=Math.ceil(left/1000),long=sec>=100;
+    timer.classList.remove('hidden');bar.classList.remove('hidden');timer.classList.toggle('long',long);
+    $('tnum').textContent=long?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):sec;timer.classList.toggle('urgent',left<5000);
     $('tprog').style.strokeDashoffset=(CIRC*(1-p)).toFixed(1);
     $('barFill').style.transform='scaleX('+p.toFixed(4)+')';
   }else{timer.classList.add('hidden');bar.classList.add('hidden');}
   requestAnimationFrame(frame);
 }
-function full(){const d=document.documentElement;if(!document.fullscreenElement&&d.requestFullscreen)d.requestFullscreen().catch(()=>{});}
-// Opened by «Екран для залу» on the projector: if the browser did not start it in
-// full screen, one big button (or F / Enter) does it. Chrome requires that click.
 const STAGE=new URLSearchParams(location.search).has('stage');
 document.body.classList.toggle('stagewin',STAGE);
+const mode=matchMedia('(display-mode: fullscreen)');
+const fillsScreen=()=>screen.width>0&&screen.height>0&&
+  Math.abs(innerWidth-screen.width)<=4&&Math.abs(innerHeight-screen.height)<=4;
+const fullNow=()=>!!document.fullscreenElement||mode.matches||fillsScreen();
+function onFull(){document.body.classList.toggle('full',fullNow());stage.hello();}
+function fullHint(){
+  $('fs').textContent='На весь екран · натисніть F11 у браузері';
+  $('gofullBtn').querySelector('small').textContent='Натисніть F11 у браузері';
+  onFull();
+}
+function full(){
+  const d=document.documentElement;
+  if(document.fullscreenElement){
+    document.exitFullscreen().then(onFull,fullHint);
+  }else if(!fullNow()){
+    if(d.requestFullscreen)d.requestFullscreen().then(onFull,fullHint);
+    else fullHint();
+  }
+}
 $('fs').onclick=full;$('gofullBtn').onclick=full;
-document.addEventListener('keydown',e=>{if(e.key==='f'||e.key==='F'||(STAGE&&e.key==='Enter'))full();});
-const fullNow=()=>!!document.fullscreenElement||(STAGE&&innerHeight>=screen.height-2&&innerWidth>=screen.width-2);
-const onFull=()=>{document.body.classList.toggle('full',fullNow());stage.hello();};
-document.addEventListener('fullscreenchange',onFull);addEventListener('resize',onFull);onFull();
-// Clean stage: the cursor and the fullscreen button hide after 3 s without mouse movement.
-let idle;const wake=()=>{document.body.classList.remove('idle');clearTimeout(idle);idle=setTimeout(()=>document.body.classList.add('idle'),3000);};
-document.addEventListener('mousemove',wake);wake();
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.target&&e.target.closest&&e.target.closest('input,textarea,select,[contenteditable=true]'))return;
+  if(e.code==='KeyF'||e.key==='f'||e.key==='F'||(STAGE&&e.key==='Enter'&&!(e.target instanceof HTMLButtonElement))){
+    e.preventDefault();
+    full();
+  }
+  // F11 belongs to the browser. Its resize event updates our controls.
+});
+document.addEventListener('fullscreenchange',onFull);
+addEventListener('resize',onFull);
+if(mode.addEventListener)mode.addEventListener('change',onFull);
+onFull();
+let idle;
+const wake=()=>{document.body.classList.remove('idle');clearTimeout(idle);
+  if(fullNow())idle=setTimeout(()=>document.body.classList.add('idle'),3000);};
+document.addEventListener('pointermove',wake);
+document.addEventListener('focusin',wake);
+document.addEventListener('fullscreenchange',wake);
+addEventListener('resize',wake);wake();
 stage.hello();
 poll();requestAnimationFrame(frame);
 </script>

@@ -1,5 +1,6 @@
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
+#include "OperatorWeb.h"
 #include "InputTimeline.h"
 #include "SettingsWork.h"
 
@@ -18,6 +19,7 @@ bool edge(Input &input, bool down, uint32_t now) {
 void loop() {
   static InputTimeline inputs;
   static uint32_t deferredGeneration=0;
+  static uint32_t simulatedHostGeneration=0;
   static uint32_t inputOverflow=0, maxLoopGap=0, lastLoopAt=0;
   static Input wiredHost;
   static bool radioHost=false,wiredHostDown=false,wasWired=true,wasMaintenance=false;
@@ -37,7 +39,7 @@ void loop() {
     bool healthLink = connected;
     xSemaphoreGive(lock);
     quizLog("HEALTH BLE startup=%u link=%u heap=%u stackMin=%u fs=%u/%u commandDrop=%u inputOverflow=%u maxLoopGapMs=%u", unsigned(bleStartupState.load()), unsigned(healthLink), unsigned(ESP.getFreeHeap()), unsigned(uxTaskGetStackHighWaterMark(nullptr)), unsigned(LittleFS.usedBytes()), unsigned(LittleFS.totalBytes()),unsigned(commandOverflow.load()),unsigned(inputOverflow),unsigned(maxLoopGap));
-    quizLog("DBG HEALTH internal=%u largest=%u minInternal=%u wifi=%d rssi=%d inputMode=%u gpioMask=%u",unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),int(WiFi.status()),int(WiFi.RSSI()),unsigned(inputSourceMode()),unsigned((digitalRead(BUTTON_PINS[0])?1:0)|(digitalRead(BUTTON_PINS[1])?2:0)|(digitalRead(BUTTON_PINS[2])?4:0)|(digitalRead(BUTTON_PINS[3])?8:0)|(digitalRead(RESET_PIN)?16:0)));
+    quizLog("DBG HEALTH internal=%u largest=%u minInternal=%u psram=%u psramLargest=%u wifi=%d rssi=%d inputMode=%u gpioMask=%u",unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),int(WiFi.status()),int(WiFi.RSSI()),unsigned(inputSourceMode()),unsigned((digitalRead(BUTTON_PINS[0])?1:0)|(digitalRead(BUTTON_PINS[1])?2:0)|(digitalRead(BUTTON_PINS[2])?4:0)|(digitalRead(BUTTON_PINS[3])?8:0)|(digitalRead(RESET_PIN)?16:0)));
     quizDiag(BrDiag::Health,0,0,int32_t(ESP.getFreeHeap()),int32_t(maxLoopGap),int32_t(commandOverflow.load()));
     maxLoopGap=0;
   }
@@ -72,6 +74,7 @@ void loop() {
     inputPulses.exchange(0,std::memory_order_relaxed);
     xSemaphoreTake(lock,portMAX_DELAY);
     bleSnapshot(cachedSnapshot,managedSnapshotTime(now));
+    uint8_t scoreSnapshot[20];core.config(0x73,scoreSnapshot);
     const uint32_t cfgEpoch=audioConfigEpoch;
     const bool cfg=audioConfigPending;audioConfigPending=false;
     const bool reject=pendingReject;const uint16_t rejected=rejectedSequence;const uint32_t epoch=pendingRejectEpoch;pendingReject=false;
@@ -83,7 +86,7 @@ void loop() {
     serviceSettings(false);
     if(cfg&&!notifyFrame(audioConfig,20,cfgEpoch)){xSemaphoreTake(lock,portMAX_DELAY);if(blePeer.current(cfgEpoch))audioConfigPending=true;xSemaphoreGive(lock);}
     if(reject){uint8_t error[5]={0x45,4,uint8_t(rejected),uint8_t(rejected>>8),3};if(!notifyFrame(error,sizeof(error),epoch)){xSemaphoreTake(lock,portMAX_DELAY);if(blePeer.current(epoch)&&!pendingReject){pendingReject=true;rejectedSequence=rejected;pendingRejectEpoch=epoch;}xSemaphoreGive(lock);}}
-    static uint32_t lastHeldStatus=0;if(uint32_t(now-lastHeldStatus)>=(managedButtonWifi()?2000u:500u)){lastHeldStatus=now;notifyFrame(cachedSnapshot,20);}
+    static uint32_t lastHeldStatus=0;if(uint32_t(now-lastHeldStatus)>=(managedButtonWifi()?2000u:500u)){lastHeldStatus=now;notifyFrame(cachedSnapshot,20);notifyFrame(scoreSnapshot,20);}
     overlay();
     updateArtNet(frame,lamp,now,true);
     pumpNotifications(millis());
@@ -198,8 +201,20 @@ void loop() {
     xSemaphoreTake(lock,portMAX_DELAY);
     // During a button check the host button only ends the check (on release):
     // it must not open the question the room is waiting for.
-    if(operatorCheckActive()){if(!down)operatorCheckEnd();hostGesture.active=false;xSemaphoreGive(lock);return;}uint8_t token=core.live.roundToken,actor=core.live.team?core.live.team-1:255;int action=-1;
-    if(down)hostGesture.down(core,at);else action=hostGesture.release(core,at);
+    if(operatorCheckActive()){
+      if(!down)operatorCheckEnd();
+      hostGesture.active=false;
+      xSemaphoreGive(lock);
+      return;
+    }
+    if(!operatorArenaHostControlLocked()){
+      hostGesture.active=false;
+      xSemaphoreGive(lock);
+      return;
+    }
+    uint8_t token=core.live.roundToken,actor=core.live.team?core.live.team-1:255;int action=-1;
+    if(down)hostGesture.down(core,at);else action=hostGesture.release(core,at,operatorClassicActionAllowedLocked(1),!operatorArenaActive());
+    if(action>=0)operatorArenaSync(at);
     xSemaphoreGive(lock);if(action==9)startup.confirm(2,0xa5);if(action>=0)event((action==6||action==7)?actor:255,false,token,action);
   };
   auto applyInput=[&](const BrainRadio::InputEvent& e){
@@ -245,19 +260,38 @@ void loop() {
     xSemaphoreTake(lock, portMAX_DELAY);
     const uint8_t token = core.live.roundToken;
     const uint8_t actor = core.live.team ? core.live.team - 1 : 255;
-    const int action = operatorCheckActive() ? -1 : hostGesture.poll(core, now);
+    const bool canPlay = !operatorCheckActive() && operatorArenaHostControlLocked();
+    if (!canPlay) hostGesture.active = false;
+    const int action = canPlay ? hostGesture.poll(core, now, !operatorArenaActive()) : -1;
+    if (action >= 0) operatorArenaSync(now);
     xSemaphoreGive(lock);
     if (action == 9)
       startup.confirm(2, 0xa5);
     if (action >= 0)
       event((action == 6 || action == 7) ? actor : 255, false, token, action);
   }
+  auto simulatedHostTap = [&] {
+    if (operatorCheckActive()) {
+      operatorCheckEnd();
+      return -1;
+    }
+    if (!operatorArenaHostControlLocked() || core.generation != simulatedHostGeneration)
+      return -1;
+    if ((core.live.phase == 3 || core.live.phase == 6) && !operatorClassicActionAllowedLocked(1))
+      return -1;
+    const int action = core.button(false, now);
+    if (action >= 0) operatorArenaSync(now);
+    return action;
+  };
   static int simulatedTeam = -1;
   if (!inputsBlocked && !lampMode && state.pin == 48 &&
       edge(boot, digitalRead(BOOT_PIN) == LOW, now)) {
     if (boot.stable) {
       boot.downAt = boot.changed;
       boot.releaseNeeded = false;
+      xSemaphoreTake(lock, portMAX_DELAY);
+      simulatedHostGeneration = core.generation;
+      xSemaphoreGive(lock);
     }
     else if (boot.releaseNeeded) {
       boot.releaseNeeded = false;
@@ -266,7 +300,7 @@ void loop() {
       uint8_t token;
       xSemaphoreTake(lock, portMAX_DELAY);
       token = core.live.roundToken;
-      action = core.button(false, now);
+      action = simulatedHostTap();
       xSemaphoreGive(lock);
       if (action >= 0)
         event(255, false, token, action);
@@ -289,7 +323,7 @@ void loop() {
     boot.releaseNeeded = true;
     xSemaphoreTake(lock, portMAX_DELAY);
     const uint8_t token = core.live.roundToken;
-    const int action = core.button(false, now);
+    const int action = simulatedHostTap();
     xSemaphoreGive(lock);
     if (action >= 0)
       event(255, false, token, action);
@@ -306,6 +340,7 @@ void loop() {
       uint32_t(now-core.openedAt)<core.waitSeconds*1000UL+30;
   timerAction = waitForDebounce?0:core.tick(now);
   if(timerAction)inputs.clear();
+  operatorArenaSync(now); // the tournament follows every controller and timer
   xSemaphoreGive(lock);
   if(timerAction){quizDiag(BrDiag::Input,0,oldToken,255,timerAction,3);event(255,false,oldToken,timerAction);}
   // Do not let a queued BLE command jump ahead of a latched wired edge
@@ -314,6 +349,7 @@ void loop() {
   processCommands(now,!inputs.permitsRemote(candidate,now));
   xSemaphoreTake(lock,portMAX_DELAY);
   now=millis();
+  operatorArenaSync(now); // include BLE verdicts before publication and persistence
   deferredGeneration=core.generation;
   state = core.frame(now);
   audioState = state;
@@ -352,14 +388,22 @@ void loop() {
     uint8_t error[5] = {0x45, 4, uint8_t(rejected), uint8_t(rejected >> 8), 1};
     if(!notifyFrame(error, sizeof(error),rejectEpoch)){xSemaphoreTake(lock,portMAX_DELAY);if(blePeer.current(rejectEpoch)&&!pendingReject){pendingReject=true;rejectedSequence=rejected;pendingRejectEpoch=rejectEpoch;}xSemaphoreGive(lock);}
   }
-  static uint32_t lastStatus = 0;
+  static uint32_t lastStatus = 0, lastStatusEpoch = 0;
   bool statusOnline;
+  uint32_t statusEpoch;
+  uint8_t scoreSnapshot[20];
   xSemaphoreTake(lock, portMAX_DELAY);
-  statusOnline = connected;
+  statusOnline = connected && statusSubscribed;
+  statusEpoch = blePeer.epoch;
+  if (statusOnline) core.config(0x73, scoreSnapshot);
   xSemaphoreGive(lock);
-  if (statusOnline && now - lastStatus >= ((managedLocalWifi()||managedButtonWifi())?2000u:500u)) {
-    lastStatus = now;
-    notifyFrame(cachedSnapshot, sizeof(cachedSnapshot));
+  if (!statusOnline) lastStatusEpoch = 0;
+  if (statusOnline && (statusEpoch != lastStatusEpoch ||
+      now - lastStatus >= ((managedLocalWifi()||managedButtonWifi())?2000u:500u))) {
+    if (notifyFrame(cachedSnapshot, sizeof(cachedSnapshot), statusEpoch) &&
+        notifyFrame(scoreSnapshot, sizeof(scoreSnapshot), statusEpoch)) {
+      lastStatus = now; lastStatusEpoch = statusEpoch;
+    }
   }
   static uint8_t lastGate = 0;
   uint8_t gateBits = (startup.unlocked ? 1 : 0) | (startup.network ? 2 : 0);

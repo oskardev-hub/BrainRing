@@ -9,7 +9,12 @@ final class ControllerEvents {
         int frameKind=p[0]&255;
         if (frameKind != 0x4e && frameKind != 0x4b && p.length != 20) return;
         if(WirelessProtocol.response(p)){host.wirelessScreen.receive(p);return;}
-        if (WifiSettings.response(p)) { host.arenaModernConsole.wifiStatus(p); host.wifiScreen.receive(p); return; }
+        if (WifiSettings.response(p)) {
+          BrowserAccessFrame access=BrowserAccessFrame.parse(p);
+          if(access!=null)host.arenaScreen.receive(access);
+          else{host.wifiScreen.receive(p);if(p[2]==0)host.arenaScreen.networkStatus(p);}
+          return;
+        }
         if (ArtNetSettings.response(p)) { host.artNetScreen.receive(p); return; }
         if (p != null && p.length == 20 && p[0] == 0x61) {
           boolean was = host.startupUnlocked;
@@ -23,7 +28,7 @@ final class ControllerEvents {
             host.build();
           return;
         }
-        if(frameKind==0x43||frameKind==0x46||frameKind==0x47||frameKind==0x53||frameKind==0x48){
+        if(frameKind==0x43||frameKind==0x46||frameKind==0x47||frameKind==0x53||frameKind==0x73||frameKind==0x48){
           if(!MiniPacket.configValid(p,frameKind))return;
         }else if(frameKind!=0x4e&&frameKind!=0x4b&&frameKind!=0x57)return;
         // ESP hydration is authoritative; an old phone draft must not shadow it.
@@ -54,7 +59,7 @@ final class ControllerEvents {
           }
           return;
         }
-        if(kind==0x53){
+        if(kind==0x53||kind==0x73){
           for(int i=0;i<4;i++)if(host.page==1&&host.liveScores[i]!=null)host.put(host.liveScores[i],String.valueOf(host.game.scores[i]));
           if(result.changed)host.save(false);
           return;

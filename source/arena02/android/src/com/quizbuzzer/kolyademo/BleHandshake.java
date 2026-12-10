@@ -23,7 +23,7 @@ final class BleHandshake {
     if(host.ota!=null)return;
     if (source != host.gatt)
       return;
-    if (!host.foregroundAllowed && !host.ready) {
+    if (!host.foregroundAllowed && !host.keepGatt()) {
       host.pauseDiscovery();
       return;
     }
@@ -68,13 +68,13 @@ final class BleHandshake {
   }
 
   void startDiscovery(BluetoothGatt source) {
-    if (source == host.gatt && !host.foregroundAllowed) {
-      host.ready = false;
-      host.pauseDiscovery();
-      return;
-    }
     if (source != host.gatt || !host.servicesRequested || host.discoveryStarted)
       return;
+    if (!host.foregroundAllowed) {
+      host.servicesRequested = false;
+      host.rediscoverServices(source);
+      return;
+    }
     host.step("пошук сервісів");
     host.operationAt = android.os.SystemClock.elapsedRealtime();
     try {
@@ -117,13 +117,12 @@ final class BleHandshake {
   }
 
   void startSubscription(BluetoothGatt source) {
-    if (source == host.gatt && !host.foregroundAllowed) {
-      host.ready = false;
-      host.pauseDiscovery();
-      return;
-    }
     if (source != host.gatt || host.subscriptionWritePending)
       return;
+    if (!host.foregroundAllowed) {
+      host.rediscoverServices(source);
+      return;
+    }
     BluetoothGattService service = source.getService(host.SERVICE);
     BluetoothGattCharacteristic tx = service == null ? null : service.getCharacteristic(host.readIds[0]);
     BluetoothGattDescriptor descriptor = tx == null ? null : tx.getDescriptor(host.CCCD);
@@ -168,6 +167,8 @@ final class BleHandshake {
 
   void rediscoverServices(BluetoothGatt source) {
     if (source == host.gatt && !host.foregroundAllowed) {
+      // Resume through discovery and CCCD instead of reading without a subscription.
+      host.serviceRefresh = true;
       host.ready = false;
       host.pauseDiscovery();
       return;
@@ -186,6 +187,7 @@ final class BleHandshake {
     host.ready = false;
     host.rx = null;
     java.util.Arrays.fill(host.initialSettings, null);
+    host.resetQuizReturn();
     host.boardSnapshot = null;
     host.resetScoreHistory();
     host.readIds[0] = MiniBle.TX;

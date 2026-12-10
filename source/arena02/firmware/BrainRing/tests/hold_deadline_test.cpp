@@ -32,9 +32,22 @@ int main() {
   assert(h.poll(open, 3100) == 4 && open.live.phase == 0);
   assert(h.poll(open, 5100) == 11 && open.live.phase == 7);
   assert(h.release(open, 5200) == -1);
-  h = HostGesture(); h.down(open, 6000);
-  assert(h.poll(open, 9000) == 8 && open.live.phase == 0);
-  assert(h.release(open, 9100) == -1);
+  h = HostGesture(); h.down(open, 6000);  // results appeared 0.9 s ago: ignored
+  assert(h.poll(open, 9000) == -1 && open.live.phase == 7);
+  // While viewing results, holding toward lamp mode must not start a game.
+  open.changeScore(0, 5, ScoreJournal::Correct);
+  const auto heldGeneration = open.generation;
+  h = HostGesture(); h.down(open, 7200);
+  assert(h.poll(open, 10200) == -1 && open.live.phase == 7 && open.scores[0] == 5);
+  assert(h.release(open, 14000) == -1 && open.live.phase == 7 && open.generation == heldGeneration);
+  assert(open.scores[0] == 5 && !open.lamp.mode);
+  // A whole hold enters lamp mode even if the delayed loop sees only release.
+  h = HostGesture(); h.down(open, 15000);
+  assert(h.release(open, 22000) == 9 && open.lamp.mode && open.live.phase == 7);
+  assert(open.scores[0] == 5);
+  assert(open.setLampMode(false, 23000) && open.live.phase == 7);
+  h = HostGesture(); h.down(open, 24000);
+  assert(h.release(open, 24080) == 8 && open.live.phase == 0 && open.scores[0] == 0);
   ControllerCore stale; stale.button(false, 0); stale.press(0, 1);
   h = HostGesture(); h.down(stale, 100); stale.choose(1, 200);
   assert(h.poll(stale, 3100) == -1 && h.release(stale, 3200) == -1);

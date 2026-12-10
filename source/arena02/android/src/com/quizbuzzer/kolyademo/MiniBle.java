@@ -33,12 +33,15 @@ public final class MiniBle {
     default void hydrationComplete(){}
     default void sessionReset(){}
     default void scoreHistoryChanged(){}
+    default void lampNetworkChanged(){}
+    default void wifiCommandRejected(int op,int reason){}
     default void roster(TeamRosterState.Update update,boolean historical){}
   }
 
   final Context context;
 
   final Listener listener;
+  final LampNetwork lampNetwork=new LampNetwork();
 
   final Handler h = new Handler(Looper.getMainLooper());
 
@@ -173,8 +176,18 @@ public final class MiniBle {
     }
   }
 
+  boolean mayRestore(String address) {
+    if(userDetached||address==null)return false;
+    android.content.SharedPreferences prefs=context.getSharedPreferences("demo",0);
+    return prefs.getBoolean("rememberController",false)&&address.equals(prefs.getString("controllerAddress",""));
+  }
+
+  boolean mayRestore(BluetoothDevice device){
+    try{return device!=null&&mayRestore(device.getAddress());}catch(SecurityException e){return false;}
+  }
+
   public void reconnect(String address) {
-    if(userDetached)return;
+    if(userDetached||!foregroundAllowed)return;
     try {
       BluetoothAdapter a = adapter();
       if (a != null && a.isEnabled()) {
@@ -335,12 +348,12 @@ public final class MiniBle {
           if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) {
             BluetoothDevice device = retryDevice != null ? retryDevice : radioRestoreDevice;
             disconnect();
-            radioRestoreDevice = userDetached?null:device;
+            radioRestoreDevice = mayRestore(device)?device:null;
             status("Bluetooth вимкнений на телефоні");
           } else if (state == BluetoothAdapter.STATE_ON && foregroundAllowed && radioRestoreDevice != null) {
             BluetoothDevice device = radioRestoreDevice;
             radioRestoreDevice = null;
-            bleRecovery.connect(device,true);
+            if(mayRestore(device))bleRecovery.connect(device,true);
           }
         }
       });
@@ -372,6 +385,8 @@ public final class MiniBle {
     return ready;
   }
 
+  boolean keepGatt(){return gatt!=null&&physicalConnected&&!userDetached&&(ready||hadReadySession);}
+
   public boolean linkEstablished() {
     return physicalConnected;
   }
@@ -385,7 +400,7 @@ public final class MiniBle {
   }
 
   public boolean pendingChanges() {
-    return profilesPending() || soundTransfer != null || !commands.isEmpty() || awaitingAck || newLamp != null && !Arrays.equals(newLamp, lastLamp) || newColors != null && !Arrays.equals(newColors, lastColors) || newEffects != null && !Arrays.equals(newEffects, lastEffects) || newRules != null && !Arrays.equals(newRules, lastRules) || newest != null && !Arrays.equals(newest, lastBody);
+    return quizReturning() || profilesPending() || soundTransfer != null || !commands.isEmpty() || awaitingAck || newLamp != null && !Arrays.equals(newLamp, lastLamp) || newColors != null && !Arrays.equals(newColors, lastColors) || newEffects != null && !Arrays.equals(newEffects, lastEffects) || newRules != null && !Arrays.equals(newRules, lastRules) || newest != null && !Arrays.equals(newest, lastBody);
   }
 
   public boolean syncing() {
@@ -458,6 +473,7 @@ public final class MiniBle {
   }
 
   public void connect(BluetoothDevice d) {
+    if(!foregroundAllowed)return;
     userDetached=false;
     bleRecovery.connect(d);
   }
@@ -477,7 +493,7 @@ public final class MiniBle {
   final Runnable connectTimeout = new Runnable() {
 
     public void run() {
-      if (!ready) {
+      if (!ready&&(foregroundAllowed||!keepGatt())) {
         record("APP deadline · connection/handshake · stage=" + stage + "");
         connectionFailure(147);
       }
@@ -541,7 +557,13 @@ public final class MiniBle {
     return bleTransactions.command(kind, team);
   }
 
-  public boolean lampCommand(LightSettings lamp) {if(ota!=null)return false;
+  public boolean returnToQuiz(LightSettings lamp){return bleTransactions.returnToQuiz(lamp);}
+  public boolean quizReturning(){return bleTransactions.quizReturning();}
+  public String quizReturnError(){return bleTransactions.quizReturnError();}
+  void resetQuizReturn(){bleTransactions.resetQuizReturn();}
+  boolean finishQuizStatusRead(byte[] value,int status){return bleTransactions.finishQuizStatusRead(value,status);}
+  void acceptModeSnapshot(int[] snapshot){bleTransactions.acceptModeSnapshot(snapshot);}
+  public boolean lampCommand(LightSettings lamp) {if(ota!=null||quizReturning())return false;
     if(!ready || soundTransfer!=null || lamp==null || !lamp.valid()) return false;
     newLamp=lamp.packet(); flush(); return true;
   }
@@ -567,6 +589,13 @@ public final class MiniBle {
     if(p[2]==1) commands.addLast(ArtNetSettings.packet(0,254));
     flush(); return true;
   }
+  void observeLampWifi(byte[] status){
+    if(lampNetwork.update(status,android.os.SystemClock.elapsedRealtime()))listener.lampNetworkChanged();
+  }
+  void observeLampWifi(org.json.JSONObject metadata){
+    if(lampNetwork.update(metadata,android.os.SystemClock.elapsedRealtime()))listener.lampNetworkChanged();
+  }
+
   public boolean readWifiStatus() {
     if(!ready || !foregroundAllowed || busy || pendingChanges()) return false;
     return wifiCommands(new byte[][]{WifiSettings.packet(0,0,0)});
@@ -637,7 +666,7 @@ public final class MiniBle {
   final Runnable writeRetry = new Runnable() {
 
     public void run() {
-      if (busy && !writePending && awaitingAck)
+      if (foregroundAllowed && busy && !writePending && awaitingAck)
         startWrite();
     }
   };
@@ -678,7 +707,7 @@ public final class MiniBle {
           connectionFailure(147);
         } else if (ready && foregroundAllowed) {
           boolean writeQueued = flush();
-          if (!writeQueued && !busy && !awaitingAck) {
+          if (!writeQueued && !busy && !awaitingAck && !quizReturning()) {
             if(diagnosticRequested&&now>=diagnosticDeadline)endDiagnostic("Capture deadline");
             if(diagnosticRequested&&now>=diagnosticNotBefore&&readStage!=diagnosticField){readStage=diagnosticField;}else if(scoreHistoryRequested&&supportsScoreHistory()&&now>=scoreHistoryPollAt){
               scoreHistoryRequested=false;scoreHistoryPollAt=now+2000;readStage=12;
@@ -699,10 +728,12 @@ public final class MiniBle {
 
   public void pauseDiscovery() {
     bleRecovery.pauseDiscovery();
+    bleTransactions.pauseQuizReturn();
   }
 
   public void resumeDiscovery() {
     bleRecovery.resumeDiscovery();
+    bleTransactions.resumeQuizReturn();
   }
 
 

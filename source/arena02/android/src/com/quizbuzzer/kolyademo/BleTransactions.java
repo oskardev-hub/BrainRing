@@ -19,10 +19,94 @@ final class BleTransactions {
     this.host = host;
   }
 
+  private static final int QUIZ_RETURN=-2;
+  private static final long QUIZ_RETURN_TIMEOUT_MS=10000;
+  private byte[] quizReturnPacket;
+  private boolean quizReturning,quizStatusRead;
+  private String quizReturnError="";
+  private final Runnable quizReturnDeadline=()->failQuizReturn("Лампа не підтвердила повернення. Спробуйте ще раз.");
+  private final Runnable quizReturnProbe=new Runnable(){public void run(){
+    if(!quizReturning||!host.ready||host.ota!=null||!host.foregroundAllowed)return;
+    if(host.busy||host.awaitingAck){host.h.postDelayed(this,200);return;}
+    BluetoothGatt gatt=host.gatt;
+    if(gatt==null)return;
+    try{
+      BluetoothGattService svc=gatt.getService(host.SERVICE);
+      BluetoothGattCharacteristic tx=svc==null?null:svc.getCharacteristic(host.readIds[0]);
+      if(tx==null)return;
+      host.readGate.begin(host.readIds[0]);host.busy=true;quizStatusRead=true;
+      host.operationAt=android.os.SystemClock.elapsedRealtime();
+      if(!gatt.readCharacteristic(tx)){host.readGate.cancel();host.busy=false;quizStatusRead=false;host.flush();}
+    }catch(SecurityException|IllegalStateException e){
+      if(quizStatusRead){host.readGate.cancel();host.busy=false;quizStatusRead=false;}
+      host.flush();
+    }
+  }};
+
+  boolean returnToQuiz(LightSettings settings) {
+    if(!host.ready||!host.foregroundAllowed||host.ota!=null||host.soundTransfer!=null||settings==null||quizReturning)return false;
+    ControllerSnapshot current=ControllerSnapshot.decode(host.boardSnapshot);
+    if(current==null||!current.lampMode())return false;
+    LightSettings next=settings.copy();next.mode=false;
+    if(!next.valid())return false;
+    quizReturnPacket=next.packet();quizReturning=true;quizReturnError="";
+    // An older coalesced lamp state must not supersede this explicit action.
+    host.newLamp=null;
+    host.h.removeCallbacks(quizReturnDeadline);
+    host.h.postDelayed(quizReturnDeadline,QUIZ_RETURN_TIMEOUT_MS);
+    host.status("Повертаємося до гри…");host.flush();return true;
+  }
+  void pauseQuizReturn(){
+    host.h.removeCallbacks(quizReturnDeadline);
+    host.h.removeCallbacks(quizReturnProbe);
+  }
+  void resumeQuizReturn(){
+    if(!quizReturning)return;
+    pauseQuizReturn();
+    host.h.postDelayed(quizReturnDeadline,QUIZ_RETURN_TIMEOUT_MS);
+    if(quizReturnPacket==null&&!host.awaitingAck&&!quizStatusRead)
+      host.h.postDelayed(quizReturnProbe,300);
+  }
+  boolean quizReturning(){return quizReturning;}
+  String quizReturnError(){return quizReturnError;}
+  void resetQuizReturn(){
+    quizReturning=quizStatusRead=false;quizReturnPacket=null;quizReturnError="";
+    host.h.removeCallbacks(quizReturnDeadline);host.h.removeCallbacks(quizReturnProbe);
+  }
+  private void failQuizReturn(String message){
+    if(!quizReturning)return;
+    quizReturning=false;quizReturnPacket=null;quizReturnError=message;
+    host.h.removeCallbacks(quizReturnDeadline);host.h.removeCallbacks(quizReturnProbe);
+    host.status(message);host.flush();
+  }
+  void acceptModeSnapshot(int[] board){
+    ControllerSnapshot snapshot=ControllerSnapshot.decode(board);
+    if(snapshot!=null&&!snapshot.lampMode()&&(quizReturning||!quizReturnError.isEmpty())){
+      quizReturning=false;quizReturnPacket=null;quizReturnError="";host.newLamp=null;
+      host.h.removeCallbacks(quizReturnDeadline);host.h.removeCallbacks(quizReturnProbe);
+    }
+  }
+  boolean finishQuizStatusRead(byte[] value,int status){
+    if(!quizStatusRead)return false;
+    quizStatusRead=false;
+    int[] board=status==0?MiniPacket.snapshot(value,MiniBle.SCOPED_TX.equals(host.readIds[0])):null;
+    // A game-mode notification can confirm the switch before this GATT
+    // read returns. An older lamp-mode read must not replace that snapshot.
+    if(board!=null&&(quizReturning||!quizReturnError.isEmpty())){
+      host.boardSnapshot=board.clone();host.ackTime=android.os.SystemClock.elapsedRealtime();
+      acceptModeSnapshot(board);
+      if(host.ready)host.listener.snapshot(board);
+    }
+    if(quizReturning&&host.foregroundAllowed)
+      host.h.postDelayed(quizReturnProbe,750);
+    host.flush();return true;
+  }
+
   void notifyAck(byte[] value) {
+    if(MiniPacket.configValid(value,0x73)){host.listener.settings(value.clone());return;}
     if(TeamRosterState.response(value)){host.listener.settings(value.clone());return;}
     if (WirelessProtocol.response(value)) { host.listener.settings(value.clone()); return; }
-    if (WifiSettings.response(value)) { host.listener.settings(value.clone()); return; }
+    if (WifiSettings.response(value)) { host.observeLampWifi(value); host.listener.settings(value.clone()); return; }
     if (ArtNetSettings.response(value)) { host.listener.settings(value.clone()); return; }
     if (SoundSettings.read(value) != null) {
       host.listener.settings(value.clone());
@@ -30,6 +114,17 @@ final class BleTransactions {
     }
     int rejected = MiniPacket.nack(value);
     if (rejected >= 0) {
+      if(host.awaitingAck&&rejected==host.lastSent&&host.inFlightKind==QUIZ_RETURN){
+        host.awaitingAck=false;host.ackDeadline=0;host.retries=0;
+        if(!host.writePending){host.busy=false;host.h.removeCallbacks(host.writeRetry);}
+        failQuizReturn(value[4]==2?"Не вдалося зберегти режим лампи. Спробуйте ще раз.":
+          "Лампа не прийняла повернення до гри. Спробуйте ще раз.");
+        host.flush();return;
+      }
+      if(host.awaitingAck&&rejected==host.lastSent&&host.inFlight!=null&&host.inFlight[0]==0x66){
+        rejectWifi(host.inFlight[2]&255,value[4]&255);
+        return;
+      }
       if(host.awaitingAck&&rejected==host.lastSent&&host.inFlight!=null&&host.inFlight[0]==0x6a&&host.inFlight[2]==15&&host.diagnosticRequested)host.endDiagnostic("Button capture command rejected; wake button and finish active question");
       host.diag(DiagnosticJournal.RESULT,rejected,host.inFlight==null?-1:host.inFlight[0]&255,value[4]&255,host.inFlight==null?-1:host.inFlight[2]&255);
       if(host.awaitingAck&&rejected==host.lastSent)host.checkpointProbeRequested=true;
@@ -100,6 +195,7 @@ final class BleTransactions {
     int[] board = MiniPacket.snapshot(value, MiniBle.SCOPED_TX.equals(host.readIds[0]));
     if (board != null) {
       host.boardSnapshot = board.clone();
+      acceptModeSnapshot(board);
       host.ackTime = android.os.SystemClock.elapsedRealtime();
       if (host.ready)
         host.listener.snapshot(board);
@@ -133,7 +229,7 @@ final class BleTransactions {
         int i=host.inFlightKind-6;host.lastProfiles[i]=host.inFlight;
         if(i%2==0)host.lastProfiles[i+1]=null;
       }
-      else if (host.inFlightKind == 5)
+      else if (host.inFlightKind == 5 || host.inFlightKind == QUIZ_RETURN)
         host.lastLamp = host.inFlight;
       else if (host.inFlightKind == 1)
         host.lastColors = host.inFlight;
@@ -158,9 +254,24 @@ final class BleTransactions {
       host.retries = 0;
       host.ackDeadline = 0;
       host.ackTime = android.os.SystemClock.elapsedRealtime();
+      if(host.inFlightKind==QUIZ_RETURN&&quizReturning){
+        host.h.removeCallbacks(quizReturnProbe);host.h.postDelayed(quizReturnProbe,300);
+      }
       host.status(host.soundTransfer != null ? "Завантаження звуку · " + host.soundTransfer.progress() + "%" : host.pendingChanges() ? "Зберігаємо зміни…" : host.inFlightKind == 4 && host.inFlight != null && host.inFlight[0] != 0x4e && host.inFlight[0] != 0x60 ? "Команду виконано" : "Збережено");
       host.flush();
     }
+  }
+
+  private void rejectWifi(int op,int reason){
+    host.record("ESP Wi-Fi request rejected · op="+op+" · reason="+reason);
+    host.awaitingAck=false;
+    host.ackDeadline=0;
+    host.h.removeCallbacks(host.writeRetry);
+    if(!host.writePending)host.busy=false;
+    for(java.util.Iterator<byte[]> it=host.commands.iterator();it.hasNext();)
+      if(it.next()[0]==0x66)it.remove();
+    host.listener.wifiCommandRejected(op,reason);
+    host.flush();
   }
 
   void refreshSettings() {
@@ -240,7 +351,7 @@ final class BleTransactions {
     if(host.ota!=null)return;
     if (!host.ready || host.hydrating)
       return;
-    host.newLamp = lamp.packet();
+    if(!quizReturning)host.newLamp = lamp.packet();
     host.newColors = MiniPacket.colors(g);
     host.newEffects = MiniPacket.effects(g, settings);
     host.newRules = MiniPacket.rules(g, settings);
@@ -261,7 +372,9 @@ final class BleTransactions {
 
     byte[] body;
     int kind;
-    if (host.newLamp != null && !Arrays.equals(host.newLamp, host.lastLamp)) {
+    if(quizReturnPacket!=null) {
+      body=quizReturnPacket;kind=QUIZ_RETURN;
+    } else if (host.newLamp != null && !Arrays.equals(host.newLamp, host.lastLamp)) {
       body = host.newLamp;
       kind = 5;
     } else if (host.newColors != null && !Arrays.equals(host.newColors, host.lastColors)) {
@@ -285,7 +398,7 @@ final class BleTransactions {
         return false;
     }
     // A changed user payload or a new BLE session is allowed.
-    if (kind == host.lastRejectedKind && host.lastRejectedBody != null && Arrays.equals(body, host.lastRejectedBody) && !(kind == 4 && body[0] == 0x66)) {
+    if (kind != QUIZ_RETURN && kind == host.lastRejectedKind && host.lastRejectedBody != null && Arrays.equals(body, host.lastRejectedBody) && !(kind == 4 && body[0] == 0x66)) {
       host.record("Skip unchanged rejected packet kind=" + kind);
       // Drop this lane so a rejected frame cannot block later host actions.
       if(kind>=6)host.newProfiles[kind-6]=null;
@@ -313,6 +426,7 @@ final class BleTransactions {
       return true;
     }
     host.h.removeCallbacks(host.flushLater);
+    if(kind==QUIZ_RETURN){quizReturnPacket=null;host.newLamp=null;}
     byte[] payload = body.clone();
     host.inFlight = body.clone();
     host.inFlightKind = kind;

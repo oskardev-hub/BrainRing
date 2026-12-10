@@ -162,6 +162,13 @@ void setup() {
   core.lamp.mode = true;
   core.lamp.changedAt = millis();
   restoreClassicProgress(core.lamp.changedAt);
+  restoreArenaProgress(core.lamp.changedAt);
+  // Power-on goes straight back to the game, no button press: a saved classic
+  // game resumes where it stopped (scores, question, phase), otherwise a quiz
+  // starts at READING. The ambient lamp stays available from the app or by
+  // holding the host button for 7 s.
+  enterQuiz(core.lamp.changedAt);
+  quizLog("BOOT quiz phase=%u question=%u", unsigned(core.live.phase), unsigned(core.question));
   configure(core.live);
   initializeWiredPull();
   const uint8_t inputs[6] = {8, 9, 6, 7, RESET_PIN, BOOT_PIN};

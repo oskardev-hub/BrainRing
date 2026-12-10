@@ -153,7 +153,7 @@ final class WirelessScreen {
   }
   void showWiredPull(){
     if(!host.requireEsp())return;
-    if(PhoneOtaCatalog.installed(host.mini.firmwareVersion)<WIRED_PULL_RELEASE){host.toast("Потрібне ПЗ світильника 2160041 або новіше");return;}
+    if(FirmwareVersion.build(host.mini.firmwareVersion)<WIRED_PULL_RELEASE){host.toast("Потрібне ПЗ світильника 2160041 або новіше");return;}
     closeWiredPull();LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
     wiredPullStatus=host.text("Читаємо стан контролера…",14,host.MUTED);box.addView(wiredPullStatus);host.gap(box,8);
     wiredPullChoice=new Spinner(host);wiredPullChoice.setAdapter(host.choices(new String[]{"Вимкнено","До плюса (3,3 В)"}));box.addView(wiredPullChoice);host.gap(box,8);
@@ -337,13 +337,13 @@ final class WirelessScreen {
     final byte[] selectedMac=selected==null?null:java.util.Arrays.copyOfRange(selected,8,14);
     LinearLayout input=section(content,"Фізична кнопка","");
     final Spinner pull=choice(input,"Підтяжка входу",new String[]{"До плюса (3,3 В)","До мінуса (GND)","Вимкнено"},pullSelection(b[7]&255));
-    final boolean pullAvailable=pullSupported(PhoneOtaCatalog.installed(host.mini.firmwareVersion),selected,versions[index]);
+    final boolean pullAvailable=pullSupported(FirmwareVersion.build(host.mini.firmwareVersion),selected,versions[index]);
     pull.setEnabled(pullAvailable);
     input.addView(host.text(pullAvailable?"Без підтяжки потрібен стабільний зовнішній рівень.":"Потрібне ПЗ 0.2.16 (35) на контролері й кнопці.",12,host.MUTED));
     if(selected!=null&&(selected[6]&255)<=Game.MAX_TEAMS){
       LinearLayout stages=section(content,"Індикація за етапами гри","");
-      if(!spatialSupported(PhoneOtaCatalog.installed(host.mini.firmwareVersion),selected,versions[index])
-          ||PhoneOtaCatalog.installed(host.mini.firmwareVersion)<2160030
+      if(!spatialSupported(FirmwareVersion.build(host.mini.firmwareVersion),selected,versions[index])
+          ||FirmwareVersion.build(host.mini.firmwareVersion)<2160030
           ||SignedFirmwareFile.word(versions[index],9)<2160030){
         stages.addView(host.text("Потрібне ПЗ 0.2.16 (30) на контролері й кнопці.",14,host.MUTED));
       }else{
@@ -352,7 +352,7 @@ final class WirelessScreen {
     }
     LinearLayout effects=section(content,"Світлові ефекти","");
     final Switch enabled=new Switch(host);enabled.setText("Увімкнути ефекти");enabled.setChecked(b[0]!=0);effects.addView(enabled);host.gap(effects,12);
-    boolean spatial=spatialSupported(PhoneOtaCatalog.installed(host.mini.firmwareVersion),rows[index],versions[index]);
+    boolean spatial=spatialSupported(FirmwareVersion.build(host.mini.firmwareVersion),rows[index],versions[index]);
     String[] fx=effectNames(spatial);
     if(!spatial&&((b[1]&255)>7||(b[2]&255)>7||(b[3]&255)>7)){host.toast("Розбудіть кнопку, щоб підтвердити версію ПЗ");return;}
     if(!spatial)effects.addView(host.text("Розширені ефекти: ПЗ 0.2.16 (28) або новіше.",12,host.MUTED));
@@ -374,7 +374,7 @@ final class WirelessScreen {
     ProductDialog.onShow(editor,new DialogInterface.OnShowListener(){public void onShow(DialogInterface ignored){editor.getButton(-1).setOnClickListener(new View.OnClickListener(){public void onClick(View v){
       byte[] current=rows[index];
       if(current==null||selectedMac==null||(current[6]&255)==255||!java.util.Arrays.equals(selectedMac,java.util.Arrays.copyOfRange(current,8,14))){host.toast("Кнопку замінено. Відкрийте налаштування знову");return;}
-      if(pullAvailable&&!pullSupported(PhoneOtaCatalog.installed(host.mini.firmwareVersion),current,versions[index])){host.toast("Версія кнопки не підтверджена");return;}
+      if(pullAvailable&&!pullSupported(FirmwareVersion.build(host.mini.firmwareVersion),current,versions[index])){host.toast("Версія кнопки не підтверджена");return;}
       String hex=color.getText().toString().trim();if(!hex.matches("#?[0-9a-fA-F]{6}")){color.setError("Введіть 6 символів HEX");color.requestFocus();return;}
       int rgb=Integer.parseInt(hex.replace("#",""),16);byte[] p=packet(4,index,0);
       int[] values={enabled.isChecked()?1:0,idle.getSelectedItemPosition(),press.getSelectedItemPosition(),blocked.getSelectedItemPosition(),brightness==null?(b[4]&255):brightness.getProgress(),Math.max(1,speed.getProgress()),Math.max(1,duration.getProgress()),pullAvailable?pull.getSelectedItemPosition()+1:(b[7]&255),b[8]&255,timeout.getSelectedItemPosition()==1?5:10,rgb>>16&255,rgb>>8&255,rgb&255};

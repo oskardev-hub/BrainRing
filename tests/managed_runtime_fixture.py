@@ -56,6 +56,7 @@ CONTEXT=r'''
 #include "fake_fs.h"
 #include "fake_network.h"
 #include "ControllerCore.h"
+#include "ArenaTournament.h"
 #include "RadioCoordinator.h"
 constexpr int portMAX_DELAY=0,pdPASS=1;
 inline void xSemaphoreTake(int,int){}inline void xSemaphoreGive(int){}
@@ -71,6 +72,13 @@ inline int lock=0;inline ControllerCore core;inline QueueHandle_t commandQueue=n
 inline std::atomic<uint8_t>bleStartupState{2};
 inline bool settingsWorkBusy(){return false;}inline bool audioReadBusy(){return false;}inline bool wifiSettingsWorkBusy(){return false;}inline bool pcActive=false,bootHealthy=true,nodePower=true,desktopImportOK=true;inline bool localWifiCanStart(){return true;}
 inline bool desktopMaintenanceAllowed(){return !pcActive;}inline bool desktopQuiescent(){return true;}
+inline bool classicDurable=true,arenaDurable=true;inline Arena::Game managedArena;
+inline bool classicCheckpointCurrentLocked(){return classicDurable&&!core.dirty;}
+inline bool operatorArenaCurrentLocked(){return arenaDurable;}
+inline bool operatorArenaActive(){return Arena::active(managedArena);}
+inline void operatorArenaCheckpointCaptureLocked(Arena::Game&out){out=managedArena;Arena::capture(out,core);}
+inline void operatorArenaCheckpointRestoreLocked(const Arena::Game&value){managedArena=value;}
+
 inline unsigned desktopCheckpointExport(uint8_t*out,unsigned n){if(n<4)return 0;memset(out,0,4);return 4;}inline bool desktopCheckpointImport(const uint8_t*,unsigned n,uint32_t){return n==4&&desktopImportOK;}
 inline bool desktopActive(){return pcActive;}inline bool managedBootHealthy(){return bootHealthy;}inline bool wirelessHealthy(){return true;}
 inline std::vector<std::array<uint8_t,6>>roster;
@@ -328,27 +336,24 @@ int main(int argc,char**argv){
  else if(test=="checkpoint_preserves_actor_timer"){core.lamp.mode=false;core.live.phase=3;core.live.team=2;core.wonAt=1000;core.answerSeconds=30;core.scores[1]=42;assert(ManagedCheckpoint::capture(clockMs));uint32_t age=clockMs-core.wonAt;core.live.team=0;core.scores[1]=0;assert(ManagedCheckpoint::recover());assert(core.live.team==2&&core.scores[1]==42);clockMs+=20000;assert(ManagedCheckpoint::resume(clockMs));assert(clockMs-core.wonAt==age&&core.live.team==2&&core.scores[1]==42);}
  else if(test=="checkpoint_migrate_2160032"){
   using namespace ManagedCheckpoint;
-  core.lamp.mode=false;core.live.phase=3;core.live.team=2;core.scores[1]=42;core.question=9;core.wonAt=1000;
-  assert(capture(clockMs));auto &v=fsfiles["/managed-game.bin"];ManagedCheckpoint::Header h;memcpy(&h,v.data(),sizeof h);h.bytes=LEGACY_BYTES;memcpy(h.abi,LEGACY_MARKER+18,33);
-  std::vector<uint8_t> old(sizeof h+h.bytes+h.desktopBytes);memcpy(old.data()+sizeof h,v.data()+sizeof h,h.bytes);memcpy(old.data()+sizeof h+h.bytes,v.data()+sizeof h+sizeof(ControllerCore),h.desktopBytes);
-  h.crc=crc(&h,offsetof(ManagedCheckpoint::Header,crc))^crc(old.data()+sizeof h,h.bytes)^crc(old.data()+sizeof h+h.bytes,h.desktopBytes);memcpy(old.data(),&h,sizeof h);v=old;
-  core=ControllerCore();assert(recover()&&core.question==9&&core.live.team==2&&core.scores[1]==42);clockMs+=20000;assert(resume(clockMs));assert(core.inputRoundTimed&&core.inputRoundAt==clockMs&&core.press(0,clockMs-1)==-1);
+  fsfiles["/managed-game.bin"]=load("managed-legacy-32.bin");
+  core=ControllerCore();assert(recover()&&restored&&core.question==42&&core.live.team==2&&core.scores[1]==32767);
+  assert(core.scoreJournal.count==0&&core.scoreJournal.next==1);
+  clockMs+=20000;assert(resume(clockMs));assert(core.inputRoundTimed&&core.inputRoundAt==clockMs&&core.press(0,clockMs-1)==-1);
  }
  else if(test=="checkpoint_migrate_pre_journal"){
   using namespace ManagedCheckpoint;
-  core.lamp.mode=false;core.question=9;core.changeScore(1,42,ScoreJournal::Correct);
-  assert(capture(clockMs));auto &v=fsfiles["/managed-game.bin"];ManagedCheckpoint::Header h;memcpy(&h,v.data(),sizeof h);h.bytes=PRE_JOURNAL_BYTES;memcpy(h.abi,PRE_JOURNAL_ABI,33);
-  std::vector<uint8_t> old(sizeof h+h.bytes+h.desktopBytes);memcpy(old.data()+sizeof h,v.data()+sizeof h,h.bytes);memcpy(old.data()+sizeof h+h.bytes,v.data()+sizeof h+sizeof(ControllerCore),h.desktopBytes);
-  h.crc=crc(&h,offsetof(ManagedCheckpoint::Header,crc))^crc(old.data()+sizeof h,h.bytes)^crc(old.data()+sizeof h+h.bytes,h.desktopBytes);memcpy(old.data(),&h,sizeof h);v=old;
-  core=ControllerCore();assert(recover()&&core.question==9&&core.scores[1]==42&&core.scoreJournal.count==0&&core.scoreJournal.next==1);assert(resume(clockMs));
+  fsfiles["/managed-game.bin"]=load("managed-legacy-pre.bin");
+  core=ControllerCore();assert(recover()&&restored&&core.question==42&&core.live.team==2&&core.scores[1]==32767);
+  assert(core.scoreJournal.count==0&&core.scoreJournal.next==1);
+  clockMs+=20000;assert(resume(clockMs));assert(core.inputRoundTimed&&core.inputRoundAt==clockMs&&core.press(0,clockMs-1)==-1);
  }
  else if(test=="checkpoint_migrate_2160029"){
   using namespace ManagedCheckpoint;
-  core.lamp.mode=false;core.live.phase=3;core.live.team=2;core.scores[1]=42;core.question=9;core.wonAt=1000;
-  assert(capture(clockMs));auto &v=fsfiles["/managed-game.bin"];ManagedCheckpoint::Header h;memcpy(&h,v.data(),sizeof h);h.bytes=LEGACY_BYTES;memcpy(h.abi,LEGACY29_MARKER+18,33);
-  std::vector<uint8_t> old(sizeof h+h.bytes+h.desktopBytes);memcpy(old.data()+sizeof h,v.data()+sizeof h,h.bytes);memcpy(old.data()+sizeof h+h.bytes,v.data()+sizeof h+sizeof(ControllerCore),h.desktopBytes);
-  h.crc=crc(&h,offsetof(ManagedCheckpoint::Header,crc))^crc(old.data()+sizeof h,h.bytes)^crc(old.data()+sizeof h+h.bytes,h.desktopBytes);memcpy(old.data(),&h,sizeof h);v=old;
-  core=ControllerCore();assert(recover()&&core.question==9&&core.live.team==2&&core.scores[1]==42);clockMs+=20000;assert(resume(clockMs));assert(core.inputRoundTimed&&core.inputRoundAt==clockMs&&core.press(0,clockMs-1)==-1);
+  fsfiles["/managed-game.bin"]=load("managed-legacy-29.bin");
+  core=ControllerCore();assert(recover()&&restored&&core.question==42&&core.live.team==2&&core.scores[1]==32767);
+  assert(core.scoreJournal.count==0&&core.scoreJournal.next==1);
+  clockMs+=20000;assert(resume(clockMs));assert(core.inputRoundTimed&&core.inputRoundAt==clockMs&&core.press(0,clockMs-1)==-1);
  }
  else if(test=="checkpoint_corruption_holds"){assert(ManagedCheckpoint::capture(clockMs));fsfiles["/managed-game.bin"].back()^=1;assert(ManagedCheckpoint::recover()&&ManagedCheckpoint::held&&!ManagedCheckpoint::resume(clockMs));}
  else if(test=="checkpoint_desktop_import_failure"){using namespace ManagedCheckpoint;assert(capture(clockMs));desktopImportOK=false;assert(recover()&&held&&!restored);assert(!managedBootPrerequisites()&&!resume(clockMs));assert(LittleFS.exists("/managed-game.bin"));}
@@ -360,7 +365,10 @@ int main(int argc,char**argv){
   auto blob=load("manifest.bin");ApprovedRelease a;memcpy(&a,blob.data(),sizeof(a));auto lamp=load("lamp.bin");parts[0].bytes[5000]^=1;
   assert(cache.begin(a,1)&&cache.write(0,lamp.data(),lamp.size())&&cache.finish());verifiedCache=true;state=MU_READY;
   core.lamp.mode=false;core.live.phase=3;core.live.team=2;core.scores[1]=700;core.wonAt=1000;
-  assert(managedCommand(19)==0);managedCheckpointBarrier(clockMs);assert(ManagedCheckpoint::held&&state==MU_CHECKPOINTED&&selected==running&&!ESP.restarted);
+  assert(managedCommand(19)==0);
+  classicDurable=false;managedCheckpointBarrier(clockMs);assert(activationPending&&!ManagedCheckpoint::held&&selected==running);
+  classicDurable=true;arenaDurable=false;managedCheckpointBarrier(clockMs);assert(activationPending&&!ManagedCheckpoint::held&&selected==running);
+  arenaDurable=true;managedCheckpointBarrier(clockMs);assert(ManagedCheckpoint::held&&state==MU_CHECKPOINTED&&selected==running&&!ESP.restarted);
   const auto token=managedCheckpointToken();assert(managedCommit(token^2)==12&&selected==running);assert(managedCommit(token)==0&&selected!=running&&!ESP.restarted);
   clockMs+=1500;managedLoop(clockMs);assert(ESP.restarted);running=selected;initialized=false;rebootAt=0;ManagedCheckpoint::held=false;core=ControllerCore();
   bootHealthy=false;managedLoop(clockMs);assert(ManagedCheckpoint::held&&core.live.team==2&&core.scores[1]==700);bootHealthy=true;managedLoop(clockMs);assert(!ManagedCheckpoint::held&&core.live.team==2&&core.scores[1]==700);assert(managedCommand(20)==0);
@@ -399,7 +407,7 @@ def run(root, d, include, prelude):
     # the independent native button test, without its main or ButtonOta code.
     prefix=prelude.split('#include "ButtonOta.h"')[0].replace('constexpr uint8_t HOST_ROLE=32;','')
     cpp=d/'managed.cpp';cpp.write_text(prefix+MAIN);binary=d/'managed'
-    subprocess.run(['g++','-std=c++17','-Wno-deprecated-declarations','-fsanitize=undefined','-fno-sanitize-recover=all','-I'+str(common),'-I'+str(runtime),str(cpp),'-lcrypto','-o',str(binary)],check=True)
+    subprocess.run(['g++','-std=c++17','-DBRAINRING_RELEASE_SEQUENCE=2160045','-Wno-deprecated-declarations','-fsanitize=undefined','-fno-sanitize-recover=all','-I'+str(common),'-I'+str(runtime),str(cpp),'-lcrypto','-o',str(binary)],check=True)
     cases=['existing_not_automatic','new_node','lost_install_ack','legacy_migration','timeout_restores_v3_gameplay','new_node_empty_catalogue','new_node_game_active','legacy_modes_disabled','cache_existing_and_new_nodes','returning_older_node','newer_node_not_downgraded','status_telemetry','cache_wrong_release','independent_button_release','manual_selection_only','cache_wrong_running_image','cache_corruption','cache_persists_offline','fast_offer_validation','fast_tcp_owns_transfer','finalize_timeout_restores_gameplay','obsolete_stage_recovery','nvs_failure_blocks_binding','checkpoint_preserves_actor_timer','checkpoint_migrate_2160032','checkpoint_migrate_2160029','checkpoint_migrate_pre_journal','checkpoint_corruption_holds','checkpoint_desktop_import_failure','checkpoint_local_resume_without_radio_health','checkpoint_storage_failure','pc_active_rejected','concurrent_update_rejected','two_phase_activation','checkpoint_usb_replacement','checkpoint_boot_rollback','unknown_layout_rejected','remove_middle_team','remove_guards','local_wifi_ok','local_wifi_ble_disconnect','button_cache_ble_disconnect','local_wifi_midstream_ble_disconnect','local_wifi_midstream_explicit_cancel','metadata_disconnect_rejected','local_wifi_bad_token','local_wifi_credit_ok','local_wifi_credit_low_heap','local_wifi_credit_bad_token','local_wifi_bad_signature','local_wifi_old_release','local_wifi_bad_config','local_wifi_join_failure','local_wifi_truncated','local_wifi_corruption','local_wifi_busy_game','local_wifi_cancel']
     required=['existing_not_automatic', 'new_node', 'lost_install_ack', 'legacy_migration', 'timeout_restores_v3_gameplay', 'new_node_empty_catalogue', 'new_node_game_active', 'legacy_modes_disabled', 'cache_existing_and_new_nodes', 'cache_wrong_release', 'cache_wrong_running_image', 'cache_corruption', 'cache_persists_offline', 'fast_offer_validation', 'nvs_failure_blocks_binding', 'checkpoint_preserves_actor_timer', 'checkpoint_corruption_holds', 'checkpoint_desktop_import_failure', 'checkpoint_local_resume_without_radio_health', 'checkpoint_storage_failure', 'pc_active_rejected', 'concurrent_update_rejected', 'two_phase_activation', 'checkpoint_usb_replacement', 'checkpoint_boot_rollback', 'unknown_layout_rejected', 'remove_middle_team', 'remove_guards', 'local_wifi_ok', 'local_wifi_bad_token', 'local_wifi_credit_ok', 'local_wifi_credit_low_heap', 'local_wifi_credit_bad_token', 'local_wifi_bad_signature', 'local_wifi_old_release', 'local_wifi_bad_config', 'local_wifi_join_failure', 'local_wifi_truncated', 'local_wifi_corruption', 'local_wifi_busy_game', 'local_wifi_cancel']
     assert set(required)<=set(cases)

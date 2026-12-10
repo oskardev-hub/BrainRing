@@ -18,6 +18,8 @@ class StagedOta {
   Preferences prefs;
   StageRecord record;
   bool storage=false,transferring=false;
+  uint32_t runningRelease=0;
+  uint8_t runningRole=0;
   int slot=-1;
   bool valid(const StageRecord&r)const{
     if(r.magic==0x32535442u&&r.state==3&&r.crc==checksum(&r,offsetof(StageRecord,crc)))return true;
@@ -33,8 +35,17 @@ class StagedOta {
     record=next;slot=slot==0?1:0;return true;
   }
   const uint8_t*digest()const{return record.role==1?record.approval.manifest.lampHash:record.approval.manifest.buttonHash;}
+  bool releaseAllowed(uint32_t release,uint8_t role){
+    const uint32_t floor=prefs.getUInt("floor",0);
+    // USB installs do not carry a signed activation record. The executing
+    // image still sets a lower bound for its own role, without authorizing
+    // that image or changing the persistent signed-release floor.
+    return release>=floor&&(role!=runningRole||release>=runningRelease);
+  }
 public:
-  bool open(const char*name){
+  bool open(const char*name,uint32_t installedRelease=0,uint8_t installedRole=0){
+    if(installedRole>2||(installedRelease&&!installedRole))return false;
+    runningRelease=installedRelease;runningRole=installedRole;
     storage=prefs.begin(name,false);if(!storage)return false;
     StageRecord a,b;bool av=prefs.getBytes("a",&a,sizeof(a))==sizeof(a)&&valid(a);
     bool bv=prefs.getBytes("b",&b,sizeof(b))==sizeof(b)&&valid(b);
@@ -46,8 +57,9 @@ public:
   }
   bool begin(const ApprovedRelease&approval,uint8_t role){
     if(!storage||transferring||record.state||!approvedRelease(approval)||(role!=1&&role!=2))return false;
-    // Anti-rollback floor advances on activation, never just on download.
-    if(approval.manifest.release<prefs.getUInt("floor",0))return false;
+    // Persistent floor advances only after accepted activation. A newer USB
+    // image also rejects an older approved image, even with empty NVS.
+    if(!releaseAllowed(approval.manifest.release,role))return false;
     StageRecord next;next.generation=record.generation;next.role=role;next.approval=approval;
     const uint32_t n=role==1?approval.manifest.lampSize:approval.manifest.buttonSize;
     const uint8_t*hash=role==1?approval.manifest.lampHash:approval.manifest.buttonHash;
@@ -77,7 +89,8 @@ public:
       hashPartition(p,record.size,digest());
   }
   bool activate(uint8_t expectedRole){
-    if(transferring||record.role!=expectedRole||(record.state!=1&&record.state!=2)||!verify())return false;
+    if(transferring||record.role!=expectedRole||(record.state!=1&&record.state!=2)||
+       !releaseAllowed(record.approval.manifest.release,record.role)||!verify())return false;
     StageRecord next=record;next.state=2;
     if(!persist(next))return false;
     if(esp_ota_set_boot_partition(partition())!=ESP_OK)return false;
@@ -108,7 +121,8 @@ public:
     const auto*p=esp_ota_get_running_partition();
     if(!healthy||!record.state||!p||p->address!=record.address||!valid(record)||!hashPartition(p,record.size,digest()))return false;
     const auto release=record.approval.manifest.release;
-    if(prefs.putUInt("floor",release)!=sizeof(uint32_t)||prefs.getUInt("floor",0)!=release)return false;
+    const auto floor=prefs.getUInt("floor",0);
+    if(release>floor&&(prefs.putUInt("floor",release)!=sizeof(uint32_t)||prefs.getUInt("floor",0)!=release))return false;
     return discard();
   }
   bool discard(){

@@ -9,6 +9,7 @@ public final class MiniBleResumeKnownTest {
     BluetoothDevice device = MiniBleTransportTest.device();
     BluetoothGatt link = MiniBleTransportTest.open(env, device, true);
     MiniBleTransportTest.finish(env, link);
+    env.rememberController(device.getAddress());
     env.ble.pauseDiscovery();
     link.cb.onConnectionStateChange(link, 8, 0);
     Handler.advance(60000);
@@ -27,6 +28,7 @@ public final class MiniBleResumeKnownTest {
     device = MiniBleTransportTest.device();
     link = MiniBleTransportTest.open(env, device, true);
     MiniBleTransportTest.finish(env, link);
+    env.rememberController(device.getAddress());
     env.ble.pauseDiscovery();
     link.cb.onConnectionStateChange(link, 8, 0);
     Handler.advance(0);
@@ -40,6 +42,7 @@ public final class MiniBleResumeKnownTest {
     device = MiniBleTransportTest.device();
     link = MiniBleTransportTest.open(env, device, true);
     MiniBleTransportTest.finish(env, link);
+    env.rememberController(device.getAddress());
     env.ble.pauseDiscovery();
     env.manager.adapter.enabled=false;
     env.receiver.onReceive(env,new android.content.Intent(android.bluetooth.BluetoothAdapter.STATE_OFF));

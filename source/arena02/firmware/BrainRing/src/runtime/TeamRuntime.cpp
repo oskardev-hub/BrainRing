@@ -22,7 +22,9 @@ void teamRuntime(uint32_t now){
   unsigned i=cursor%core.teamCount;p[0]=0x70;p[1]=4;p[2]=i;p[3]=core.teamCount;
   bool queued=false;p[6]=255;for(unsigned j=0;j<core.queueCount;j++)if(core.queue[j]==i){queued=true;p[6]=j;break;}
   p[4]=(core.activeMask&(1u<<i)?1:0)|(core.eligible(i)?2:0)|(queued?4:0)|(core.leadingTeams()&(1u<<i)?8:0);
-  p[5]=core.attempts[i];p[7]=core.scores[i];p[8]=core.scores[i]>>8;p[9]=core.colors[i]>>16;p[10]=core.colors[i]>>8;p[11]=core.colors[i];p[12]=core.live.roundToken;p[13]=core.live.phase;
+  const uint16_t score=uint16_t(ControllerCore::legacyScore(core.scores[i]));
+  p[5]=core.attempts[i];p[7]=score;p[8]=score>>8;p[9]=core.colors[i]>>16;p[10]=core.colors[i]>>8;p[11]=core.colors[i];p[12]=core.live.roundToken;p[13]=core.live.phase;
+  ScoreJournal::put(p+14,uint32_t(core.scores[i]),4);p[18]=1;
  }
  xSemaphoreGive(lock);
  ControllerCore::checksum(p);if(!notifyFrame(p,20))return;sentAt=now;

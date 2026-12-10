@@ -80,6 +80,8 @@ bool managedGameplayAllowed(const uint8_t*){return true;}
 bool managedNewBinding(const uint8_t*){return true;}
 bool managedLocalWifi(){return false;}bool managedButtonWifi(){return false;}
 bool desktopAllowsButtonWake(){return true;}
+bool checkingButtons=false;
+bool operatorCheckActive(){return checkingButtons;}
 bool notifyFrame(const uint8_t*p,size_t n,uint32_t epoch=0xffffffff){txObject.notify(p,n);return true;}
 bool suiteReceive(const uint8_t*,const uint8_t*,int){return false;}bool maintenance=false;bool suiteActive(){return maintenance;}bool startSuiteUpdate(uint32_t){return true;}bool wifiConfigured(){return false;}struct AudioRequest{uint8_t packet[20];uint32_t epoch;};bool pendingAck=false,pendingReject=false;uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;bool otaActive(){return false;}void otaSetup(){}void otaLoop(uint32_t){}bool otaReceive(const uint8_t*,const uint8_t*,int){return false;}int otaCalls=0;bool otaControl(const uint8_t*,uint8_t,const uint8_t [5][6]){++otaCalls;return false;}bool prepareRadioCoexistence(){WiFi.setSleep(true);return true;}std::atomic<uint8_t> bleStartupState{2};bool connected=true;Tx *tx=&txObject;int lock=0;ControllerCore core;BlePeer blePeer;Preferences preferences;ModeGate modeGate;const uint8_t BUTTON_PINS[4]={8,9,6,7};const uint8_t RESET_PIN=2;std::atomic<uint32_t> inputPulses{0};}
 #include "ButtonRoster.h"
@@ -143,6 +145,34 @@ int main(){
  feed(make(STATE,10,7,HOST_ROLE,false,6));assert(wirelessEvents(events)==0&&!releaseRequired[1]);
  feed(make(STATE,10,8,HOST_ROLE,true,6));expectEdge(true,HOST_ROLE);
  feed(make(STATE,10,9,HOST_ROLE,false,6));expectEdge(false,HOST_ROLE);
+ // A paired team's actual round-tagged traffic reaches button check in the
+ // final phase, and delayed or duplicate traffic cannot leak out of the check.
+ clockMs+=100;core.finishGame(clockMs);
+ mac[5]=8;assert(roster.bind(2,mac,1));
+ feed(make(HELLO,11,0,1,false,6));
+ auto wakeContext=[&] {
+   sendWakeContext(mac);
+   Packet result;
+   assert(decode(radioSends.back().data(),radioSends.back().size(),result));
+   assert(roundBeacon(result)&&result.phase==7);
+   return result;
+ };
+ assert(!wakeContext().quiz);
+ checkingButtons=true;
+ auto beacon=wakeContext();
+ assert(beacon.quiz);
+ auto checkDown=make(STATE,11,1,1,true,6);markRoundState(checkDown,beacon);
+ feed(checkDown);expectEdge(true,1);
+ feed(checkDown);assert(wirelessEvents(events)==0);
+ feed(make(STATE,11,2,1,false,6));expectEdge(false,1);
+ auto wakeDown=make(STATE,11,3,1,true,6);markWakeState(wakeDown,beacon);
+ feed(wakeDown);expectEdge(true,1);
+ feed(make(STATE,11,4,1,false,6));expectEdge(false,1);
+ checkingButtons=false;
+ assert(!wakeContext().quiz);
+ auto delayed=make(STATE,11,5,1,true,6);markRoundState(delayed,beacon);
+ feed(delayed);assert(wirelessEvents(events)==0&&releaseRequired[2]);
+ puts("PASS wireless final-stage button check: round and wake presses, duplicate and late down excluded");
  puts("PASS bounded actual receiver overflow: no partial batch, host canceled, release required, fresh input");
  puts("PASS actual receiver + button contact/delivery: legacy neutral cancellation, duplicate DOWN rejection, fresh press, host cancellation without verdict");
 }

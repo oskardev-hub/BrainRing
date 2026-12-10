@@ -2,7 +2,7 @@ package com.quizbuzzer.kolyademo;
 
 /** Release identity shared by UI and transport diagnostics. */
 public final class BuildInfo {
-  public static final String VERSION = "0.4.0 (524)";
+  public static final String VERSION = "0.4.0 (531)";
   static final int BUNDLE_BUILD = 21514;
   private BuildInfo() {}
 }

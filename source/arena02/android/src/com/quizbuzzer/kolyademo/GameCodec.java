@@ -160,7 +160,7 @@ public final class GameCodec {
       g.excluded[i] = t.optBoolean("excluded", false);
       g.rejected[i] = t.optBoolean("rejected", false);
       g.attempts[i] = limit(t.optInt("attempts", g.rejected[i] ? 1 : 0), 0, 1000000);
-      g.scores[i] = limit(t.optInt("score", 0), -9999, 9999);
+      g.scores[i] = Game.scoreValue(t.optLong("score", 0));
       g.falseStarts[i] = limit(t.optInt("falseStarts", 0), 0, 10000);
       g.pressTimes[i] = bound(t.optLong("pressTime", -1), -1, 604800000L);
     }

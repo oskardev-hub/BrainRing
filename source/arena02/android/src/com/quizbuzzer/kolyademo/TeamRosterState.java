@@ -15,9 +15,10 @@ final class TeamRosterState {
  TeamRosterState(){reset();}
  static final class Update {
   final int team,count,token,bits,attempts,position,score,color;
+  final boolean wideScore;
   final String name;
-  private Update(int team,int count,int token,int bits,int attempts,int position,int score,int color,String name){
-   this.team=team;this.count=count;this.token=token;this.bits=bits;this.attempts=attempts;this.position=position;this.score=score;this.color=color;this.name=name;
+  private Update(int team,int count,int token,int bits,int attempts,int position,int score,int color,String name,boolean wideScore){
+   this.team=team;this.count=count;this.token=token;this.bits=bits;this.attempts=attempts;this.position=position;this.score=score;this.color=color;this.name=name;this.wideScore=wideScore;
   }
   boolean isName(){return name!=null;}
  }
@@ -38,10 +39,13 @@ final class TeamRosterState {
    if(received[team]!=n)return null;
    String name=TeamNames.decode(Arrays.copyOf(fragments[team],n));
    received[team]=0;lengths[team]=0;
-   return name==null?null:new Update(team,count,token,0,0,255,0,0,name);
+   return name==null?null:new Update(team,count,token,0,0,255,0,0,name,false);
   }
   int size=p[3]&255,position=p[6]&255,nextToken=p[12]&255;
-  if(size<1||size>LIMIT||team>=size||position!=255&&position>=LIMIT)return null;
+  if(size<1||size>LIMIT||team>=size||position!=255&&position>=LIMIT||(p[18]&255)>1)return null;
+  boolean wide=p[18]==1;
+  int score=wide?FirmwareFile.word(p,14):(short)((p[7]&255)|((p[8]&255)<<8));
+  if(score==Integer.MIN_VALUE)return null;
   if(count!=size){
    count=size;token=-1;Arrays.fill(queue,255);
    // Initial count discovery must not destroy a name already being assembled.
@@ -50,7 +54,7 @@ final class TeamRosterState {
   }
   if(token!=nextToken){token=nextToken;Arrays.fill(queue,255);for(java.util.Iterator<Update> it=deferred.values().iterator();it.hasNext();)if(!it.next().isName())it.remove();}
   queue[team]=position;
-  return new Update(team,count,token,p[4]&255,p[5]&255,position,(short)((p[7]&255)|((p[8]&255)<<8)),0xff000000|((p[9]&255)<<16)|((p[10]&255)<<8)|(p[11]&255),null);
+  return new Update(team,count,token,p[4]&255,p[5]&255,position,score,0xff000000|((p[9]&255)<<16)|((p[10]&255)<<8)|(p[11]&255),null,wide);
  }
  private boolean knownCount;
  void defer(Update u){if(u==null)return;int key=u.team+(u.isName()?LIMIT:0);deferred.remove(key);deferred.put(key,u);}

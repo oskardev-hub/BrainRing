@@ -2,6 +2,7 @@
 #include "ClassicOperator.h"
 #include "PublicProjection.h"
 #include "DurableClassicReceipt.h"
+#include "OperatorWeb.h"
 #include <WiFiUdp.h>
 namespace BrainRingRuntime {
 DurableClassicReceipt durableClassicReceipt;
@@ -38,6 +39,7 @@ struct DesktopRules {
  }
 } rules;
 bool beginControl(){
+ if(operatorArenaActive())return false;
  if(controlling)return true;
  if(!classicReceiptCurrentLocked())return false;
  const bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;
@@ -72,7 +74,7 @@ void publicRequest(const uint8_t *p, IPAddress ip, uint16_t port) {
   uint8_t packet[PublicProjection::Size];
   xSemaphoreTake(lock, portMAX_DELAY);
   PublicProjection::encode(packet, p, core, managedSnapshotTime(millis()), desktopBoot,
-                           controlling || suiteActive());
+                           controlling || suiteActive() || operatorArenaActive());
   xSemaphoreGive(lock);
   desk.beginPacket(ip, port);
   desk.write(packet, sizeof(packet));
@@ -82,25 +84,31 @@ void classicHistory(const uint8_t *p, IPAddress ip, uint16_t port, uint32_t seq)
   using namespace ClassicOperator;
   uint8_t packet[64] = {};
   memcpy(packet, "BRTST002", 8);
-  packet[8] = HistoryReply; packet[9] = Version; packet[11] = p[30];
+  const bool wide = p[31] == HistoryVersion;
+  const unsigned perPage = wide ? 1 : 2;
+  const unsigned entrySize = wide ? ScoreJournal::EntrySize : ScoreJournal::LegacyEntrySize;
+  packet[8] = HistoryReply; packet[9] = wide ? HistoryVersion : Version; packet[11] = p[30];
   put(packet + 12, seq); put(packet + 16, sid); put(packet + 20, desktopBoot);
   xSemaphoreTake(lock, portMAX_DELAY);
   Result result = Result::Accepted;
-  if (p[31] != Version || p[30] >= ScoreJournal::Capacity / 2) result = Result::Invalid;
+  if ((p[31] != Version && !wide) || p[30] >= ScoreJournal::Capacity / perPage) result = Result::Invalid;
   else if (controlling || suiteActive() || core.lamp.mode) result = Result::Unavailable;
   else {
     put(packet + 24, core.generation);
     const auto &history = core.scoreJournal;
     packet[28] = history.count;
-    const unsigned start = p[30] * 2;
+    const unsigned start = p[30] * perPage;
     packet[29] = start;
     uint8_t encoded[ScoreJournal::Size];
-    history.encode(encoded);
+    if (wide) history.encode(encoded);
+    else if (!history.encodeLegacy(encoded)) result = Result::Unavailable;
     const unsigned count = start >= history.count ? 0 :
-                           (history.count - start >= 2 ? 2 : history.count - start);
-    packet[30] = count;
-    memcpy(packet + 31, encoded + 5 + start * ScoreJournal::EntrySize, count * ScoreJournal::EntrySize);
-    packet[59] = classicCheckpointCurrentLocked() ? 1 : 0;
+                           (history.count - start >= perPage ? perPage : history.count - start);
+    if (result == Result::Accepted) {
+      packet[30] = count;
+      memcpy(packet + 31, encoded + 5 + start * entrySize, count * entrySize);
+      packet[59] = classicCheckpointCurrentLocked() ? 1 : 0;
+    }
   }
   packet[10] = uint8_t(result);
   xSemaphoreGive(lock);
@@ -142,7 +150,7 @@ void classicRequest(const uint8_t *p, IPAddress ip, uint16_t port, uint32_t seq)
         result = Result::OutOfOrder;
       else if (get(p + 32) != desktopBoot)
         result = Result::Stale;
-      else if (suiteActive() || controlling || core.lamp.mode)
+      else if (suiteActive() || controlling || core.lamp.mode || !operatorClassicActionAllowedLocked(p[28]))
         result = Result::Unavailable;
       else if (!matches(core, p, get(p + 20)))
         result = Result::Stale;
@@ -151,7 +159,7 @@ void classicRequest(const uint8_t *p, IPAddress ip, uint16_t port, uint32_t seq)
         team = core.live.team;
         action = apply(core, Action(p[28]), now);
         if (action < 0) result = Result::Invalid;
-        else durableClassicReceipt.record(sid, seq, p);
+        else { operatorArenaSync(now); durableClassicReceipt.record(sid, seq, p); }
       }
       classicReceipt.record(seq, p, result);
     }

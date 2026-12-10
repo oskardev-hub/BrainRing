@@ -7,9 +7,18 @@ import tempfile
 runtime = Path(__file__).resolve().parents[1] / "src/runtime"
 implementation = (runtime / "SettingsRuntime.cpp").read_text()
 implementation = "\n".join(line for line in implementation.splitlines() if not line.startswith("#include"))
+# The real power-on quiz entry (RuntimeState.cpp), appended inside the runtime namespace.
+state = (runtime / "RuntimeState.cpp").read_text()
+start = state.index("void enterQuiz(uint32_t now) {")
+end = state.index("\n}\n", start) + 3
+enter_quiz = state[start:end]
+implementation += "\nnamespace BrainRingRuntime {\n" + enter_quiz + "}\n"
 
 fakes = r'''
 #include "ClassicProgress.h"
+#include "SessionProgress.h"
+#include "SessionNvs.h"
+#include "ArenaTournament.h"
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "SettingsReplicas.h"
 #include "SettingsWork.h"
@@ -30,6 +39,7 @@ struct Backend {
   Slots &slots;
   const char *name;
   bool &fail;
+  size_t readSize(int slot) { const auto it=slots.find({name,slot}); return it==slots.end()?0:it->second.size(); }
   bool read(int slot, uint8_t *data, size_t size) {
     const auto it = slots.find({name, slot});
     if (it == slots.end() || it->second.size() != size) return false;
@@ -75,6 +85,17 @@ bool settingsWorkerAvailable() { return true; }
 bool scheduleSettingsWork() { assert(!scheduled); scheduled = true; return true; }
 void desktopPersistentSettings(ControllerCore &) {}
 bool saveExtraTeams(const ControllerCore &) { return true; }
+Arena::Game arena;
+bool operatorArenaActive() { return Arena::active(arena); }
+void operatorArenaSync(uint32_t now) { Arena::sync(arena,core,now); }
+bool arenaDirty = false;
+bool operatorArenaPendingLocked(uint8_t *, uint32_t &) { return arenaDirty; }
+void operatorArenaCaptureLocked(uint8_t *data, uint32_t &signature) { Arena::capture(arena, core); Arena::encode(arena, data); signature=arena.rev; }
+void operatorArenaClassicRules(ControllerCore &copy) { Arena::classicRules(arena,copy); }
+void operatorArenaStored(uint32_t, bool) { arenaDirty=false; }
+bool operatorArenaRestore(const uint8_t *data, uint32_t now) {
+  return Arena::decode(arena, data, core, now);
+}
 
 bool notifyFrame(const uint8_t *p, size_t n, uint32_t epoch) {
   assert(epoch == blePeer.epoch && n == 4 && p[0] == 0x41);
@@ -93,17 +114,34 @@ static void stepStorage() {
   runSettingsWork();
 }
 
-static ClassicProgress persisted(const ControllerCore &settings) {
-  SettingsNvs nvs("brgame1");
-  SettingsFiles files("/brainring-game-");
-  ClassicProgressBackend<SettingsNvs> primary(nvs);
-  ClassicProgressBackend<SettingsFiles> secondary(files);
-  SettingsReplicas<ClassicProgress::Size, decltype(primary), decltype(secondary)> copies(primary, secondary);
-  uint8_t payload[ClassicProgress::Size]{};
+static ClassicProgress persisted(const ControllerCore &) {
+  SettingsNvs nvs("brsession1");
+  SettingsFiles files("/brainring-session-");
+  SessionNvs<SettingsNvs> compressed(nvs);
+  SessionStorage<SessionNvs<SettingsNvs>, SettingsFiles> storage(compressed, files);
+  std::vector<uint8_t> payload(SessionProgress::Size);
+  ControllerCore restored;
   ClassicProgress value;
-  assert(ClassicProgress::Journal::load(copies, payload));
-  assert(value.decode(payload, settings));
+  Arena::Game savedArena;
+  assert(storage.load(payload.data()));
+  assert(SessionProgress::decode(payload.data(), restored, value, savedArena, clockMs));
   return value;
+}
+
+// Exact old encoding, independent of the new score width and history size.
+static void legacyPayload(const ClassicProgress &p, uint32_t roster, uint8_t *out, bool v2) {
+  const size_t size = v2 ? ClassicProgress::V2Size : ClassicProgress::LegacySize;
+  memset(out, 0, size); memcpy(out, v2 ? "BCP2" : "BCP1", 4);
+  out[4]=uint8_t(p.question); out[5]=uint8_t(p.question>>8);
+  out[6]=p.phase; out[7]=p.scene; out[8]=p.team; out[9]=p.count;
+  ClassicProgress::Journal::putNumber(out+10,roster);
+  ClassicProgress::Journal::putNumber(out+14,p.seen);
+  ClassicProgress::Journal::putNumber(out+18,p.blocked);
+  for(unsigned i=0;i<ControllerCore::TEAMS;++i) {
+    out[22+2*i]=uint8_t(p.scores[i]); out[23+2*i]=uint8_t(uint32_t(p.scores[i])>>8);
+    out[22+2*ControllerCore::TEAMS+i]=p.attempts[i];
+  }
+  if(v2)p.receipt.encode(out+ClassicProgress::LegacySize);
 }
 
 static void acknowledge(uint16_t seq) {
@@ -191,13 +229,26 @@ int main() {
   assert(core.scores[1] == 0 && core.scoreJournal.count == 3 &&
          core.scoreJournal.entries[2].reason == ScoreJournal::Compensation);
   assert(!core.undoLastScore(clockMs));
+  // Power-on (RuntimeSetup): boot state is lamp mode, then the quiz is entered
+  // without any button: the saved game (question, scores, journal) resumes.
+  {
+    const ControllerCore saved = core;
+    core.lamp.mode = true;
+    enterQuiz(clockMs);
+    assert(!core.lamp.mode && core.question == saved.question && core.live.phase == saved.live.phase);
+    for (int i = 0; i < 4; i++) assert(core.scores[i] == saved.scores[i]);
+    assert(core.scoreJournal.count == saved.scoreJournal.count);
+    puts("PASS power-on resumes the saved classic game without a button press");
+  }
   assert(classicReceiptCurrentLocked());
 
-  // Restore never assigns old scores to a reordered or replaced roster.
+  // New recovery owns its complete roster; it cannot mix an independently
+  // written display name with the last committed score.
   core = ControllerCore();
   strcpy(core.teamNames[0], "Different team");
   restoreClassicProgress(clockMs);
-  assert(core.scores[0] == 0 && core.question == 1 && !consumeClassicRecovery());
+  assert(core.scores[0] == 1 && core.question == 2 && consumeClassicRecovery());
+  assert(strcmp(core.teamNames[0], "Different team"));
 
   ControllerCore result;
   first.restore(result, clockMs);
@@ -218,8 +269,7 @@ int main() {
   nvsSlots.clear(); fsSlots.clear(); failNvs = failFiles = false;
   SettingsNvs legacyNvs("brgame1");
   uint8_t oldPayload[ClassicProgress::LegacySize];
-  memcpy(oldPayload, encoded, sizeof(oldPayload));
-  memcpy(oldPayload, "BCP1", 4);
+  legacyPayload(finished, ClassicProgress::roster(show), oldPayload, false);
   assert(ClassicProgress::LegacyJournal::save(legacyNvs, oldPayload));
   core = ControllerCore();
   restoreClassicProgress(clockMs);
@@ -233,13 +283,53 @@ int main() {
   assert(legacyNvs.read(0, oldRecord, sizeof(oldRecord))); // prior slot survives migration
   nvsSlots.clear(); fsSlots.clear();
   uint8_t v2[ClassicProgress::V2Size];
-  memcpy(v2, encoded, sizeof(v2)); memcpy(v2, "BCP2", 4);
+  legacyPayload(finished, ClassicProgress::roster(show), v2, true);
   DurableClassicReceipt oldReceipt; oldReceipt.record(7, 12, request);
   oldReceipt.encode(v2 + ClassicProgress::LegacySize);
   assert(ClassicProgress::V2Journal::save(legacyNvs, v2));
   core = ControllerCore(); restoreClassicProgress(clockMs);
   assert(core.scores[0] == 1 && core.scoreJournal.count == 0 &&
          durableClassicReceipt.sequence == 12);
+  // Arena owns a valid final result even if its independently replicated
+  // classic checkpoint is missing, torn, stale or belongs to another roster.
+  for (int classicMode = 0; classicMode < 4; ++classicMode) {
+    nvsSlots.clear(); fsSlots.clear();
+    core = ControllerCore();
+    arena = Arena::Game();
+    arena.stage = Arena::Final;
+    arena.teams = core.teamCount;
+    core.changeScore(1, 250, ScoreJournal::Correct);
+    core.finishGame(clockMs);
+    uint8_t arenaRecord[Arena::RecordSize];
+    Arena::capture(arena, core);
+    Arena::encode(arena, arenaRecord);
+    SettingsNvs arenaNvs("brarena1");
+    SettingsFiles arenaFiles("/brainring-arena-");
+    SettingsReplicas<Arena::RecordSize, SettingsNvs, SettingsFiles> copies(arenaNvs, arenaFiles);
+    assert(ArenaJournal::save(copies, arenaRecord));
+    if (classicMode != 0) {
+      if (classicMode == 2) core.scores[1] = 100;
+      if (classicMode == 3) strcpy(core.teamNames[1], "Renamed team");
+      const auto classic = ClassicProgress::capture(core);
+      classic.encode(encoded, ClassicProgress::roster(core));
+      failNvs = failFiles = classicMode == 1;
+      assert(ClassicProgress::Journal::save(legacyNvs, encoded) == (classicMode != 1));
+      failNvs = failFiles = false;
+    }
+    // RuntimeSetup's production order, then actual quiz entry.
+    arena = Arena::Game();
+    core = ControllerCore();
+    core.lamp.mode = true;
+    restoreClassicProgress(clockMs);
+    restoreArenaProgress(clockMs);
+    assert(arena.stage == Arena::Final && core.scores[1] == 250);
+    enterQuiz(clockMs);
+    assert(!core.lamp.mode && core.live.phase == 7 && core.scores[1] == 250);
+    assert(core.setLampMode(true, clockMs));
+    enterQuiz(clockMs);
+    assert(!core.lamp.mode && core.live.phase == 7 && core.scores[1] == 250);
+  }
+  puts("PASS Arena final is preserved across boot with a missing, torn, stale or roster-incompatible classic journal");
   puts("PASS durable receipt, journal compensation, BCP1/BCP2 migration");
   puts("PASS live classic checkpoint: delayed ACK, torn writes, replica recovery, reconnect, nonrunning timer and roster validation");
 }

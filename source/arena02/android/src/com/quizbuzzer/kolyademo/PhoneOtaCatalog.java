@@ -16,9 +16,8 @@ final class PhoneOtaCatalog {
   }finally{c.disconnect();}
  }
  static int installed(String version){
-  int i=version.lastIndexOf("OTA2_LOCAL_");if(i<0)return 0;
-  i+="OTA2_LOCAL_".length();int end=i;while(end<version.length()&&Character.isDigit(version.charAt(end)))end++;
-  try{return Integer.parseInt(version.substring(i,end));}catch(Exception e){return 0;}
+  // This is OTA catalogue admission, not a hardware/protocol capability test.
+  return FirmwareVersion.otaBuild(version);
  }
  static int latest()throws Exception{
   byte[] env=fetch("/v2/current/manifest.bin",266,266);if(env==null)return 0;SignedFirmwareFile.verifyEnvelope(env);return SignedFirmwareFile.word(env,12);

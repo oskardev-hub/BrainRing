@@ -6,12 +6,30 @@
 struct HostGesture {
   bool active = false, hasAccepted = false, fired = false, finalFired = false;
   uint8_t originPhase = 0;
+  int lastAction = -1;
   uint32_t acceptedAt = 0;
+  // A tap this soon after a verdict or a skip is a bounce or an accidental
+  // double press: it must not open the next, still unread question.
+  static constexpr uint32_t OPEN_AFTER_VERDICT_MS = 1500;
+  // The results must stay on screen for a moment before a tap may start a new
+  // game and wipe the scores.
+  static constexpr uint32_t NEW_GAME_AFTER_RESULTS_MS = 2000;
+  static constexpr uint32_t PRIMARY_HOLD_MS = 3000;
   uint32_t started = 0, generation = 0;
   uint16_t question = 0;
   uint8_t phase = 0, team = 0;
   void down(const ControllerCore &c, uint32_t now) {
     if (hasAccepted && ControllerCore::elapsed(now, acceptedAt) < 250) {
+      active = false;
+      return;
+    }
+    if (hasAccepted && !c.lamp.mode && c.live.phase == 0 && (lastAction == 4 || lastAction == 6) &&
+        ControllerCore::elapsed(now, acceptedAt) < OPEN_AFTER_VERDICT_MS) {
+      active = false;
+      return;
+    }
+    if (!c.lamp.mode && c.live.phase == 7 && c.resultsAt &&
+        ControllerCore::elapsed(now, c.resultsAt) < NEW_GAME_AFTER_RESULTS_MS) {
       active = false;
       return;
     }
@@ -32,14 +50,21 @@ struct HostGesture {
   }
   // Run each hold action once at its deadline. Keep the original intent across
   // our own reset/abort so a continued seven-second hold can reach mode/end-game.
-  int poll(ControllerCore &c, uint32_t now) {
+  int poll(ControllerCore &c, uint32_t now, bool allowGameControl = true) {
     if (!same(c)) {
       active = false;
       return -1;
     }
     const uint32_t elapsed = ControllerCore::elapsed(now, started);
+    // Arena permits question actions, while tournament restart/finish and
+    // lamp mode remain explicit operator decisions. Consume a forbidden hold
+    // so its later release cannot accidentally open the question.
+    if (!allowGameControl && (originPhase == 0 || originPhase == 7) && elapsed >= PRIMARY_HOLD_MS) {
+      fired = true;
+      return -1;
+    }
     int action = -1;
-    if (!finalFired && !c.lamp.mode && elapsed >= ((originPhase == 2) ? 5000u : 7000u) &&
+    if (allowGameControl && !finalFired && !c.lamp.mode && elapsed >= ((originPhase == 2) ? 5000u : 7000u) &&
         (originPhase == 0 || originPhase == 7 || originPhase == 2)) {
       finalFired = true;
       if (originPhase == 2) {
@@ -47,7 +72,8 @@ struct HostGesture {
         action = 11;
       } else if (c.setLampMode(true, now))
         action = 9;
-    } else if (!fired && elapsed >= ((originPhase == 3 || originPhase == 6) ? 1000u : 3000u)) {
+    } else if (!fired && originPhase != 7 &&
+               elapsed >= ((originPhase == 3 || originPhase == 6) ? 1000u : PRIMARY_HOLD_MS)) {
       fired = true;
       if (!c.lamp.mode && originPhase == 0) {
         // In READING, question N means N-1 questions have been completed.
@@ -63,6 +89,7 @@ struct HostGesture {
         action = c.button(true, now);
     }
     if (action >= 0) {
+      lastAction = action;
       fired = true;
       hasAccepted = true;
       acceptedAt = now;
@@ -73,7 +100,7 @@ struct HostGesture {
     }
     return action;
   }
-  int release(ControllerCore &c, uint32_t now) {
+  int release(ControllerCore &c, uint32_t now, bool allowCorrect = true, bool allowGameControl = true) {
     // An out-of-order release cannot be interpreted as either a tap or a hold.
     // Unsigned wrap at the actual millis rollover remains valid.
     if (active && uint32_t(now - started) >= 0x80000000u) {
@@ -81,18 +108,25 @@ struct HostGesture {
       return -1;
     }
     // A delayed loop can first see the deadline on the release edge.
-    int action = poll(c, now);
+    int action = poll(c, now, allowGameControl);
     if (action >= 0) {
       active = false;
       return action;
     }
-    if (!same(c) || fired) {
+    // A hold on results is reserved for lamp mode. Releasing it before that
+    // deadline must leave the score visible instead of starting another game.
+    if (!same(c) || fired ||
+        (originPhase == 7 && ControllerCore::elapsed(now, started) >= PRIMARY_HOLD_MS)) {
       active = false;
       return -1;
     }
     active = false;
+    // The tournament owns the award. A rejected award must leave the answer
+    // open, just as an invalid browser or BLE verdict does.
+    if (!allowCorrect && (c.live.phase == 3 || c.live.phase == 6)) return -1;
     action = c.button(false, now);
     if (action >= 0) {
+      lastAction = action;
       hasAccepted = true;
       acceptedAt = now;
     }

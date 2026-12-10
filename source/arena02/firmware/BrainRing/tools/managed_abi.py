@@ -2,7 +2,7 @@ from pathlib import Path
 import hashlib
 Import('env')
 root=Path(env.subst('$PROJECT_DIR'))/'src/runtime'
-files=['ControllerCore.h','ScoreJournal.h','MiniState.h','LampState.h','EffectProfile.h','DesktopWifi.cpp','ManagedCheckpoint.h']
+files=['ControllerCore.h','ScoreJournal.h','MiniState.h','LampState.h','EffectProfile.h','DesktopWifi.cpp','ManagedCheckpoint.h','ManagedCheckpointLegacy.h','ArenaTournament.h']
 abi=hashlib.sha256(b''.join((root/name).read_bytes() for name in files)).hexdigest()[:32]
 # Exact reviewed equivalent layout: only methods added, no data members.
 # Unknown source changes retain their own ABI and are rejected.
@@ -21,6 +21,8 @@ compatible_layouts["5a6772e3274901151a9e95afc247f25f"]="90581a45fe2fabcfcf4e4255
 compatible_layouts["de614f0a606221af5bbb63933b7b8b12"]="f9a821cbe058278576eb9b98daffe74d"
 # Import marker spelling only; stored layout and codec are unchanged.
 compatible_layouts["bb91f810442ab305f67bf9347caa7ffc"]="f9a821cbe058278576eb9b98daffe74d"
+# Arena admission rejects commands before mutation; the desktop checkpoint codec is unchanged.
+compatible_layouts["1baa34678a1e7d34820e0e2771ea40e3"]="a10ac9e64cf279fb1fcbfd6347a5eb5c"
 abi=compatible_layouts.get(abi,abi)
 header=root/'CheckpointAbi.h' 
 content='#pragma once\n#define BRAINRING_CHECKPOINT_ABI "'+abi+'"\n'

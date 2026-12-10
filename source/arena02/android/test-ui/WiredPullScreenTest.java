@@ -6,7 +6,7 @@ import android.app.AlertDialog;import android.os.Looper;import android.widget.Sp
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class WiredPullScreenTest {
  ActivityController<MainActivity> controller;MainActivity a;
- @Before public void before(){controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.mini.ready=true;a.mini.physicalConnected=true;a.mini.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_2160041";}
+ @Before public void before(){controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.mini.ready=true;a.mini.physicalConnected=true;a.mini.firmwareVersion="BrainRing_Arena_0.4.0_ACCESS_USB_2160047";}
  @After public void after(){a.wirelessScreen.close();a.mini.ready=false;a.mini.physicalConnected=false;controller.pause().stop().destroy();}
  void idle(){Shadows.shadowOf(Looper.getMainLooper()).idle();}
  byte[] reply(int mode){return reply(mode,1);}

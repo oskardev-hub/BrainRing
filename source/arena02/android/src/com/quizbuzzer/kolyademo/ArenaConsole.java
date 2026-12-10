@@ -174,7 +174,7 @@ final class ArenaConsole {
  WebResourceResponse asset(Uri u){
   if(!HOST.equals(u.getHost()))return blocked(403);
   String path=u.getPath()==null?"":u.getPath();
-  String file=path.equals("/arena")||path.equals("/arena/")?"arena/index.html":path.equals("/arena/public")?"arena/public.html":
+  String file=path.equals("/arena")||path.equals("/arena/")?"arena/index.html":(path.equals("/arena/public")||path.equals("/arena/public/"))?"arena/public.html":
    path.matches("/arena/(examples/)?[A-Za-z0-9_.-]+")&&!path.contains("..")?path.substring(1):null;
   if(file==null||path.startsWith(API))return blocked(404);
   try{

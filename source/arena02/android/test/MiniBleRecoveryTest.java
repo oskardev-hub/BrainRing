@@ -74,6 +74,7 @@ public final class MiniBleRecoveryTest {
   BluetoothGatt stalled=d.clients.get(1);Handler.advance(11999);
   MiniBleTransportTest.check(!stalled.disconnected,"direct retry gets its full connection deadline");Handler.advance(1);
   MiniBleTransportTest.check(stalled.disconnected,"silent second attempt cancelled after 12 seconds instead of 30");
+  e.rememberController(d.getAddress());
   Handler.advance(2400);int starts=e.manager.adapter.scanner.starts;
   e.ble.pauseDiscovery();e.ble.resumeDiscovery();e.ble.resumeDiscovery();Handler.advance(350);
   MiniBleTransportTest.check(e.manager.adapter.scanner.starts==starts+1,"resume starts one replacement recovery scan");

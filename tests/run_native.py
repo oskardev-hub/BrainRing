@@ -143,6 +143,11 @@ int main(int argc,char**argv){
  else if(test=="wrong_offset"){StagedOta s;assert(s.open("stage")&&s.begin(approval,2));assert(!s.write(128,image.data(),128)&&s.offset()==0&&selected==running);}
  else if(test=="boot_accept"){StagedOta s;stage(s);assert(s.activate(2));running=selected;StagedOta reboot;assert(reboot.open("stage"));assert(!reboot.acceptRunning(false));assert(reboot.acceptRunning(true)&&reboot.status().state==0);StagedOta again;assert(again.open("stage")&&again.status().state==0);}
  else if(test=="rollback_floor"){Preferences p;p.begin("stage",false);p.putUInt("floor",approval.manifest.release+1);StagedOta s;assert(s.open("stage")&&!s.begin(approval,2)&&selected==running);}
+ else if(test=="usb_floor"){StagedOta s;assert(s.open("stage",approval.manifest.release+1,2));assert(!s.begin(approval,2)&&selected==running);}
+ else if(test=="usb_equal_release"){StagedOta s;assert(s.open("stage",approval.manifest.release,2)&&s.begin(approval,2));assert(selected==running);}
+ else if(test=="other_role_cache"){StagedOta s;assert(s.open("stage",approval.manifest.release+1,1)&&s.begin(approval,2));assert(selected==running);}
+ else if(test=="staged_before_usb"){StagedOta s;stage(s);StagedOta reboot;assert(reboot.open("stage",approval.manifest.release+1,2)&&reboot.verify());assert(!reboot.activate(2)&&selected==running);}
+ else if(test=="button_usb_floor"){assert(BRAINRING_BUTTON_RELEASE>approval.manifest.release);ButtonOta::setup();ButtonOta::setSource(binding.mac);authorize();assert(dispatch(incoming(BEGIN)).status!=0&&!ButtonOta::active&&selected==running);}
  else if(test=="activation_failure"){StagedOta s;stage(s);failSelect=true;assert(!s.activate(2)&&selected==running);failSelect=false;assert(s.activate(2)&&selected!=running);}
  else if(test=="admission"){ManagedAdmission n;n.state=ManagedAdmission::EXISTING;assert(n.gameplay()&&!n.begin(true,true,true,true));n.state=ManagedAdmission::NEW_NODE;assert(!n.gameplay()&&!n.begin(false,true,true,true));assert(n.begin(true,true,true,true)&&!n.gameplay());assert(n.transferred()&&!n.gameplay());assert(!n.confirmed(1,approval.manifest.buttonHash,false));assert(n.confirmed(1,approval.manifest.buttonHash,true)&&n.gameplay());}
  else if(test=="button_unsigned"){ButtonOta::setup();ButtonOta::setSource(binding.mac);assert(dispatch(incoming(BEGIN)).status==5&&selected==running);}
@@ -226,10 +231,20 @@ def run():
         gate.approve(source,*images,proof,private,2160044,d/'old-manifest.bin')
         shutil.copy2(images[0],d/'lamp.bin');shutil.copy2(images[1],d/'button.bin')
         cpp=d/'test.cpp';cpp.write_text(MAIN);binary=d/'native'
-        subprocess.run(['g++','-std=c++17','-Wno-deprecated-declarations','-fsanitize=undefined','-fno-sanitize-recover=all','-I'+str(inc),str(cpp),'-lcrypto','-o',str(binary)],check=True)
-        scenarios=['stage','restore_stage','cancel','cancel_activation','cancel_power_cut','torn_stage_record','bad_readback','bad_signature','post_stage_corruption','incomplete_transfer','wrong_offset','boot_accept','rollback_floor','activation_failure','admission','button_unsigned','button_wrong_binding','button_low_power','button_in_use','button_enrollment','legacy_receiver_migration','button_stage_activate']
+        subprocess.run(['g++','-std=c++17','-DBRAINRING_BUTTON_RELEASE=2160044','-Wno-deprecated-declarations','-fsanitize=undefined','-fno-sanitize-recover=all','-I'+str(inc),str(cpp),'-lcrypto','-o',str(binary)],check=True)
+        scenarios=['stage','restore_stage','cancel','cancel_activation','cancel_power_cut','torn_stage_record','bad_readback','bad_signature','post_stage_corruption','incomplete_transfer','wrong_offset','boot_accept','rollback_floor','usb_floor','usb_equal_release','other_role_cache','staged_before_usb','activation_failure','admission','button_unsigned','button_wrong_binding','button_low_power','button_in_use','button_enrollment','legacy_receiver_migration','button_stage_activate']
         for scenario in scenarios:subprocess.run([str(binary),scenario,str(envelope),str(images[1])],check=True)
         print('Actual staging/button code, real ECDSA/SHA, simulated NVS/flash, UBSan:',len(scenarios),'passed')
+        # A real test signature for 2160045 must be rejected by a newer USB
+        # button even when no activation floor exists in its simulated NVS.
+        usb=d/'native-usb-newer'
+        subprocess.run(['g++','-std=c++17','-DBRAINRING_BUTTON_RELEASE=2160046','-Wno-deprecated-declarations','-fsanitize=undefined','-fno-sanitize-recover=all','-I'+str(inc),str(cpp),'-lcrypto','-o',str(usb)],check=True)
+        subprocess.run([str(usb),'button_usb_floor',str(envelope),str(images[1])],check=True)
+        from managed_checkpoint_migration_test import FROZEN_530, checkpoint
+        import gzip,base64
+        frozen=gzip.decompress(base64.b64decode(FROZEN_530))
+        for name,size,abi in [('32',7100,'adb9dffdc90cb224712ab5d28631595e'),('29',7100,'ee5c453aaaaa3223a127da03cf7f0ac4'),('pre',7112,'90581a45fe2fabcfcf4e4255d59ec8a5')]:
+            (d/('managed-legacy-'+name+'.bin')).write_bytes(checkpoint(frozen[:size],abi))
         from managed_runtime_fixture import run as managed_run
         managed_run(ROOT,d,inc,MAIN)
 

@@ -141,6 +141,7 @@ void processWifiRequest(const AudioRequest &,uint32_t);
 bool wifiConfigured();
 bool localWifiCanStart();
 bool routerTrafficAllowed();
+IPAddress routerIpAddress();
 bool managedLocalWifi();
 } // namespace BrainRingRuntime
 // AI: end

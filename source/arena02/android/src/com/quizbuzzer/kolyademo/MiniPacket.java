@@ -161,6 +161,11 @@ public final class MiniPacket {
     }
     if (kind == 0x53)
       return ((b[10] & 255) | ((b[11] & 255) << 8)) >= 1;
+    if (kind == 0x73) {
+      if (b[18] != 1) return false;
+      for(int i=0;i<4;i++)if(FirmwareFile.word(b,2+i*4)==Integer.MIN_VALUE)return false;
+      return true;
+    }
     return kind == 0x43;
   }
 

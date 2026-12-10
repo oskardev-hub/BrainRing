@@ -51,7 +51,9 @@ inline bool ControllerCore::acceptName(const uint8_t *p) {
     nameDraft[team][length] = 0;
     if (!validName(nameDraft[team], length))
       return false;
-    if (strcmp(teamNames[team], nameDraft[team])) { scoreJournal.clear(); ++generation; }
+    // A team slot keeps its identity when its display name is corrected.
+    // The atomic session record persists names together with scores/history.
+    if (strcmp(teamNames[team], nameDraft[team])) ++generation;
     for (unsigned i = 0; i <= length; i++)
       teamNames[team][i] = nameDraft[team][i];
     dirty = true;
@@ -110,11 +112,17 @@ inline void ControllerCore::config(uint8_t kind, uint8_t *b) const {
     b[16] = falseStartPenalty;
   } else if (kind == 0x53) {
     for (int i = 0; i < 4; i++) {
-      b[2 + i * 2] = scores[i];
-      b[3 + i * 2] = scores[i] >> 8;
+      const uint16_t score = uint16_t(legacyScore(scores[i]));
+      b[2 + i * 2] = score;
+      b[3 + i * 2] = score >> 8;
     }
     b[10] = question;
     b[11] = question >> 8;
+  } else if (kind == 0x73) {
+    // Additive v1 full-score notification; the legacy 0x53 read stays intact.
+    for (unsigned i = 0; i < 4; ++i)
+      ScoreJournal::put(b + 2 + i * 4, uint32_t(scores[i]), 4);
+    b[18] = 1;
   }
   checksum(b);
 }
@@ -277,8 +285,8 @@ inline bool ControllerCore::accept(const uint8_t *p, size_t n, uint32_t now, int
           return false;
         if (teamPress)
           *teamPress = result;
-      } else
-        button(p[2] == 1, now);
+      } else if (button(p[2] == 1, now) < 0)
+        return false;
     }
   } else
     return false;

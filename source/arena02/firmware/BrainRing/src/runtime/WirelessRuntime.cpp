@@ -87,9 +87,14 @@ void receive(const uint8_t*m,const uint8_t*b,int n){if(managedReceive(m,b,n)||su
 void legacyFeedback(const Rx&r,uint8_t role){Packet p=make(ACK,r.p.boot,r.p.sequence,role==HOST_ROLE?4:role,r.p.down,channel(),false);p.version=2;p.token=r.p.token;p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;seal(p);if(peer(r.mac))esp_now_send(r.mac,(uint8_t*)&p,sizeof(p));}
 bool owner(uint32_t epoch){xSemaphoreTake(lock,portMAX_DELAY);bool v=connected&&blePeer.current(epoch);xSemaphoreGive(lock);return v;}
 bool save(const ButtonRoster&next){uint8_t check[ButtonRoster::BYTES];return storage&&radioPrefs.putBytes("roster",next.entries,sizeof(next.entries))==sizeof(next.entries)&&radioPrefs.getBytes("roster",check,sizeof(check))==sizeof(check)&&!memcmp(check,next.entries,sizeof(check));}
+// Follow the same check-aware context in feedback, beacons and input admission.
+bool radioQuizContextLocked(){
+ return !suiteActive()&&!core.lamp.mode&&desktopAllowsButtonWake()&&
+        (core.live.phase!=7||operatorCheckActive());
+}
 void feedback(const uint8_t*m,uint8_t role,const Packet*request=nullptr,uint32_t token=0,uint8_t flags=0){
  Packet p=make(request?ACK:FEEDBACK,request?request->boot:bootId,request?request->sequence:0,role,request&&request->down,channel());p.token=token;p.flags=flags;
- xSemaphoreTake(lock,portMAX_DELAY);p.quiz=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();p.phase=core.live.phase;p.pressBrightness=core.live.team;p.brightness=uint8_t(core.generation);p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;
+ xSemaphoreTake(lock,portMAX_DELAY);p.quiz=radioQuizContextLocked();p.phase=core.live.phase;p.pressBrightness=core.live.team;p.brightness=uint8_t(core.generation);p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;
  p.flags|=quizFeedback(core,role,millis());
  int slot=roster.find(m);
  if(p.quiz&&role<core.teamCount&&slot>=0&&effectCapable[slot]&&buttonEffects[slot].mirror()&&core.live.phase==3&&core.live.team>=1&&core.live.team<=core.teamCount){
@@ -99,7 +104,7 @@ void feedback(const uint8_t*m,uint8_t role,const Packet*request=nullptr,uint32_t
 }
 void sendWakeContext(const uint8_t*m){
  xSemaphoreTake(lock,portMAX_DELAY);
- const bool game=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
+ const bool game=radioQuizContextLocked();
  const uint32_t generation=core.generation;const uint8_t phase=core.live.phase;const uint16_t round=core.inputRound;
  xSemaphoreGive(lock);
  Packet p=make(BEACON,bootId,generation,0,false,channel(),game&&(!memcmp(m,broadcast,6)||managedGameplayAllowed(m)));
@@ -354,14 +359,14 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
    const bool duplicate=session.bound&&session.boot==r.p.boot&&session.sequence==r.p.sequence;
    if(!updating&&roundState(r.p)){
     xSemaphoreTake(lock,portMAX_DELAY);
-    const bool game=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
+    const bool game=radioQuizContextLocked();
     const bool valid=!muted&&!releaseRequired[slot]&&acceptRoundInput(r.p,bootId,core.inputRound,core.live.phase,game);
     xSemaphoreGive(lock);
     if(!valid){if(session.state(r.mac,r.p,now)&&session.down){releaseRequired[slot]=true;}feedback(r.mac,role,&r.p,WAKE_REJECT_TOKEN);continue;}
    }
    if(!updating&&wakeState(r.p)&&!duplicate){
     xSemaphoreTake(lock,portMAX_DELAY);
-    const bool game=!suiteActive()&&!core.lamp.mode&&core.live.phase!=7&&desktopAllowsButtonWake();
+    const bool game=radioQuizContextLocked();
     const bool valid=!muted&&acceptWakeInput(r.p,role,bootId,core.generation,core.live.phase,game);
     xSemaphoreGive(lock);
     if(!valid){feedback(r.mac,role,&r.p,WAKE_REJECT_TOKEN);continue;}

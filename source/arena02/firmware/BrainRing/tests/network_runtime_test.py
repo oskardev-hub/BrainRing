@@ -8,6 +8,7 @@ stub=r'''
 #include "WifiConfig.h"
 #include "SettingsWork.h"
 #include "RadioCoordinator.h"
+#include "WifiReason.h"
 #include <cassert>
 #include <cstdio>
 #include <map>
@@ -19,21 +20,25 @@ using String=std::string;using std::min;
 #define portMAX_DELAY 0
 #define WIFI_OFF 0
 #define WIFI_STA 1
+#define WL_IDLE_STATUS 0
 #define WL_CONNECTED 3
+#define STA_CONNECTED_BIT 16
 #define WL_CONNECT_FAILED 4
 #define WIFI_SCAN_RUNNING -1
 #define WIFI_SCAN_FAILED -2
 #define WIFI_AUTH_OPEN 0
 void xSemaphoreTake(int,int){}void xSemaphoreGive(int){}int lock=0;
 int constrain(int n,int low,int high){return std::max(low,std::min(n,high));}
-struct IPAddress{uint8_t bytes[4]={};IPAddress(unsigned n=0){bytes[0]=n;}uint8_t operator[](int i)const{return bytes[i];}};
-struct WifiMock{int modeValue=0,statusValue=0,scanResult=-1,joins=0,scanCalls=0,disconnects=0;String savedName,savedPass;
+struct IPAddress{uint8_t bytes[4]={};IPAddress(unsigned n=0){for(int i=0;i<4;++i)bytes[i]=n>>(8*i);}uint8_t operator[](int i)const{return bytes[i];}};
+struct WifiMock{int modeValue=0,statusValue=0,scanResult=-1,joins=0,scanCalls=0,disconnects=0;bool associatedWithoutIp=false;unsigned ip=0x1401a8c0;String savedName,savedPass;
  void persistent(bool){}void setAutoReconnect(bool){}void mode(int m){assert(m==WIFI_STA||m==WIFI_OFF);modeValue=m;}
- void setSleep(bool enabled){assert(enabled);}void disconnect(bool,bool){disconnects++;statusValue=0;}
+ void setSleep(bool enabled){assert(enabled);}void disconnect(bool,bool){disconnects++;statusValue=0;associatedWithoutIp=false;}
  void begin(const char*s,const char*p){assert(modeValue==WIFI_STA);savedName=s;savedPass=p?p:"";joins++;}
- int status(){return statusValue;}int scanNetworks(bool,bool,bool,int){scanCalls++;return -1;}void scanDelete(){}
+ int status(){return statusValue;}
+ int getStatusBits(){return statusValue==WL_CONNECTED||associatedWithoutIp ? STA_CONNECTED_BIT : 0;}
+ int scanNetworks(bool,bool,bool,int){scanCalls++;return -1;}void scanDelete(){}
  int scanComplete(){return scanResult;}String SSID(int i){return i==0?"Weak":"Strong";}int RSSI(int i=0){return i==0?-80:-40;}int encryptionType(int){return 1;}
- IPAddress localIP(){IPAddress ip;ip.bytes[0]=192;ip.bytes[1]=168;ip.bytes[2]=1;ip.bytes[3]=20;return ip;}
+ IPAddress localIP(){return IPAddress(ip);}
 }WiFi;
 int scanStops=0;void esp_wifi_scan_stop(){scanStops++;}
 #define WIFI_SECOND_CHAN_NONE 0
@@ -64,7 +69,22 @@ int main(){blePeer.connect(1);initializeWifi();updateWifi(now);assert(WiFi.modeV
  for(int i=0;i<100;i++){core.lamp.mode=i%2;updateWifi(++now);assert(wifiConfigured()&&WiFi.modeValue==WIFI_STA);}
  assert(run(commit)&&WiFi.joins==1); // Same sequence must not recommit/restart.
  WiFi.statusValue=WL_CONNECTED;updateWifi(++now);assert(run(request(0)));assert(tx->last.size()==20&&tx->last[3]==3&&tx->last[9]==20);
- WiFi.statusValue=0;updateWifi(++now);int joins=WiFi.joins;now+=20001;updateWifi(now);assert(WiFi.joins==joins+1);
+ // Arduino reports WL_IDLE_STATUS at STA_CONNECTED and STA_LOST_IP and
+ // only reports WL_CONNECTED after STA_GOT_IP. A link without IP is not online.
+ WiFi.statusValue=WL_IDLE_STATUS;WiFi.associatedWithoutIp=true;WiFi.ip=0;
+ int beforeLeaseLoss=WiFi.joins;
+ updateWifi(++now);assert(!routerTrafficAllowed());
+ assert(run(request(0)));assert(tx->last[3]==2&&tx->last[6]==0);
+ assert((tx->last[18]>>4)==WifiReason::Addressing);
+ now+=5000;updateWifi(now);
+ assert(WiFi.joins==beforeLeaseLoss); // allow DHCP to renew on the existing link
+ WiFi.statusValue=WL_CONNECTED;WiFi.associatedWithoutIp=false;WiFi.ip=0x1401a8c0;
+ updateWifi(++now);assert(routerTrafficAllowed());
+ assert(run(request(0))&&tx->last[3]==3&&tx->last[18]==0); // reconnected: no stale failure
+ WiFi.statusValue=0;updateWifi(++now);int joins=WiFi.joins;
+ assert(run(request(0)));assert((tx->last[18]&15)==WifiReason::SignalLost);
+ now+=998;updateWifi(now);assert(WiFi.joins==joins);
+ updateWifi(++now);assert(WiFi.joins==joins+1);
  credentials("Changed","newpass1");Preferences::fail=true;assert(!run(request(3)));assert(WiFi.savedName=="QuizWiFi");Preferences::fail=false;
  // Active question rejects scan and credential mutation, including forget.
  core.lamp.mode=false;core.live.phase=2;assert(!run(request(4)));assert(!run(request(5)));core.live.phase=0;
@@ -114,11 +134,17 @@ int main(){blePeer.connect(1);initializeWifi();updateWifi(now);assert(WiFi.modeV
  core.live.phase=4;updateWifi(++now);assert(WiFi.joins==beforeJoin+1);
  // A queued scan that has not started is canceled rather than launching in a round.
  WiFi.scanResult=-1;assert(run(request(5)));int beforeScan=WiFi.scanCalls;core.live.phase=2;now+=500;updateWifi(now);
- assert(!scanning&&scanError==3&&WiFi.scanCalls==beforeScan);
+ assert(!scanning&&scanError==4&&WiFi.scanCalls==beforeScan);
  core.live.phase=4;updateWifi(++now);assert(run(request(5)));now+=400;updateWifi(now);
  assert(WiFi.scanCalls==beforeScan+1&&scanning);
- int beforeStop=scanStops;core.live.phase=2;updateWifi(++now);assert(!scanning&&scanError==3&&scanStops==beforeStop+1);
+ int beforeStop=scanStops;core.live.phase=2;updateWifi(++now);assert(!scanning&&scanError==4&&scanStops==beforeStop+1);
  core.live.phase=0;updateWifi(++now);
+ WiFi.statusValue=WL_CONNECTED;WiFi.ip=0xd100a8c0;updateWifi(++now);
+ assert(routerTrafficAllowed());assert(run(request(0)));assert(tx->last[9]==209);
+ assert(run(request(5)));assert(run(request(0)));
+ assert(tx->last[3]==5&&tx->last[9]==209&&routerTrafficAllowed());
+ WiFi.scanResult=2;now+=390;updateWifi(now);
+ assert(!scanning&&routerTrafficAllowed());
  scheduleOkay=false;assert(!run(request(4)));assert(wifiConfigured());scheduleOkay=true;
  workerAvailable=false;assert(!run(request(4)));assert(wifiConfigured());workerAvailable=true;
  assert(run(request(4)));assert(!wifiConfigured());
@@ -131,6 +157,23 @@ int main(){blePeer.connect(1);initializeWifi();updateWifi(now);assert(WiFi.modeV
  // A disconnected session must never replay the pending response to a new owner.
  notifyOkay=false;assert(run(request(0)));assert(replyPending);auto old=tx->last;
  blePeer.disconnect(2);blePeer.connect(3);notifyOkay=true;updateWifi(++now);assert(tx->last==old&&!replyPending);
+ // Join deadlines apply to an actual attempt, including at DHCP. Router
+ // state is read through the production BLE status command, not test internals.
+ credentials("TimeoutNet","test5678");assert(run(request(3)));
+ WiFi.statusValue=WL_IDLE_STATUS;WiFi.associatedWithoutIp=true;WiFi.ip=0;
+ assert(run(request(0))&&tx->last[3]==2&&(tx->last[18]>>4)==WifiReason::Addressing);
+ now+=11998;updateWifi(now);
+ assert(run(request(0))&&tx->last[3]==4&&tx->last[18]==WifiReason::NoAddress);
+ int afterDhcpTimeout=WiFi.joins;
+ now+=999;updateWifi(now);assert(WiFi.joins==afterDhcpTimeout);
+ updateWifi(++now);assert(WiFi.joins==afterDhcpTimeout+1);
+ disconnectReason.store(204); // esp-idf HANDSHAKE_TIMEOUT provides no password diagnosis
+ now+=11999;
+ assert(run(request(0))&&tx->last[3]==4&&tx->last[18]==6);
+ disconnectReason.store(201); // old driver's NO_AP_FOUND must not taint the next configuration
+ credentials("FreshNet","test5678");assert(run(request(3)));
+ now+=11999;
+ assert(run(request(0))&&tx->last[3]==4&&tx->last[18]==WifiReason::Other);
  puts("PASS production STA-only runtime: boot STA for ESP-NOW, staged save/readback, duplicate commit, DHCP IP status, reconnect, failed NVS, active-game guards, stale peer, async scan/sort, forget, scan timeout, deferred NVS ACK and radio maintenance during active question");}
 '''
 with tempfile.TemporaryDirectory() as tmp:

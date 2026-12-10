@@ -4,7 +4,64 @@
 #include "OperatorPages.h"
 #include "RuntimeContext.h"
 #include "quiz_diagnostics.h"
+#include <esp_heap_caps.h>
 #include <esp_https_server.h>
+#include <esp_timer.h>
+#include <esp_tls.h>
+#include <lwip/sockets.h>
+#include <mbedtls/ssl.h>
+
+namespace {
+std::atomic<TaskHandle_t> handshakeTask{nullptr};
+int64_t handshakeDeadline=0;
+
+bool handshakeExpired() {
+  const auto task=handshakeTask.load(std::memory_order_acquire);
+  return task && task==xTaskGetCurrentTaskHandle() && esp_timer_get_time()>=handshakeDeadline;
+}
+}
+
+// esp-tls retries WANT_READ and WANT_WRITE during server handshakes even
+// after lwIP's socket timeout. Let the SDK close the session on a real
+// handshake timeout. Traffic outside this handshake uses the original I/O.
+extern "C" {
+int __real_esp_tls_server_session_create(esp_tls_cfg_server_t *,int,esp_tls_t *);
+int __real_mbedtls_net_recv(void *,unsigned char *,size_t);
+int __real_mbedtls_net_send(void *,const unsigned char *,size_t);
+
+void *__real_mbedtls_calloc(size_t,size_t);
+void *__wrap_mbedtls_calloc(size_t count,size_t size) {
+  // Only the large record buffers in the local HTTPS server's handshake.
+  // Leave small contexts and all other (including client TLS) allocations
+  // with the SDK allocator. ESP-IDF's heap_caps_free handles either heap.
+  const auto task=handshakeTask.load(std::memory_order_acquire);
+  if (task && task==xTaskGetCurrentTaskHandle() && size &&
+      count<=SIZE_MAX/size && count*size>=16384) {
+    if (auto *buffer=heap_caps_calloc(count,size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT))
+      return buffer;
+  }
+  return __real_mbedtls_calloc(count,size);
+}
+
+
+int __wrap_esp_tls_server_session_create(esp_tls_cfg_server_t *config,int fd,esp_tls_t *session) {
+  handshakeDeadline=esp_timer_get_time()+2000000;
+  handshakeTask.store(xTaskGetCurrentTaskHandle(),std::memory_order_release);
+  const int result=__real_esp_tls_server_session_create(config,fd,session);
+  handshakeTask.store(nullptr,std::memory_order_release);
+  return result;
+}
+
+int __wrap_mbedtls_net_recv(void *context,unsigned char *buffer,size_t size) {
+  if (handshakeExpired()) return MBEDTLS_ERR_SSL_TIMEOUT;
+  return __real_mbedtls_net_recv(context,buffer,size);
+}
+
+int __wrap_mbedtls_net_send(void *context,const unsigned char *buffer,size_t size) {
+  if (handshakeExpired()) return MBEDTLS_ERR_SSL_TIMEOUT;
+  return __real_mbedtls_net_send(context,buffer,size);
+}
+}
 
 namespace ArenaHttps {
 namespace {
@@ -50,7 +107,7 @@ esp_err_t page(httpd_req_t *req) {
 }
 esp_err_t home(httpd_req_t *req) {
   if (!allowed.load()) return unavailable(req);
-  httpd_resp_set_hdr(req,"Location","/arena/public");
+  httpd_resp_set_hdr(req,"Location","/arena");
   return reply(req,"302 Found","text/plain","");
 }
 const char *statusLine(int status) {
@@ -59,6 +116,7 @@ const char *statusLine(int status) {
     case 400: return "400 Bad Request";
     case 401: return "401 Unauthorized";
     case 403: return "403 Forbidden";
+    case 410: return "410 Gone";
     case 429: return "429 Too Many Requests";
     case 503: return "503 Service Unavailable";
     default: return "500 Internal Server Error";
@@ -66,7 +124,8 @@ const char *statusLine(int status) {
 }
 esp_err_t api(httpd_req_t *req) {
   if (!allowed.load()) return unavailable(req);
-  char form[256]={};
+  // Tournament setup commands carry UTF-8 names (percent-encoded) and rule sets.
+  char form[768]={};
   if (req->content_len >= sizeof(form) || (req->method==HTTP_GET && req->content_len))
     return reply(req,"413 Payload Too Large",ArenaHttp::JsonType,"{}");
   for (size_t at=0;at<req->content_len;) {
@@ -77,14 +136,27 @@ esp_err_t api(httpd_req_t *req) {
   char token[65]={}, marker[2]={};
   if (httpd_req_get_hdr_value_str(req,"X-BR-Token",token,sizeof(token))!=ESP_OK) token[0]=0;
   const bool br=httpd_req_get_hdr_value_str(req,"X-BrainRing",marker,sizeof(marker))==ESP_OK && marker[0]=='1';
-  const auto result=ArenaHttp::render(*static_cast<const Route *>(req->user_ctx),token,br,form);
+  const auto route=*static_cast<const Route *>(req->user_ctx);
+  char cookies[768]={}, responseCookie[136]={};
+  sockaddr_in endpoint={}; socklen_t endpointSize=sizeof(endpoint);
+  uint32_t address=0;
+  if (route==Route::Pair) {
+    if (httpd_req_get_hdr_value_str(req,"Cookie",cookies,sizeof(cookies))!=ESP_OK) cookies[0]=0;
+    if (getpeername(httpd_req_to_sockfd(req),reinterpret_cast<sockaddr *>(&endpoint),&endpointSize)==0 &&
+        endpoint.sin_family==AF_INET) address=endpoint.sin_addr.s_addr;
+  }
+  const auto result=ArenaHttp::render(route,token,br,form,{true,address,cookies});
+  ArenaHttp::cookieHeader(responseCookie,sizeof(responseCookie),result.reply,true);
+  if (responseCookie[0]) httpd_resp_set_hdr(req,"Set-Cookie",responseCookie);
   return reply(req,statusLine(result.status),ArenaHttp::JsonType,result.text());
 }
 bool registerRoutes() {
   const httpd_uri_t routes[]={
     {"/",HTTP_GET,home,nullptr},
     {"/arena",HTTP_GET,page,const_cast<Page *>(&Console)},
+    {"/arena/",HTTP_GET,page,const_cast<Page *>(&Console)},
     {"/arena/public",HTTP_GET,page,const_cast<Page *>(&Public)},
+    {"/arena/public/",HTTP_GET,page,const_cast<Page *>(&Public)},
     {"/arena/api/v2/public",HTTP_GET,api,&PublicApi},
     {"/arena/api/v2/state",HTTP_GET,api,&StateApi},
     {"/arena/api/v2/pair",HTTP_POST,api,&PairApi},
@@ -99,8 +171,12 @@ bool registerRoutes() {
 void start(void *) {
   if (ArenaTlsIdentity::load(identity)) {
     httpd_ssl_config_t config=HTTPD_SSL_CONFIG_DEFAULT();
-    config.httpd.max_open_sockets=3;
-    config.httpd.backlog_conn=3;
+    // Keep a small bounded pool for the two tabs, including Chrome's
+    // speculative connection. Reuse TLS for the short poll requests.
+    config.httpd.max_uri_handlers=10;
+    config.httpd.max_open_sockets=4;
+    config.httpd.backlog_conn=4;
+    config.httpd.lru_purge_enable=true;
     config.httpd.recv_wait_timeout=2;
     config.httpd.send_wait_timeout=2;
     config.cacert_pem=identity.certificate();

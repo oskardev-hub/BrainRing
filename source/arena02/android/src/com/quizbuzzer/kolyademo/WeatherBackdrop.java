@@ -9,20 +9,38 @@ final class WeatherBackdrop extends View {
  static final int MAX=190, LEAF=7, WIND=8, STAR=9;
  static final class Particle {float x,y,z,angle,phase,alpha,dx,dy;int kind=-1;}
  final Particle[] pool=new Particle[MAX];final Random random=new Random();final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
- final SkyAtmosphere sky=new SkyAtmosphere();final Path leaf=new Path();WeatherState state=WeatherState.seasonal(WeatherState.fallback());boolean active,obscured;long last;long lastPalette=-1000,lastMotionCheck=-1000;boolean motionAllowed=true;float time,day,cloud,wx,wy,precip;float atmosphere,season,wetGround,bow,known;final float[] tone=new float[7];
+ final SkyAtmosphere sky=new SkyAtmosphere();final Path leaf=new Path();WeatherState state=WeatherState.fallback(); SeasonPalette calendar;boolean active,obscured;long last;long lastPalette=-1000,lastMotionCheck=-1000;boolean motionAllowed=true;float time,day,cloud,wx,wy,precip;float atmosphere,season,wetGround,bow,known;final float[] tone=new float[7];
  final int[] seen=new int[10],targets=new int[10];final RadialGradient mist=new RadialGradient(0,0,1,new int[]{0x1ca6c0cd,0x00a6c0cd},null,Shader.TileMode.CLAMP);float density;int width,height;int topColor,bottomColor;LinearGradient gradient;
  WeatherBackdrop(Context c){super(c);density=getResources().getDisplayMetrics().density;for(int i=0;i<MAX;i++)pool[i]=new Particle();day=state.day?1:0;known=state.known?1:0;tone[state.kind]=1;season=state.autumn?1:0;setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);setClickable(false);setFocusable(false);FrameRatePolicy.decorative(this);
+  refreshSeason();
   leaf.moveTo(-5,0);leaf.cubicTo(-3,-4,3,-4,5,0);leaf.cubicTo(3,4,-3,3,-5,0);leaf.close();
  }
- void setWeather(WeatherState s){state=WeatherState.seasonal(s);invalidate();}
+ void setWeather(WeatherState s){state=s;invalidate();}
+ void refreshSeason(){
+  calendar=SeasonPalette.current();
+  WeatherTheme theme=WeatherTheme.of(getContext());
+  if(theme!=null)theme.calendar(calendar);
+ }
  void obscured(boolean value){if(obscured==value)return;obscured=value;last=0;invalidate();}
- void running(boolean on){active=on;last=0;lastMotionCheck=-1000;invalidate();}
+ private final Runnable seasonTick=new Runnable(){
+  @Override public void run(){if(active){refreshSeason();invalidate();postDelayed(this,60*60*1000L);}}
+ };
+ void running(boolean on){
+  active=on;last=0;lastMotionCheck=-1000;removeCallbacks(seasonTick);
+  if(on){refreshSeason();postDelayed(seasonTick,60*60*1000L);}
+  invalidate();
+ }
  @Override protected void onSizeChanged(int w,int h,int ow,int oh){width=w;height=h;gradient=null;for(Particle p:pool){p.kind=-1;p.alpha=0;}}
  float rnd(float a,float b){return a+random.nextFloat()*(b-a);}
  static float mix(float a,float b,float t){return a+(b-a)*t;}
  static int color(int a,int b,float k){k=WeatherState.clamp(k,0,1);return Color.rgb(Math.round(mix(Color.red(a),Color.red(b),k)),Math.round(mix(Color.green(a),Color.green(b),k)),Math.round(mix(Color.blue(a),Color.blue(b),k)));}
  int want(int k){switch(k){case WeatherState.RAIN:case WeatherState.STORM:return 20+Math.round(130*state.amount);case WeatherState.SNOW:return 16+Math.round(95*state.amount);case WeatherState.HAIL:return 8+Math.round(70*state.amount);case LEAF:return state.autumn&&state.wind>=9&&state.kind!=WeatherState.HAIL&&state.kind!=WeatherState.STORM&&state.amount<.35f?Math.min(13,2+(int)(state.wind/5)):0;case WIND:return state.wind>=10&&state.amount<.35f?Math.min(14,3+(int)(state.wind/5)):0;case STAR:return !state.day&&state.kind==WeatherState.CLEAR?34:0;default:return 0;}}
- int desired(int k){if(!state.known)return 0;return k==state.kind&&k>=WeatherState.RAIN&&k!=WeatherState.FOG||k>=LEAF?want(k):0;}
+ int desired(int k){
+  int weather=state.known&&(k==state.kind&&k>=WeatherState.RAIN&&k!=WeatherState.FOG||k>=LEAF)?want(k):0;
+  if(k==WeatherState.SNOW)return Math.max(weather,Math.round(16*calendar.winter));
+  if(k==LEAF)return Math.max(weather,Math.round(5*calendar.autumn));
+  return weather;
+ }
  void spawn(Particle p,int k,boolean initial){p.kind=k;p.z=rnd(.35f,1.45f);p.x=rnd(0,width);p.y=initial||k==STAR?rnd(0,height):-rnd(0,60*density);p.angle=rnd(0,360);p.phase=rnd(0,6.283f);p.dx=p.dy=0;p.alpha=0;}
  void step(float dt){
   time+=dt;float fade=1-(float)Math.exp(-dt*.75);day=mix(day,state.day?1:0,fade);cloud=mix(cloud,state.cloud,fade);precip=mix(precip,state.amount,fade);wetGround=mix(wetGround,state.wetGround,fade);bow=mix(bow,state.rainbow,fade);known=mix(known,state.known?1:0,fade);season=mix(season,state.autumn&&state.amount<.2f?1:0,fade);for(int k=0;k<tone.length;k++)tone[k]=mix(tone[k],k==state.kind?1:0,fade);
@@ -49,7 +67,8 @@ final class WeatherBackdrop extends View {
   top=color(top,0xff526678,ice*.72f);bottom=color(bottom,0xff3a4b55,ice*.72f);
   top=color(top,0xff526166,fog*.85f);bottom=color(bottom,0xff49595a,fog*.8f);
   top=color(top,0xff677a80,wetGround*day*.23f);bottom=color(bottom,0xff304b40,wetGround*day*.30f);
-  if(WeatherState.winter()){top=color(0xff14243b,0xff293f5a,day);bottom=color(0xff0c192c,0xff142439,day);}
+  top=color(calendar.top,top,.16f);
+  bottom=color(calendar.bottom,bottom,.12f);
   int hue=color(0xffb5c5d2,0xffd7e4e5,day);hue=color(hue,0xffaac8d3,wet);hue=color(hue,0xffdce9ee,ice);hue=color(hue,0xffc4d2cd,fog);
   hue=color(hue,0xffd8d2b9,wetGround*day*.55f);
   float shine=.5f+.5f*(float)Math.sin(time*.18f);

@@ -6,6 +6,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.*;import org.robolectric.annotation.*;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowBluetoothGatt;
+import org.robolectric.util.ReflectionHelpers;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi")
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class SessionActivityLifecycleTest {
@@ -16,7 +17,14 @@ public class SessionActivityLifecycleTest {
   BluetoothDevice device=BluetoothAdapter.getDefaultAdapter().getRemoteDevice("AA:BB:CC:DD:EE:FF");
   BluetoothGatt gatt=device.connectGatt(a.getApplicationContext(),false,mini.callbacks);
   BluetoothGattService service=new BluetoothGattService(MiniBle.SERVICE,BluetoothGattService.SERVICE_TYPE_PRIMARY);
-  for(java.util.UUID id:mini.readIds)service.addCharacteristic(new BluetoothGattCharacteristic(id,BluetoothGattCharacteristic.PROPERTY_READ,BluetoothGattCharacteristic.PERMISSION_READ));
+  for(java.util.UUID id:mini.readIds){
+   BluetoothGattCharacteristic characteristic=new BluetoothGattCharacteristic(id,
+       BluetoothGattCharacteristic.PROPERTY_READ,BluetoothGattCharacteristic.PERMISSION_READ);
+   service.addCharacteristic(characteristic);
+   // In this shadow, adding a discoverable service does not bind the
+   // characteristic handles as discovery does on a physical Android device.
+   ReflectionHelpers.setField(characteristic,"mService",service);
+  }
   ShadowBluetoothGatt shadow=Shadows.shadowOf(gatt);shadow.addDiscoverableService(service);gatt.discoverServices();
   mini.gatt=gatt;mini.physicalConnected=true;mini.ready=true;mini.namesAvailable=false;
   int[] board={Game.READING,0,1,48,0,100,1,0,45,255,255,255,255,0,15,0,0};
@@ -29,18 +37,18 @@ public class SessionActivityLifecycleTest {
 
   ActivityController<MainActivity> second=Robolectric.buildActivity(MainActivity.class).create(saved).start();
   MainActivity b=second.get();assertSame(mini,b.mini);assertSame(gatt,b.mini.gatt);
-  second.resume().visible();b.otaNotice.stop();
-  assertSame(gatt,b.mini.gatt);assertFalse(b.mini.connected());assertEquals(0,b.mini.readStage);
-  // Simulate actual characteristic responses through the real GATT callback/read gate.
   Game deviceState=new Game();deviceState.points=5;
   byte[] snapshot=new byte[20];snapshot[0]=0x54;snapshot[1]=4;snapshot[2]=0;snapshot[4]=1;snapshot[5]=15;snapshot[6]=48;snapshot[9]=100;snapshot[10]=1;snapshot[12]=0;snapshot[13]=45;for(int i=14;i<18;i++)snapshot[i]=(byte)255;
   byte[] scores=MiniPacket.packet(0x53,0);scores[1]=4;scores[10]=1;MiniPacket.checksum(scores);
   byte[][] frames={snapshot,MiniPacket.colors(deviceState),MiniPacket.effects(deviceState,new LedSettings()),MiniPacket.rules(deviceState,new LedSettings()),scores,new LightSettings().packet()};
-  for(int i=0;i<frames.length;i++){
-   assertEquals(i,mini.readStage);BluetoothGattCharacteristic c=service.getCharacteristic(mini.readIds[i]);
-   c.setValue(frames[i]);mini.callbacks.onCharacteristicRead(gatt,c,0);Shadows.shadowOf(Looper.getMainLooper()).idle();
-  }
-  assertTrue(mini.connected());assertSame(gatt,mini.gatt);assertEquals(5,b.game.points);assertEquals(32,b.game.teamCount);assertEquals(77,b.game.scores[31]);assertEquals("Team",b.game.names[31]);
+  for(int i=0;i<frames.length;i++)service.getCharacteristic(mini.readIds[i]).setValue(frames[i]);
+  // The platform shadow replies only when the actual transport starts a read.
+  second.resume().visible();b.otaNotice.stop();
+  assertSame(gatt,b.mini.gatt);
+  Shadows.shadowOf(Looper.getMainLooper()).idle();
+  assertTrue(mini.diagnostics(),mini.connected());
+  assertEquals(frames.length-1,mini.readStage);
+  assertSame(gatt,mini.gatt);assertEquals(5,b.game.points);assertEquals(32,b.game.teamCount);assertEquals(77,b.game.scores[31]);assertEquals("Team",b.game.names[31]);
   assertTrue(b.game.history.toString().contains("фальстарт"));assertFalse(a.game.history.toString().contains("фальстарт"));
   b.finish();second.pause().stop().destroy();assertNull(mini.gatt);
  }

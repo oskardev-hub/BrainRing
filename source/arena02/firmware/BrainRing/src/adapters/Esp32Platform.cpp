@@ -27,11 +27,10 @@ static bool watched=false;
 static bool webMdns=false, httpsMdns=false;
 static IPAddress webMdnsIp;
 static uint32_t webMdnsAttempt=0;
-static void serviceWebDiscovery(bool updating) {
- const bool online=!updating && BrainRingRuntime::routerTrafficAllowed();
- const IPAddress ip=online?WiFi.localIP():IPAddress(0u);
+static void serviceWebDiscovery(bool online) {
+ const IPAddress ip=online?BrainRingRuntime::routerIpAddress():IPAddress(0u);
  if(webMdns && (!online || ip!=webMdnsIp)) {
-  MDNS.end(); webMdns=httpsMdns=false;
+  MDNS.end(); webMdns=httpsMdns=false;webMdnsAttempt=0;
  }
  if(webMdns && ArenaHttps::ready() && !httpsMdns) {
   MDNS.addService("https","tcp",443); httpsMdns=true;
@@ -47,7 +46,10 @@ static void serviceWebDiscovery(bool updating) {
  if(!idle) return;
  webMdnsAttempt=now?now:1;
  webMdns=MDNS.begin("brainring");
- if(webMdns){webMdnsIp=ip;MDNS.addService("http","tcp",80);}
+ if(webMdns){
+  webMdnsIp=ip;MDNS.addService("http","tcp",80);
+  quizLog("WIFI mDNS brainring.local -> %s",ip.toString().c_str());
+ }
 }
 void begin(){
  Serial.begin(115200);
@@ -73,8 +75,15 @@ void begin(){
    request->send(response);
   };
  };
- applicationServer.on("/arena/public",HTTP_GET,page(OPERATOR_PUBLIC_GZ,OPERATOR_PUBLIC_GZ_SIZE));
- applicationServer.on("/arena",HTTP_GET,page(OPERATOR_CONSOLE_GZ,OPERATOR_CONSOLE_GZ_SIZE));
+ // ESPAsyncWebServer also matches descendants of a callback URI. The
+ // Arena routes are exact: pages must never answer API requests.
+ auto exact=[](const char *path){
+  return [path](AsyncWebServerRequest *request){return request->url()==path;};
+ };
+ applicationServer.on("/arena/public",HTTP_GET,page(OPERATOR_PUBLIC_GZ,OPERATOR_PUBLIC_GZ_SIZE)).setFilter(exact("/arena/public"));
+ applicationServer.on("/arena",HTTP_GET,page(OPERATOR_CONSOLE_GZ,OPERATOR_CONSOLE_GZ_SIZE)).setFilter(exact("/arena"));
+ applicationServer.on("/arena/",HTTP_GET,page(OPERATOR_CONSOLE_GZ,OPERATOR_CONSOLE_GZ_SIZE)).setFilter(exact("/arena/"));
+ applicationServer.on("/arena/public/",HTTP_GET,page(OPERATOR_PUBLIC_GZ,OPERATOR_PUBLIC_GZ_SIZE)).setFilter(exact("/arena/public/"));
  // Browser API v2. Bodies are small form-encoded fields; the reply is JSON.
  auto api=[](OperatorWeb::Route route){
   return [route](AsyncWebServerRequest *request){
@@ -83,22 +92,35 @@ void begin(){
     const AsyncWebParameter *p=request->getParam(i);
     if(!p->isPost()||p->isFile())continue;
     if(body.length())body+='&';
-    body+=p->name();body+='=';body+=p->value();
+    // The server has already decoded the value: encode it again so names with
+    // '&', '=', '+' or '%' reach the API exactly as the HTTPS path sends them.
+    body+=p->name();body+='=';
+    static const char hex[]="0123456789ABCDEF";
+    const String &value=p->value();
+    for(unsigned i=0;i<value.length();++i){
+     const char c=value[i];const uint8_t u=uint8_t(c);
+     if((u>='0'&&u<='9')||(u>='a'&&u<='z')||(u>='A'&&u<='Z')||u=='-'||u=='_'||u=='.')body+=c;
+     else{body+='%';body+=hex[u>>4];body+=hex[u&15];}
+    }
    }
    const String token=request->hasHeader("X-BR-Token")?request->header("X-BR-Token"):String();
    const bool br=request->hasHeader("X-BrainRing")&&request->header("X-BrainRing")=="1";
-   const auto reply=ArenaHttp::render(route,token.c_str(),br,body.c_str());
+   const String cookies=route==OperatorWeb::Route::Pair&&request->hasHeader("Cookie")?request->header("Cookie"):String();
+   const auto reply=ArenaHttp::render(route,token.c_str(),br,body.c_str(),{false,uint32_t(request->client()->remoteIP()),cookies.c_str()});
    AsyncWebServerResponse *response=request->beginResponse(reply.status,ArenaHttp::JsonType,String(reply.text()));
+   char responseCookie[136]={};
+   ArenaHttp::cookieHeader(responseCookie,sizeof(responseCookie),reply.reply,false);
+   if (responseCookie[0]) response->addHeader("Set-Cookie",responseCookie);
    response->addHeader("Cache-Control","no-store");
    response->addHeader("X-Content-Type-Options","nosniff");
    request->send(response);
   };
  };
- applicationServer.on("/arena/api/v2/public",HTTP_GET,api(OperatorWeb::Route::Public));
- applicationServer.on("/arena/api/v2/state",HTTP_GET,api(OperatorWeb::Route::State));
- applicationServer.on("/arena/api/v2/pair",HTTP_POST,api(OperatorWeb::Route::Pair));
- applicationServer.on("/arena/api/v2/cmd",HTTP_POST,api(OperatorWeb::Route::Command));
- applicationServer.on("/arena/api/v2/logout",HTTP_POST,api(OperatorWeb::Route::Logout));
+ applicationServer.on("/arena/api/v2/public",HTTP_GET,api(OperatorWeb::Route::Public)).setFilter(exact("/arena/api/v2/public"));
+ applicationServer.on("/arena/api/v2/state",HTTP_GET,api(OperatorWeb::Route::State)).setFilter(exact("/arena/api/v2/state"));
+ applicationServer.on("/arena/api/v2/pair",HTTP_POST,api(OperatorWeb::Route::Pair)).setFilter(exact("/arena/api/v2/pair"));
+ applicationServer.on("/arena/api/v2/cmd",HTTP_POST,api(OperatorWeb::Route::Command)).setFilter(exact("/arena/api/v2/cmd"));
+ applicationServer.on("/arena/api/v2/logout",HTTP_POST,api(OperatorWeb::Route::Logout)).setFilter(exact("/arena/api/v2/logout"));
  applicationServer.on("/arena/api/v1/public",HTTP_GET,[](AsyncWebServerRequest *request){
   char frame[WebPublic::TextSize];
   const bool ready=BrainRingRuntime::arenaPublicWeb(frame);
@@ -106,6 +128,11 @@ void begin(){
   response->addHeader("Cache-Control","no-store");
   response->addHeader("X-Content-Type-Options","nosniff");
   request->send(response);
+ }).setFilter(exact("/arena/api/v1/public"));
+ // Known Arena routes are registered first. Unknown paths in this namespace
+ // must not fall through to the framework's default 500 response.
+ applicationServer.on("/arena",HTTP_ANY,[](AsyncWebServerRequest *request){
+  request->send(404,ArenaHttp::JsonType,"{\"res\":\"not_found\"}");
  });
  // Read-only controller identity for the authenticated PC session. No passwords.
  applicationServer.on("/br-desktop/info",HTTP_GET,[](AsyncWebServerRequest *request){
@@ -128,8 +155,8 @@ void begin(){
   request->send(200,"application/json; charset=utf-8",info);
  });
  applicationServer.on("/",HTTP_GET,[](AsyncWebServerRequest *request){
-  request->redirect("/arena/public");
- });
+  request->redirect("/arena");
+ }).setFilter(exact("/"));
  #ifdef BRAINRING_DIAGNOSTICS
  applicationServer.on("/quiz/log",HTTP_GET,[](AsyncWebServerRequest *request){request->send(200,"text/plain; charset=utf-8",quizLogText());});
  #endif
@@ -149,7 +176,7 @@ void poll(bool updating){
  quizLogPump();
  const bool online=!updating && BrainRingRuntime::routerTrafficAllowed();
  ArenaHttps::poll(online,updating);
- serviceWebDiscovery(updating);
+ serviceWebDiscovery(online);
  // No WLED lifecycle: playlists, presets, transitions and legacy input handlers
  // must not compete with the application for the strip or the Wi-Fi station.
  // Async HTTP and ESP networking run in their own framework tasks.

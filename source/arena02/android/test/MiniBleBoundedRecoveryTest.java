@@ -6,6 +6,7 @@ import com.quizbuzzer.kolyademo.*;
 public class MiniBleBoundedRecoveryTest {
  public static void main(String[] args) {
   MiniBleTransportTest.Env e=new MiniBleTransportTest.Env();
+  e.rememberController("AA:BB:CC:DD:EE:FF");
   e.ble.reconnect("AA:BB:CC:DD:EE:FF");Handler.advance(350);
   MiniBleTransportTest.check(e.manager.adapter.scanner.starts==1,"remembered controller requires a fresh advertisement");
   BluetoothDevice d=MiniBleTransportTest.device();
@@ -18,6 +19,7 @@ public class MiniBleBoundedRecoveryTest {
   e.ble.close();
 
   e=new MiniBleTransportTest.Env();
+  e.rememberController("AA:BB:CC:DD:EE:FF");
   e.ble.reconnect("AA:BB:CC:DD:EE:FF");Handler.advance(350);
   e.ble.pauseDiscovery();e.ble.resumeDiscovery();Handler.advance(350);
   MiniBleTransportTest.check(e.manager.adapter.scanner.starts==2,"saved-controller scan resumes without a blind cached connection");

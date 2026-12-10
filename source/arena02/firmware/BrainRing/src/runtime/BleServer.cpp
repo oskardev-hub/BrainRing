@@ -5,6 +5,9 @@
 #include "BleSessionLease.h"
 #include "SettingsWork.h"
 #include "ScopedBle.h"
+#include "ClassicOperator.h"
+#include "ArenaTournament.h"
+#include "OperatorWeb.h"
 #include "BlePressureRecovery.h"
 #if defined(USING_NIMBLE_ARDUINO_HEADERS)
 #include "nimble/porting/nimble/include/os/os_mbuf.h"
@@ -210,12 +213,13 @@ public:
 class MetadataRead : public NimBLECharacteristicCallbacks {
   void onRead(NimBLECharacteristic *c, NimBLEConnInfo &info) override {
     touchPeer(info);
-    const bool sta = WiFi.status() == WL_CONNECTED;
-    String ip = sta ? WiFi.localIP().toString() : String("0.0.0.0");
+    const IPAddress routerIp=routerIpAddress();
+    const bool sta=uint32_t(routerIp)!=0;
+    String ip=routerIp.toString();
     String value = "{\"product\":\"BrainRing\",\"lightingBackend\":\"wled\",\"wledUi\":false,\"wled\":true,\"wifiBle\":true,\"ip\":\"" + ip +
       "\",\"quizVersion\":\"" + String(WLED_RELEASE_NAME) + "\",\"wifiSta\":" + (sta ? "true" : "false") +
       ",\"wifiConfigured\":" + (wifiConfigured() ? "true" : "false") +
-      ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"settingsState\":" + String(unsigned(settingsState.load())) + "}";
+      ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"scoreBits\":32,\"scoreHistoryVersion\":2,\"settingsState\":" + String(unsigned(settingsState.load())) + "}";
     // Only the subscribed current BLE owner receives a diagnostic session map.
     xSemaphoreTake(lock,portMAX_DELAY);const bool diagOwner=connected&&statusSubscribed&&blePeer.owner==info.getConnHandle();const uint32_t diagEpoch=blePeer.epoch;xSemaphoreGive(lock);
     if(diagOwner&&value.endsWith("}")){value.remove(value.length()-1);value+=",\"diagBoot\":"+String(quizDiagBootId())+",\"diagEpoch\":"+String(diagEpoch)+"}";}
@@ -261,6 +265,48 @@ void reconcileCommandSession(){
  reconcileLocked();
  xSemaphoreGive(lock);
 }
+static bool arenaBleAllows(const AudioRequest &request, uint8_t phase) {
+    if (!operatorArenaActive()) return true;
+    const uint8_t *p = request.packet;
+    if (operatorArenaSetupLocked() && p[0] == 0x6e &&
+        ((p[2] == 2 && (p[3] < 2 || p[3] > Arena::MaxTeams)) ||
+         (p[2] == 4 && core.teamCount <= 2))) return false;
+    if (!operatorArenaSetupLocked()) {
+      // The tournament owns rules and team slots until it ends. Presentation
+      // and names remain editable without changing who may play the question.
+      if (p[0] == 0x47) return false;
+      if (p[0] == 0x46 && (core.waitSeconds != p[14] ||
+          core.answerSeconds != (uint16_t(p[15]) | (uint16_t(p[16]) << 8)) ||
+          core.autoAdvance != ((p[12] & 128) != 0))) return false;
+      if (p[0] == 0x6e) {
+        if (p[2] == 2 || p[2] == 3 || p[2] == 4) return false;
+        if (p[2] == 1 && (p[3] >= core.teamCount || p[7] > 1 ||
+            ((core.activeMask >> p[3]) & 1u) != p[7])) return false;
+      }
+    }
+    // Legacy BLE button opcodes infer their action from the lamp's live phase.
+    if (!CommandIngress::classicAction(request)) return true;
+    using Action = ClassicOperator::Action;
+    Action action;
+    switch (request.packet[2]) {
+      case 0:
+      case 1:
+        if (phase == 7) action = Action::Restart;
+        else if (phase == 4) action = Action::Next;
+        else if (phase == 2 && request.packet[2] == 1) action = Action::Skip;
+        else if (phase == 0) action = Action::Open;
+        else action = request.packet[2] == 0 ? Action::Correct : Action::Wrong;
+        break;
+      case 2: action = Action::Open; break; // simulated team input is also limited to a live question
+      case 3: action = Action::Restart; break;
+      case 5: action = Action::Finish; break;
+      case 6: action = Action::Skip; break;
+      case 7: action = Action::UndoScore; break;
+      default: return false;
+    }
+    return operatorClassicActionAllowedLocked(uint8_t(action));
+}
+
 void applyCoreCommand(const AudioRequest &request){
     bool accepted;
     int teamPress = -1;
@@ -278,7 +324,9 @@ void applyCoreCommand(const AudioRequest &request){
     const uint8_t *packet = request.packet;
     bool layoutValid = !(desktopActive()||suiteActive()||managedHeld()||(sizeof(request.packet)==20&&packet[0]==0x6e&&((packet[2]==2&&!canResizeTeams(packet[3]))||(packet[2]==4&&!canRemoveTeam(packet[3])))));
     const bool retry = core.sequenceValid && CommandIngress::sequence(request) == core.lastSequence;
-    const bool commandValid = commandSession.receipt.permits(request, scopedStatusSubscribed, retry);
+    // An already applied sequence can repeat its ACK after the arena advances.
+    const bool commandValid = commandSession.receipt.permits(request, scopedStatusSubscribed, retry) &&
+                              (retry || arenaBleAllows(request, beforePhase));
     accepted = layoutValid && commandValid && core.accept(packet,sizeof(request.packet),receivedAt,&teamPress);
     if (accepted) commandSession.receipt.remember(request);
     if (teamPress >= 0)
@@ -298,6 +346,9 @@ void applyCoreCommand(const AudioRequest &request){
     bool remoteAction = accepted && sizeof(request.packet) == 20 && packet[0] == 0x55 &&
                         (packet[2] <= 1 || packet[2] == 3 || packet[2] == 5 || packet[2] == 6) &&
                         (beforePhase != core.live.phase || beforeGeneration != core.generation);
+    // No observer or durable receipt may see a buzzer verdict without the
+    // corresponding tournament award/stage transition.
+    if (accepted) operatorArenaSync(receivedAt);
     const uint8_t afterPhase=core.live.phase;
     xSemaphoreGive(lock);
     quizDiag(BrDiag::CommandResult,request.epoch,CommandIngress::sequence(request),packet[0],accepted?0:!layoutValid?1:!commandValid?2:3,afterPhase);

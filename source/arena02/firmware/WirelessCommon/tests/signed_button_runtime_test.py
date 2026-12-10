@@ -6,7 +6,7 @@ Arguments: signed manifest.bin and matching button APP.bin.
 No signing, publication or production credential access.
 """
 from pathlib import Path
-import subprocess,sys,tempfile,shutil
+import subprocess,sys,tempfile,shutil,struct
 ROOT=Path(__file__).resolve().parents[2]
 COMMON=ROOT/'WirelessCommon'
 SHA=r'''
@@ -132,6 +132,7 @@ int main(int argc,char**argv){
  else if(test=="wrong_offset"){StagedOta s;assert(s.open("stage")&&s.begin(approval,2));assert(!s.write(128,image.data(),128)&&s.offset()==0&&selected==running);}
  else if(test=="boot_accept"){StagedOta s;stage(s);assert(s.activate(2));running=selected;StagedOta reboot;assert(reboot.open("stage"));assert(!reboot.acceptRunning(false));assert(reboot.acceptRunning(true)&&reboot.status().state==0);StagedOta again;assert(again.open("stage")&&again.status().state==0);}
  else if(test=="rollback_floor"){Preferences p;p.begin("stage",false);p.putUInt("floor",approval.manifest.release+1);StagedOta s;assert(s.open("stage")&&!s.begin(approval,2)&&selected==running);}
+ else if(test=="button_usb_floor"){assert(BRAINRING_BUTTON_RELEASE>approval.manifest.release);ButtonOta::setup();ButtonOta::setSource(binding.mac);authorize();assert(dispatch(incoming(BEGIN)).status!=0&&!ButtonOta::active&&selected==running);}
  else if(test=="activation_failure"){StagedOta s;stage(s);failSelect=true;assert(!s.activate(2)&&selected==running);failSelect=false;assert(s.activate(2)&&selected!=running);}
  else if(test=="admission"){ManagedAdmission n;n.state=ManagedAdmission::EXISTING;assert(n.gameplay()&&!n.begin(true,true,true,true));n.state=ManagedAdmission::NEW_NODE;assert(!n.gameplay()&&!n.begin(false,true,true,true));assert(n.begin(true,true,true,true)&&!n.gameplay());assert(n.transferred()&&!n.gameplay());assert(!n.confirmed(1,approval.manifest.buttonHash,false));assert(n.confirmed(1,approval.manifest.buttonHash,true)&&n.gameplay());}
  else if(test=="button_unsigned"){ButtonOta::setup();ButtonOta::setSource(binding.mac);assert(dispatch(incoming(BEGIN)).status==5&&selected==running);}
@@ -185,6 +186,10 @@ int main(int argc,char**argv){
 def run():
     if len(sys.argv)!=3: raise SystemExit("usage: signed_button_runtime_test.py manifest.bin button.bin")
     manifest,image=(str(Path(x).resolve()) for x in sys.argv[1:])
+    baseline=Path(manifest).read_bytes()
+    assert baseline[:8]==b'BRREL002' and len(baseline)>=16
+    release=struct.unpack_from('<I',baseline,12)[0]
+    assert release>0
     with tempfile.TemporaryDirectory(prefix="br-signed-runtime-") as tmp:
         d=Path(tmp);inc=d/"include";shutil.copytree(COMMON,inc,ignore=shutil.ignore_patterns("tests"))
         (inc/"ButtonOta.h").write_bytes((ROOT/"WirelessButtons/src/ButtonOta.h").read_bytes())
@@ -192,8 +197,14 @@ def run():
         (inc/"mbedtls/sha256.h").write_text(SHA);(inc/"mbedtls/pk.h").write_text(PK)
         (inc/"esp_ota_ops.h").write_text(FLASH);(inc/"Preferences.h").write_text(PREFS)
         cpp=d/"test.cpp";cpp.write_text(MAIN);exe=d/"native"
-        subprocess.run(["g++","-std=c++17","-Wno-deprecated-declarations","-fsanitize=undefined","-fno-sanitize-recover=all","-I"+str(inc),str(cpp),"-lcrypto","-o",str(exe)],check=True)
+        # Positive historical transport cases model an older installed image.
+        # A second binary exercises the opposite USB/version admission rule.
+        compile_args=["g++","-std=c++17","-Wno-deprecated-declarations","-fsanitize=undefined","-fno-sanitize-recover=all","-I"+str(inc),str(cpp),"-lcrypto"]
+        subprocess.run(compile_args+["-DBRAINRING_BUTTON_RELEASE="+str(release-1),"-o",str(exe)],check=True)
         scenarios="stage restore_stage cancel cancel_activation cancel_power_cut torn_stage_record bad_readback bad_signature post_stage_corruption incomplete_transfer wrong_offset boot_accept rollback_floor activation_failure admission button_unsigned button_wrong_binding button_low_power button_in_use button_enrollment button_stage_activate auth_identity auth_bad_replay binding_epoch".split()
         for scenario in scenarios:subprocess.run([str(exe),scenario,manifest,image],check=True)
-        print("PASS signed staging and production button queue/loop:",len(scenarios),"scenarios; actual baseline signature, real SHA256/ECDSA, UBSan")
+        newer=d/"newer-usb"
+        subprocess.run(compile_args+["-DBRAINRING_BUTTON_RELEASE="+str(release+1),"-o",str(newer)],check=True)
+        subprocess.run([str(newer),"button_usb_floor",manifest,image],check=True)
+        print("PASS signed staging and production button queue/loop:",len(scenarios)+1,"scenarios; actual baseline signature, real SHA256/ECDSA, UBSan; simulated installed releases",release-1,"and",release+1)
 if __name__=="__main__":run()

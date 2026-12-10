@@ -6,6 +6,7 @@
 #endif
 #include "../../../WirelessCommon/StagedOta.h"
 #include "ManagedCheckpoint.h"
+#include "OperatorWeb.h"
 #include "ManagedDeployment.h"
 #include "SettingsWork.h"
 #include "RadioCoordinator.h"
@@ -574,13 +575,20 @@ void managedStatus(uint8_t*out){
 }
 void managedCheckpointBarrier(uint32_t now){
   if(!activationPending)return;
-  if(sharedWorkBusy()||pendingAck||pendingReject||core.dirty||!desktopQuiescent()||(commandQueue&&uxQueueMessagesWaiting(commandQueue))){
+  xSemaphoreTake(lock,portMAX_DELAY);
+  const bool durable=classicCheckpointCurrentLocked()&&operatorArenaCurrentLocked();
+  xSemaphoreGive(lock);
+  if(sharedWorkBusy()||pendingAck||pendingReject||!durable||!desktopQuiescent()||(commandQueue&&uxQueueMessagesWaiting(commandQueue))){
     if(uint32_t(now-requestedAt)>5000){activationPending=false;lastError=8;state=MU_READY;}return;
   }
+  if(!desktopMaintenanceAllowed()||worker||waiting||!cache.verify()||!ManagedCheckpoint::compatibleImage(cache.partition(),cache.status().size)) {activationPending=false;state=MU_ERROR;lastError=4;return;}
+  if(commandQueue&&uxQueueMessagesWaiting(commandQueue)){activationPending=false;state=MU_READY;lastError=8;return;}
+  xSemaphoreTake(lock,portMAX_DELAY);
+  const bool stillDurable=classicCheckpointCurrentLocked()&&operatorArenaCurrentLocked();
+  if(stillDurable)ManagedCheckpoint::held=true;
+  xSemaphoreGive(lock);
+  if(!stillDurable)return;
   activationPending=false;
-  if(!desktopMaintenanceAllowed()||worker||waiting||!cache.verify()||!ManagedCheckpoint::compatibleImage(cache.partition(),cache.status().size)) {state=MU_ERROR;lastError=4;return;}
-  if(commandQueue&&uxQueueMessagesWaiting(commandQueue)){state=MU_READY;lastError=8;return;}
-  ManagedCheckpoint::held=true;
   if(!ManagedCheckpoint::capture(now)){ManagedCheckpoint::held=false;state=MU_ERROR;lastError=5;return;}
   state=MU_CHECKPOINTED;
 }
@@ -654,7 +662,7 @@ void managedLoop(uint32_t now){
     if(!otaTask)otaTask=xTaskCreateStaticPinnedToCore(otaTaskMain,"br-shared-ota",otaStackBytes,nullptr,1,otaStack,&otaTaskStorage,0);
     fastDiagnostic(otaTask?"shared_task_ready":"shared_task_failed");
 #endif
-    stageStorageHealthy=cache.open("br-ota-lamp2");nodes.begin("br-ota-nodes",false);
+    stageStorageHealthy=cache.open("br-ota-lamp2",BRAINRING_RELEASE_SEQUENCE,1);nodes.begin("br-ota-nodes",false);
     loadNodes();clearManual();
     replies=xQueueCreate(8,sizeof(Reply));initialized=true;
     ManagedCheckpoint::recover();

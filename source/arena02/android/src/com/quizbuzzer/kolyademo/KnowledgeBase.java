@@ -28,7 +28,7 @@ final class KnowledgeBase {
   public int compareTo(Hit o){return o.score!=score?o.score-score:article.title.compareTo(o.article.title);}
  }
  /** Shown first on the help home page. */
- static final String[] POPULAR={"Перше підключення","Кнопка ведучого: жести","Пульт Arena у застосунку","Кнопка не реагує"};
+ static final String[] POPULAR={"Перше підключення","Кнопка ведучого: жести","Що таке турнір Bible Arena","Кнопка не реагує"};
  final List<Category> categories=new ArrayList<>();
 
  static KnowledgeBase parse(String source){

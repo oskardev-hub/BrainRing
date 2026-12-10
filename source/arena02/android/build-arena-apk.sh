@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds the BrainRing Android app (package com.quizbuzzer.kolyademo.arena.bletest)
+# Builds the new BrainRing Android line (package com.quizbuzzer.kolyademo.brainring).
 # from source without Gradle. The production signing key is NOT part of the
 # repository: pass your own keystore. The script labels the result honestly:
 #   *_RELEASE_KEY.apk  only when the certificate equals the production one
-#                      (in-place update over installed builds is possible);
-#   *_TEST_SIGNED.apk  otherwise (install only after removing the old app).
+#                      (in-place update over this Android line is possible);
+#   Other certificates are rejected for this release build.
 # Usage:
 #   ANDROID_SDK_ROOT=... BR_SIGNING_KEYSTORE=... BR_SIGNING_ALIAS=... \
 #   [BR_SIGNING_STOREPASS=...] ./build-arena-apk.sh
@@ -15,7 +15,7 @@ APP="$(cd "$(dirname "$0")" && pwd)"
 : "${BR_SIGNING_ALIAS:?Set BR_SIGNING_ALIAS}"
 BT="${BR_BUILD_TOOLS:-$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -1)}"
 API="${BR_COMPILE_API:-$(ls -d "$ANDROID_SDK_ROOT"/platforms/android-*/android.jar | sort -V | tail -1)}"
-PRODUCTION_CERT=854feeb582140703c0e5ff018b6282c834e2089723085104abb1842bdd9f0b57
+PRODUCTION_CERT=85b8d0700bac8d823403d4060d61a70f754279c4e423d0db92af60f988d498df
 cd "$APP"
 OUT=build/arena; rm -rf "$OUT"; mkdir -p "$OUT/classes" "$OUT/gen" "$OUT/dex"
 read -r PKG CODE NAME < <(python3 - <<'PY'
@@ -32,14 +32,17 @@ PY
 )
 # The Arena console and public screen are bundled from the firmware's web sources
 # (one code base for lamp and app) plus the in-app knowledge base.
-python3 ../firmware/BrainRing/tools/arena_web_build.py --export "$OUT/assets"
+python3 "$(realpath ../firmware/BrainRing/tools/arena_web_build.py)" --export "$OUT/assets"
 [[ -d assets ]] && cp -r assets/. "$OUT/assets/"
 python3 export-operator-assets.py "$OUT/assets"
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
 "$BT/aapt2" link --custom-package com.quizbuzzer.kolyademo --manifest AndroidManifest.xml -I "$API" -A "$OUT/assets" --java "$OUT/gen" -o "$OUT/base.apk" "$OUT/res.zip"
 mapfile -t SOURCES < <(find src -name '*.java' ! -name R.java | sort)
 javac -source 8 -target 8 -nowarn -Xlint:-options -encoding UTF-8 -classpath "$API" -d "$OUT/classes" "${SOURCES[@]}" "$OUT/gen/com/quizbuzzer/kolyademo/R.java"
-"$BT/d8" --min-api 23 --lib "$API" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
+# A newer standalone D8 can compile against a newer SDK with older host build tools.
+D8=("$BT/d8")
+if [[ -n "${BR_R8_JAR:-}" ]]; then D8=(java -cp "$BR_R8_JAR" com.android.tools.r8.D8); fi
+"${D8[@]}" --min-api 23 --lib "$API" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
 cp "$OUT/base.apk" "$OUT/unsigned.apk"
 python3 - "$OUT" <<'PY'
 import sys, zipfile
@@ -50,12 +53,17 @@ with zipfile.ZipFile(p / 'unsigned.apk', 'a', compression=zipfile.ZIP_DEFLATED) 
 PY
 python3 patch_manifest.py "$OUT/unsigned.apk"
 "$BT/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
-SIGN=(); [[ -n "${BR_SIGNING_STOREPASS:-}" ]] && SIGN+=(--ks-pass env:BR_SIGNING_STOREPASS --key-pass env:BR_SIGNING_STOREPASS)
+SIGN=(); if [[ -n "${BR_SIGNING_STOREPASS_FILE:-}" ]]; then
+  SIGN+=(--ks-pass "file:$BR_SIGNING_STOREPASS_FILE")
+elif [[ -n "${BR_SIGNING_STOREPASS:-}" ]]; then
+  SIGN+=(--ks-pass env:BR_SIGNING_STOREPASS)
+fi
 "$BT/apksigner" sign --ks "$BR_SIGNING_KEYSTORE" --ks-key-alias "$BR_SIGNING_ALIAS" "${SIGN[@]}" --out "$OUT/signed.apk" "$OUT/aligned.apk"
 "$BT/apksigner" verify --print-certs "$OUT/signed.apk" > "$OUT/cert.txt"
 "$BT/aapt2" dump badging "$OUT/signed.apk" > "$OUT/badging.txt"
 grep -q "package: name='$PKG' versionCode='$CODE' versionName='$NAME'" "$OUT/badging.txt"
-LABEL=TEST_SIGNED; grep -q "SHA-256 digest: $PRODUCTION_CERT" "$OUT/cert.txt" && LABEL=RELEASE_KEY
+grep -Fq "SHA-256 digest: $PRODUCTION_CERT" "$OUT/cert.txt" || { echo "Unexpected release signing certificate" >&2; exit 1; }
+LABEL=RELEASE_KEY
 FINAL="build/BrainRing_Android_${NAME}_${CODE}_${LABEL}.apk"
 cp "$OUT/signed.apk" "$FINAL"
 echo "package=$PKG versionCode=$CODE versionName=$NAME signing=$LABEL"

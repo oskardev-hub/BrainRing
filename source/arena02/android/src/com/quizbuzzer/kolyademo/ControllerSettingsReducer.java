@@ -44,7 +44,12 @@ final class ControllerSettingsReducer {
    for(int i=0;i<4;i++)game.active[i]=(p[11]&(1<<i))!=0;
   }else if(kind==0x53){
    int round=Math.max(1,(p[10]&255)|((p[11]&255)<<8));boolean changed=game.round!=round;game.round=round;
-   for(int i=0;i<4;i++){int score=(short)((p[2+i*2]&255)|((p[3+i*2]&255)<<8));changed|=game.scores[i]!=score;game.scores[i]=score;}
+   for(int i=0;i<4;i++)if((game.wideScoreMask&(1<<i))==0){int score=(short)((p[2+i*2]&255)|((p[3+i*2]&255)<<8));changed|=game.scores[i]!=score;game.scores[i]=score;}
+   return result(true,changed,lamp);
+  }else if(kind==0x73){
+   boolean changed=false;
+   for(int i=0;i<4;i++){int score=FirmwareFile.word(p,2+i*4);changed|=game.scores[i]!=score;game.scores[i]=score;}
+   game.wideScoreMask|=15;
    return result(true,changed,lamp);
   }else return result(false,false,lamp);
   return result(true,true,lamp);

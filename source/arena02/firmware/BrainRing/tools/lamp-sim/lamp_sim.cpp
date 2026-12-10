@@ -15,6 +15,8 @@
 //   GET  /sim/board                                  what the app sees (scoped snapshot)
 //   POST /sim/press        body: team=<1..N>          radio button press
 //   POST /sim/reboot                                  restart: RAM API state is lost, game kept
+//                                                    (the tournament is restored from its saved record)
+//   POST /sim/host         body: long=0|1             the physical host button
 #include "ControllerCore.h"
 #include "OperatorApi.h"
 #include <arpa/inet.h>
@@ -81,8 +83,8 @@ static std::string field(const std::string &body, const char *name) {
 static void handle(int fd, const Request &r) {
   using namespace OperatorApi;
   const uint32_t t = now();
-  if (r.method == "GET" && (r.path == "/" || r.path == "/arena")) return send(fd, 200, "text/html; charset=utf-8", file("console.html"));
-  if (r.method == "GET" && r.path == "/arena/public") return send(fd, 200, "text/html; charset=utf-8", file("public.html"));
+  if (r.method == "GET" && (r.path == "/" || r.path == "/arena" || r.path == "/arena/")) return send(fd, 200, "text/html; charset=utf-8", file("console.html"));
+  if (r.method == "GET" && (r.path == "/arena/public" || r.path == "/arena/public/")) return send(fd, 200, "text/html; charset=utf-8", file("public.html"));
   if (r.method == "GET" && r.path == "/arena/api/v2/public")
     return send(fd, 200, "application/json", json([](Out &o) { publicState(o, api, core, now(), flags()); }));
   if (r.path.rfind("/arena/api/v2/", 0) == 0 && r.method == "POST" && !r.brHeader)
@@ -100,12 +102,7 @@ static void handle(int fd, const Request &r) {
     if (r.method == "GET" && r.path == "/arena/api/v2/state") return send(fd, 200, "application/json", stateJson());
     if (r.method == "POST" && r.path == "/arena/api/v2/logout") { api.access.logout(r.token.c_str()); return send(fd, 200, "application/json", "{}"); }
     if (r.method == "POST" && r.path == "/arena/api/v2/cmd") {
-      View v; uint32_t n = 0, x = 0; char cid[24] = {}, op[24] = {};
-      field(r.body.c_str(), "cid", cid, sizeof cid); field(r.body.c_str(), "op", op, sizeof op); number(r.body.c_str(), "n", n);
-      if (number(r.body.c_str(), "g", x)) v.g = x; if (number(r.body.c_str(), "q", x)) v.q = uint16_t(x);
-      if (number(r.body.c_str(), "ph", x)) v.ph = uint8_t(x); if (number(r.body.c_str(), "tm", x)) v.tm = uint8_t(x);
-      if (number(r.body.c_str(), "tk", x)) v.tk = uint8_t(x);
-      const Outcome out = command(api, core, cid, n, parseOp(op), v, true, t);
+      const Outcome out = request(api, core, r.body.c_str(), true, t, random32);
       const bool ok = out.result == Result::Accepted || out.result == Result::Duplicate;
       return send(fd, 200, "application/json", std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"res\":\"" +
                   resultName(out.result) + "\",\"state\":" + stateJson() + "}");
@@ -139,11 +136,24 @@ static void handle(int fd, const Request &r) {
     if (team >= 1 && api.check.press(core, unsigned(team - 1), t))
       return send(fd, 200, "application/json", "{\"result\":\"check\"}");
     const int result = team >= 1 ? core.press(team - 1, t) : -1;
+    arenaSync(api, core, t);
+    return send(fd, 200, "application/json", "{\"result\":" + std::to_string(result) + "}");
+  }
+  if (r.method == "POST" && r.path == "/sim/host") {
+    if (api.check.active(core)) { api.check.end(); return send(fd, 200, "application/json", "{\"result\":\"check\"}"); }
+    const int result = core.button(field(r.body, "long") == "1", t);
+    arenaSync(api, core, t);
     return send(fd, 200, "application/json", "{\"result\":" + std::to_string(result) + "}");
   }
   if (r.method == "POST" && r.path == "/sim/reboot") {
     const uint16_t code = api.access.code;
+    // What the lamp keeps in flash: classic progress (scores) and the tournament record.
+    static uint8_t record[Arena::RecordSize];
+    Arena::capture(api.arena, core); Arena::encode(api.arena, record);
+    int16_t scores[ControllerCore::TEAMS]; memcpy(scores, core.scores, sizeof scores);
     api = State(); api.access.code = code; boot = random32() | 1; // pairing code is kept in NVS on the lamp
+    core.reading(false, t, true); memcpy(core.scores, scores, sizeof scores); // running timers are not restored
+    if (!Arena::decode(api.arena, record, core, t)) fprintf(stderr, "arena record not restored\n");
     return send(fd, 200, "application/json", "{}");
   }
   if (r.method == "POST" && r.path == "/sim/setup") {
@@ -212,5 +222,6 @@ int main(int argc, char **argv) {
       if (c >= 0) { Request r; if (readRequest(c, r)) handle(c, r); close(c); }
     }
     core.tick(now()); // the lamp's loop owns timer transitions
+    OperatorApi::arenaSync(api, core, now());
   }
 }

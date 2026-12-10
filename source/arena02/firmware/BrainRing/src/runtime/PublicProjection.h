@@ -47,7 +47,7 @@ inline void encode(uint8_t *out, const uint8_t *request, const ControllerCore &c
       out[11] |= 2;
       const unsigned start = request[10] * PageTeams;
       for (unsigned i = 0; i < PageTeams && start + i < core.teamCount; ++i)
-        put16(out + 31 + i * 2, uint16_t(core.scores[start + i]));
+        put16(out + 31 + i * 2, uint16_t(ControllerCore::legacyScore(core.scores[start + i])));
     }
   }
   for (unsigned i = 0; i < Size - 1; ++i) out[63] ^= out[i];

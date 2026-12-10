@@ -313,7 +313,7 @@ final class TeamScreen {
 
             if(host.mini.suiteSupported()){int mask=0;for(int n=0;n<host.game.teamCount;n++)if(host.game.active[n])mask|=1<<n;host.sendTeamCommand(3,0,mask,0);}
             host.save(false);
-            host.sendControllerSettings();
+            if(!host.mini.suiteSupported())host.sendControllerSettings();
             dialog.dismiss();
             host.build();
           }
@@ -382,11 +382,11 @@ final class TeamScreen {
       }
       if(!host.requireEsp())return;
       if(host.mini.suiteSupported()&&!host.sendTeamCommand(1,team,chosen[0],host.game.active[team]?1:0)){host.toast("Передача зайнята. Колір залишився у вікні");return;}
-      host.game.setColor(team,chosen[0],host.now());host.save(false);host.sendControllerSettings();editor.dismiss();host.build();
+      host.game.setColor(team,chosen[0],host.now());host.save(false);if(!host.mini.suiteSupported())host.sendControllerSettings();editor.dismiss();host.build();
     }});}});editor.show();
   }
 
-  boolean arbitraryRemovalSupported(){return PhoneOtaCatalog.installed(host.mini.firmwareVersion)>=2160005;}
+  boolean arbitraryRemovalSupported(){return FirmwareVersion.build(host.mini.firmwareVersion)>=2160005;}
   boolean pending(){return host.teamRemovalPending();}
   void clearPending(){host.clearTeamRemoval();}
   boolean applyConfirmedRemoval(int count){return host.applyTeamRemoval(count);}
@@ -562,7 +562,7 @@ final class TeamScreen {
             }
             if(host.mini.suiteSupported())host.sendTeamCommand(1,i,host.game.colors[i],host.game.active[i]?1:0);
             host.save(false);
-            host.sendControllerSettings();
+            if(!host.mini.suiteSupported())host.sendControllerSettings();
             dialog.dismiss();
             host.build();
           }

@@ -6,20 +6,31 @@ import java.util.ArrayDeque;
 final class TransportEvents implements MiniBle.Listener {
  private static final int CAPACITY=150;
  private MiniBle.Listener subscriber;
- private final Runnable orphanStatus;
+ private final Runnable transportStatus;
+ interface AccessListener{void accept(BrowserAccessFrame frame);}
+ private final AccessListener access;
  private boolean retired,gap;
  private int phase=-1, dropped;
  private ControllerSnapshot latest;
+ private byte[] wideScores;
  final TeamRosterState roster=new TeamRosterState();
  ControllerSnapshot latest(){return latest;}
  private final ArrayDeque<ControllerHardwareEvent> history=new ArrayDeque<>();
- TransportEvents(MiniBle.Listener subscriber){this(subscriber,null);}
- TransportEvents(MiniBle.Listener subscriber,Runnable orphanStatus){this.subscriber=subscriber;this.orphanStatus=orphanStatus;}
+ TransportEvents(MiniBle.Listener subscriber){this(subscriber,null,null);}
+ TransportEvents(MiniBle.Listener subscriber,Runnable transportStatus){this(subscriber,transportStatus,null);}
+ TransportEvents(MiniBle.Listener subscriber,Runnable transportStatus,AccessListener access){
+  this.subscriber=subscriber;this.transportStatus=transportStatus;this.access=access;
+ }
  void attach(MiniBle.Listener next){if(!retired)subscriber=next;}
  void beginGap(){subscriber=null;gap=true;}
  void detach(){subscriber=null;}
- void retire(){retired=true;subscriber=null;history.clear();gap=false;dropped=0;latest=null;roster.reset();}
- public void status(String value){if(retired)return;MiniBle.Listener s=subscriber;if(s!=null)s.status(value);else if(orphanStatus!=null)orphanStatus.run();}
+ void retire(){retired=true;subscriber=null;history.clear();gap=false;dropped=0;latest=null;wideScores=null;roster.reset();}
+ public void status(String value){
+  if(retired)return;
+  MiniBle.Listener s=subscriber;
+  if(s!=null)s.status(value);
+  if(!retired&&transportStatus!=null)transportStatus.run();
+ }
  public void snapshot(int[] values){
   if(retired)return;
   ControllerSnapshot next=ControllerSnapshot.decode(values);
@@ -28,20 +39,26 @@ final class TransportEvents implements MiniBle.Listener {
  }
  public void hydrationComplete(){
   MiniBle.Listener s=subscriber;if(retired||!gap||s==null)return;gap=false;
+  if(wideScores!=null)s.settings(wideScores.clone());
   for(TeamRosterState.Update u:roster.drain())s.roster(u,true);
   while(!history.isEmpty())s.historicalHardware(history.removeFirst());
   if(dropped>0)s.historyGap(dropped);dropped=0;
  }
+ public void wifiCommandRejected(int op,int reason){if(!retired&&subscriber!=null)subscriber.wifiCommandRejected(op,reason);}
+ public void lampNetworkChanged(){if(!retired&&subscriber!=null)subscriber.lampNetworkChanged();}
  public void scoreHistoryChanged(){if(!retired&&subscriber!=null)subscriber.scoreHistoryChanged();}
- public void sessionReset(){latest=null;phase=-1;roster.reset();if(gap){dropped+=history.size();history.clear();}}
+ public void sessionReset(){latest=null;wideScores=null;phase=-1;roster.reset();if(gap){dropped+=history.size();history.clear();}if(!retired&&subscriber!=null)subscriber.sessionReset();}
  public void settings(byte[] frame){
   if(retired)return;
   MiniBle.Listener s=subscriber;
+  if(MiniPacket.configValid(frame,0x73))wideScores=frame.clone();
   if(TeamRosterState.response(frame)){
    TeamRosterState.Update u=roster.receive(frame);
    if(u!=null){if(gap)roster.defer(u);else if(s!=null)s.roster(u,false);}
    return;
   }
+  BrowserAccessFrame browser=BrowserAccessFrame.parse(frame);
+  if(browser!=null&&access!=null)access.accept(browser);
   if(s!=null)s.settings(frame);
  }
  public void devices(List<BluetoothDevice> devices){MiniBle.Listener s=subscriber;if(!retired&&s!=null)s.devices(devices);}
