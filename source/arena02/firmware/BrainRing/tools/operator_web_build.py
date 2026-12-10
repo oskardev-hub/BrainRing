@@ -31,6 +31,9 @@ def render():
     for name, file in PAGES:
         raw = read_page(file).encode("utf-8")
         packed = gzip.compress(raw, compresslevel=9, mtime=0)
+        # Python 3.13+ changes gzip's OS byte from zlib's Unix (3) to 255.
+        # Keep the existing canonical header; payload, CRC and shipped bytes stay identical.
+        packed = packed[:9] + b"\x03" + packed[10:]
         header.append(f"extern const uint8_t {name}_GZ[{len(packed)}];")
         header.append(f"static constexpr size_t {name}_GZ_SIZE = sizeof({name}_GZ);")
         source.append(f"// {file}: {len(raw)} bytes, gzip {len(packed)} bytes, sha256 {hashlib.sha256(raw).hexdigest()[:16]}")

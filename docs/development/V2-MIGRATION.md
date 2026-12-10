@@ -423,3 +423,8 @@ Final image sizes, digests and build results are recorded in the current [tourna
 
 No lamp or button was flashed; no production OTA package/catalog approval was issued. Real radio arbitration, range, batteries, simultaneous button presses, venue Wi-Fi, Android file-provider selection, projector/audio and power-loss rehearsal require the acceptance steps in the guide. Ordinary unexpected reboot resumes a safe gameplay phase; exact live timers are the separate BRGAME03 maintenance contract. Score Undo compensates the retained last score operation and does not rewind every card/question action; the journal tail remains bounded to 16 entries. Desktop cross-build does not assert execution on physical Windows/macOS.
 
+### Build-tool compatibility follow-up — Python gzip metadata
+
+GitHub Actions run `48488699742` for source commit `6669fc70eaea6d8d2cd02255dfb6190f107aaff7` passed 77/79 checks on the new Ubuntu 26.04 runner. Both failures invoked the same generated-page parity check. Python 3.13+ changes `gzip.compress(..., mtime=0)` header byte 9 from Unix (3) to unknown (255); the HTML, compressed payload and checksum were identical.
+
+The generator now fixes this informational byte to the existing canonical value 3. Complete gzip streams and generated C++/header text were compared through both the local Python 3.12 path and upstream CPython 3.14 compression implementation. Existing `OperatorPages.cpp/.h` bytes remain unchanged; no firmware, APK or desktop artifact is rebuilt or relabelled by this tool-only correction. The previous source/build provenance and artifact digests remain applicable.
