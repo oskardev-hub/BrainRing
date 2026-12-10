@@ -151,6 +151,7 @@
     const key = JSON.stringify([s.boot, s.session, s.title, s.scenario, s.mode, s.view, s.phase, s.question, s.teams, s.cells, s.ranking, s.block, s.team, s.consult, s.technical, s.used, s.bid, s.timer && s.timer.total, s.timer && s.timer.running]);
     if (key === lastKey) { if (timerEl && s.timer) { timerEl.dataset.left = s.timer.left; timerEl.dataset.total = s.timer.total; } return; }
     lastKey = key;
+    document.body.dataset.view = s.view || '';
     document.body.classList.toggle('blank', s.view === 'blank');
     if (s.view !== 'question' || !s.question) freeMedia();
     const parts = view(s);
@@ -184,14 +185,17 @@
   }
   function board(s, block) {
     const cols = block.columns || [], rows = block.rows || [];
-    const g = h('div', { class: 'board', style: { gridTemplateColumns: `repeat(${cols.length || 1}, 1fr)`, gridTemplateRows: `auto repeat(${rows.length}, 1fr)` } });
+    const g = h('div', { class: 'board', style: { gridTemplateColumns: `repeat(${cols.length || 1}, minmax(0,1fr))`, gridTemplateRows: `auto repeat(${rows.length}, minmax(0,1fr))` } });
     for (const c of cols) g.append(h('div', { class: 'col' }, c));
     const at = {};
     for (const c of s.cells || []) at[c[1] + ',' + c[2]] = c;
     const cur = s.question ? s.question.index : -1;
     for (let r = 0; r < rows.length; r++) for (let c = 0; c < cols.length; c++) {
       const cell = at[c + ',' + r];
-      g.append(cell ? h('div', { class: 'cell' + (cell[4] ? ' done' : '') + (cell[0] === cur ? ' cur' : '') }, cell[4] ? '' : String(cell[3])) : h('div'));
+      // The controller may supply a safe mystery-cell label. Older lamps
+      // retain their numeric prices; never fetch a private package here.
+      const label = cell && cell[5] === '?' ? '?' : cell && String(cell[3]);
+      g.append(cell ? h('div', { class: 'cell' + (cell[4] ? ' done' : '') + (cell[0] === cur ? ' cur' : '') }, cell[4] ? '' : label) : h('div'));
     }
     return g;
   }
@@ -202,7 +206,7 @@
     const block = sc.blocks[s.block] || {};
     const col = q.column !== undefined && block.columns ? block.columns[q.column] : null;
     return h('div', { class: 'center' },
-      h('div', { class: 'cat' }, [q.title || col, q.price ? `${q.price}` : null].filter(Boolean).join(' · ')),
+      h('div', { class: 'cat' }, [q.title || col, !q.hidePrice && q.price ? `${q.price}` : null].filter(Boolean).join(' · ')),
       q.text ? h('div', { class: 'q' }, q.text) : null,
       q.clues && q.clues.length ? h('ol', { class: 'clues' }, q.clues.map(c => h('li', {}, c))) : null,
       media(q.media),
@@ -219,3 +223,4 @@
   function abilityTitle(s, id) { const a = ((s.scenario || {}).abilities || []).find(x => x.id === id); return (a && a.title) || id; }
   poll();
 })();
+

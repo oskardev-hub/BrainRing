@@ -1,0 +1,2 @@
+# Build-only gzip compressor; Android's uncompressed asset export needs no Python package.
+zopfli==0.4.0

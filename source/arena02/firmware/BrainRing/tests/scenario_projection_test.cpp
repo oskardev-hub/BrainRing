@@ -8,7 +8,44 @@ static std::string json(const Document &doc){std::string out;serializeJson(doc,o
 static bool has(const std::string &text,const char *needle){return text.find(needle)!=std::string::npos;}
 static const char *fixture=R"JSON({"format":"brainring.arena","version":1,"id":"privacy","title":"Public game","extension":{"secret":"SECRET_ROOT"},"abilities":[{"id":"secret-card","title":"SECRET_ABILITY","public":false},{"id":"public-card","title":"Visible card"}],"blocks":[{"id":"b1","title":"Visible block","questions":[{"id":"q1","type":"numeric","text":"PUBLIC_QUESTION","answer":"SECRET_ANSWER","notes":"SECRET_NOTES","props":"SECRET_PROPS","target":424242.5,"awards":[10,5],"extension":"SECRET_EXTENSION","media":[{"type":"image","src":"PUBLIC_MEDIA","show":"question","extra":"SECRET_MEDIA_EXTRA"},{"type":"image","src":"SECRET_ANSWER_MEDIA","show":"answer"},{"type":"audio","src":"SECRET_HOST_MEDIA","show":"host"}]},{"id":"q2","type":"auction","text":"Auction","auction":{"min":1,"max":100,"win":"bid","stake":"points"}},{"id":"q3","type":"cascade","text":"Cascade","clues":[{"text":"PUBLIC_CLUE"},{"text":"SECRET_FUTURE_CLUE"}]}]},{"id":"b2","kind":"info","title":"Future","text":"SECRET_FUTURE_INFO"}]})JSON";
 
+static void originalPresentation(){
+  const char *source=R"JSON({"format":"brainring.arena","version":1,"id":"presentation","ext":{"private":"SECRET_ROOT_EXT"},"blocks":[{"id":"board","kind":"board","columns":["Category"],"rows":[100,200,300,400,500,600,700,800],"ext":{"original_board":"SECRET_BLOCK_EXT"},"questions":[
+    {"id":"plain","col":0,"row":0,"text":"Visible prompt","answer":"SECRET_ANSWER","notes":"SECRET_NOTES"},
+    {"id":"both","col":0,"row":1,"ext":{"original_question":{"board_cell_label":"?","hide_points":true,"private":"SECRET_QUESTION_EXT"},"private":"SECRET_OTHER_EXT"}},
+    {"id":"unsafe-label","col":0,"row":2,"ext":{"original_question":{"board_cell_label":"SECRET_LABEL","hide_points":false}}},
+    {"id":"string-boolean","col":0,"row":3,"ext":{"original_question":{"board_cell_label":"?","hide_points":"true"}}},
+    {"id":"number-boolean","col":0,"row":4,"ext":{"original_question":{"hide_points":1}}},
+    {"id":"hide-only","col":0,"row":5,"ext":{"original_question":{"hide_points":true}}},
+    {"id":"number-label","col":0,"row":6,"ext":{"original_question":{"board_cell_label":63,"hide_points":false}}},
+    {"id":"invalid-ext","col":0,"row":7,"ext":{"original_question":["SECRET_INVALID_EXT"]}}
+  ]}]})JSON";
+  Package p;assert(p.load(source,strlen(source)));ControllerCore core;assert(core.resizeTeams(2));
+  Game g;g.state=Running;g.questions=p.count;g.sessionId=7;g.textShown=true;strcpy(g.scenario,p.id());
+  g.status[1]=1;
+  Document pub(192*1024),priv(192*1024);
+  assert(privateState(priv,g,&p,core,1,1000,true,100000));
+  auto questions=priv["arena"]["questions"].as<JsonArrayConst>();assert(questions.size()==8);
+  const size_t privateSizes[]={5,7,5,6,5,7,5,5},publicSizes[]={5,6,5,6,5,5,5,5};
+  for(unsigned i=0;i<p.count;++i){
+    const auto tuple=questions[i].as<JsonArrayConst>();const auto &ref=p.questions[i];
+    assert(tuple.size()==privateSizes[i]);
+    assert(tuple[0]==p.question(i)["id"]&&tuple[1]==0&&tuple[2]==0&&tuple[3]==i&&tuple[4]==ref.price);
+    g.q=i;g.price=ref.price;assert(publicState(pub,g,&p,core,1,1000));
+    assert(pub["cells"].size()==8);
+    const auto cell=pub["cells"][i].as<JsonArrayConst>();assert(cell.size()==publicSizes[i]);
+    assert(cell[0]==i&&cell[1]==0&&cell[2]==i&&cell[3]==ref.price&&cell[4].as<bool>()==(i==1));
+    assert(pub["question"].containsKey("hidePrice")==(i==1||i==5));
+    if(i==1||i==5)assert(pub["question"]["hidePrice"].is<bool>()&&pub["question"]["hidePrice"].as<bool>());
+    if(i==1||i==3){assert(tuple[5]=="?"&&cell[5]=="?");}
+    if(i==1||i==5)assert(tuple[6].is<bool>()&&tuple[6].as<bool>());
+    if(i==5)assert(tuple[5].isNull()); // Keep the hidePrice position even without a label.
+    assert(!has(json(pub),"SECRET_"));
+  }
+  assert(!has(json(priv),"SECRET_"));
+}
+
 int main(){
+  originalPresentation();
   Package p;assert(p.load(fixture,strlen(fixture)));
   ControllerCore core;core.resizeTeams(3);core.scores[0]=70000;core.scores[1]=-70000;core.scores[2]=80000;
   Game g;g.state=Running;g.sessionId=99;g.rev=12;g.questions=p.count;strcpy(g.scenario,p.id());
@@ -59,7 +96,7 @@ int main(){
   input<<"{\"format\":\"brainring.arena\",\"version\":1,\"id\":\"largest\",\"abilities\":[";
   for(unsigned a=0;a<MaxAbilities;++a){if(a)input<<',';input<<"{\"id\":\"ability-long-"<<a<<"\",\"title\":\"Visible ability\"}";}
   input<<"],\"blocks\":[{\"id\":\"b1\",\"questions\":[";
-  for(unsigned q=0;q<MaxQuestions;++q){if(q)input<<',';input<<"{\"id\":\"question-id-"<<q<<"\",\"type\":\"buzzer\",\"price\":9999}";}
+  for(unsigned q=0;q<MaxQuestions;++q){if(q)input<<',';input<<"{\"id\":\"question-id-"<<q<<"\",\"type\":\"buzzer\",\"price\":9999,\"ext\":{\"original_question\":{\"board_cell_label\":\"?\",\"hide_points\":true}}}";}
   input<<"]}]}";
   const auto source=input.str();assert(p.load(source.data(),source.size()));core.live.phase=0;assert(core.resizeTeams(32));
   g=Game();g.state=Running;g.q=0;g.questions=MaxQuestions;g.journalCount=JournalCapacity;g.nextSeq=JournalCapacity+1;
@@ -67,9 +104,11 @@ int main(){
   for(unsigned i=0;i<JournalCapacity;++i){auto &entry=g.journal[i];entry.seq=i+1;entry.kind=Adjust;entry.team=i%MaxTeams;entry.q=i;entry.delta=INT32_MAX;strcpy(entry.reason,"UTF-8 reason");}
   assert(privateState(priv,g,&p,core,1,1000,true,100000));
   assert(priv["teams"].size()==32&&priv["arena"]["questions"].size()==300);
+  assert(priv["arena"]["questions"][299].size()==7&&priv["arena"]["questions"][299][5]=="?"&&priv["arena"]["questions"][299][6]==true);
   assert(priv["arena"]["journal"].size()>0&&priv["arena"]["journal"].size()<JournalCapacity);
   assert(priv["arena"]["journal"][priv["arena"]["journal"].size()-1]["seq"]==JournalCapacity);
   assert(measureJson(priv)<=MaxProjection);assert(publicState(pub,g,&p,core,1,1000));assert(measureJson(pub)<=MaxProjection);
   Document tooSmall(128);assert(!privateState(tooSmall,g,&p,core,1,1000,true,100000));
-  std::cout<<"Scenario projections: privacy, reveal, recovery, 32 teams/300 questions and bounded journal PASS\n";
+  std::cout<<"Scenario projections: privacy, reveal, safe presentation, recovery, 32 teams/300 questions and bounded journal PASS\n";
 }
+

@@ -54,7 +54,7 @@ if args.group == 'browser':
     for name in ('operator_keyboard.e2e.cjs', 'operator_media_test.cjs',
                  'operator_confirmation_scope.cjs', 'operator_poll_race.cjs',
                  'operator_setup_options.e2e.cjs', 'classic_flow_e2e.cjs', 'network_e2e.cjs',
-                 'operator_533_regressions.cjs', 'scenario_e2e.cjs'):
+                 'operator_533_regressions.cjs', 'scenario_e2e.cjs', 'scenario_board_e2e.cjs'):
         checks.append((Path(name).stem, ['node', str(FW / 'tools/lamp-sim' / name), str(sim), str(pages)]))
     checks.append(('arena_e2e', ['node', str(FW / 'tools/lamp-sim/arena_e2e.cjs'), str(sim), str(pages), str(args.output / 'arena-screens')]))
     helper = os.environ.get('BR_LOCAL_HELPER')

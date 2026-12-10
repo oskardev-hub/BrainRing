@@ -17,6 +17,16 @@ inline void projectionText(JsonObject out,const char *key,const char *value,size
 inline void projectionField(JsonObject out,JsonObjectConst source,const char *key,size_t limit=SIZE_MAX) {
   if(source[key].is<const char*>())projectionText(out,key,source[key].as<const char*>(),limit);
 }
+// Presentation extensions are untrusted. Only a fixed question-mark label and
+// a strict boolean may cross the projection boundary; never copy free-form ext.
+inline const char *projectionBoardLabel(JsonObjectConst source) {
+  JsonVariantConst value=source["ext"]["original_question"]["board_cell_label"];
+  return value.is<const char*>()&&!strcmp(value.as<const char*>(),"?")?"?":nullptr;
+}
+inline bool projectionHidePrice(JsonObjectConst source) {
+  JsonVariantConst value=source["ext"]["original_question"]["hide_points"];
+  return value.is<bool>()&&value.as<bool>();
+}
 inline const char *projectionEffect(Effect e) {
   static const char *names[]={"manual","multiplier","shield","extraAttempt","extraTime","consult","bonus"};
   return names[unsigned(e)<7?unsigned(e):0];
@@ -104,8 +114,10 @@ inline bool privateState(Document &doc,const Game &g,const Package *package,cons
       ability["value"]=value.value;ability["cost"]=value.cost;ability["limit"]=value.limit;
     }
     for(unsigned i=0;i<package->count;++i){
-      auto q=questions.createNestedArray();q.add(std::string(package->question(i)["id"]|""));
+      const auto source=package->question(i);auto q=questions.createNestedArray();q.add(std::string(source["id"]|""));
       const auto &ref=package->questions[i];q.add(ref.block);q.add(ref.col);q.add(ref.row);q.add(ref.price);status.add(g.status[i]);
+      const char *label=projectionBoardLabel(source);const bool hidePrice=projectionHidePrice(source);
+      if(label||hidePrice){q.add(label);if(hidePrice)q.add(true);}
     }
   }
   auto entries=a.createNestedArray("entries");
@@ -164,6 +176,7 @@ inline bool publicState(Document &doc,const Game &g,const Package *package,const
   auto cells=root.createNestedArray("cells");
   for(unsigned i=0;i<package->count;++i){const auto &q=package->questions[i];if(q.block==g.block&&q.col>=0&&q.row>=0){
     auto cell=cells.createNestedArray();cell.add(i);cell.add(q.col);cell.add(q.row);cell.add(q.price);cell.add(g.status[i]!=0);
+    if(const char *label=projectionBoardLabel(package->question(i)))cell.add(label);
   }}
   if(g.state==Finished){
     uint8_t order[MaxTeams];unsigned count=0;
@@ -175,6 +188,7 @@ inline bool publicState(Document &doc,const Game &g,const Package *package,const
     const auto source=package->question(g.q);const auto &ref=package->questions[g.q];
     auto question=root.createNestedObject("question");question["index"]=g.q;
     projectionField(question,source,"title",240);if(ref.col>=0)question["column"]=ref.col;question["price"]=g.price;
+    if(projectionHidePrice(source))question["hidePrice"]=true;
     if(g.textShown){
       projectionField(question,source,"text");
       if(ref.type==Cascade){
@@ -224,3 +238,4 @@ inline bool summary(Document &doc,const Game &g,const Package *package,const Con
   return !doc.overflowed()&&measureJson(doc)<=MaxProjection;
 }
 } // namespace Scenario
+

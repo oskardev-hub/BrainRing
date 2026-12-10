@@ -4,9 +4,11 @@
 Writes src/adapters/OperatorPages.h and .cpp with one shared copy of the gzip-compressed bytes (deterministic:
 mtime=0). Run after editing the pages; --check fails if the header is stale.
 
+    python3 -m pip install -r tools/requirements-web.txt
     python3 tools/operator_web_build.py [--check]
 """
-import gzip, hashlib, os, sys
+import hashlib, os, sys
+from web_gzip import compress
 from web_minify import minify
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,10 +34,7 @@ def render():
     source = ['#include "OperatorPages.h"', "#include <pgmspace.h>"]
     for name, file in PAGES:
         raw = read_page(file).encode("utf-8")
-        packed = gzip.compress(raw, compresslevel=9, mtime=0)
-        # Python 3.13+ changes gzip's OS byte from zlib's Unix (3) to 255.
-        # Keep the existing canonical header; payload, CRC and shipped bytes stay identical.
-        packed = packed[:9] + b"\x03" + packed[10:]
+        packed = compress(raw)
         header.append(f"extern const uint8_t {name}_GZ[{len(packed)}];")
         header.append(f"static constexpr size_t {name}_GZ_SIZE = sizeof({name}_GZ);")
         source.append(f"// {file}: {len(raw)} bytes, gzip {len(packed)} bytes, sha256 {hashlib.sha256(raw).hexdigest()[:16]}")
@@ -52,3 +51,4 @@ if __name__ == "__main__":
     for p,text in files:
         open(p,"w").write(text)
         print("wrote",os.path.relpath(p,FW),len(text),"chars")
+

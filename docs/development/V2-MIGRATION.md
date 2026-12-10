@@ -543,3 +543,80 @@ source publication and the full release in the existing private oskardev-hub/Bra
 The recovered local commit is 0d1897b69fb7e75f0ebb6b7b894559ab4010a1e7. Its final artifact and
 verification-manifest hashes match the recovered source. Publication preserves the remote main
 history and other repository files; the repository visibility and signing identities stay unchanged.
+
+## Work 2026-12-10 — original board workflow and presentation
+
+The owner supplied the original «Покоління 12–18» archive and clarified that the
+priority is preserving its category/price grid, deliberate question selection,
+question/answer view and return to the same board. The generic scenario console
+at `/arena/scenarios` now follows that structure, with full-width board pages,
+teams below, focused questions and a separate host-answer disclosure. It keeps
+ScenarioService/Engine as the authority; fixed tournament and Classic rules
+were not replaced with a browser-owned game. See [ORIGINAL_BOARD.md](../arena/ORIGINAL_BOARD.md).
+
+Board mode no longer uses `next` as a return or automatic cell choice. An untouched
+selection uses `unselect`; resolved questions use the current `block`; an active
+question requires confirmation, then `question.close` and a freshly scoped `block`.
+The continuation checks boot/session, question, block, phase and acknowledged
+revision. A physical press or another operator changing state during confirmation
+prevents stale closure. Sequence advancement, scoring, persistence and command
+deduplication remain existing controller decisions. Local answer disclosure does
+not reveal an answer to the audience. Host/answer media stay inside that disclosure.
+
+The original mystery cells use additive, allowlisted projection fields. Only the
+literal `?` and strict `hide_points:true` cross the boundary; unknown extensions,
+arbitrary labels and host notes do not. Existing tuple prefixes are unchanged.
+Older controller versions retain normal prices and the operator can read display
+metadata once through its existing authorized scenario download. The public screen
+never downloads that private package. Exact public labels require the updated
+projection. The original final all-team stakes remain explicit manual settlement
+in the separately delivered content package; opponent-blocking cards are not
+claimed as implemented generic effects.
+
+Validated content: exactly 40 original questions, two complete 5×4 boards and all
+12 byte-identical question images. The original numbers category remains buzzer
+questions; clue prices are 400/300/200/100; the time-machine category retains 400
+for every row. The JSON passes the published APK534 validator with zero errors
+and warnings and survives its JSONL round trip. Imported/saved/started the package
+through the real UI and prepared all 12 images; an image rendered on operator and
+public pages. Source ambiguity remains explicit in host notes. No private portraits
+or introduction videos were copied into the scenario package.
+
+Local verification on canonical minified content:
+
+- `scenario_board_e2e.cjs`: PASS against the current C++ lamp simulator and real
+  Chromium. Covers two fields, selection/unselect, guarded active close, stale
+  confirmation after simulated physical press, resolved return without `next`,
+  private disclosure/public reveal, keyboard focus, polling retention and 412 px
+  layout. Included in the normal browser gate.
+- Existing `scenario_e2e.cjs`: PASS for import/editor/save conflicts, sequence,
+  numeric/auction scoring, media caching, focus, duplicate/stale commands and history.
+- `scenario_client_test.cjs`: PASS. Native `scenario_projection_test.cpp`: PASS,
+  including invalid presentation values, original privacy cases and both new fields
+  on all 300 questions with 32 teams inside the bounded projection.
+- Original-content browser run: 40 questions/12 images, zero page JavaScript errors.
+  At 1440×900, all four board team cards fit. Question toolbar bottom 312.69 px and
+  host-answer summary bottom 780.17 px are above the action dock at 798 px. At
+  412×915, the board and expanded notes have no horizontal document overflow.
+- Both canonical asset generators and their `--check` pass. Android's complete
+  `export-operator-assets.py` passes. All 17 gzip payloads decompress to their exact
+  canonical inputs. Repeated compressed bytes are deterministic; whitespace and
+  JavaScript syntax checks pass.
+
+To respect the tight flash budget, both firmware web generators share pinned
+Zopfli0.4.0/15-iteration compression with a zero timestamp and fixed gzip header.
+This changes compression only, not decoded pages or the Android exports. The build
+dependency is lazy and explicitly installed by CI into RUNNER_TEMP using the same
+Python interpreter as the gate. Final gzip payloads: scenario62026 + fixed52316 =
+114342 bytes, only794 bytes more than release533's113548. This saves about4.2 KiB
+compared with regular gzip on the changed pages. It does not prove a full BIN fits.
+
+Source is based on the verified release head f8f3e805df4d99cb173e1d2e78fa35f57c71038e
+(Android versionCode534). At preparation time main d75d2a2b2789486d589faf2b10bf6e8ef5bc42b1
+was a direct ancestor, so the release fixes can be preserved without rewriting
+history. An attempted transfer to zoom-vnic was rejected before transfer; testing
+and generation were completed locally instead. No APK/BIN, signing identity,
+firmware sequence or production OTA catalogue was changed. Pixel8 Android17,
+BLE/radio stability, physical lamp/display behavior and final device-image size
+remain unverified; no hardware fix or new installable release is claimed.
+

@@ -10,7 +10,7 @@ const PHASE_UA = { idle: 'Вибір питання', ready: 'Питання о�
 const CLASSIC_UA = { reading: 'Читання питання', open: 'Прийом натискань', answer: 'Відповідає команда', resolved: 'Питання завершено', results: 'Підсумки' };
 const KIND_UA = { award: 'Нараховано', penalty: 'Штраф', falseStart: 'Фальстарт', adjust: 'Корекція', purchase: 'Купівля карти', ability: 'Карта', grant: 'Видано карту', undo: 'Скасування', void: 'Анулювання', reset: 'Скидання', stake: 'Ставка' };
 const EFFECT_UA = { multiplier: 'множник балів', shield: 'захист від штрафу', extraAttempt: 'додаткова спроба', extraTime: 'додатковий час', consult: 'допомога наставника', bonus: 'бонус', manual: 'ручна дія' };
-const App = { state: null, rev: -1, tab: 'game', questionCache: {}, questionErrors: {}, questionPending: new Set(), drafts: new Map(), selections: new Map(), media: new Map(), library: null, lastOk: 0, pollTimer: null, polling: null, pollAgain: false, hello: null, primary: null, keys: {}, busy: false };
+const App = { state: null, rev: -1, tab: 'game', questionCache: {}, questionErrors: {}, questionPending: new Set(), drafts: new Map(), selections: new Map(), disclosures: new Map(), boardMetadata: null, media: new Map(), library: null, lastOk: 0, pollTimer: null, polling: null, pollAgain: false, hello: null, primary: null, keys: {}, busy: false };
 function scopeOf(s) { return { boot: s && s.boot, session: s && s.arena ? s.arena.session : 0, expectedRev: s && s.rev }; }
 function scopeKey(s) { const x = scopeOf(s); return `${x.boot}:${x.session}`; }
 function actionFor(s) { const context = scopeOf(s); return (op, args, okText) => act(op, args, okText, context); }
@@ -78,7 +78,7 @@ async function poll(now) {
           const visualState = value => JSON.stringify(value, (key, item) => key === 'left' ? undefined : item);
           const unchanged = App.state && visualState(App.state) === visualState(r);
           if (scopeKey(r) !== scopeKey(App.state)) {
-            App.questionCache = {}; App.questionErrors = {}; App.questionPending.clear(); App.drafts.clear(); App.selections.clear(); clearHostMedia();
+            App.questionCache = {}; App.questionErrors = {}; App.questionPending.clear(); App.drafts.clear(); App.selections.clear(); App.disclosures.clear(); App.boardMetadata = null; clearHostMedia();
           } else if (r.arena && App.state && App.state.arena && r.arena.q !== App.state.arena.q) {
             let discarded = false;
             for (const key of App.drafts.keys()) if (!key.startsWith('team.')) { App.drafts.delete(key); discarded = true; }
@@ -115,7 +115,7 @@ async function act(op, args, okText, context) {
   App.busy = true; document.body.classList.add('command-pending');
   try {
     const r = await BR.cmd(op, Object.assign({}, args || {}, context));
-    if (!r.ok) toast(explain(r), 4500, 'bad'); else if (okText) toast(okText);
+    if (!r.ok) toast(op === 'unselect' && r.err === 'locked' ? 'Питання вже розпочато. Завершіть його перед поверненням на поле.' : explain(r), 4500, 'bad'); else if (okText) toast(okText);
     if (r.err === 'unconfirmed') App.lastOk = 0;
     App.rev = -1; await poll(true);
     return r;
@@ -138,7 +138,7 @@ function showTab(t) {
 function hotkey(e) {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || App.tab !== 'game' || document.querySelector('.modal')) return;
   const path = e.composedPath ? e.composedPath() : [e.target];
-  if (path.some(t => t && (t.isContentEditable || t.closest && t.closest('input,textarea,select,button,a[href],label,[role="button"],[role="textbox"],[role="combobox"]')))) return;
+  if (path.some(t => t && (t.isContentEditable || t.closest && t.closest('input,textarea,select,button,summary,a[href],label,[role="button"],[role="textbox"],[role="combobox"]')))) return;
   const k = e.key.toLowerCase();
   const fn = (k === ' ' || k === 'enter') ? App.keys.primary : (k === '1' || k === '+') ? App.keys.ok : (k === '0' || k === '-') ? App.keys.bad : k === 'p' || k === 'з' ? App.keys.pause : null;
   if (!fn) return;
@@ -242,6 +242,7 @@ function stepValue(def) {
 
 // The dock keeps the actions of the current moment in one place at the bottom.
 function setDock(content) {
+  document.body.classList.toggle('has-dock', !!content);
   let d = document.getElementById('dock');
   if (!content) { if (d) d.remove(); return; }
   if (!d) { d = el('div', { id: 'dock', class: 'dock' }); document.body.append(d); }
@@ -254,17 +255,22 @@ function renderGame(s) {
   const root = document.getElementById('tab-game');
   App.keys = {};
   if (s.persist && s.persist.recoveryFailed) { setDock(null); clearHostMedia(); root.replaceChildren(el('div', { class: 'panel' }, el('h2', {}, 'Попередню гру не відновлено'), el('p', { class: 'muted' }, 'Автоматичний запис і керування грою зупинено. Ви можете переглянути історію, підготувати сценарій та явно почати нову гру.'), el('button', { class: 'primary', onclick: () => showTab('library') }, 'Сценарії'))); return; }
-  const focus = document.activeElement && root.contains(document.activeElement) && document.activeElement.dataset.draft;
-  const selection = focus && document.activeElement.selectionStart;
+  const active = document.activeElement;
+  const focus = active && root.contains(active) && active.dataset.draft;
+  const focusKey = active && (root.contains(active) || active.closest('#dock')) && active.dataset.focus;
+  const selection = focus && active.selectionStart;
   const keep = root.querySelector('.journal'); const scroll = keep ? keep.scrollTop : 0;
   const mediaKey = s.arena ? `${scopeKey(s)}:${s.arena.q}` : '';
-  if (mediaKey !== App.mediaKey) { clearHostMedia(); App.mediaKey = mediaKey; }
+  if (mediaKey !== App.mediaKey) { clearHostMedia(); App.disclosures.delete(App.mediaKey + ':answer'); App.mediaKey = mediaKey; }
   const view = s.mode === 'lamp' ? renderLampMode(s) : s.mode === 'arena' ? renderArena(s) : renderClassic(s);
   root.replaceChildren(view);
   const j = root.querySelector('.journal'); if (j) j.scrollTop = scroll;
   if (focus) {
     const input = [...root.querySelectorAll('[data-draft]')].find(e => e.dataset.draft === focus);
     if (input) { input.focus({ preventScroll: true }); try { if (selection !== null) input.setSelectionRange(selection, selection); } catch (e) { /* number/color inputs */ } }
+  } else if (focusKey) {
+    const control = [...document.querySelectorAll('#tab-game [data-focus], #dock [data-focus]')].find(e => e.dataset.focus === focusKey);
+    if (control && !control.disabled) control.focus({ preventScroll: true });
   }
 }
 function draftInput(key, attrs) {
@@ -328,6 +334,67 @@ function renderClassic(s) {
 }
 
 // ---------------------------------------------------------------- arena game
+function rememberedDetails(key, className, label, children, forceOpen) {
+  const details = el('details', { class: className, open: forceOpen || App.disclosures.get(key) === true },
+    el('summary', { 'data-focus': key + ':summary' }, label), children);
+  details.addEventListener('toggle', () => {
+    if (!details.isConnected) return;
+    if (!forceOpen) App.disclosures.set(key, details.open);
+    if (!details.open) for (const media of details.querySelectorAll('audio,video')) media.pause();
+  });
+  return details;
+}
+
+// Going back is a controller transition, never the engine's "next" command:
+// next on a resolved board question would silently select another cell.
+function boardContinuation(source, result, question, phase) {
+  const current = App.state, a = current && current.arena;
+  if (!a || scopeKey(current) !== scopeKey(source) || a.block !== source.arena.block ||
+      a.q !== question || a.phase !== phase || a.state !== 'running' ||
+      !Number.isInteger(result.rev) || current.rev !== result.rev) {
+    toast('Стан змінився. Перевірте поточне питання перед поверненням на поле.', 4000, 'bad');
+    return null;
+  }
+  return current;
+}
+async function goToBoard(s, targetBlock) {
+  const a = s.arena;
+  if (a.paused) { toast('Продовжіть гру, щоб повернутися на поле.'); return; }
+  if (a.state !== 'running') return;
+  if (a.q < 0 || a.phase === 'resolved') return actionFor(s)('block', { block: targetBlock });
+  let current = s;
+  if (a.phase === 'ready') {
+    const result = await actionFor(s)('unselect');
+    if (result.ok) {
+      current = boardContinuation(s, result, -1, 'idle');
+      return current && targetBlock !== a.block ? actionFor(current)('block', { block: targetBlock }) : result;
+    }
+    if (result.err !== 'locked') return result;
+    // Ready can also mean another circle, a used card or a false start. Only
+    // the controller knows whether the selection is still untouched.
+    current = boardContinuation(s, { rev: s.rev }, a.q, 'ready');
+    if (!current) return result;
+  }
+  if (!await ask('Завершити питання й повернутися на поле?',
+    'Поточне питання буде позначено як зігране. Уже нараховані бали залишаться. Незбережені відповіді не буде зараховано.',
+    targetBlock === a.block ? 'На поле' : 'Перейти на інше поле')) return;
+  const result = await actionFor(current)('question.close', { q: a.q });
+  if (!result.ok) return result;
+  const refreshed = boardContinuation(current, result, a.q, 'resolved');
+  if (refreshed) return actionFor(refreshed)('block', { block: targetBlock });
+}
+function boardNavigation(s) {
+  const a = s.arena;
+  const pages = a.header.blocks.map((block, index) => ({ block, index })).filter(page => page.block.kind === 'board');
+  return el('nav', { class: 'board-nav', 'aria-label': 'Ігрові поля' }, pages.map((page, i) => el('button', {
+    class: 'board-page' + (page.index === a.block ? ' active' : ''),
+    'aria-current': page.index === a.block ? 'page' : null,
+    'data-focus': `${scopeKey(s)}:board-page:${page.index}`,
+    disabled: a.paused || (page.index === a.block && a.q < 0),
+    onclick: () => goToBoard(s, page.index)
+  }, el('span', { class: 'page-number', 'aria-hidden': 'true' }, String(i + 1)), page.block.title || `Поле ${i + 1}`)));
+}
+
 function renderArena(s) {
   const act = actionFor(s);
   const a = s.arena, h = a.header || { blocks: [], abilities: [] };
@@ -342,16 +409,22 @@ function renderArena(s) {
   const block = h.blocks[a.block] || {};
   const finished = a.state === 'finished';
   const q = a.q;
+  const boardMode = block.kind === 'board' && !finished;
+  if (boardMode) loadBoardMetadata(s);
   App.keys.pause = finished ? null : () => act(a.paused ? 'session.resume' : 'session.pause');
   const chips = [el('span', { class: 'pill ' + (a.paused ? 'warn' : 'accent') }, finished ? 'Гру завершено' : a.paused ? 'Пауза' : PHASE_UA[a.phase] || a.phase)];
-  if (q >= 0) chips.push(el('span', { class: 'pill' }, QTYPE_UA[a.type] || a.type), el('span', { class: 'pill' }, `ціна ${a.price}`));
+  if (q >= 0) {
+    chips.push(el('span', { class: 'pill' }, QTYPE_UA[a.type] || a.type));
+    if (!boardMode || !questionPresentation(s, q).hidePoints) chips.push(el('span', { class: 'pill' }, `ціна ${a.price}`));
+  }
   if (a.circles > 1 && q >= 0) chips.push(el('span', { class: 'pill' }, `коло ${a.circle + 1}/${a.circles}`));
   if (a.consult) chips.push(el('span', { class: 'pill warn' }, `Допомога: ${s.teams[a.consult.team].name}`));
   if (a.rehearsal) chips.push(el('span', { class: 'pill warn', title: 'Репетиція не потрапляє в історію' }, 'репетиція'));
-  const head = el('div', { class: 'stagehead' },
+  const clock = a.consult || a.timer;
+  const head = el('div', { class: 'stagehead' + (boardMode ? ' arena-stagehead' : '') },
     el('div', { class: 'grow' }, el('div', { class: 'eyebrow' }, a.title || a.scenario),
       el('h2', { class: 'title' }, block.title || ('Блок ' + (a.block + 1))), el('div', { class: 'sub' }, chips)),
-    a.consult || a.timer ? clockView(a.consult || a.timer) : null,
+    clock && (!boardMode || clock.total > 0 || clock.left > 0) ? clockView(clock) : null,
     finished ? null : el('button', { onclick: App.keys.pause, title: 'Клавіша P' }, a.paused ? 'Продовжити' : 'Пауза'));
   dock(s);
   const main = el('div', {});
@@ -360,6 +433,17 @@ function renderArena(s) {
   else if (block.kind === 'board') main.append(boardPanel(s, block));
   else if (block.kind === 'info') main.append(el('div', { class: 'panel qcard' }, el('div', { class: 'eyebrow' }, 'Інформаційний блок'), el('h2', {}, block.title || ''), el('div', { class: 'qtext' }, block.text || '')));
   else main.append(el('div', { class: 'panel qcard' }, el('div', { class: 'qtext muted' }, 'Натисніть «Далі», щоб перейти до наступного питання.')));
+  if (boardMode) {
+    if (q >= 0) main.prepend(boardQuestionControls(s));
+    const teams = el('div', { class: 'panel arena-teams' },
+      el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Команди'), stepInput(100)),
+      teamCards(s, { floor: a.phase === 'answer' ? a.player : -1, adjust: (t, d) => act('score.adjust', { team: t, delta: d, q }), step: () => stepValue(100) }));
+    const tools = [gameControls(s, block)];
+    if (a.abilities && a.abilities.length) tools.push(abilitiesPanel(s));
+    tools.push(publicPanel(s), journalPanel(s));
+    return el('div', { class: 'arena-stage ' + (q >= 0 ? 'is-question' : 'is-board') }, head, boardNavigation(s), main, teams,
+      rememberedDetails(`${scopeKey(s)}:tools`, 'panel arena-tools', 'Керування грою', el('div', { class: 'arena-tools-content' }, tools)));
+  }
   if (!finished) main.append(gameControls(s, block));
   if (a.abilities && a.abilities.length) main.append(abilitiesPanel(s));
   main.append(journalPanel(s));
@@ -392,36 +476,53 @@ function dock(s) {
       el('button', { onclick: () => act('capture.close') }, 'Ніхто не відповів'));
   } else {
     const block = a.header.blocks[a.block] || {}, lastBlock = a.block + 1 >= a.header.blocks.length;
+    const boardGrid = block.kind === 'board' && q < 0;
+    const boardResolved = block.kind === 'board' && q >= 0 && a.phase === 'resolved';
     const nextQuestion = a.questions.some((row, i) => row[1] === a.block && !a.status[i] && (block.kind === 'board' || q < 0 || i > q));
     const canFinish = !a.paused && lastBlock && !nextQuestion && ['idle', 'resolved'].includes(a.phase);
-    const label = a.paused ? 'Продовжити' : canFinish ? 'Завершити гру' : { idle: 'Далі', ready: { buzzer: 'Сигнал: відкрити прийом', cascade: 'Сигнал: відкрити прийом', written: 'Почати час на запис', numeric: 'Почати час на запис', auction: 'Почати ставки', info: 'Показано, далі', manual: 'Перейти до оцінювання' }[a.type] || 'Далі', resolved: 'Далі', writing: 'Зупинити час' }[a.phase];
+    const label = a.paused ? 'Продовжити' : boardResolved ? 'Назад на поле' : canFinish ? 'Завершити гру' : boardGrid ? null : { idle: 'Далі', ready: { buzzer: 'Сигнал: відкрити прийом', cascade: 'Сигнал: відкрити прийом', written: 'Почати час на запис', numeric: 'Почати час на запис', auction: 'Почати ставки', info: 'Показано, далі', manual: 'Перейти до оцінювання' }[a.type] || 'Далі', resolved: 'Далі', writing: 'Зупинити час' }[a.phase];
     if (label) {
-      App.keys.primary = canFinish ? async () => { if (await ask('Завершити гру?', a.rehearsal ? 'Показати підсумки репетиції? Вона не записується в історію.' : 'Показати підсумки глядачам і зберегти повний журнал гри?', 'Завершити')) act('session.finish'); } : () => act(a.paused ? 'session.resume' : 'next');
-      items.push(el('button', { class: 'primary big', onclick: App.keys.primary }, key(label, 'Пробіл')));
+      App.keys.primary = !a.paused && boardResolved ? () => goToBoard(s, a.block) : canFinish ? async () => { if (await ask('Завершити гру?', a.rehearsal ? 'Показати підсумки репетиції? Вона не записується в історію.' : 'Показати підсумки глядачам і зберегти повний журнал гри?', 'Завершити')) act('session.finish'); } : () => act(a.paused ? 'session.resume' : 'next');
+      items.push(el('button', { class: 'primary big', 'data-focus': `${scopeKey(s)}:${q}:primary`, onclick: App.keys.primary }, key(label, 'Пробіл')));
     }
+    if (boardGrid && !a.paused && !canFinish) items.push(el('span', { class: 'muted board-instruction' }, nextQuestion ? 'Оберіть питання на полі' : 'Поле зіграно. Оберіть інше поле.'));
     if (a.phase === 'open') items.push(el('button', { class: 'big', onclick: () => act('capture.close') }, 'Ніхто не відповів'));
     items.push(el('span', { class: 'grow' }));
   }
   if (q >= 0 && a.type === 'cascade' && a.clues && a.clue + 1 < a.clues && ['ready', 'open', 'answer'].includes(a.phase)) items.push(el('button', { onclick: () => act('clue.next') }, 'Наступна підказка'));
   if (!a.paused && ((a.timer && a.timer.running && a.timer.left > 0) || (a.consult && a.consult.left > 0))) items.push(el('button', { onclick: () => act('timer.add', { seconds: 10 }), title: 'Додати 10 секунд до поточного таймера' }, '+10 с'));
-  setDock(items);
+  setDock(items.some(item => item && (item.tagName === 'BUTTON' || item.querySelector && item.querySelector('button'))) ? items : null);
 }
 function gameControls(s, block) {
   const act = actionFor(s);
   const a = s.arena, q = a.q, h = a.header || { blocks: [] };
   const row = el('div', { class: 'panel row' });
-  if (q >= 0) {
-    row.append(el('button', { class: a.textShown ? 'on' : '', onclick: () => act('reveal', { text: !a.textShown }), title: 'Показати або сховати текст питання на публічному екрані' }, a.textShown ? 'Текст показано' : 'Показати текст'),
-      el('button', { class: a.answerShown ? 'on' : '', onclick: () => act('reveal', { answer: !a.answerShown }), title: 'Показати або сховати відповідь на публічному екрані' }, a.answerShown ? 'Відповідь показано' : 'Показати відповідь'));
+  if (q >= 0 && block.kind !== 'board') {
+    row.append(...revealControls(s));
     if (a.phase !== 'resolved') row.append(el('button', { class: 'warn', onclick: () => act('question.close', { q }) }, 'Закрити питання'));
     if (a.phase === 'ready') row.append(el('button', { class: 'ghost', onclick: () => act('unselect') }, 'Повернутись до вибору'));
   }
   row.append(el('span', { class: 'grow' }));
   if (block.kind === 'board') row.append(el('label', { class: 'inline' }, 'Обирає', el('select', { onchange: e => act('chooser', { team: Number(e.target.value) }) },
     el('option', { value: -1 }, 'ведучий'), s.teams.map((t, i) => el('option', { value: i, selected: a.chooser === i }, t.name)))));
-  row.append(el('label', { class: 'inline' }, 'Блок', el('select', { onchange: e => act('block', { block: Number(e.target.value) }) },
+  row.append(el('label', { class: 'inline' }, 'Блок', el('select', { 'data-focus': `${scopeKey(s)}:block`, onchange: async e => {
+    const select = e.target, target = Number(select.value);
+    if (block.kind === 'board') { await goToBoard(s, target); if (select.isConnected && App.state.arena) select.value = String(App.state.arena.block); }
+    else act('block', { block: target });
+  } },
     h.blocks.map((b, i) => el('option', { value: i, selected: i === a.block }, `${i + 1}. ${b.title || b.kind}`)))));
   return row;
+}
+function revealControls(s) {
+  const act = actionFor(s), a = s.arena, key = `${scopeKey(s)}:${a.q}`;
+  return [el('button', { class: a.textShown ? 'on' : '', 'data-focus': key + ':text', onclick: () => act('reveal', { text: !a.textShown }), title: 'Показати або сховати текст питання на публічному екрані' }, a.textShown ? 'Текст показано' : 'Показати текст'),
+    el('button', { class: a.answerShown ? 'on' : '', 'data-focus': key + ':reveal', onclick: () => act('reveal', { answer: !a.answerShown }), title: 'Показати або сховати відповідь на публічному екрані' }, a.answerShown ? 'Відповідь показано' : 'Показати відповідь')];
+}
+function boardQuestionControls(s) {
+  const a = s.arena;
+  return el('div', { class: 'panel row question-tools' },
+    el('button', { class: 'ghost', disabled: a.paused, 'data-focus': `${scopeKey(s)}:${a.q}:back`, onclick: () => goToBoard(s, a.block) }, 'Назад на поле'),
+    el('span', { class: 'grow' }), revealControls(s));
 }
 function publicPanel(s) {
   const act = actionFor(s);
@@ -439,11 +540,45 @@ function resultsTable(s) {
   const rank = s.teams.map((t, i) => ({ t, i })).sort((x, y) => y.t.score - x.t.score);
   return el('table', { style: { marginTop: '14px' } }, rank.map((r, n) => el('tr', {}, el('td', { style: { width: '40px' } }, String(n + 1)), el('td', {}, r.t.name), el('td', { style: { textAlign: 'right', fontWeight: 700 } }, String(r.t.score)))));
 }
+function originalPresentation(question) {
+  const original = question && question.ext && question.ext.original_question;
+  const result = {};
+  if (!original || typeof original !== 'object') return result;
+  if (typeof original.board_cell_label === 'string' || Number.isFinite(original.board_cell_label)) result.label = String(original.board_cell_label).slice(0, 80);
+  if (typeof original.hide_points === 'boolean') result.hidePoints = original.hide_points;
+  return result;
+}
+function questionPresentation(s, index, question) {
+  const row = s.arena.questions[index] || [];
+  const projected = { label: typeof row[5] === 'string' ? row[5] : '', hidePoints: row[6] === true };
+  const fallback = App.boardMetadata && App.boardMetadata.key === scopeKey(s) && App.boardMetadata.cells.get(row[0]);
+  const cached = question || App.questionCache[`${scopeKey(s)}:${index}`];
+  return Object.assign(projected, fallback || {}, originalPresentation(cached));
+}
+function loadBoardMetadata(s) {
+  // New controllers project a small, explicit presentation suffix. Older
+  // controllers keep five-field tuples; read their authorized scenario once,
+  // retaining only display labels. Nothing from this cache goes to the hall.
+  if (s.arena.questions.some(row => row.length > 5)) return;
+  const key = scopeKey(s);
+  if (App.boardMetadata && App.boardMetadata.key === key) return;
+  const metadata = { key, cells: new Map() };
+  App.boardMetadata = metadata;
+  BR.download(`scenario?id=${encodeURIComponent(s.arena.scenario)}`, 96 * 1024).then(text => {
+    const pkg = BRPack.parse(text);
+    if (pkg.id !== s.arena.scenario || !Array.isArray(pkg.blocks)) return;
+    for (const block of pkg.blocks) for (const question of block.questions || []) {
+      const presentation = originalPresentation(question);
+      if (Object.keys(presentation).length) metadata.cells.set(question.id, presentation);
+    }
+    if (App.boardMetadata === metadata && scopeKey(App.state) === key && metadata.cells.size && App.tab === 'game') render();
+  }).catch(() => { /* The controller's normal prices remain a usable fallback. */ });
+}
 function boardPanel(s, block) {
   const act = actionFor(s);
   const a = s.arena;
   const cols = block.columns || [], rows = block.rows || [];
-  const grid = el('div', { class: 'board', style: { gridTemplateColumns: `repeat(${cols.length || 1}, 1fr)` } });
+  const grid = el('div', { class: 'board', style: { gridTemplateColumns: `repeat(${cols.length || 1}, minmax(0, 1fr))` } });
   for (const c of cols) grid.append(el('div', { class: 'col' }, c));
   const byCell = {};
   a.questions.forEach((q, i) => { if (q[1] === a.block) byCell[q[2] + ',' + q[3]] = i; });
@@ -452,21 +587,32 @@ function boardPanel(s, block) {
     const i = byCell[c + ',' + r];
     if (i === undefined) { grid.append(el('div')); continue; }
     const st = Number(a.status[i]) & 3; if (!st) left++;
-    grid.append(el('button', { class: `cell s${st}`, title: `${cols[c] || ''} · ${a.questions[i][4]} · ${a.questions[i][0]}${st === 1 ? ' (зіграно)' : st === 2 ? ' (анульовано)' : ''}`, onclick: async () => {
+    const presentation = questionPresentation(s, i);
+    const label = presentation.label || (presentation.hidePoints ? '?' : String(a.questions[i][4]));
+    const description = `${cols[c] || ''} · ${label} · питання ${r + 1}${st === 1 ? ' (зіграно)' : st === 2 ? ' (анульовано)' : ''}`;
+    grid.append(el('button', { class: `cell s${st}`, title: description, 'aria-label': description, 'data-focus': `${scopeKey(s)}:board-cell:${i}`, disabled: a.paused, onclick: async () => {
       if (st && !await ask('Зіграти питання повторно?', 'Бали попередньої гри цього питання залишаються в журналі.', 'Зіграти повторно')) return;
       act('select', { q: i, replay: st > 0 });
-    } }, String(a.questions[i][4])));
+    } }, label));
   }
   const chooser = a.chooser >= 0 && s.teams[a.chooser] ? `Обирає: ${s.teams[a.chooser].name}` : 'Питання обирає ведучий';
-  return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Табло'), el('span', { class: 'muted' }, `${chooser} · залишилось ${left}`)), grid);
+  return el('div', { class: 'panel arena-board' }, el('div', { class: 'row board-instruction' },
+    el('h2', { class: 'grow' }, 'Оберіть питання'), el('span', { class: 'muted' }, `${chooser} · залишилось ${left}`)), grid);
 }
 function questionPanel(s) {
   const act = actionFor(s);
   const a = s.arena, q = a.q;
-  const panel = el('div', { class: 'panel qcard' });
+  const block = a.header.blocks[a.block] || {}, boardMode = block.kind === 'board';
+  const panel = el('div', { class: 'panel qcard' + (boardMode ? ' question-stage' : '') });
   const cacheKey = `${scopeKey(s)}:${q}`;
   const data = App.questionCache[cacheKey];
-  panel.append(el('div', { class: 'qmeta' }, el('span', { class: 'eyebrow' }, `Питання ${a.qid || (a.questions[q] || [])[0] || ''} (№${q + 1})`)));
+  const ref = a.questions[q] || [];
+  const number = Number.isInteger(ref[3]) && ref[3] >= 0 ? ref[3] + 1 : q + 1;
+  const category = boardMode ? (data && data.category) || (block.columns || [])[ref[2]] || '' : data && data.category;
+  panel.append(el('div', { class: 'qmeta' }, boardMode ? [
+    category ? el('span', { class: 'pill' }, category) : null,
+    el('span', { class: 'eyebrow' }, `Питання ${number}`)
+  ] : el('span', { class: 'eyebrow' }, `Питання ${a.qid || ref[0] || ''} (№${q + 1})`)));
   if (!data) {
     if (!App.questionPending.has(cacheKey) && !App.questionErrors[cacheKey]) {
       App.questionPending.add(cacheKey);
@@ -478,16 +624,20 @@ function questionPanel(s) {
     panel.append(App.questionErrors[cacheKey] ? el('p', { class: 'row muted' }, 'Не вдалося прочитати питання. ', el('button', { onclick: () => { delete App.questionErrors[cacheKey]; render(); } }, 'Повторити')) :
       el('p', { class: 'row muted' }, el('span', { class: 'spinner' }), 'Завантаження питання…'));
   } else {
-    if (data.title || data.category) panel.append(el('h3', {}, [data.category, data.title].filter(Boolean).join(' · ')));
+    if (boardMode) { if (data.title && ![category, `${category} · ${number}`, `Питання ${number}`].includes(data.title)) panel.append(el('h3', {}, data.title)); }
+    else if (data.title || data.category) panel.append(el('h3', {}, [data.category, data.title].filter(Boolean).join(' · ')));
     if (data.text) panel.append(el('div', { class: 'qtext' }, data.text));
     if (data.clues) panel.append(el('ol', { class: 'clues' }, data.clues.map((c, i) => el('li', { class: i === a.clue ? 'cur' : '', style: { opacity: i <= a.clue ? 1 : .45 } }, `${c.text || ''}${c.price !== undefined ? ` · ${c.price}` : ''}`))));
-    if (data.answer) panel.append(el('div', { class: 'answer' }, 'Відповідь: ', el('b', {}, data.answer)));
-    if (data.target !== undefined) panel.append(el('div', { class: 'answer' }, 'Правильне число: ', el('b', {}, String(data.target))));
-    if (data.notes) panel.append(el('div', { class: 'notes' }, 'Для ведучого: ' + data.notes));
     if (data.props) panel.append(el('div', { class: 'notes' }, 'Реквізит: ' + data.props));
-    if (data.media && data.media.length) {
-      panel.append(hostMedia(cacheKey, data.media));
-    }
+    const media = data.media || [], questionMedia = media.filter(m => m.show !== 'answer' && m.show !== 'host');
+    if (questionMedia.length) panel.append(hostMedia(cacheKey + ':question', questionMedia));
+    const answer = [];
+    if (data.answer) answer.push(el('div', { class: 'answer' }, 'Відповідь: ', el('b', {}, data.answer)));
+    if (data.target !== undefined) answer.push(el('div', { class: 'answer' }, 'Правильне число: ', el('b', {}, String(data.target))));
+    if (data.notes) answer.push(el('div', { class: 'notes' }, 'Для ведучого: ' + data.notes));
+    const answerMedia = media.filter(m => m.show === 'answer' || m.show === 'host');
+    if (answerMedia.length) answer.push(hostMedia(cacheKey + ':answer', answerMedia));
+    if (answer.length) panel.append(rememberedDetails(cacheKey + ':answer', 'host-answer', 'Відповідь для ведучого', answer, a.answerShown));
   }
   if (['written', 'numeric', 'manual'].includes(a.type) && ['writing', 'entry'].includes(a.phase)) panel.append(entriesPanel(s));
   if (a.type === 'auction' && a.phase === 'bidding') panel.append(bidsPanel(s));
@@ -829,3 +979,4 @@ function screensHelp() {
 }
 
 document.addEventListener('DOMContentLoaded', boot);
+

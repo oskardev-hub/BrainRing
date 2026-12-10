@@ -3,17 +3,17 @@
 
 Reads web/arena/* (operator console, public screen, shared format library),
 the scenario specification, JSON schema and examples, gzips each file and
-writes src/arena/ArenaAssets.h and ArenaAssets.cpp. Deterministic output (mtime=0) so the same
-sources always produce the same firmware bytes.
+writes src/arena/ArenaAssets.h and ArenaAssets.cpp. The pinned build-only
+compressor produces deterministic output (mtime=0).
 
+    python3 -m pip install -r tools/requirements-web.txt
     python3 tools/arena_web_build.py [--check]
     python3 tools/arena_web_build.py --export DIR   (Android assets)
 """
-import gzip
 import hashlib
-import io
 import os
 import sys
+from web_gzip import compress
 from web_minify import minify
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,13 +50,6 @@ def entries():
     for name in sorted(os.listdir(ex)):
         if name.endswith(".json"):
             yield BASE + "/examples/" + name, os.path.join(ex, name), False
-
-
-def compress(data):
-    buf = io.BytesIO()
-    with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=9, mtime=0, filename="") as g:
-        g.write(data)
-    return buf.getvalue()
 
 
 def build():
@@ -133,3 +126,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
