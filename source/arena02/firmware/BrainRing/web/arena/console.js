@@ -99,6 +99,9 @@ function setConn(ok) {
   const c = document.getElementById('conn');
   if (!c) return;
   const via = Native.on ? ' · Wi‑Fi' : '';
+  const status = ok ? 'online' : 'offline';
+  if (c.dataset.connection === status) return;
+  c.dataset.connection = status;
   c.replaceChildren(el('i', { class: 'dot ' + (ok ? 'ok' : 'bad') }), el('span', { class: 'label' }, ok ? 'Лампа на зв\'язку' + via : 'Немає зв\'язку'));
   c.title = ok ? 'лампа на зв\'язку' : 'немає зв\'язку з лампою: дії не надсилаються, стан може бути застарілим';
   if (!ok) for (const entry of App.media.values()) for (const media of entry.node.querySelectorAll('audio,video')) media.pause();
@@ -123,6 +126,7 @@ async function act(op, args, okText, context) {
 }
 function showTab(t) {
   if (!document.getElementById('tab-' + t)) t = 'game';
+  if (App.tab === 'game' && t !== 'game') clearHostMedia();
   App.tab = t; if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.tab === t);
   for (const s of document.querySelectorAll('main > section')) s.classList.toggle('hidden', s.id !== 'tab-' + t);
@@ -223,6 +227,7 @@ function refreshClock(s) {
   e.dataset.running = t.running ? '1' : ''; e.dataset.at = App.fetchedAt;
 }
 function tickTimers() {
+  if (Date.now() - App.lastOk >= 3500) return; // do not invent a countdown while disconnected
   for (const e of document.querySelectorAll('[data-left]')) {
     const left = e.dataset.running ? Math.max(0, Number(e.dataset.left) - (performance.now() - Number(e.dataset.at))) : Number(e.dataset.left);
     const text = fmtTime(left); if (e.textContent !== text) e.textContent = text;
@@ -951,19 +956,23 @@ async function openPublicScreen() {
     if (r) toast(r, 6000);
     return;
   }
-  // Multi-screen placement needs the Window Management API, available only on
-  // secure origins (HTTPS or localhost). Over plain http://lamp: manual fallback.
+  // Open during the original click, before requesting display permission.
+  // Awaiting getScreenDetails first can exhaust transient user activation and
+  // make even the manual fallback a blocked popup.
+  const w = window.open('/arena/scenarios/public', 'brainring-public', 'width=1280,height=720');
+  if (!w) { notify('Браузер заблокував вікно', 'Дозвольте спливаючі вікна для адреси лампи (значок у рядку адреси) і натисніть «Публічний екран» ще раз. Або відкрийте http://brainring.local/arena/scenarios/public вручну.'); return; }
   if ('getScreenDetails' in window && window.isSecureContext) {
     try {
       const details = await window.getScreenDetails();
       const target = details.screens.find(x => x !== details.currentScreen) || details.currentScreen;
-      const w = window.open('/arena/scenarios/public?auto=1', 'brainring-public', `left=${target.availLeft},top=${target.availTop},width=${target.availWidth},height=${target.availHeight}`);
-      if (w) { toast(`Публічний екран відкрито на «${target.label || 'другому моніторі'}». Натисніть у ньому «На весь екран».`, 5000); return; }
-    } catch (e) { /* permission denied: fall back */ }
+      if (target && !w.closed) {
+        w.moveTo(target.availLeft, target.availTop);
+        w.resizeTo(target.availWidth, target.availHeight);
+        toast(`Публічний екран відкрито. Перевірте розташування на «${target.label || 'моніторі'}» та натисніть «На весь екран».`, 5000); return;
+      }
+    } catch (e) { /* permission denied or placement unavailable: use opened window */ }
   }
-  const w = window.open('/arena/scenarios/public', 'brainring-public', 'width=1280,height=720');
-  if (!w) { notify('Браузер заблокував вікно', 'Дозвольте спливаючі вікна для адреси лампи (значок у рядку адреси) і натисніть «Публічний екран» ще раз. Або відкрийте http://brainring.local/arena/scenarios/public вручну.'); return; }
-  toast('Перетягніть вікно на проектор і натисніть у ньому «На весь екран» (або F11).', 6000);
+  if (!w.closed) toast('Перетягніть вікно на проектор і натисніть у ньому «На весь екран» (або F11).', 6000);
 }
 function screensHelp() {
   if (Native.on) return el('div', {},
@@ -979,4 +988,3 @@ function screensHelp() {
 }
 
 document.addEventListener('DOMContentLoaded', boot);
-
