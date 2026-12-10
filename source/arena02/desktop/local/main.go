@@ -28,8 +28,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -57,12 +59,33 @@ func (g *gateway) target() string { g.mu.RLock(); defer g.mu.RUnlock(); return g
 
 func (g *gateway) setTarget(addr string) error {
 	g.mu.Lock()
-	g.lamp = addr
-	g.mu.Unlock()
+	defer g.mu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(g.cfgPath), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(g.cfgPath, []byte(addr+"\n"), 0o644)
+	f, err := os.CreateTemp(filepath.Dir(g.cfgPath), "lamp-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, err = f.WriteString(addr + "\n"); err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err = os.Rename(tmp, g.cfgPath); err != nil {
+		return err
+	}
+	// A failed save must leave both the current destination and the previous
+	// configuration intact. Publish only the successfully committed address.
+	g.lamp = addr
+	return nil
 }
 
 // normalizeLamp accepts "192.168.1.50", "http://192.168.1.50/arena", "brainring.local".
@@ -88,9 +111,22 @@ func normalizeLamp(in string) (string, error) {
 	if err != nil || u.Host == "" || u.Scheme != "http" {
 		return "", errors.New("потрібна адреса лампи, наприклад 192.168.1.50")
 	}
-	host := u.Hostname()
-	if host == "localhost" || strings.HasPrefix(host, "127.") || host == "::1" {
+	if u.User != nil {
+		return "", errors.New("вкажіть адресу без логіна й пароля")
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" {
+		return "", errors.New("вкажіть IP-адресу або ім’я лампи перед портом")
+	}
+	ip := net.ParseIP(host)
+	if host == "localhost" || (ip != nil && (ip.IsLoopback() || ip.IsUnspecified())) {
 		return "", errors.New("це адреса цього комп’ютера, а не лампи")
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			return "", errors.New("порт має бути від 1 до 65535")
+		}
 	}
 	return u.Host, nil
 }
@@ -148,7 +184,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/local/status":
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		json.NewEncoder(w).Encode(map[string]any{"lamp": g.target(), "version": 1})
+		json.NewEncoder(w).Encode(map[string]any{"lamp": g.target(), "version": 1, "app": "BibleArenaLocal"})
 		return
 	case "/":
 		if g.target() == "" {
@@ -212,10 +248,19 @@ func jsonError(w http.ResponseWriter, code int) {
 }
 
 func (g *gateway) setup(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "GET or POST only", http.StatusMethodNotAllowed)
+		return
+	}
 	msg := ""
 	value := g.target()
 	if r.Method == http.MethodPost {
-		r.ParseForm()
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid address form", http.StatusBadRequest)
+			return
+		}
 		value = r.PostForm.Get("lamp")
 		addr, err := g.normalizeLamp(value)
 		if err == nil {
@@ -286,6 +331,25 @@ func openChrome(u string) {
 
 func fileExists(p string) bool { st, err := os.Stat(p); return err == nil && !st.IsDir() }
 
+// A busy port may belong to an unrelated or unresponsive application.
+func existingHelper(client *http.Client, base string) bool {
+	resp, err := client.Get(base + "local/status")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var state struct {
+		App     string  `json:"app"`
+		Version int     `json:"version"`
+		Lamp    *string `json:"lamp"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&state) != nil {
+		return false
+	}
+	// The published 1.0.1 helper has version/lamp but predates the app marker.
+	return state.Version == 1 && state.Lamp != nil && (state.App == "" || state.App == "BibleArenaLocal")
+}
+
 // fail tells the operator why the helper cannot start (there is no terminal).
 func fail(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
@@ -300,6 +364,9 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "do not open Chrome")
 	allowLoop := flag.Bool("dev-loopback-lamp", false, "tests only: allow a lamp simulator on 127.0.0.1")
 	flag.Parse()
+	if *port < 1 || *port > 65535 {
+		fail("Порт має бути від 1 до 65535.")
+	}
 
 	cfg := configPath()
 	if f, err := os.OpenFile(filepath.Join(filepath.Dir(cfg), "local.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
@@ -320,28 +387,11 @@ func main() {
 			IdleConnTimeout:       20 * time.Second,
 		},
 	}}
-	if *lampFlag != "" {
-		addr, err := g.normalizeLamp(*lampFlag)
-		if err != nil {
-			fail("Адреса лампи: %v", err)
-		}
-		g.setTarget(addr)
-	} else if b, err := os.ReadFile(g.cfgPath); err == nil {
-		if addr, err := g.normalizeLamp(string(b)); err == nil {
-			g.lamp = addr
-		}
-	}
-
 	var listeners []net.Listener
-	for _, host := range []string{"127.0.0.1", "::1"} {
-		if l, err := net.Listen("tcp", net.JoinHostPort(host, fmt.Sprint(*port))); err == nil {
-			listeners = append(listeners, l)
-		}
-	}
-	if len(listeners) == 0 {
+	primary, bindErr := net.Listen("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(*port)))
+	if bindErr != nil {
 		// Started twice (double click again): the first copy keeps working, just show the console.
-		if resp, err := http.Get(u + "local/status"); err == nil {
-			resp.Body.Close()
+		if existingHelper(&http.Client{Timeout: 2 * time.Second}, u) {
 			log.Printf("already running on %s", u)
 			if !*noBrowser {
 				openChrome(u)
@@ -349,6 +399,28 @@ func main() {
 			return
 		}
 		fail("Порт %d на цьому комп’ютері зайнятий іншою програмою. Закрийте її або перезавантажте комп’ютер і запустіть Bible Arena Local знову.", *port)
+	}
+	listeners = append(listeners, primary)
+	if secondary, err := net.Listen("tcp", net.JoinHostPort("::1", fmt.Sprint(*port))); err == nil {
+		listeners = append(listeners, secondary)
+	} else if errors.Is(err, syscall.EADDRINUSE) {
+		primary.Close()
+		fail("Порт %d зайнятий на IPv6. Закрийте попередній помічник або програму, яка використовує цей порт.", *port)
+	}
+	// Bind before changing the shared configuration: a second launch must not
+	// silently redirect the next startup while the original process keeps running.
+	if *lampFlag != "" {
+		addr, err := g.normalizeLamp(*lampFlag)
+		if err != nil {
+			fail("Адреса лампи: %v", err)
+		}
+		if err = g.setTarget(addr); err != nil {
+			fail("Не вдалося зберегти адресу лампи: %v", err)
+		}
+	} else if b, err := os.ReadFile(g.cfgPath); err == nil {
+		if addr, err := g.normalizeLamp(string(b)); err == nil {
+			g.lamp = addr
+		}
 	}
 
 	// The lamp announces itself as brainring.local over mDNS; use it when the
@@ -358,6 +430,11 @@ func main() {
 		go srv.Serve(l)
 	}
 	func() {
+		// A supplied address is an explicit operator choice. An unavailable lamp
+		// must not silently redirect this session to another controller on mDNS.
+		if *lampFlag != "" {
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if cur := g.target(); cur != "" && g.probe(ctx, cur) == nil {
@@ -366,8 +443,11 @@ func main() {
 		ctx2, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel2()
 		if g.probe(ctx2, "brainring.local") == nil {
-			g.setTarget("brainring.local")
-			log.Printf("lamp found as brainring.local")
+			if err := g.setTarget("brainring.local"); err != nil {
+				log.Printf("cannot save discovered lamp: %v", err)
+			} else {
+				log.Printf("lamp found as brainring.local")
+			}
 		}
 	}()
 	log.Printf("Bible Arena Local on %s, lamp %q", u, g.target())

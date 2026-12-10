@@ -90,7 +90,7 @@ public class ActivitySmokeTest {
   input.setText("12");d.getButton(-1).performClick();assertFalse(d.isShowing());assertEquals(12,a.game.maxQuestions);assertEquals(12,a.dQuestions);
   assertEquals("Питань: 12",a.questionLimit.getText().toString());
   a.game.open(a.now());a.render();assertFalse(a.questionLimit.isEnabled());
-  a.page=2;a.settingsSection=0;a.build();assertNull(findText(a.root,"Питань у грі"));
+  a.page=2;a.settingsSection=0;a.build();assertNotNull(findText(a.root,"Питань у грі"));assertNotNull(a.ruleInputs[4]);assertEquals(12,a.dQuestions);
   c.pause().stop().destroy();
  }
  @Test public void resultWinnerAndTie(){

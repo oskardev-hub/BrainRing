@@ -114,6 +114,7 @@ final class BleTransactions {
     }
     int rejected = MiniPacket.nack(value);
     if (rejected >= 0) {
+      if(host.awaitingAck&&rejected==host.lastSent)host.commandFailureRevision++;
       if(host.awaitingAck&&rejected==host.lastSent&&host.inFlightKind==QUIZ_RETURN){
         host.awaitingAck=false;host.ackDeadline=0;host.retries=0;
         if(!host.writePending){host.busy=false;host.h.removeCallbacks(host.writeRetry);}
@@ -143,6 +144,8 @@ final class BleTransactions {
         host.lastBody = host.lastRejectedBody = null;
         host.lastRejectedKind = -1;
         host.status("Не вдалося зберегти налаштування. Зв’язок працює — повторіть збереження");
+        host.refreshAfterWrite = true;
+        if(!host.busy)host.refreshSettings();
         return;
       }
 
@@ -239,6 +242,7 @@ final class BleTransactions {
         host.lastRules = host.inFlight;
       else if (host.inFlightKind == 4 && !host.commands.isEmpty()) {
         byte[] sent = host.commands.removeFirst();
+        if ((sent[0]&255) == 0x74) host.lastIndicator = sent.clone();
         if (sent[0] == 0x60 && host.soundTransfer != null) {
           host.soundTransfer.acknowledged(sent);
           if (host.soundTransfer.done) {
@@ -342,6 +346,7 @@ final class BleTransactions {
     java.util.List<byte[]> packets = TeamNames.packets(team, name);
     if (host.commands.size() + packets.size() > 32)
       return false;
+    for(byte[] packet:packets)host.retryExplicit(packet);
     host.commands.addAll(packets);
     host.flush();
     return true;

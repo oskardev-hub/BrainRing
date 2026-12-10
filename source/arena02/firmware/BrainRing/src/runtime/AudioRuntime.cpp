@@ -1,5 +1,6 @@
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
+#include "OperatorWeb.h"
 #include "SoundAudio.h"
 #include "AudioHttp.h"
 
@@ -24,6 +25,7 @@ void processAudio(const AudioRequest &incoming,uint32_t now) {
   bool ordered = !core.sequenceValid || int16_t(sequence - core.lastSequence) >= 0;
   bool idle =
       core.lamp.mode || core.live.phase == 0 || core.live.phase == 4 || core.live.phase == 7;
+  const bool arenaActive = operatorArenaActive();
   xSemaphoreGive(lock);
   if (!current)
     return;
@@ -34,7 +36,7 @@ void processAudio(const AudioRequest &incoming,uint32_t now) {
     else if (p[0] == 0x62) {
       if (p[2] == 0)
         ok = true;
-      else if (!idle)
+      else if (!idle || arenaActive)
         ok = false;
       else if ((ok = startup.confirm(p[2], p[3]))) {
         SoundAudio::permitted = true;

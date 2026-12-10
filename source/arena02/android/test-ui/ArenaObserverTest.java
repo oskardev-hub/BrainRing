@@ -35,14 +35,15 @@ public class ArenaObserverTest {
   System.out.println("OBSERVE "+label+" nodes="+out.length()+" "+width+"x"+height);
  }
  void persist()throws Exception{
-  Path path=Path.of(System.getProperty("user.home"),"work","brainring-virtual-lab-20261128","reports","observer-trace.json");
+  Path path=Path.of(System.getProperty("preview.dir"),"observer-trace.json");
+  Files.createDirectories(path.getParent());
   Files.writeString(path,new JSONObject().put("events",events).put("screens",screens).toString(2));
  }
 
  String request(String command)throws Exception{out.println(command);String r=in.readLine();assertNotNull(command,r);assertNotEquals("ERROR",r);event(command.split(" ")[0],command,r);return r;}
  byte[] frame(String command)throws Exception{return java.util.HexFormat.of().parseHex(request(command));}
  @Before public void setup()throws Exception{
-  p=new ProcessBuilder(System.getProperty("user.home")+"/work/brainring-virtual-lab-20261128/tests/lamp_bridge").redirectError(java.lang.ProcessBuilder.Redirect.INHERIT).start();
+  p=new ProcessBuilder(VirtualLabFixture.executable("lamp_bridge")).redirectError(java.lang.ProcessBuilder.Redirect.INHERIT).start();
   in=new BufferedReader(new InputStreamReader(p.getInputStream(),StandardCharsets.UTF_8));out=new PrintWriter(p.getOutputStream(),true);
   c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();
   a.mini.ready=true;a.mini.physicalConnected=true;a.mini.busy=true;a.remoteMode=true;a.shownConnection=true;
@@ -52,7 +53,7 @@ public class ArenaObserverTest {
  final class ButtonPeer implements AutoCloseable{
   final int slot;final java.lang.Process process;final BufferedReader read;final PrintWriter write;String lastDown;int packets;
   ButtonPeer(int slot)throws Exception{
-   this.slot=slot;process=new ProcessBuilder(System.getProperty("user.home")+"/work/brainring-virtual-lab-20261128/tests/sender",String.valueOf(slot)).redirectError(java.lang.ProcessBuilder.Redirect.INHERIT).start();
+   this.slot=slot;process=new ProcessBuilder(VirtualLabFixture.executable("sender"),String.valueOf(slot)).redirectError(java.lang.ProcessBuilder.Redirect.INHERIT).start();
    read=new BufferedReader(new InputStreamReader(process.getInputStream(),StandardCharsets.UTF_8));write=new PrintWriter(process.getOutputStream(),true);pump("READY");
   }
   void pump(String end)throws Exception{
@@ -67,7 +68,7 @@ public class ArenaObserverTest {
   void repeatDown()throws Exception{assertNotNull(lastDown);request("PACKET "+slot+" "+lastDown);sync();}
   public void close()throws Exception{write.println("QUIT");if(!process.waitFor(3,java.util.concurrent.TimeUnit.SECONDS))process.destroyForcibly();}
  }
- @After public void stop()throws Exception{persist();if(b0!=null)b0.close();if(b1!=null)b1.close();if(a!=null){a.mini.ready=false;c.pause().stop().destroy();}if(p!=null){out.println("QUIT");p.waitFor();}}
+ @After public void stop()throws Exception{try{persist();}finally{if(b0!=null)b0.close();if(b1!=null)b1.close();if(a!=null){a.mini.ready=false;a.finish();c.pause().stop().destroy();}VirtualLabFixture.stop(p,out);}}
  void sync()throws Exception{a.mini.notifyAck(frame("READ 3"));a.mini.listener.settings(frame("READ 7"));a.render();}
  void submit(int expected)throws Exception{
   byte[] b=null;while(!a.mini.commands.isEmpty()){byte[] x=a.mini.commands.removeFirst();if((x[0]&255)==0x55){b=x;break;}}
@@ -83,7 +84,8 @@ public class ArenaObserverTest {
   b1.press();assertTrue(a.game.order.contains(1));capture("04 — Черга команд");
   assertTrue(a.no.performClick());submit(1);assertEquals(1,a.game.winner);capture("05 — Неправильно, команда 2");
   assertTrue(a.yes.performClick());submit(0);assertEquals(Game.READING,a.game.phase);assertEquals(1,a.game.scores[1]);assertEquals(2,a.game.round);capture("06 — Бал зараховано");
-  a.page=3;a.build();assertNotNull(ActivitySmokeTest.findText(a.root,a.game.names[1]+" · 1 балів"));capture("07 — Історія");
+  a.page=3;a.build();TextView team=ActivitySmokeTest.findText(a.root,a.game.names[1]);assertNotNull(team);
+  assertNotNull(ActivitySmokeTest.findText((View)team.getParent(),"1"));capture("07 — Історія");
   a.page=1;a.build();capture("08 — Команди");
   a.page=2;for(int i=0;i<3;i++){a.settingsSection=i;a.build();capture("09."+i+" — Налаштування");}
   a.settingsSection=1;a.build();

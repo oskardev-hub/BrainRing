@@ -76,6 +76,7 @@ final class SoftwareUpdateScreen {
   extra.addView(host.textAction("Відновити роботу контролера",new View.OnClickListener(){public void onClick(View v){if(host.mini.connected()){close();ManagedUpdateScreen.show(host);}}}));
 
   extra.addView(host.textAction("Відкат прошивки",new View.OnClickListener(){public void onClick(View v){recovery();}}));
+  extra.addView(host.textAction("Передати підписаний файл .brota",new View.OnClickListener(){public void onClick(View v){signedFile();}}));
   connectionKey=key();installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);mode=host.mini.connected()?UNCHECKED:DISCONNECTED;
   if(auto){check();checkApp();}
   render();
@@ -235,6 +236,22 @@ final class SoftwareUpdateScreen {
   }},"br-app-update-check").start();
  }
  boolean recoveryChecking;
+ void signedFile(){
+  if(closed||childDialog!=null&&childDialog.isShowing())return;
+  String problem=SignedFirmwareUploader.fileProblem(host);
+  if(problem!=null){host.toast(problem);return;}
+  if(!canOpenPanel()){host.toast("Дочекайтеся завершення поточного оновлення");return;}
+  final String target=key();
+  AlertDialog confirmation=new ProductDialog.Builder(host,R.style.ProductDialog)
+   .setTitle("Підписаний пакет з файлу")
+   .setMessage("Виберіть офіційний файл .brota. Застосунок перевірить підпис, контрольні суми й тип пристрою; контролер окремо перевірить допуск випуску. Передавання лише підготує прошивку. Встановлення та перезапуск потребуватимуть окремої дії.")
+   .setNegativeButton("Скасувати",null).setPositiveButton("Вибрати файл",(d,w)->{
+    if(closed||!target.equals(key())){host.toast("Контролер змінився. Виберіть файл знову");return;}
+    if(!canOpenPanel()){host.toast("Дочекайтеся завершення поточного оновлення");return;}
+    close();SignedFirmwareUploader.pick(host);
+   }).create();
+  showChild(confirmation);
+ }
  void recovery(){
   if(closed||recoveryChecking||childDialog!=null&&childDialog.isShowing())return;
   if(!host.mini.connected()){host.toast("Підключіть контролер");return;}

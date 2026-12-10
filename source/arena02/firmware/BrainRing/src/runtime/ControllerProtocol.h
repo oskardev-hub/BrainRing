@@ -123,6 +123,12 @@ inline void ControllerCore::config(uint8_t kind, uint8_t *b) const {
     for (unsigned i = 0; i < 4; ++i)
       ScoreJournal::put(b + 2 + i * 4, uint32_t(scores[i]), 4);
     b[18] = 1;
+  } else if (kind == 0x74) {
+    // Dedicated wired-indicator configuration, independent of game rules.
+    b[2] = 1;
+    b[3] = indicatorEffect;
+    b[4] = indicatorSpeed;
+    b[5] = indicatorBrightness;
   }
   checksum(b);
 }
@@ -211,6 +217,14 @@ inline bool ControllerCore::accept(const uint8_t *p, size_t n, uint32_t now, int
     waitSeconds = p[14];
     answerSeconds = seconds;
     autoAdvance = automatic;
+  } else if (p[0] == 0x74) {
+    if (p[2] != 1 || p[3] > 2 || p[4] < 1 || p[4] > 100 || p[5] != 100)
+      return false;
+    for (unsigned i = 6; i < 17; ++i) if (p[i]) return false;
+    if (indicatorEffect != p[3] || indicatorSpeed != p[4] || indicatorBrightness != p[5]) {
+      indicatorEffect = p[3]; indicatorSpeed = p[4]; indicatorBrightness = p[5];
+      dirty = true;
+    }
   } else if (p[0] == 0x47) {
     uint16_t max = uint16_t(p[7]) | (uint16_t(p[8]) << 8),
              goal = uint16_t(p[9]) | (uint16_t(p[10]) << 8);

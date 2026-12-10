@@ -44,6 +44,7 @@ final class WifiScreen {
  int savedParts,lastGeneration=-1,scanBaseline=-1,resultCount;
  boolean scanRequested,scanWhenReady,resultsLoading,sawScanning;
  long scanDeadline,saveDeadline,lastStatusAt,joinSince;
+ int editorGeneration;
 
  static final class Network {
   final String name;final boolean secured;final int rssi;
@@ -55,6 +56,7 @@ final class WifiScreen {
  private boolean scanning(){return scanRequested||scanWhenReady||resultsLoading;}
  private final Runnable poll=new Runnable(){public void run(){
   if(dialog==null||!dialog.isShowing()||!host.foreground)return;
+  if(editorGeneration!=host.mini.connectionGeneration){headline("Підключення змінилося","Закрийте це вікно та відкрийте Wi-Fi знову для поточної лампи.");buttons();return;}
   long now=SystemClock.uptimeMillis();
   if(scanning()&&now>=scanDeadline)scanFailed("Лампа не завершила пошук. Повторіть або введіть назву мережі вручну.");
   if(saving&&now>=saveDeadline){saving=false;notice("Лампа не підтвердила збереження. Перевірте Bluetooth і повторіть.");}
@@ -88,7 +90,7 @@ final class WifiScreen {
  }
  private boolean savedNetwork(){return haveStatus&&savedParts==7&&!savedName.isEmpty();}
  void buttons(){
-  boolean available=host.mini!=null&&host.mini.connected()&&!saving&&!scanning();
+  boolean available=host.mini!=null&&editorGeneration==host.mini.connectionGeneration&&host.mini.connected()&&!saving&&!scanning();
   if(saveButton!=null)saveButton.setEnabled(available);
   if(list!=null)for(int i=0;i<list.getChildCount();i++)list.getChildAt(i).setEnabled(available);
   if(webButton!=null)webButton.setEnabled(!saving);
@@ -142,6 +144,7 @@ final class WifiScreen {
   return host.mini.wifiCommands(new byte[][]{WifiSettings.packet(op,a,b)});
  }
  private boolean send(byte[][] packets){
+  if(editorGeneration!=host.mini.connectionGeneration){notice("Підключення змінилося. Відкрийте Wi-Fi знову; ці дані не надіслано іншій лампі.");return false;}
   if(host.mini==null||!host.mini.wifiCommands(packets)){
    notice("Bluetooth зайнятий. Повторіть після завершення передачі.");
    return false;
@@ -179,6 +182,7 @@ final class WifiScreen {
  void show(){
   if(!host.requireEsp())return;
   close();
+  editorGeneration=host.mini.connectionGeneration;
   clearStatus();savedName="";lastStatusAt=0;
   editing=scanRequested=saving=scanWhenReady=sawScanning=resultsLoading=manualOpen=autoScanned=false;
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
@@ -397,7 +401,7 @@ final class WifiScreen {
  }
 
  void receive(byte[] packet){
-  if(dialog==null||!WifiSettings.response(packet))return;
+  if(dialog==null||editorGeneration!=host.mini.connectionGeneration||!WifiSettings.response(packet))return;
   int kind=packet[2]&255;
   if(kind==0)receiveStatus(packet);
   else if(kind==1)receiveNetwork(packet);

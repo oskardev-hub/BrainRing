@@ -200,6 +200,7 @@ public class MainActivity extends Activity {
         wirelessScreen.transportStatus(value);
         artNetScreen.transportStatus(value);
         wifiScreen.transportStatus(value);
+        if(soundUi!=null)soundUi.transportStatus(value);
         arenaScreen.linkChanged();
         if (mini != null && mini.connected() && !shownConnection) {
           if(foreground && mini.gatt!=null)handler.post(new Runnable(){public void run(){if(foreground&&mini.connected()&&!ProductDialog.hasOpen(MainActivity.this))weather.ask();}});
@@ -263,7 +264,7 @@ public class MainActivity extends Activity {
     otaNotice.attachPlan();
     soundUi = new SoundUi(this, mini);
     if (state != null)
-      soundUi.restorePending(state.getInt("soundPending", -1), state.getInt("soundMillis", 1000));
+      soundUi.restorePending(state.getInt("soundPending", -1), state.getInt("soundMillis", 1000), state.getInt("soundGeneration", -1));
     if (state != null) {
       resumeAddress = state.getString("resumeAddress");
       int[] savedScroll = state.getIntArray("pageScroll");
@@ -1080,14 +1081,14 @@ public class MainActivity extends Activity {
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if(quizGameScreen.result(request,result,data))return;
     if(arenaModernConsole.result(request,result,data))return;
     if(arenaConsole.result(request,result,data))return;
     if(request==AppInstaller.PERMISSION_REQUEST){AppInstaller.permissionResult(this);return;}
     if(request==SignedFirmwareUploader.PICK){SignedFirmwareUploader.result(this,result,data);return;}
     if(request==SuiteUpdater.PICK){SuiteUpdater.fileResult(this,result,data);return;}
     if (request == 73) {
-      if (result == RESULT_OK && data != null)
-        soundUi.file(data.getData());
+      soundUi.file(result == RESULT_OK && data != null ? data.getData() : null);
       return;
     }
     if (request == 82) {
@@ -1101,22 +1102,9 @@ public class MainActivity extends Activity {
         toast("Bluetooth не ввімкнено");
       return;
     }
-    if (request == 71 && result == RESULT_OK && data != null && data.getData() != null) {
-      try {
-        java.io.OutputStream out = getContentResolver().openOutputStream(data.getData());
-        if (out == null)
-          throw new java.io.IOException();
-        try {
-          out.write(exportData.getBytes("UTF-8"));
-        } finally {
-          out.close();
-        }
-        toast("Журнал збережено");
-      } catch (Exception e) {
-        toast("Не вдалося зберегти журнал");
-      }
-    }
   }
+
+  void trainingOptions() { quizGameScreen.trainingOptions(); }
 
   void toast(String value) {
     Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
@@ -1295,6 +1283,7 @@ public class MainActivity extends Activity {
     boolean ownsSession=sessionLease!=null&&sessionLease.repository.owns(sessionLease);
     if(ownsSession||localMode)save(true);
     destroyed = true;
+    quizGameScreen.destroy();
     stopFrameDiagnostics();
     arenaConsole.destroy();
     arenaModernConsole.destroy();
@@ -1332,6 +1321,7 @@ public class MainActivity extends Activity {
     if (soundUi != null) {
       b.putInt("soundPending", soundUi.pending());
       b.putInt("soundMillis", soundUi.pendingMillis());
+      b.putInt("soundGeneration", soundUi.pendingGeneration());
     }
     b.putString("resumeAddress", mini.reconnectAddress());
     if (mainScroll != null)

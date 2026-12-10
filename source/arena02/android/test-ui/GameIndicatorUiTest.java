@@ -53,7 +53,7 @@ public class GameIndicatorUiTest {
       style.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
       byte[] save=app.mini.commands.peekLast();
       assertNotNull(save);assertEquals(11,save[2]);assertEquals(slot,save[3]);assertEquals(1,save[4]);
-      assertTrue(style.isShowing());screen.receive(reply);assertFalse(style.isShowing());
+      assertTrue(style.isShowing());screen.receive(reply);assertTrue(style.isShowing());app.mini.commands.clear();screen.transportStatus("Підключено");assertFalse(style.isShowing());
       screen.close();
     }
   }

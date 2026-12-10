@@ -23,6 +23,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y g++ libssl-dev python3-cryptography nodejs
       - name: Check source release counters
-        run: python3 source/arena02/tools/check-release-version.py --previous-firmware 2160047 --previous-android 530
+        run: python3 source/arena02/tools/check-release-version.py --previous-firmware 2160048 --previous-android 531
       - name: Exercise actual game, storage, web, radio and signed-update code
         run: /usr/bin/python3 scripts/check-tournament.py --jobs 4

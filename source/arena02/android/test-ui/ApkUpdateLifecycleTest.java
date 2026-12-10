@@ -10,7 +10,7 @@ import java.io.*;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi")
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class ApkUpdateLifecycleTest {
- static String catalog(int code,String hash){return "{\"schema\":1,\"package\":\"com.quizbuzzer.kolyademo.arena.bletest\",\"versionCode\":"+code+",\"versionName\":\"0.2.16\",\"path\":\"/bootstrap/BrainRing_0.2.16_Android"+code+".apk\",\"sha256\":\""+hash+"\"}";}
+ static String catalog(int code,String hash){return "{\"schema\":1,\"package\":\""+LegacyBrainRing.CURRENT_PACKAGE+"\",\"versionCode\":"+code+",\"versionName\":\"0.2.16\",\"path\":\"/bootstrap/BrainRing_0.2.16_Android"+code+".apk\",\"sha256\":\""+hash+"\"}";}
  static String zeros(){return String.format(java.util.Locale.ROOT,"%064d",0);}
  static AppUpdateCatalog target(int code)throws Exception{return AppUpdateCatalog.parse(catalog(code,zeros()).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
  static void drainUntil(ApkUpdateJob.Phase phase)throws Exception{

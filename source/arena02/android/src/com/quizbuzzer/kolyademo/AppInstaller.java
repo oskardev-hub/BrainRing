@@ -62,7 +62,7 @@ final class AppInstaller {
       byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){
        if(android.os.SystemClock.elapsedRealtime()>deadline)throw new IOException("Час завантаження APK вичерпано");
        if(n>total-at)throw new IOException("Зайві дані APK");out.write(buf,0,n);md.update(buf,0,n);at+=n;
-       int percent=at*100/total;if(percent!=last){last=percent;final int progress=percent;postProgress(app,id,progress);}
+       int percent=(int)(at*100L/total);if(percent!=last){last=percent;final int progress=percent;postProgress(app,id,progress);}
       }
       out.getFD().sync();
      }

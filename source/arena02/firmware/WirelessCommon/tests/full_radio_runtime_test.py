@@ -154,9 +154,13 @@ int main(){
  puts("PASS linked actual button setup/loop + controller receiver: tap, loss/ACK retry, TX timeout, channel reconnect, held contact across maintenance");
 }
 '''
-with tempfile.TemporaryDirectory() as d:
-    p=Path(d);(p/'Arduino.h').write_text('#pragma once\n')
-    (p/'sender.cpp').write_text(sender+source+main);(p/'receiver.cpp').write_text(receiver_text)
-    exe=p/'test'
-    subprocess.run(['g++','-std=c++17','-O1','-I'+str(p),'-I'+str(common),'-I'+str(button),'-I'+str(runtime),str(p/'sender.cpp'),str(p/'receiver.cpp'),'-o',str(exe)],check=True)
-    subprocess.run([str(exe)],check=True)
+def check():
+    with tempfile.TemporaryDirectory() as d:
+        p=Path(d);(p/'Arduino.h').write_text('#pragma once\n')
+        (p/'sender.cpp').write_text(sender+source+main);(p/'receiver.cpp').write_text(receiver_text)
+        exe=p/'test'
+        subprocess.run(['g++','-std=c++17','-O1','-I'+str(p),'-I'+str(common),'-I'+str(button),'-I'+str(runtime),str(p/'sender.cpp'),str(p/'receiver.cpp'),'-o',str(exe)],check=True)
+        subprocess.run([str(exe)],check=True)
+
+if __name__ == '__main__':
+    check()

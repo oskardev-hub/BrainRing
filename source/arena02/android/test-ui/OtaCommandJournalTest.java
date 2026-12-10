@@ -7,7 +7,7 @@ import org.junit.*;import static org.junit.Assert.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;import org.robolectric.annotation.*;
 import org.robolectric.android.controller.ActivityController;
-@RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi")
+@RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi",shadows=ReadableGattShadow.class)
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class OtaCommandJournalTest {
  static final String A="AA:BB:CC:DD:EE:FF",B="AA:BB:CC:DD:EE:01";
@@ -52,6 +52,9 @@ public class OtaCommandJournalTest {
   BluetoothGattService s=new BluetoothGattService(MiniBle.SERVICE,BluetoothGattService.SERVICE_TYPE_PRIMARY);
   s.addCharacteristic(new BluetoothGattCharacteristic(FirmwareBleLink.ID,BluetoothGattCharacteristic.PROPERTY_READ|BluetoothGattCharacteristic.PROPERTY_WRITE,BluetoothGattCharacteristic.PERMISSION_READ|BluetoothGattCharacteristic.PERMISSION_WRITE));
   Shadows.shadowOf(g).addDiscoverableService(s);g.discoverServices();
+  // This fixture injects every ATT completion explicitly; do not echo writes
+  // as notifications from Robolectric's synchronous generic GATT callback.
+  Shadows.shadowOf(g).setGattCallback(new BluetoothGattCallback(){});
   m.gatt=g;m.retryDevice=device;m.ready=true;m.physicalConnected=true;m.userDetached=false;m.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_"+VERSION;
   h.game.phase=Game.READING;
  }
@@ -203,12 +206,9 @@ public class OtaCommandJournalTest {
   }finally{b.finish();second.pause().stop().destroy();}
  }
 
- // Public approved baseline bytes; never generate a test signature or change trust.
+ // Exact historical signed archive bytes; never generate a test signature or change trust.
  static SignedFirmwareFile signedFixture()throws Exception{
-  java.nio.file.Path root=java.nio.file.Paths.get(System.getProperty("user.home"),"work","brainring-checkpoint-2160036","release");
-  java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
-  for(String name:new String[]{"manifest-2160036.bin","BrainRing_Controller_2160036_APP_0x10000.bin","BrainRing_Button_2160036_APP.bin"})out.write(java.nio.file.Files.readAllBytes(root.resolve(name)));
-  SignedFirmwareFile f=new SignedFirmwareFile(out.toByteArray());f.verifyServerSignature();return f;
+  SignedFirmwareFile f=new SignedFirmwareFile(PublicUpdateFixtures.signedPackage());f.verifyServerSignature();return f;
  }
  static SignedFirmwareUploader signedStart(MainActivity a)throws Exception{
   a.otaNotice.stop();connect(a);

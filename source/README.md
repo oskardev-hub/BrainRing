@@ -10,4 +10,4 @@
 
 Пути `source/arena02/` сохранены для совместимости существующих сборочных скриптов, тестов и относительных include. Эта папка содержит код, а не установочные файлы. Готовые версии: [Releases](https://github.com/oskardev-hub/BrainRing/releases/latest).
 
-Канонический действующий веб-пульт и экран зала: [web/operator](arena02/firmware/BrainRing/web/operator/). Встроенные страницы генерируются `operator_web_build.py`; Android использует проверяемый экспорт этих же страниц. Текущие контракты: [архитектура531](../docs/tournament/531-ARCHITECTURE.md).
+Канонический действующий веб-пульт и экран зала: [web/operator](arena02/firmware/BrainRing/web/operator/). Встроенные страницы генерируются `operator_web_build.py`; Android использует проверяемый экспорт этих же страниц. Основа: [архитектура 531](../docs/tournament/531-ARCHITECTURE.md); текущая карта опций и подготовка: [руководство 532](../docs/tournament/532-TOURNAMENT.md).

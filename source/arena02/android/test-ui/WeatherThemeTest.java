@@ -16,7 +16,9 @@ public class WeatherThemeTest {
   WindowInsets insets=new WindowInsets.Builder().setInsets(WindowInsets.Type.statusBars(),Insets.of(0,35,0,0)).setInsets(WindowInsets.Type.navigationBars(),Insets.of(0,0,0,24)).build();
   chrome.dispatchApplyWindowInsets(insets);
   FrameLayout.LayoutParams root=(FrameLayout.LayoutParams)a.root.getLayoutParams();
-  assertEquals(35,root.topMargin);assertEquals(24,root.bottomMargin);assertEquals(0,chrome.getPaddingTop());assertEquals(0,chrome.getPaddingBottom());
+  assertEquals(0,root.topMargin);assertEquals(0,root.bottomMargin);assertEquals(0,chrome.getPaddingTop());assertEquals(0,chrome.getPaddingBottom());
+  chrome.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY));chrome.layout(0,0,360,800);
+  assertEquals(35+a.dp(12),a.body.getPaddingTop());View dock=a.root.getChildAt(a.root.getChildCount()-1);assertEquals(800-24-a.dp(8),dock.getBottom());assertTrue(a.body.getPaddingBottom()>=800-dock.getTop());
   FrameLayout.LayoutParams bg=(FrameLayout.LayoutParams)a.weather.backdrop.getLayoutParams();assertEquals(0,bg.topMargin);assertEquals(0,bg.bottomMargin);
  }
  @Test public void existingSurfacesChangeWithoutRebuild(){
@@ -55,7 +57,7 @@ public class WeatherThemeTest {
   android.provider.Settings.Global.putFloat(a.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,0);
   a.page=0;a.build();a.sceneFocus.refresh();assertEquals(0,a.sceneFocus.radii.getOrDefault(a.weather.backdrop,0f),0);assertEquals(0,a.sceneFocus.shadeLevel,0);
   a.page=2;a.build();assertEquals(0,a.sceneFocus.radii.getOrDefault(a.weather.backdrop,0f),0);assertEquals(SceneFocus.PAGE_SHADE,a.sceneFocus.shadeLevel,0);
-  assertSame(a.root,a.headerBadge.getParent().getParent().getParent());
+  View ancestor=a.headerBadge;while(ancestor.getParent() instanceof View&&ancestor!=a.mainScroll)ancestor=(View)ancestor.getParent();assertSame(a.mainScroll,ancestor);
   a.page=0;a.build();
   android.app.AlertDialog first=new ProductDialog.Builder(a,R.style.ProductDialog).setTitle("First").setMessage("Dialog").show();
   android.app.AlertDialog second=new ProductDialog.Builder(a,R.style.ProductDialog).setTitle("Second").setMessage("Nested").show();
@@ -66,23 +68,23 @@ public class WeatherThemeTest {
   second.dismiss();org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertEquals(1,a.sceneFocus.modalCount());assertEquals(0,a.sceneFocus.radii.getOrDefault(first.getWindow().getDecorView(),0f),0);
   first.dismiss();org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertEquals(0,a.sceneFocus.modalCount());assertEquals(0,a.sceneFocus.radii.getOrDefault(a.root,0f),0);
  }
- @Test public void scrollFadesWithoutPaintingOverWeatherOrNavigation()throws Exception{
+ @Test public void fullHeightScrollKeepsWeatherTransparentAndControlsReachable()throws Exception{
   for(int month:new int[]{6,12}){
    WeatherState.monthOverride=month;a.page=2;a.settingsSection=1;a.build();
    View decor=a.getWindow().getDecorView();
    decor.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY));decor.layout(0,0,360,800);
    EdgeFadeScrollView scroll=(EdgeFadeScrollView)a.mainScroll;
-   assertTrue(scroll.isVerticalFadingEdgeEnabled());assertEquals(0,scroll.getSolidColor());
+   assertFalse(scroll.isVerticalFadingEdgeEnabled());assertEquals(0,scroll.getSolidColor());
    PanelChrome chrome=(PanelChrome)a.root.getParent();
    assertSame(a.weather.backdrop,chrome.getChildAt(0));assertSame(a.root,chrome.getChildAt(1));
    assertSame(a.navigationBackground,a.root.getChildAt(a.root.getChildCount()-1).getBackground());
-   assertEquals(scroll.getVerticalFadingEdgeLength(),a.body.getPaddingTop());assertEquals(scroll.getVerticalFadingEdgeLength(),a.body.getPaddingBottom());
+   View dock=a.root.getChildAt(a.root.getChildCount()-1);assertTrue(a.body.getPaddingTop()>=a.dp(12));assertTrue(a.body.getPaddingBottom()>=a.root.getHeight()-dock.getTop());
    int range=scroll.getChildAt(0).getHeight()-scroll.getHeight();assertTrue(range>0);
    Bitmap b=Bitmap.createBitmap(360,800,Bitmap.Config.ARGB_8888),weather=Bitmap.createBitmap(360,800,Bitmap.Config.ARGB_8888);
    a.weather.backdrop.running(false);a.weather.backdrop.draw(new Canvas(weather));
    // At the outer edge no interactive surface is present, including at both viewport boundaries.
    int top=a.root.getTop()+scroll.getTop(),bottom=a.root.getTop()+scroll.getBottom();
-   for(int y:new int[]{0,top,top+1,bottom-1,bottom,799}){
+   for(int y:new int[]{0,top,top+1,bottom-1,799}){
     assertTrue(y>=0&&y<800);
     for(int position:new int[]{0,range/2,range}){
      scroll.scrollTo(0,position);chrome.draw(new Canvas(b));assertEquals("month="+month+" y="+y,weather.getPixel(0,y),b.getPixel(0,y));
@@ -119,7 +121,7 @@ public class WeatherThemeTest {
    assertEquals(page==0?0:SceneFocus.PAGE_SHADE,a.sceneFocus.shadeLevel,0);
    assertSame(a.sceneFocus.shade,a.weather.backdrop.getForeground());
    assertEquals(page==0?0:41,a.sceneFocus.shade.getAlpha(),1);
-   assertTrue(a.mainScroll.isVerticalFadingEdgeEnabled());assertTrue(a.root.getParent() instanceof PanelChrome);
+   assertFalse(a.mainScroll.isVerticalFadingEdgeEnabled());assertTrue(a.root.getParent() instanceof PanelChrome);
   }
  }
  void shot(String name,int kind,boolean day,int page,boolean busy)throws Exception{

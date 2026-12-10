@@ -340,7 +340,7 @@ footer .hbtn{flex-shrink:0}
     <button class="hbtn" id="arenaBtn" title="Турнір Bible Arena: табло категорій, письмові завдання, картки, аукціон">Турнір</button>
     <button class="hbtn" id="screen" title="Відкрити табло на проекторі">Екран для залу ↗</button>
     <span id="stageInfo"></span>
-    <a class="transportHint" id="httpsEntry" href="https://brainring.local/arena" title="Потрібен налаштований довірений сертифікат лампи" hidden>HTTP · Відкрити HTTPS</a>
+    <span class="transportHint" id="transportHint" hidden>Для автоматичного вибору проектора відкрийте пульт через Bible Arena Local</span>
   </header>
 
   <main>
@@ -736,8 +736,14 @@ function stakeProblem(score,value,step){
 async function act(op,args,target=state){
   if(busy||!target)return;
   if(!target.available||!lastOk||Date.now()-lastOk>3200){toast('Оновлюємо стан лампи. Дочекайтеся зв’язку й повторіть дію.',true);poll();return;}
+  if(op==='a_start'&&setupDirty){toast('Збережіть або скасуйте незбережені налаштування перед стартом.',true);return;}
+  const pendingPrefix={a_wjudge:'entry:',a_bidding:'stake:',a_sold:'bid:'}[op];
+  if(pendingPrefix&&[...arenaFields.keys()].some(key=>key.startsWith(pendingPrefix))){toast('Спершу запишіть або скасуйте незбережені відповіді й ставки.',true);return;}
   if(op==='a_enter'||op==='a_start'){const problem=arenaRosterProblem(target,op==='a_start');if(problem){toast(problem,true);return;}}
-  if(CONFIRM[op]&&!(await ask(CONFIRM[op])))return;
+  let confirmation=CONFIRM[op];
+  if(setupDirty&&['a_defaults','a_teams','a_exit'].includes(op))confirmation=[confirmation?.[0]||'Замінити налаштування?',(confirmation?.[1]||'Склад і налаштування турніру буде змінено.')+' Незбережені зміни в полях буде скасовано.',confirmation?.[2]||'Замінити',true];
+  if(arenaFields.size&&['a_cancel','a_close','a_nobid','a_exit'].includes(op))confirmation=[confirmation?.[0]||'Закрити це питання?',(confirmation?.[1]||'Пульт повернеться до табло.')+' Незбережені поля буде скасовано.',confirmation?.[2]||'Продовжити',true];
+  if(confirmation&&!(await ask(confirmation)))return;
   if(busy)return;
   // A confirmation belongs to the question or tournament revision it described.
   if(state.boot!==target.boot||state.g!==target.g||state.q!==target.q||
@@ -763,6 +769,10 @@ async function act(op,args,target=state){
   }
   busy=false;setBusy(false);
   if(r.status===401){store.token='';showPair(true);authAgain=0;poll();return;}
+  const accepted=(r.res==='accepted'||r.res==='duplicate')&&!(r.status>=400);
+  if(accepted&&['a_defaults','a_teams','a_exit'].includes(op))clearSetupDrafts();
+  if(accepted&&op==='a_wjudge')arenaFields.delete('answer');
+  if(accepted&&op==='a_wentry'&&args?.state!==1)arenaFields.delete('entry:'+(args.team-1));
   if(r.state?.v===2&&pollVersion===pollStateVersion){
     commandStateVersion++;lastOk=Date.now();apply(r.state);
   }
@@ -772,6 +782,7 @@ async function act(op,args,target=state){
   const res=r.status>=500?(commandUnavailable(r)?'unavailable':'unconfirmed'):r.res||'unconfirmed';
   if(res==='accepted'||res==='duplicate')note(['Ви: '+(ACTIONS[op]?ACTIONS[op].t:OPNAMES[op]||AOP[op]||op),op==='correct'?'okc':op==='wrong'?'badc':'']);
   else toast(RESULT[res]||('Лампа відповіла: '+res),true);
+  return {accepted,res,state:r.state};
 }
 function setBusy(on){for(const b of $('actions').querySelectorAll('button.act'))b.disabled=on;$('apanel').classList.toggle('wait',on);if(!on)arenaKey='';}
 function toast(text,bad){const t=$('toast');t.textContent=text;t.className='toast show'+(bad?' bad':'');clearTimeout(t._h);t._h=setTimeout(()=>t.className='toast',3200);}
@@ -941,13 +952,114 @@ const tnm=(s,i)=>s.teams[i-1]?s.teams[i-1].name:'Команда '+i;
 const hex=c=>'#'+(c>>>0).toString(16).padStart(6,'0');
 const colorInt=h=>parseInt(h.slice(1),16);
 const bytes=t=>new TextEncoder().encode(t).length;
-let arenaKey='',setupSig='',setupDirty=false;
+let arenaKey='',setupSig='',setupDirty=false,setupBoot='',setupShape='',setupRows=[];
+const RULE_LIMITS={perRound:[1,12],breakAfter:[1,20],auctionRound:[2,20],pastorLastRound:[0,20],shopA:[0,20],shopB:[0,20],cardsPerTeam:[0,8],cardPrice:[0,5000,50],deckGuard:[0,8],deckDouble:[0,8],deckPastor:[0,8],pressSeconds:[5,120],answerSeconds:[3,120],pastorSeconds:[5,120],writeSeconds:[5,180],auctionSeconds:[5,180],breakMinutes:[1,60],guardQuestions:[1,5],secondRound:[0,1],stakeStep:[10,100,10],hideLastAuction:[0,1]};
+const TIMER_RULES=RULES.slice(11,17);
+const fieldNumber=input=>input.value.trim()===''?null:Number(input.value);
+const sameValue=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const arenaFields=new Map();let arenaFieldScope='';
+const arenaScope=s=>JSON.stringify([s?.boot,s?.g,s?.arena?.stage,s?.arena?.played,s?.arena?.cur?.cat,s?.arena?.cur?.cell,s?.arena?.auction?.q]);
+const integerValue=(raw,min,max)=>raw.trim()!==''&&Number.isInteger(Number(raw))&&Number(raw)>=min&&Number(raw)<=max;
+function arenaFieldNotice(){
+  const notice=$('arenaFieldNotice');if(!notice)return;
+  notice.hidden=!arenaFields.size;
+  notice.querySelector('span').textContent=[...arenaFields.values()].some(d=>!sameValue(d.base,d.from(state)))?'Запис на лампі змінився. Ваші поля залишено; перечитайте перед повторним записом.':'Є незаписані відповіді або ставки. Запишіть потрібні рядки перед підсумком.';
+}
+function reconcileArenaFields(s){
+  const scope=arenaScope(s);
+  if(scope!==arenaFieldScope){if(arenaFields.size)toast('Питання або етап змінився. Незаписані поля не застосовано.',true);arenaFields.clear();arenaFieldScope=scope;}
+  for(const [key,d] of arenaFields)if(d.matches(s,d.raw))arenaFields.delete(key);
+  arenaFieldNotice();
+}
+function rememberArenaField(input,key,s,from,matches){
+  const previous=arenaFields.get(key);if(previous)input.value=previous.raw;
+  input.addEventListener('input',()=>{
+    const old=arenaFields.get(key),raw=input.value;
+    if(matches(state,raw))arenaFields.delete(key);else arenaFields.set(key,{raw,base:old?old.base:from(s),from,matches});
+    arenaFieldNotice();
+  });
+}
+function sendArenaField(key,s,op,args){
+  if(arenaScope(s)!==arenaScope(state)){toast(RESULT.stale,true);poll();return;}
+  const draft=arenaFields.get(key);
+  if(draft&&!sameValue(draft.base,draft.from(state))&&!draft.matches(state,draft.raw)){toast('Цей запис уже змінено іншим пультом. Перечитайте поля перед записом.',true);return;}
+  return act(op,args,state);
+}
+function arenaFieldBanner(){
+  const notice=el('div');notice.id='arenaFieldNotice';notice.className='card apart';notice.hidden=!arenaFields.size;
+  notice.append(el('span'),btn('Перечитати незаписані поля','',async()=>{
+    if(!await ask(['Скасувати незаписані поля?','Відповіді та ставки буде перечитано з лампи.','Перечитати',false]))return;
+    arenaFields.clear();$('apanel').dataset.k='';document.activeElement?.blur();renderArenaPanel(state);
+  }));return notice;
+}
+const setupStructure=s=>JSON.stringify([s.teams.length,s.arena?.cats.map(c=>c.cells.length)]);
+function clearSetupDrafts(){if(setupRows.length||setupDirty)arenaKey='';setupRows=[];setupDirty=false;setupSig='';setupBoot='';setupShape='';}
+function rulesProblem(values,s){
+  for(const [key,value] of Object.entries(values)){
+    const [min,max,step=1]=RULE_LIMITS[key],label=RULES.find(r=>r[0]===key)[1];
+    if(!Number.isInteger(value)||value<min||value>max||value%step)return label+': ціле число від '+min+' до '+max+(step>1?', кратне '+step:'')+'.';
+    if(key==='stakeStep'&&![10,50,100].includes(value))return 'Крок ставки: 10, 50 або 100.';
+  }
+  if('breakAfter' in values&&s.arena.cats.some(c=>c.kind==='auction')&&values.breakAfter>=values.auctionRound)return 'Перерва має бути раніше раунду аукціону.';
+  return '';
+}
+function ruleInput(key,value){
+  const v=el('input'),[min,max,step=1]=RULE_LIMITS[key];v.type='number';v.value=value;v.min=min;v.max=max;v.step=step;v.className='num';v.dataset.rule=key;return v;
+}
+function refreshSetupDrafts(){
+  setupDirty=setupRows.some(r=>r.dirty);
+  const notice=$('setupDraftNotice');
+  if(notice){
+    notice.hidden=!setupDirty;
+    notice.querySelector('span').textContent=setupRows.some(r=>r.conflict)?'Налаштування на лампі змінилися. Ваші поля збережено на цьому екрані; перечитайте змінені рядки перед записом.':'Є незбережені зміни. Збережіть потрібні рядки або скасуйте їх перед стартом.';
+  }
+  for(const r of setupRows){
+    r.save.disabled=busy||!state?.available||!r.dirty||r.conflict;
+    r.reload.hidden=!r.dirty;
+    r.status.textContent=r.conflict?'Змінено іншим пультом або після перезапуску — перечитайте з лампи.':r.dirty?'Не збережено':'';
+  }
+  if(state?.arena?.stage==='setup'&&!state.check){const key=arenaKeyOf(state);if(key!==arenaKey){arenaKey=key;renderArenaActions(state);}}
+}
+function reconcileSetupDrafts(s){
+  const mismatch=setupBoot!==s.boot||setupShape!==setupStructure(s);
+  for(const r of setupRows){
+    const current=r.fromState(s),draft=r.read();
+    if(r.dirty){
+      if(!mismatch&&sameValue(current,draft)){r.base=current;r.dirty=false;r.conflict=false;}
+      else r.conflict=mismatch||!sameValue(current,r.base);
+    }else if(!mismatch&&current){r.base=current;r.write(current);r.conflict=false;}
+  }
+  refreshSetupDrafts();
+}
+function setupRow(row,key,controls,fromState,read,write,validate,op,toArgs,label='Зберегти'){
+  const r={row,key,fromState,read,write,base:fromState(state),dirty:false,conflict:false};row.dataset.setup=key;
+  const mark=()=>{r.dirty=!sameValue(read(),r.base);reconcileSetupDrafts(state);};
+  for(const c of controls){c.addEventListener('input',mark);c.addEventListener('change',mark);}
+  r.status=el('small');r.status.className='anote';r.status.setAttribute('aria-live','polite');
+  r.save=btn(label,'',async()=>{
+    reconcileSetupDrafts(state);
+    if(!r.dirty)return;
+    if(r.conflict)return toast('Перечитайте цей рядок з лампи перед записом.',true);
+    const value=read(),problem=validate(value,state);if(problem)return toast(problem,true);
+    // Readback, including a poll after a lost ACK, is the only success signal
+    // that clears this row. Other pending rows remain untouched.
+    await act(op,toArgs(value),state);
+  });
+  r.reload=btn('Перечитати','',async()=>{
+    if(!await ask(['Скасувати зміни в цьому рядку?','Поле буде заповнено поточними значеннями з лампи.','Перечитати',false]))return;
+    if(setupBoot!==state.boot||setupShape!==setupStructure(state))return toast('Склад або лампа змінилися. Скористайтеся скасуванням усіх незбережених змін.',true);
+    const current=fromState(state);if(!current)return;
+    r.base=current;r.write(current);r.dirty=false;r.conflict=false;refreshSetupDrafts();
+  });
+  row.append(r.save,r.reload,r.status);setupRows.push(r);return r;
+}
+addEventListener('beforeunload',e=>{if(setupDirty||arenaFields.size){e.preventDefault();e.returnValue='';}});
 
 function arenaPlan(s){
   const A=s.arena,cur=A.cur,ph=s.phase,L=[];
   const add=(op,t,sub,cls,args,k)=>L.push({op,t,s:sub,cls,args,k});
   switch(A.stage){
-    case 'setup':{const problem=arenaRosterProblem(s,true);if(problem)add('','Перевірте склад команд',problem,'info');else add('a_start','Почати турнір','Команди, категорії та правила вже на лампі','primary',null,'Пробіл');}
+    case 'setup':{const problem=arenaRosterProblem(s,true);if(setupDirty)add('','Є незбережені налаштування','Збережіть або скасуйте зміни в полях нижче','info');else if(problem)add('','Перевірте склад команд',problem,'info');else add('a_start','Почати турнір','Команди, категорії та правила вже на лампі','primary',null,'Пробіл');}
       add('a_defaults','Категорії з трансляції','10 категорій, 4 команди, правила стріму');add('a_exit','Вийти в класичну гру','Повернути звичайні правила');break;
     case 'board':add('','Оберіть клітинку на табло нижче','Обирає: '+tnm(s,A.chooser)+'. Картки оголошують зараз.','info');break;
     case 'live':{
@@ -993,7 +1105,7 @@ function renderArenaActions(s){
   }));
 }
 function arenaAct(a){act(a.op,a.args||{});}
-function arenaKeyOf(s){const A=s.arena;return A?[A.ar,s.phase,s.tm,s.available,A.timer&&A.timer.left>0,busy].join('|'):'';}
+function arenaKeyOf(s){const A=s.arena;return A?[A.ar,s.phase,s.tm,s.available,A.timer&&A.timer.left>0,busy,setupDirty].join('|'):'';}
 
 // Header card: what the host does now.
 function arenaHeader(s){
@@ -1021,19 +1133,21 @@ function arenaHeader(s){
 // Panel under the actions: setup forms, the board, written answers, auction.
 function renderArenaPanel(s){
   const A=s.arena,p=$('apanel');
-  if(!A){p.replaceChildren();p.dataset.k='';return;}
+  const scope=arenaScope(s);reconcileArenaFields(s);
+  if(!A){clearSetupDrafts();p.replaceChildren();p.dataset.k='';p.dataset.stage='';return;}
   if(A.stage==='setup'){renderSetup(s,p);return;}
-  setupSig='';setupDirty=false;
-  const k=JSON.stringify([A.ar,A.stage,s.teams.map(t=>t.score+t.name),A.timer&&A.timer.left>0]);
+  if(setupDirty)toast('Турнір уже змінено іншим пультом. Незбережені поля не застосовано.',true);
+  clearSetupDrafts();
+  const k=JSON.stringify([scope,A.ar,s.teams.map(t=>t.score+t.name),A.timer&&A.timer.left>0,busy,s.available]);
   if(p.dataset.k===k)return;
-  const f=document.activeElement;if(f&&p.contains(f)&&/INPUT|SELECT/.test(f.tagName)&&p.dataset.stage===A.stage)return; // do not wipe an input being typed
-  p.dataset.k=k;p.dataset.stage=A.stage;
-  const parts=[];
+  const f=document.activeElement;if(f&&p.contains(f)&&/INPUT|SELECT/.test(f.tagName)&&p.dataset.scope===scope)return; // retain input only for the same question
+  p.dataset.k=k;p.dataset.stage=A.stage;p.dataset.scope=scope;
+  const parts=[arenaFieldBanner()];
   if(A.stage==='board')parts.push(boardGrid(s));
   if(A.stage==='written')parts.push(writtenForm(s));
   if(A.stage==='stakes'||A.stage==='bidding')parts.push(auctionForm(s));
   parts.push(teamTools(s));
-  p.replaceChildren(...parts);
+  p.replaceChildren(...parts);arenaFieldNotice();
 }
 function sec(title,sub){const d=el('div');d.className='card apart';const h=el('div');h.className='panelhead';h.innerHTML='<h2></h2><span></span>';h.querySelector('h2').textContent=title;h.querySelector('span').textContent=sub||'';d.append(h);return d;}
 function btn(text,cls,fn){const b=el('button');b.className='hbtn '+(cls||'');b.textContent=text;b.onclick=fn;b.disabled=busy||!state.available;return b;}
@@ -1062,13 +1176,15 @@ function writtenForm(s){
     if(A.blocked.includes(i+1)){row.append(Object.assign(el('span'),{textContent:'🛡 Свята варта — не відповідає'}));list.append(row);return;}
     const st=el('span');st.className='astate';
     if(cur.kind==='closest'){
-      const inp=el('input');inp.type='number';inp.inputMode='numeric';inp.placeholder='число';if(T.entry===1)inp.value=T.value;
-      const save=()=>{if(inp.value!=='')act('a_wentry',{team:i+1,state:1,value:Math.round(+inp.value)});};
+      const inp=el('input');inp.type='number';inp.step=1;inp.min=-SCORE_MAX;inp.max=SCORE_MAX;inp.inputMode='numeric';inp.placeholder='ціле число';if(T.entry===1)inp.value=T.value;
+      const key='entry:'+i;
+      rememberArenaField(inp,key,s,current=>{const t=current.arena?.teams[i];return t?[t.entry,t.value]:null;},(current,raw)=>{const t=current.arena?.teams[i];return t?.entry===1&&integerValue(raw,-SCORE_MAX,SCORE_MAX)&&t.value===Number(raw);});
+      const save=()=>{if(!integerValue(inp.value,-SCORE_MAX,SCORE_MAX))return toast('Відповідь — ціле число від −'+SCORE_MAX+' до '+SCORE_MAX+'.',true);sendArenaField(key,s,'a_wentry',{team:i+1,state:1,value:Number(inp.value)});};
       inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};inp.disabled=A.answerSet;
-      row.append(inp,btn('Записати','',save),btn('Пізно',T.entry===2?'active':'',()=>act('a_wentry',{team:i+1,state:2})),btn('Немає','',()=>act('a_wentry',{team:i+1,state:0})));
+      row.append(inp,btn('Записати','',save),btn('Пізно',T.entry===2?'active':'',()=>sendArenaField(key,s,'a_wentry',{team:i+1,state:2})),btn('Немає','',()=>sendArenaField(key,s,'a_wentry',{team:i+1,state:0})));
       st.textContent=T.entry===1?'✓ '+T.value:T.entry===2?'пізно':'—';
     }else{
-      row.append(btn('Вірно',T.entry===3?'active':'',()=>act('a_wentry',{team:i+1,state:3})),btn('Невірно',T.entry===4?'active bad':'',()=>act('a_wentry',{team:i+1,state:4})),btn('Пізно / немає',T.entry===2?'active':'',()=>act('a_wentry',{team:i+1,state:2})));
+      row.append(btn('Вірно',T.entry===3?'active':'',()=>sendArenaField('',s,'a_wentry',{team:i+1,state:3})),btn('Невірно',T.entry===4?'active bad':'',()=>sendArenaField('',s,'a_wentry',{team:i+1,state:4})),btn('Пізно / немає',T.entry===2?'active':'',()=>sendArenaField('',s,'a_wentry',{team:i+1,state:2})));
       st.textContent=T.entry===3?'✓ вірно':T.entry===4?'✗':T.entry===2?'не зараховано':'—';
     }
     if(T.pastor||A.double.includes(i+1))st.textContent+=A.double.includes(i+1)?' · ×2':'';
@@ -1077,8 +1193,9 @@ function writtenForm(s){
   d.append(list);
   const fin=el('div');fin.className='arow2';
   if(cur.kind==='closest'){const ans=el('input');ans.type='number';ans.placeholder='правильна відповідь';ans.id='aAnswer';
-    fin.append(ans,btn('Підсумувати','go',()=>{if(ans.value==='')return toast('Введіть правильну відповідь',true);act('a_wjudge',{value:Math.round(+ans.value)});}));}
-  else fin.append(btn('Підсумувати','go',()=>act('a_wjudge',{})));
+    ans.step=1;ans.min=-SCORE_MAX;ans.max=SCORE_MAX;rememberArenaField(ans,'answer',s,()=>null,()=>false);
+    fin.append(ans,btn('Підсумувати','go',()=>{if(!integerValue(ans.value,-SCORE_MAX,SCORE_MAX))return toast('Правильна відповідь — ціле число від −'+SCORE_MAX+' до '+SCORE_MAX+'.',true);sendArenaField('answer',s,'a_wjudge',{value:Number(ans.value)});}));}
+  else fin.append(btn('Підсумувати','go',()=>sendArenaField('',s,'a_wjudge',{})));
   const running=A.timer&&A.timer.left>0;if(running)fin.append(Object.assign(el('small'),{textContent:'Підсумок — після завершення таймера.'}));
   d.append(fin);return d;
 }
@@ -1089,7 +1206,8 @@ function auctionForm(s){
     const nm=el('b');nm.textContent=t.name+' · '+t.score;row.append(nm);
     if(A.stage==='stakes'){
       const inp=el('input');inp.type='number';inp.step=A.rules.stakeStep;inp.min=0;inp.max=Math.max(0,Math.min(t.score,SCORE_MAX-t.score));inp.placeholder='ставка';if(T.stakeSet)inp.value=T.stake;
-      const stake=value=>{const problem=stakeProblem(t.score,value,A.rules.stakeStep);if(problem)return toast(problem,true);act('a_stake',{team:i+1,value});};
+      const key='stake:'+i;rememberArenaField(inp,key,s,current=>{const t=current.arena?.teams[i];return t?[t.stakeSet,t.stake]:null;},(current,raw)=>{const t=current.arena?.teams[i];return t?.stakeSet&&integerValue(raw,0,SCORE_MAX)&&t.stake===Number(raw);});
+      const stake=value=>{if(arenaScope(s)!==arenaScope(state))return toast(RESULT.stale,true);const problem=stakeProblem(state.teams[i].score,value,state.arena.rules.stakeStep);if(problem)return toast(problem,true);inp.value=String(value);inp.dispatchEvent(new Event('input'));sendArenaField(key,s,'a_stake',{team:i+1,value});};
       const save=()=>{if(inp.value!=='')stake(Number(inp.value));};
       inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};
       const all=btn('Ва-банк','',()=>stake(Math.max(0,t.score)));all.disabled=t.score>SCORE_MAX-t.score;all.title=all.disabled?'Виграш ва-банк перевищить ліміт рахунку':'Ставка всього рахунку: '+Math.max(0,t.score);
@@ -1097,7 +1215,8 @@ function auctionForm(s){
       row.append(Object.assign(el('span'),{className:'astate',textContent:T.stakeSet?'ставка '+T.stake:'—'}));
     }else{
       const inp=el('input');inp.type='number';inp.min=1;inp.max=99;inp.placeholder='скільки';
-      const save=()=>{if(inp.value!=='')act('a_bid',{team:i+1,count:Math.round(+inp.value)});};
+      const key='bid:'+i;rememberArenaField(inp,key,s,current=>{const bid=current.arena?.auction?.bid;return bid?[bid.team,bid.count]:null;},(current,raw)=>current.arena?.auction?.bid?.team===i+1&&integerValue(raw,1,99)&&current.arena.auction.bid.count===Number(raw));
+      const save=()=>{if(!integerValue(inp.value,1,99))return toast('Пропозиція — ціле число від 1 до 99.',true);sendArenaField(key,s,'a_bid',{team:i+1,count:Number(inp.value)});};
       inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};
       row.append(Object.assign(el('span'),{className:'astate',textContent:'ставка '+T.stake}),inp,btn('Пропонує','',save));
       if(A.auction.bid&&A.auction.bid.team===i+1)row.classList.add('lead');
@@ -1125,6 +1244,7 @@ function teamTools(s){
   d.append(list);
   const tools=el('div');tools.className='arow2';
   tools.append(btn(A.hidden?'Показати рахунок у залі':'Сховати рахунок у залі',A.hidden?'active':'',()=>act('a_hide',{state:A.hidden?0:1})));
+  if(A.stage!=='final')tools.append(btn('Таймери','',()=>editTimers()));
   if(A.stage!=='final')tools.append(btn('Вийти з турніру','danger',()=>arenaAct({op:'a_exit'})));
   d.append(tools);
   return d;
@@ -1146,9 +1266,16 @@ async function adjust(s,team){
 }
 function renderSetup(s,p){
   const A=s.arena,sig=JSON.stringify([s.teams.map(t=>[t.name,t.color,t.active]),A.cats,A.rules]);
-  if(p.dataset.stage==='setup'&&(sig===setupSig||setupDirty))return;
-  setupSig=sig;p.dataset.stage='setup';p.dataset.k='';
-  const mark=()=>{setupDirty=true;};
+  if(p.dataset.stage==='setup'&&setupRows.length){
+    reconcileSetupDrafts(s);
+    if(setupDirty||(sig===setupSig&&setupBoot===s.boot))return;
+  }
+  setupSig=sig;setupBoot=s.boot;setupShape=setupStructure(s);setupRows=[];p.dataset.stage='setup';p.dataset.k='';
+  const notice=el('div');notice.id='setupDraftNotice';notice.className='card apart';notice.hidden=true;
+  notice.append(el('span'),btn('Скасувати всі незбережені зміни','',async()=>{
+    if(!await ask(['Скасувати незбережені налаштування?','Усі поля буде заповнено поточними значеннями з лампи.','Скасувати зміни',true]))return;
+    clearSetupDrafts();renderArenaPanel(state);if(state.arena)renderArenaActions(state);
+  }));
   // Teams
   const t=sec('Команди','Назви та кольори зберігаються на лампі');
   const cnt=el('div');cnt.className='arow2';cnt.append(Object.assign(el('span'),{textContent:'Кількість:'}));
@@ -1156,38 +1283,62 @@ function renderSetup(s,p){
   t.append(cnt);
   const tl=el('div');tl.className='alist';
   s.teams.forEach((x,i)=>{const row=el('div');row.className='aline';row.style.setProperty('--c',x.color);
-    const nm=el('input');nm.value=x.name;nm.maxLength=24;nm.oninput=mark;const col=el('input');col.type='color';col.value=x.color.length===7?x.color:'#f2c46d';col.oninput=mark;
+    const nm=el('input');nm.value=x.name;nm.maxLength=24;nm.setAttribute('aria-label','Назва команди '+(i+1));const col=el('input');col.type='color';col.value=x.color.length===7?x.color:'#f2c46d';col.setAttribute('aria-label','Колір команди '+(i+1));
     const canSetParticipation=Object.prototype.hasOwnProperty.call(A,'startError');
-    const active=el('input');active.type='checkbox';active.checked=x.active;active.onchange=mark;active.disabled=!canSetParticipation;const playing=el('label');playing.className='participation';playing.append(active,document.createTextNode('У грі'));if(!canSetParticipation)playing.title='Зміна участі в турнірі потребує нової прошивки лампи';
-    row.append(nm,col,playing,btn('Зберегти','',()=>{const v=nm.value.trim();if(!v||[...v].length>24||bytes(v)>64)return toast('Назва команди задовга або порожня. Використайте до 24 символів; скоротіть назву з емодзі.',true);if(!active.checked&&x.active&&s.teams.filter(t=>t.active).length<2)return toast('Залиште хоча б одну активну команду під час налаштування.',true);setupDirty=false;const args={team:i+1,name:v,color:colorInt(col.value)};if(canSetParticipation)args.state=active.checked?1:0;act('a_team',args);}));tl.append(row);});
+    const active=el('input');active.type='checkbox';active.checked=x.active;active.disabled=!canSetParticipation;const playing=el('label');playing.className='participation';playing.append(active,document.createTextNode('У грі'));if(!canSetParticipation)playing.title='Зміна участі в турнірі потребує нової прошивки лампи';
+    row.append(nm,col,playing);
+    setupRow(row,'team:'+i,[nm,col,active],current=>{const team=current.teams[i];return team?{name:team.name,color:team.color.toLowerCase(),active:!!team.active}:null;},
+      ()=>({name:nm.value.trim(),color:col.value.toLowerCase(),active:active.checked}),
+      value=>{nm.value=value.name;col.value=value.color;active.checked=value.active;row.style.setProperty('--c',value.color);},
+      (value,current)=>!value.name||[...value.name].length>24||bytes(value.name)>64?'Назва команди: від 1 до 24 символів; скоротіть назву з емодзі.':!value.active&&current.teams[i].active&&current.teams.filter(team=>team.active).length<2?'Залиште хоча б одну активну команду під час налаштування.':'',
+      'a_team',value=>Object.assign({team:i+1,name:value.name,color:colorInt(value.color)},canSetParticipation?{state:value.active?1:0}:{}));
+    tl.append(row);});
   t.append(tl);
   // Categories
   const c=sec('Категорії','Блок 1 — до перерви, блок 2 — після, блок 3 — аукціон');
   const cl=el('div');cl.className='alist';
   A.cats.forEach((x,i)=>{const row=el('div');row.className='aline cat';
-    const nm=el('input');nm.value=x.name;nm.maxLength=24;nm.oninput=mark;
-    const kd=el('select');KINDS.forEach(([k,l],j)=>{const o=el('option');o.value=j;o.textContent=l;if(k===x.kind)o.selected=true;kd.append(o);});kd.onchange=mark;
-    const bl=el('select');[1,2,3].forEach(b=>{const o=el('option');o.value=b;o.textContent='блок '+b;if(b===x.block)o.selected=true;bl.append(o);});bl.onchange=mark;
-    const vs=x.cells.map(cell=>{const v=el('input');v.type='number';v.step=10;v.value=cell[0];v.className='num';v.oninput=mark;return v;});
-    row.append(nm,kd,bl,...vs,btn('Зберегти','',()=>{const v=nm.value.trim();if(!v||[...v].length>24||bytes(v)>47)return toast('Назва категорії: від 1 до 24 символів',true);setupDirty=false;const a={cat:i,name:v,kind:+kd.value,block:+bl.value};vs.forEach((v,k)=>a['v'+(k+1)]=Math.max(0,Math.round(+v.value||0)));act('a_cat',a);}));
+    const nm=el('input');nm.value=x.name;nm.maxLength=24;nm.setAttribute('aria-label','Назва категорії '+(i+1));
+    const kd=el('select');kd.setAttribute('aria-label','Тип категорії '+(i+1));KINDS.forEach(([k,l],j)=>{const o=el('option');o.value=j;o.textContent=l;if(k===x.kind)o.selected=true;kd.append(o);});
+    const bl=el('select');bl.setAttribute('aria-label','Блок категорії '+(i+1));[1,2,3].forEach(b=>{const o=el('option');o.value=b;o.textContent='блок '+b;if(b===x.block)o.selected=true;bl.append(o);});
+    const vs=x.cells.map((cell,k)=>{const v=el('input');v.type='number';v.min=0;v.max=2000;v.step=10;v.value=cell[0];v.className='num';v.setAttribute('aria-label','Категорія '+(i+1)+', ціна '+(k+1));return v;});
+    row.append(nm,kd,bl,...vs);
+    setupRow(row,'cat:'+i,[nm,kd,bl,...vs],current=>{const cat=current.arena?.cats[i];return cat?{name:cat.name,kind:KINDS.findIndex(k=>k[0]===cat.kind),block:cat.block,values:cat.cells.map(cell=>cell[0])}:null;},
+      ()=>({name:nm.value.trim(),kind:+kd.value,block:+bl.value,values:vs.map(fieldNumber)}),
+      value=>{nm.value=value.name;kd.value=value.kind;bl.value=value.block;vs.forEach((v,k)=>v.value=value.values[k]);},
+      value=>{if(!value.name||[...value.name].length>24||bytes(value.name)>47)return 'Назва категорії: від 1 до 24 символів; скоротіть назву з емодзі.';
+        if(value.values.some(v=>!Number.isInteger(v)||v<0||v>2000||v%10))return 'Ціна кожного питання: ціле число від 0 до 2000, кратне 10. Заповніть усі поля.';
+        if((KINDS[value.kind]?.[0]==='auction')!==(value.block===3))return 'Блок 3 призначено лише для аукціону; інші категорії — у блоці 1 або 2.';return '';},
+      'a_cat',value=>{const args={cat:i,name:value.name,kind:value.kind,block:value.block};value.values.forEach((v,k)=>args['v'+(k+1)]=v);return args;});
     cl.append(row);});
   c.append(cl);
   // Rules
   const r=sec('Правила','Значення з трансляції; таймери можна міняти і під час гри');
   const rl=el('div');rl.className='agrid2';const inputs={};
-  RULES.forEach(([k,l])=>{const lab=el('label');lab.append(Object.assign(el('span'),{textContent:l}));const v=el('input');v.type='number';v.value=A.rules[k];v.className='num';v.oninput=mark;inputs[k]=v;lab.append(v);rl.append(lab);});
+  RULES.forEach(([k,l])=>{const lab=el('label');lab.append(Object.assign(el('span'),{textContent:l}));const v=ruleInput(k,A.rules[k]);inputs[k]=v;lab.append(v);rl.append(lab);});
   r.append(rl);const rb=el('div');rb.className='arow2';
-  rb.append(btn('Зберегти правила','go',()=>{setupDirty=false;const a={};for(const k in inputs)a[k]=Math.round(+inputs[k].value);act('a_rules',a);}));
+  setupRow(rb,'rules',Object.values(inputs),current=>Object.fromEntries(RULES.map(([key])=>[key,current.arena.rules[key]])),
+    ()=>Object.fromEntries(RULES.map(([key])=>[key,fieldNumber(inputs[key])])),
+    value=>{for(const key in inputs)inputs[key].value=value[key];},rulesProblem,'a_rules',value=>value,'Зберегти правила');
   r.append(rb);
-  p.replaceChildren(t,c,r);
+  p.replaceChildren(notice,t,c,r);refreshSetupDrafts();
+}
+async function editTimers(){
+  const target=state;if(!target?.arena)return;
+  const body=el('div'),grid=el('div'),error=el('p'),inputs={};grid.className='agrid2';error.className='anote';error.setAttribute('role','alert');
+  body.append(el('p','Нові значення діятимуть при наступному запуску відповідного таймера. Поточний відлік не зміниться; для нього є «+15 с».'),grid,error);
+  TIMER_RULES.forEach(([key,label])=>{const field=el('label');field.append(el('span',label));const input=ruleInput(key,target.arena.rules[key]);inputs[key]=input;field.append(input);grid.append(field);});
+  let values;
+  body.append(btn('Зберегти таймери','go',()=>{values=Object.fromEntries(TIMER_RULES.map(([key])=>[key,fieldNumber(inputs[key])]));const problem=rulesProblem(values,target);if(problem){error.textContent=problem;return;}stageDialog.close(1);}));
+  if(await stageDialog('Таймери турніру',body,[['Скасувати',0]]))await act('a_rules',values,target);
 }
 
 // ---------------------------------------------------------------- hall screen
-$('httpsEntry').hidden=location.protocol!=='http:';
+$('transportHint').hidden=isSecureContext;
 
 // «Екран для залу» opens the board in its own window on the projector.
 // Chrome places windows on another screen only with the Window Management
-// permission in a secure context, such as the lamp's trusted HTTPS origin.
+// permission in a secure context, such as the desktop helper's localhost origin.
 // Without it the window opens here and the operator drags it (fallback).
 const STAGE_URL='/arena/public?stage=1',STAGE_NAME='bible-arena-stage',SCREEN_KEY='br.stage.screen';
 let stageWin=null,stageScreen=null,stageBusy=false,stageSeen=0,stageFull=false,screenDetails=null;
@@ -1284,7 +1435,7 @@ async function openAt(sc){
   return true;
 }
 const WHY={
-  insecure:['Пульт відкрито через HTTP','Для автоматичного розміщення відкрийте в Chrome https://brainring.local/arena. На комп’ютері має бути встановлений довірений кореневий сертифікат Bible Arena.'],
+  insecure:['Пульт відкрито через HTTP','Для автоматичного вибору проектора запустіть Bible Arena Local на комп’ютері та відкрийте пульт у Chrome або Edge через http://localhost:8742. Лампа працює через HTTP; сертифікат не потрібен. Або перенесіть вікно вручну.'],
   unsupported:['Цей браузер не вміє розміщувати вікна','Автоматичне розміщення працює в Google Chrome або Microsoft Edge на Mac і Windows.'],
   denied:['Chrome не дозволив керувати вікнами','Щоб табло відкривалося на проекторі саме: клацніть значок налаштувань сайту ліворуч від адреси → «Керування вікнами» (Window management) → «Дозволити», потім знову «Екран для залу».'],
   single:['Chrome бачить лише один екран','Проектор не підключено або увімкнено дзеркалення. Mac: Системні параметри → Монітори → режим «Розширити». Windows: Win+P → «Розширити». Потім знову «Екран для залу».'],

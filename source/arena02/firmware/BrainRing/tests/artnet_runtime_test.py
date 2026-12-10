@@ -223,6 +223,24 @@ int main(){
  updateArtNet(frame,true,35000,true);
  assert(WiFiUDP::frames.back()[18]==0);
  puts("PASS maintenance clears held Art-Net cue and preserves RGB output");
+ // Every supported team has the same four cyclic cues as the Android sound
+ // and Art-Net event selectors. Assert the production UDP output, not just IDs.
+ core=ControllerCore();assert(core.resizeTeams(32));core.live.pin=10;core.live.count=40;
+ artConfig=ArtNetConfig();artConfig.enabled=true;artConfig.pulseMs=50;
+ artObserver=ArtNetObserver();artOutput.clear();
+ for(unsigned team=0;team<32;++team){
+  const unsigned t=40000+team*500;
+  core.reading(false,t,true);updateArtNet(core.frame(t),false,t);
+  assert(core.button(false,t+70)>=0);updateArtNet(core.frame(t+70),false,t+70);
+  assert(core.press(team,t+140)==1);updateArtNet(core.frame(t+140),false,t+140);
+  assert(core.live.team==team+1 && WiFiUDP::frames.back()[18+2+team%4]==255);
+  uint8_t renamed[20]={0x4e,4,uint8_t(team),0,1,uint8_t('A'+team%26)};
+  renamed[17]=team+1;ControllerCore::checksum(renamed);
+  assert(core.accept(renamed,20,t+150));const auto beforeRename=WiFiUDP::frames.size();
+  updateArtNet(core.frame(t+150),false,t+150);
+  assert(WiFiUDP::frames.size()==beforeRename&&artOutput.count==0);
+ }
+ puts("PASS all32 teams emit their configured cyclic winner cue on actual Art-Net datagrams");
  puts("PASS production low-latency output: immediate open/team RGB on 1ms-separated transitions, bounded 40Hz animation, short/repeated pulses visible on UDP");
  puts("PASS broadcast saved across reload, subnet-derived destination, and switch back to direct 192.168.0.58");
  puts("PASS destination 192.168.0.58: save/readback/reboot and actual UDP target in all 8 game phases, scores/token preserved");

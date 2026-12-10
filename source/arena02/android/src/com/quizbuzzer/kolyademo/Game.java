@@ -235,6 +235,21 @@ public final class Game {
     history.addAll(s.history);
   }
 
+  /** A detached candidate for an explicit local transaction. No timer advances. */
+  Game detachedCopy() {
+    Game value = new Game();
+    value.copyFrom(this);
+    value.externalControl = externalControl;
+    value.wideScoreMask = wideScoreMask;
+    value.checkpointAt = checkpointAt;
+    value.undoLabel = undoLabel;
+    if (backup != null) {
+      value.backup = new Game();
+      value.backup.copyFrom(backup);
+    }
+    return value;
+  }
+
   private void clearOrder() {
     order.clear();
     for (int i = 0; i < teamCount; i++) pressTimes[i] = -1;

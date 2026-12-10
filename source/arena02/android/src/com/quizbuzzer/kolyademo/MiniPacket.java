@@ -145,19 +145,27 @@ public final class MiniPacket {
     for (byte v : b) sum ^= v & 255;
     if (sum != 0)
       return false;
+    if (kind == 0x74) {
+      if (b[2]!=1 || (b[3]&255)>2 || (b[4]&255)<1 || (b[4]&255)>100 || b[5]!=100) return false;
+      for (int i=6;i<17;i++) if (b[i]!=0) return false;
+      return true;
+    }
     if (kind == 0x48)
       return (b[2] & 255) <= 1 && (b[3] & 255) <= 1 && (b[4] & 255) < LightSettings.EFFECTS.length && (b[5] & 255) >= 1 && (b[5] & 255) <= 100 && (b[6] & 255) >= 1 && (b[6] & 255) <= 100 && (b[7] & 255) >= 5 && (b[7] & 255) <= 120 && (b[14] & 255) <= 1;
     if (kind == 0x46) {
       for (int i = 2; i < 12; i++) if ((b[i] & 255) >= LedSettings.EFFECTS.length)
         return false;
       int speed = b[12] & 127, seconds = (b[15] & 255) | ((b[16] & 255) << 8);
-      return speed >= 1 && speed <= 100 && (b[13] & 255) >= 20 && (b[13] & 255) <= 100 && (b[14] & 255) <= 120 && (seconds == 0 || seconds >= 5 && seconds <= 300);
+      return speed >= 1 && speed <= 100 && (b[13] & 255) >= 20 && (b[13] & 255) <= 100 && (b[14] & 255) <= 120 && (seconds == 0 || seconds >= 3 && seconds <= 300);
     }
     if (kind == 0x47) {
       if ((b[15] & 255) > 3 || (b[16] & 255) > 20)
         return false;
       int q = (b[7] & 255) | ((b[8] & 255) << 8), goal = (b[9] & 255) | ((b[10] & 255) << 8);
-      return (b[3] & 255) <= 1 && (b[4] & 255) <= 1 && (b[5] & 255) >= 1 && (b[5] & 255) <= 20 && (b[6] & 255) <= 20 && q <= 500 && goal <= 9999 && (b[11] & 255) <= 15;
+      // Arena owns scoring and reports zero classic points. Classic editors still
+      // require 1..20; an incoming Arena snapshot must not break BLE hydration.
+      return (b[3] & 255) <= 1 && (b[4] & 255) <= 1 && (b[5] & 255) <= 20 && (b[6] & 255) <= 20 && q <= 500 && goal <= 9999 && (b[11] & 255) <= 15
+          && (b[12] & 255) <= 2 && (b[13] & 255) <= 100 && (b[14] & 255) <= 100;
     }
     if (kind == 0x53)
       return ((b[10] & 255) | ((b[11] & 255) << 8)) >= 1;

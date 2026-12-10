@@ -37,7 +37,9 @@ struct Observer {
   const bool base=scene==0||scene==1||scene==2||scene==6||scene==7;
   if(base){
    int who=scene==2||scene==6?team:0;
-   bool duplicate=baseScene==scene&&baseTeam==who&&baseRound==round&&baseKey==key;
+   // generation also changes for names, lighting profiles and timer tuning.
+   // Only a new game context may replay a persistent reading/open/answer cue.
+   bool duplicate=baseScene==scene&&baseTeam==who&&baseRound==round;
    baseScene=scene;baseTeam=who;baseRound=round;baseKey=key;verdictSeen=false;
    return duplicate?-1:sceneEvent(scene,team);
   }
@@ -47,6 +49,9 @@ struct Observer {
    bool duplicate=phase==4&&verdictSeen&&verdictScene==scene&&verdictRound==round;
    verdictSeen=true;verdictScene=scene;verdictRound=round;
    if(duplicate)return -1;
+   // A second attempt can begin under the verdict overlay before its expiry.
+   // Invalidate the previous base cue even if the same team answers again.
+   baseScene=-1;
   }
   return sceneEvent(scene,team);
  }

@@ -36,10 +36,26 @@ public final class SoundUi {
   private volatile boolean closed;
   private boolean loading;
   private Thread importWorker;
+  private int editorGeneration = -1, settingsGeneration = -1, pendingGeneration = -1, importToken;
+  private boolean applying, globalDirty;
+  private final boolean[] modeDirty = new boolean[16];
+  private final int[] draftModes = new int[16];
+  private byte[] pendingConfig;
+  private int configFailureRevision;
+  private long configDeadline, nextRead;
+  private String notice = "";
+  private Button listen, pickFile, deleteFile;
+  interface Decoder { byte[] decode(Activity activity, Uri uri) throws Exception; }
+  private final Decoder decoder;
 
   public SoundUi(Activity a, MiniBle b) {
+    this(a,b,(activity,uri)->SoundImport.decode(activity,uri));
+  }
+
+  SoundUi(Activity a, MiniBle b, Decoder decoder) {
     activity = a;
     mini = b;
+    this.decoder = decoder;
   }
 
   public int pending() {
@@ -51,8 +67,15 @@ public final class SoundUi {
   }
 
   public void restorePending(int event, int millis) {
+    restorePending(event, millis, -1);
+  }
+
+  public int pendingGeneration() { return pendingGeneration; }
+
+  public void restorePending(int event, int millis, int generation) {
     pending = event;
     pendingMillis = Math.max(100, Math.min(3000, millis));
+    pendingGeneration = generation;
   }
 
   private int dp(int n) {
@@ -95,23 +118,45 @@ public final class SoundUi {
     if (s == null)
       return;
     settings = s;
-    if (dialog != null && dialog.isShowing())
+    settingsGeneration = mini.connectionGeneration;
+    for (int i = 0; i < 16; i++) if (!modeDirty[i]) draftModes[i] = s.modes[i];
+    if (dialog != null && dialog.isShowing() && editorGeneration == mini.connectionGeneration)
       fill();
+  }
+
+  void transportStatus(String value) {
+    if (pendingConfig == null || value == null) return;
+    if (!current() || value.contains("не прийняв") || value.startsWith("Не вдалося")) {
+      // A matching status frame describes RAM; it cannot override a durable
+      // write rejection, even when its values happen to equal this draft.
+      pendingConfig = null;
+      notice = "Збереження не підтверджено. Введені параметри залишено";
+      renderTransferStatus();
+    }
+  }
+
+  private boolean current() { return editorGeneration == mini.connectionGeneration && mini.audioSupported(); }
+  private boolean loaded() { return current() && settingsGeneration == editorGeneration; }
+  private boolean actionable() {
+    if (!loaded()) { message("Дочекайтеся читання з контролера або відкрийте звуки знову"); return false; }
+    if (loading || mini.audioBusy() || pendingConfig != null) { message("Дочекайтеся завершення передавання"); return false; }
+    return true;
   }
 
   private void fill() {
     if (events == null)
       return;
-    enabled.setChecked(settings.enabled);
-    volume.setProgress(settings.volume);
+    applying = true;
+    if (!globalDirty) { enabled.setChecked(settings.enabled); volume.setProgress(settings.volume); }
     eventChanged();
+    applying = false;
   }
 
   private void eventChanged() {
     int event = events.getSelectedItemPosition();
     if (event < 0)
       return;
-    modes.setSelection(settings.modes[event]);
+    modes.setSelection(draftModes[event]);
     fileInfo.setText(settings.file(event) ? "Власний звук збережено" : "");fileInfo.setVisibility(settings.file(event)?View.VISIBLE:View.GONE);
   }
 
@@ -120,15 +165,20 @@ public final class SoundUi {
   }
 
   private boolean save() {
+    if (!actionable()) return false;
     int event = events.getSelectedItemPosition();
     if (modes.getSelectedItemPosition() == 2 && !settings.file(event)) {
       message("Спочатку завантажте файл для цієї події");
       return false;
     }
-    if (!mini.audioCommand(config())) {
+    byte[] command = config();
+    if (!mini.audioCommand(command)) {
       message("Підключіть контролер або дочекайтеся завершення передавання");
       return false;
     }
+    pendingConfig = command; configFailureRevision = mini.commandFailureRevision; configDeadline = SystemClock.elapsedRealtime() + 20000;
+    notice = "Очікуємо підтвердження налаштувань…";
+    renderTransferStatus();
     return true;
   }
 
@@ -138,12 +188,17 @@ public final class SoundUi {
       message("На цьому контролері звук недоступний");
       return;
     }
+    editorGeneration = mini.connectionGeneration;
+    // Always refresh before the first write, including reopening on the same lamp.
+    settingsGeneration = -1; globalDirty = false; java.util.Arrays.fill(modeDirty, false);
+    pendingConfig = null; notice = "Читаємо звуки з контролера…"; nextRead = 0;
     LinearLayout box = new LinearLayout(activity);
     box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(20), dp(8), dp(20), dp(12));
     enabled = new Switch(activity);
     enabled.setText("Звук увімкнено");
     enabled.setTextColor(UiPalette.INK);
+    enabled.setOnCheckedChangeListener((button, checked) -> { if (!applying && loaded()) globalDirty = true; });
     box.addView(enabled);
     final TextView volumeLabel = text("Гучність · 100%");
     box.addView(volumeLabel);
@@ -160,6 +215,7 @@ public final class SoundUi {
 
       public void onProgressChanged(SeekBar s, int p, boolean user) {
         volumeLabel.setText("Гучність · " + p + "%");
+        if (user && loaded()) globalDirty = true;
       }
     });
     box.addView(volume);
@@ -182,17 +238,17 @@ public final class SoundUi {
       public void onNothingSelected(android.widget.AdapterView<?> a) {
       }
     });
-    box.addView(button("Прослухати на контролері", new View.OnClickListener() {
+    listen = button("Прослухати на контролері", new View.OnClickListener() {
 
       public void onClick(View v) {
         if (save()) {
           byte[] p = SoundSettings.packet(6);
           p[3] = (byte) events.getSelectedItemPosition();
           MiniPacket.checksum(p);
-          mini.audioCommand(p);
+          if (!mini.audioCommand(p)) message("Тест не надіслано. Дочекайтеся збереження й повторіть");
         }
       }
-    }));
+    }); box.addView(listen);
     final LinearLayout filePanel=new LinearLayout(activity);filePanel.setOrientation(LinearLayout.VERTICAL);
     final TextView lengthLabel = text("Тривалість власного звуку · 1,00 с");
     filePanel.addView(lengthLabel);
@@ -212,29 +268,34 @@ public final class SoundUi {
       }
     });
     filePanel.addView(duration);
-    filePanel.addView(button("Обрати власний аудіофайл", new View.OnClickListener() {
+    pickFile = button("Обрати власний аудіофайл", new View.OnClickListener() {
 
       public void onClick(View v) {
-        if (mini.audioBusy() || loading) {
-          message("Дочекайтеся завершення передавання");
-          return;
-        }
+        if (!actionable() || pending >= 0) return;
         pending = events.getSelectedItemPosition();
         pendingMillis = 100 + duration.getProgress() * 10;
+        pendingGeneration = editorGeneration;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("audio/*");
-        activity.startActivityForResult(intent, 73);
+        try { activity.startActivityForResult(intent, 73); }
+        catch (ActivityNotFoundException | SecurityException unavailable) {
+          pending = -1; pendingGeneration = -1;
+          message("Не вдалося відкрити вибір аудіофайлу");
+        }
       }
-    }));
+    }); filePanel.addView(pickFile);
     filePanel.addView(text("MP3, WAV, AAC, OGG · до 3 с. Завантажуйте між питаннями. Передавання через Bluetooth може тривати кілька десятків секунд."));
-    filePanel.addView(button("Видалити файл цієї події", new View.OnClickListener() {
+    deleteFile = button("Видалити файл цієї події", new View.OnClickListener() {
 
       public void onClick(View v) {
+        if (!actionable()) return;
         final int event = events.getSelectedItemPosition();
+        final int generation = editorGeneration;
         new ProductDialog.Builder(activity, R.style.ProductDialog).setTitle("Видалити звук?").setMessage(SoundSettings.EVENTS[event]).setNegativeButton("Скасувати", null).setPositiveButton("Видалити", new DialogInterface.OnClickListener() {
 
           public void onClick(DialogInterface d, int w) {
+            if (!actionable() || generation != mini.connectionGeneration) return;
             byte[] p = SoundSettings.packet(7);
             p[3] = (byte) event;
             MiniPacket.checksum(p);
@@ -243,14 +304,14 @@ public final class SoundUi {
           }
         }).show();
       }
-    }));
+    }); filePanel.addView(deleteFile);
     final Button fileToggle=button("Власний аудіофайл  ›",new View.OnClickListener(){public void onClick(View v){
       boolean open=filePanel.getVisibility()!=View.VISIBLE;filePanel.setVisibility(open?View.VISIBLE:View.GONE);
       ((Button)v).setText(open?"Власний аудіофайл  −":"Власний аудіофайл  ›");ProductDialog.resize(dialog,true);
     }});
     filePanel.setVisibility(View.GONE);box.addView(fileToggle);box.addView(filePanel);
     modes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-      public void onItemSelected(AdapterView<?> parent,View view,int position,long id){if(position==2){filePanel.setVisibility(View.VISIBLE);fileToggle.setText("Власний аудіофайл  −");}}
+      public void onItemSelected(AdapterView<?> parent,View view,int position,long id){int event=events.getSelectedItemPosition();if(!applying&&loaded()&&event>=0&&draftModes[event]!=position){draftModes[event]=position;modeDirty[event]=true;}if(position==2){filePanel.setVisibility(View.VISIBLE);fileToggle.setText("Власний аудіофайл  −");}}
       public void onNothingSelected(AdapterView<?> parent){}
     });
     progress = text("");
@@ -258,7 +319,7 @@ public final class SoundUi {
     cancelUpload=button("Скасувати завантаження", new View.OnClickListener() {
 
       public void onClick(View v) {
-        mini.cancelAudio();
+        cancelImport(); mini.cancelAudio();
       }
     });cancelUpload.setVisibility(View.GONE);box.addView(cancelUpload);
     ScrollView scroll = new ProductScrollView(activity);
@@ -269,15 +330,22 @@ public final class SoundUi {
     fill();
     renderTransferStatus();
     shown.show();
-    shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(save()) message("Налаштування надіслано");}});
+    shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener(){public void onClick(View v){save();}});
     mini.audioCommand(SoundSettings.packet(5));
+    nextRead = SystemClock.elapsedRealtime() + 1500;
+    renderTransferStatus();
     handler.removeCallbacks(update);
     handler.postDelayed(update, 300);
   }
 
   private void renderTransferStatus() {
+      if (progress == null) return;
+      boolean ready = loaded() && !loading && !mini.audioBusy() && pendingConfig == null;
+      enabled.setEnabled(ready); volume.setEnabled(ready); modes.setEnabled(ready); events.setEnabled(ready);
+      for (Button b : new Button[]{listen, pickFile, deleteFile}) if (b != null) b.setEnabled(ready);
+      if (dialog != null && dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null) dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(ready);
       cancelUpload.setVisibility(loading||mini.audioBusy()?View.VISIBLE:View.GONE);
-      String status=loading ? "Декодуємо аудіофайл…" : mini.audioBusy() ? "Завантаження на контролер · " + mini.audioProgress() + "%" : mini.audioError().isEmpty() ? "" : mini.audioError();
+      String status=!current()?"Підключення змінилося. Відкрийте звуки знову":loading ? "Декодуємо аудіофайл…" : mini.audioBusy() ? "Завантаження на контролер · " + mini.audioProgress() + "%" : !mini.audioError().isEmpty() ? mini.audioError() : notice;
       if(!status.contentEquals(progress.getText()))progress.setText(status);progress.setVisibility(status.isEmpty()?View.GONE:View.VISIBLE);
   }
 
@@ -286,6 +354,12 @@ public final class SoundUi {
     public void run() {
       if (closed || dialog == null || !dialog.isShowing())
         return;
+      if (editorGeneration != mini.connectionGeneration) cancelImport();
+      long now = SystemClock.elapsedRealtime();
+      if (current() && !mini.audioBusy() && !mini.pendingChanges() && now >= nextRead && (!loaded() || pendingConfig != null)) {
+        mini.audioCommand(SoundSettings.packet(5)); nextRead = now + 1500;
+      }
+      confirmConfig(now);
       renderTransferStatus();
       handler.postDelayed(this, 300);
     }
@@ -293,21 +367,31 @@ public final class SoundUi {
 
   public void file(final Uri uri) {
     final int event = pending, clipMillis = pendingMillis;
+    final int generation = pendingGeneration;
     pending = -1;
+    pendingGeneration = -1;
     if (event < 0 || event >= 16 || uri == null)
       return;
+    if (!"content".equalsIgnoreCase(uri.getScheme())) { message("Оберіть аудіофайл через системний вибір документів"); return; }
+    if (generation < 0 || generation != mini.connectionGeneration || !mini.audioSupported()) {
+      message("Підключення змінилося. Оберіть аудіофайл знову"); return;
+    }
+    final int token = ++importToken;
     loading = true;
     importWorker=new Thread(new Runnable() {
 
       public void run() {
         try {
-          final byte[] pcm = SoundPcm.prepare(SoundImport.decode(activity, uri), clipMillis);
+          final byte[] pcm = SoundPcm.prepare(decoder.decode(activity, uri), clipMillis);
           handler.post(new Runnable() {
 
             public void run() {
-              loading = false;
-              if (closed)
+              if (closed || token != importToken)
                 return;
+              loading = false; importWorker = null;
+              if (generation != mini.connectionGeneration || !mini.audioSupported()) {
+                message("Підключення змінилося. Аудіофайл не надіслано"); return;
+              }
               if (!mini.uploadAudio(event, pcm))
                 message("Не вдалося почати передавання. Підключіть контролер і повторіть");
               else {
@@ -321,9 +405,9 @@ public final class SoundUi {
           handler.post(new Runnable() {
 
             public void run() {
-              loading = false;
-              if (!closed)
-                message("Не вдалося прочитати аудіо: " + e.getMessage());
+              if (closed || token != importToken) return;
+              loading = false; importWorker = null;
+              message("Не вдалося прочитати аудіо: " + e.getMessage());
             }
           });
         }
@@ -334,11 +418,30 @@ public final class SoundUi {
 
   public void close() {
     closed = true;
-    if(importWorker!=null)importWorker.interrupt();
+    cancelImport();
     handler.removeCallbacksAndMessages(null);
     if (dialog != null) {
       dialog.dismiss();
       dialog = null;
     }
+  }
+
+  void cancelImport() {
+    importToken++; pending = -1; pendingGeneration = -1; loading = false;
+    if (importWorker != null) importWorker.interrupt();
+    importWorker = null; notice = "Завантаження скасовано";
+  }
+
+  private void confirmConfig(long now) {
+    if (pendingConfig == null) { if (loaded() && notice.equals("Читаємо звуки з контролера…")) notice = ""; return; }
+    if (!current() || configFailureRevision != mini.commandFailureRevision || !mini.audioError().isEmpty() || now >= configDeadline) {
+      pendingConfig = null; notice = "Збереження не підтверджено. Введені параметри залишено"; return;
+    }
+    if (mini.pendingChanges()) return;
+    int event = pendingConfig[6] & 255;
+    if (settings.enabled != (pendingConfig[3] != 0) || settings.pin != (pendingConfig[4] & 255)
+        || settings.volume != (pendingConfig[5] & 255) || settings.modes[event] != (pendingConfig[7] & 255)) return;
+    pendingConfig = null; globalDirty = false; modeDirty[event] = false;
+    notice = "Збережено на контролері"; fill();
   }
 }

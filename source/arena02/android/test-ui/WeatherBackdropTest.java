@@ -46,11 +46,11 @@ public class WeatherBackdropTest{
  }
  @Test public void permissionAndLifecycle(){assertFalse(a.weather.permitted());assertTrue(a.weather.active);assertNull(a.weather.task);a.weather.pause();assertFalse(a.weather.active);assertFalse(bg.active);assertNull(a.weather.listener);a.weather.resume();assertTrue(bg.active);assertNull(a.weather.task);assertFalse(bg.isClickable());assertFalse(bg.isFocusable());}
  @Test public void windTransitionsAndLeaves(){bg.setWeather(new WeatherState(WeatherState.RAIN,false,true,.8f,15,15,270,.8f));for(int i=0;i<150;i++)bg.step(.033f);assertTrue(bg.wx>25);float first=bg.wx;bg.setWeather(new WeatherState(WeatherState.RAIN,false,true,.8f,45,45,90,.8f));bg.step(.033f);assertTrue(bg.wx>0&&bg.wx<first);for(int i=0;i<200;i++)bg.step(.033f);assertTrue(bg.wx< -70);bg.setWeather(new WeatherState(WeatherState.CLOUD,true,true,0,25,35,270,.4f));assertTrue(bg.desired(WeatherBackdrop.LEAF)>0);for(int i=0;i<350;i++)bg.step(.033f);int leaves=0;for(WeatherBackdrop.Particle p:bg.pool)if(p.kind==WeatherBackdrop.LEAF)leaves++;assertTrue(leaves>0);assertTrue(leaves<=13);}
- @Test public void winterAlwaysSnowsAndSummerFollowsWeather(){
-  WeatherState.monthOverride=1;bg.setWeather(new WeatherState(WeatherState.CLEAR,true,false,0,0,0,0,0));assertEquals(WeatherState.SNOW,bg.state.kind);assertTrue(WeatherState.winter());
+ @Test public void winterAddsSnowWithoutReplacingLiveWeather(){
+  bg.calendar=SeasonPalette.at(new GregorianCalendar(2026,Calendar.JANUARY,15));bg.setWeather(new WeatherState(WeatherState.CLEAR,true,false,0,0,0,0,0));assertEquals(WeatherState.CLEAR,bg.state.kind);assertEquals(16,bg.desired(WeatherState.SNOW));
   for(int i=0;i<60;i++)bg.step(.033f);int flakes=0;for(WeatherBackdrop.Particle p:bg.pool)if(p.kind==WeatherState.SNOW)flakes++;assertTrue(flakes>=16);
-  WeatherState.monthOverride=12;assertTrue(WeatherState.winter());WeatherState.monthOverride=3;assertFalse(WeatherState.winter());
-  WeatherState.monthOverride=6;bg.setWeather(new WeatherState(WeatherState.RAIN,true,false,.5f,5,5,0,.5f));assertEquals(WeatherState.RAIN,bg.state.kind);
+  bg.setWeather(new WeatherState(WeatherState.RAIN,true,false,.5f,5,5,0,.5f));assertEquals(WeatherState.RAIN,bg.state.kind);assertTrue(bg.desired(WeatherState.RAIN)>0);assertEquals(16,bg.desired(WeatherState.SNOW));
+  bg.calendar=SeasonPalette.at(new GregorianCalendar(2026,Calendar.JUNE,15));assertEquals(0,bg.desired(WeatherState.SNOW));assertTrue(bg.desired(WeatherState.RAIN)>0);
  }
  @Test public void gallery()throws Exception{
   Path out=Path.of(System.getProperty("preview.dir"));Files.createDirectories(out);

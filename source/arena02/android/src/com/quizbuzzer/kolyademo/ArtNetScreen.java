@@ -20,6 +20,13 @@ final class ArtNetScreen {
   private boolean applying,draftDirty,eventDirty,initialEvent,globalConfirmed,rgbConfirmed;
   private String saveError="";
   private byte[] pendingGlobal;
+  private byte[] pendingEvent;
+  private String pendingLabel;
+  private boolean eventConfirmed;
+  private long saveDeadline;
+  private int editorGeneration;
+  private int displayedEvent=-1;
+  private final String[][] eventDrafts=new String[16][];
   private final TextWatcher globalWatcher=new TextWatcher(){
     public void beforeTextChanged(CharSequence s,int start,int count,int after){}
     public void onTextChanged(CharSequence s,int start,int before,int count){if(!applying){draftDirty=true;pendingGlobal=null;globalConfirmed=rgbConfirmed=false;saveError="";}}
@@ -32,7 +39,10 @@ final class ArtNetScreen {
   };
   private final Runnable poll=new Runnable(){public void run(){
     if(dialog==null||!dialog.isShowing())return;
-    if (host.mini.connected()) {
+    if(editorGeneration!=host.mini.connectionGeneration){status.setText("Підключення змінилося. Відкрийте Art-Net знову");updateActions();return;}
+    confirmPending();
+    if((pendingGlobal!=null||pendingEvent!=null)&&android.os.SystemClock.elapsedRealtime()>=saveDeadline){pendingGlobal=pendingEvent=null;globalConfirmed=rgbConfirmed=eventConfirmed=false;saveError="Контролер не підтвердив збереження. Введені параметри залишено";status.setText(saveError);updateActions();}
+    if (host.foreground && host.mini.connected()) {
       if (settings.globalRead && settings.rgbRead)
         host.mini.readArtNetStatus();
       else if (!host.mini.pendingChanges())
@@ -52,27 +62,31 @@ final class ArtNetScreen {
     catch(NumberFormatException e){throw new IllegalArgumentException("Заповніть числові поля цілими числами");}
   }
   private boolean send(byte[] p){
+    if(editorGeneration!=host.mini.connectionGeneration){host.toast("Підключення змінилося. Відкрийте Art-Net знову");return false;}
     if(!host.requireEsp())return false;
     if(!host.mini.artNetCommand(p)){host.toast("Передача ще триває. Зачекайте й повторіть");return false;}
     status.setText("Очікуємо підтвердження від контролера…");return true;
   }
   private void updateActions(){
-    boolean ready=host.mini.connected()&&settings.globalRead&&settings.rgbRead;
+    boolean ready=editorGeneration==host.mini.connectionGeneration&&host.mini.connected()&&settings.globalRead&&settings.rgbRead&&pendingGlobal==null&&pendingEvent==null;
     save.setEnabled(ready);
+    enabled.setEnabled(ready);deliveryMode.setEnabled(ready);events.setEnabled(ready);
+    for(EditText field:new EditText[]{ip,universe,pulse,fixtures})field.setEnabled(ready);
     int e=events.getSelectedItemPosition();boolean loaded=ready&&e>=0&&(settings.loaded&(1<<e))!=0;
     saveEvent.setEnabled(loaded);test.setEnabled(loaded);
+    for(EditText field:new EditText[]{channel,value,label})field.setEnabled(loaded);mode.setEnabled(loaded);
   }
   private void refresh(){
     if(!host.requireEsp())return;
     if(!host.mini.readArtNet()){host.toast("Зачекайте завершення передачі");return;}
-    settings=new ArtNetSettings();saveError="";rgbConfirmed=false;draftDirty=eventDirty=false;initialEvent=false;pendingGlobal=null;globalConfirmed=false;
+    displayedEvent=-1;java.util.Arrays.fill(eventDrafts,null);settings=new ArtNetSettings();saveError="";rgbConfirmed=false;draftDirty=eventDirty=false;initialEvent=false;pendingGlobal=pendingEvent=null;globalConfirmed=eventConfirmed=false;
     updateActions();status.setText("Читаємо налаштування з контролера…");
   }
   void transportStatus(String message){
     if(dialog==null||!dialog.isShowing()||message==null)return;
     if(!host.mini.connected()||message.contains("не прийняв")||message.contains("відхил")||message.startsWith("Не вдалося")){
-      if(pendingGlobal!=null)saveError=message;
-      pendingGlobal=null;globalConfirmed=rgbConfirmed=false;
+      if(pendingGlobal!=null||pendingEvent!=null)saveError=message;
+      pendingGlobal=pendingEvent=null;globalConfirmed=rgbConfirmed=eventConfirmed=false;
       if (!host.mini.linkEstablished()) {
         settings.globalRead = settings.rgbRead = false;
         settings.loaded = 0;
@@ -82,7 +96,7 @@ final class ArtNetScreen {
     }
   }
   void receive(byte[] p){
-    if(dialog==null||!dialog.isShowing()||!settings.read(p))return;
+    if(dialog==null||!dialog.isShowing()||editorGeneration!=host.mini.connectionGeneration||!settings.read(p))return;
     int index=p[2]&255;boolean savedNow=false;
     if(pendingGlobal!=null){
       if(index==255)globalConfirmed=settings.enabled==(pendingGlobal[3]!=0)
@@ -91,10 +105,9 @@ final class ArtNetScreen {
           &&settings.pulse==((pendingGlobal[10]&255)|((pendingGlobal[11]&255)<<8))
           &&settings.broadcast==(pendingGlobal[12]==1);
       if(index==254)rgbConfirmed=settings.fixtures==(pendingGlobal[13]&255);
-      if(globalConfirmed&&rgbConfirmed){
-        savedNow=true;saveError="";draftDirty=false;pendingGlobal=null;globalConfirmed=rgbConfirmed=false;
-      }
     }
+    if(pendingEvent!=null&&index==(pendingEvent[3]&255))eventConfirmed=settings.channel[index]==((pendingEvent[4]&255)|((pendingEvent[5]&255)<<8))&&settings.value[index]==(pendingEvent[6]&255)&&settings.hold[index]==(pendingEvent[7]&255);
+    savedNow=confirmPending();
     applying=true;
     if(index==255&&!draftDirty){
       deliveryMode.setSelection(settings.broadcast?1:0);enabled.setChecked(settings.enabled);ip.setText(settings.target);universe.setText(""+settings.universe);pulse.setText(""+settings.pulse);
@@ -107,20 +120,33 @@ final class ArtNetScreen {
     String delivery=settings.error==1?"Не вдалося відкрити мережевий порт":settings.error==2?"Помилка відправлення UDP":settings.error==4?"Канали подій перекривають RGB":"Пакети відправляються";
     if(!settings.enabled)delivery="Передавання світла вимкнено";
     else if(!settings.online)delivery="Немає Wi-Fi. Відкрийте «Wi-Fi контролера»";
-    String result=pendingGlobal!=null?"Зберігаємо — очікуємо адресу від ESP…\n":!saveError.isEmpty()?saveError+"\n":savedNow?"Збережено на ESP\n":"";
+    String result=pendingGlobal!=null||pendingEvent!=null?"Зберігаємо — очікуємо підтвердження ESP…\n":!saveError.isEmpty()?saveError+"\n":savedNow?"Збережено на ESP\n":"";
     String destination=settings.broadcast?"Broadcast (поточна підмережа ESP)":settings.target;
     status.setText(result+delivery+"\nESP: "+settings.localIp+" → MagicQ: "+destination+"\nОтримання сигналу перевірте в MagicQ."+(draftDirty?"\nЄ незбережені зміни":""));
   }
+  private boolean confirmPending(){
+    if(host.mini.awaitingAck&&host.mini.inFlight!=null&&host.mini.inFlight[0]==0x64)return false;
+    for(byte[] p:host.mini.commands)if(p[0]==0x64&&(p[2]==1||p[2]==2))return false;
+    boolean saved=false;
+    if(pendingGlobal!=null&&globalConfirmed&&rgbConfirmed){pendingGlobal=null;globalConfirmed=rgbConfirmed=false;draftDirty=false;saved=true;}
+    if(pendingEvent!=null&&eventConfirmed){int event=pendingEvent[3]&255;host.getSharedPreferences("demo",0).edit().putString("artnetLabel"+event,pendingLabel).apply();pendingEvent=null;eventConfirmed=false;eventDrafts[event]=null;if(events.getSelectedItemPosition()==event)eventDirty=false;saved=true;}
+    if(saved){saveError="";status.setText("Збережено та підтверджено контролером");updateActions();}
+    return saved;
+  }
   private void showEvent(){
     int e=events.getSelectedItemPosition();if(e<0)return;
-    applying=true;channel.setText(""+settings.channel[e]);value.setText(""+settings.value[e]);mode.setSelection(settings.hold[e]);
-    label.setText(host.getSharedPreferences("demo",0).getString("artnetLabel"+e,""));applying=false;
-    eventDirty=false;initialEvent=true;
+    if(displayedEvent>=0&&displayedEvent!=e&&eventDirty)eventDrafts[displayedEvent]=new String[]{channel.getText().toString(),value.getText().toString(),label.getText().toString(),String.valueOf(mode.getSelectedItemPosition())};
+    displayedEvent=e;String[] draft=eventDrafts[e];
+    applying=true;channel.setText(draft==null?""+settings.channel[e]:draft[0]);value.setText(draft==null?""+settings.value[e]:draft[1]);mode.setSelection(draft==null?settings.hold[e]:Integer.parseInt(draft[3]));
+    label.setText(draft==null?host.getSharedPreferences("demo",0).getString("artnetLabel"+e,""):draft[2]);applying=false;
+    eventDirty=draft!=null;initialEvent=true;
   }
   void close(){host.handler.removeCallbacks(poll);AlertDialog old=dialog;dialog=null;if(old!=null)old.dismiss();}
   void show(){
     if(!host.requireEsp())return;close();
-    settings=new ArtNetSettings();saveError="";rgbConfirmed=false;applying=true;draftDirty=eventDirty=initialEvent=false;pendingGlobal=null;globalConfirmed=false;
+    editorGeneration=host.mini.connectionGeneration;
+    displayedEvent=-1;java.util.Arrays.fill(eventDrafts,null);
+    settings=new ArtNetSettings();saveError="";rgbConfirmed=false;applying=true;draftDirty=eventDirty=initialEvent=false;pendingGlobal=pendingEvent=null;globalConfirmed=eventConfirmed=false;
     LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(8),host.dp(16),host.dp(16));
     status=host.text("Читаємо налаштування…",13,host.ACC);box.addView(status);
     box.addView(host.text("Контролер і комп’ютер з MagicQ мають бути в одній мережі.",13,host.MUTED));
@@ -142,7 +168,7 @@ final class ArtNetScreen {
       try{
         if(!settings.globalRead||!settings.rgbRead){host.toast("Дочекайтеся читання. Потрібна прошивка RGB165");return;}
         byte[] command=ArtNetSettings.global(enabled.isChecked(),ip.getText().toString(),number(universe),number(pulse),number(fixtures),deliveryMode.getSelectedItemPosition()==1);
-        if(send(command)){pendingGlobal=command.clone();globalConfirmed=rgbConfirmed=false;saveError="";}
+        if(send(command)){pendingGlobal=command.clone();globalConfirmed=rgbConfirmed=false;saveError="";saveDeadline=android.os.SystemClock.elapsedRealtime()+20000;updateActions();}
       }catch(IllegalArgumentException e){host.toast(e.getMessage());}
     }});
     box.addView(host.textAction("Перечитати з контролера",new View.OnClickListener(){public void onClick(View v){refresh();}}));box.addView(wifiLink);
@@ -165,7 +191,7 @@ final class ArtNetScreen {
         if(ch>=17&&ch<=16+3*settings.fixtures){host.toast("Цей канал зайнятий RGB. Використайте 1–16");return;}
         byte[] packet=ArtNetSettings.mapping(e,ch,number(value),mode.getSelectedItemPosition());
         if(send(packet)){
-          host.getSharedPreferences("demo",0).edit().putString("artnetLabel"+e,label.getText().toString()).apply();eventDirty=false;
+          pendingEvent=packet.clone();pendingLabel=label.getText().toString();eventConfirmed=false;eventDirty=true;saveError="";saveDeadline=android.os.SystemClock.elapsedRealtime()+20000;updateActions();
         }
       }catch(IllegalArgumentException e){host.toast(e.getMessage());}
     }});advanced.addView(saveEvent);

@@ -18,6 +18,29 @@ public class SessionRepositoryTest {
  SessionRepository.Lease open(Observer o){return last=SessionRepository.acquire(context,o);}
  void link(SessionRepository.Lease l){BluetoothDevice d=BluetoothAdapter.getDefaultAdapter().getRemoteDevice("AA:BB:CC:DD:EE:FF");l.transport.gatt=d.connectGatt(context,false,new BluetoothGattCallback(){});assertNotNull(l.transport.gatt);l.transport.physicalConnected=true;l.transport.ready=true;}
  @Test public void overlapRetiresOldOwnerAndRejectsStaleRelease(){Observer a=new Observer(),b=new Observer();SessionRepository.Lease one=open(a);SessionRepository.Lease two=open(b);assertNotSame(one.transport,two.transport);assertFalse(one.repository.owns(one));assertFalse(one.repository.release(one,true));assertTrue(two.repository.owns(two));one.transport.listener.status("retired callback");one.transport.listener.hardware(0,true,1,0);assertEquals(0,b.status);assertEquals(0,b.live);two.transport.status("new state");assertEquals(0,a.status);assertEquals(1,b.status);}
+ @Test public void contextReceiverTeardownCannotLeakGattOrQueuedWrites(){
+  SessionRepository.Lease lease=open(new Observer());link(lease);MiniBle mini=lease.transport;
+  mini.indicatorCharacteristic=mini.indicatorCapability=true;mini.lastIndicator=new byte[20];
+  mini.commands.add(MiniPacket.packet(0x74,0));
+  context.unregisterReceiver(mini.radioReceiver); // The owner flag has not observed Context cleanup yet.
+  assertFalse(lease.repository.release(lease,false));
+  assertNull(mini.gatt);assertTrue(mini.commands.isEmpty());assertTrue(mini.retiring.isEmpty());
+  assertFalse(mini.receiverRegistered);assertFalse(mini.indicatorSettingsSupported());assertNull(mini.lastIndicator);
+  mini.close(); // A second cleanup remains harmless.
+ }
+ @Test public void rulesTransactionUsesOnlyGameplayLanesAndCurrentLease(){
+  SessionRepository.Lease old=open(new Observer()),lease=open(new Observer());link(lease);
+  MiniBle mini=lease.transport;Game rules=new Game();rules.points=7;LedSettings led=new LedSettings();
+  assertFalse(old.repository.sendRules(old,rules,led));
+  mini.busy=true;assertFalse(lease.repository.sendRules(lease,rules,led));mini.busy=false;
+  mini.writePending=true;assertFalse(lease.repository.sendRules(lease,rules,led));mini.writePending=false;
+  mini.lastEffects=MiniPacket.effects(rules,led);mini.lastRules=MiniPacket.rules(rules,led);
+  assertTrue(lease.repository.sendRules(lease,rules,led));
+  assertArrayEquals(MiniPacket.effects(rules,led),mini.newEffects);assertArrayEquals(MiniPacket.rules(rules,led),mini.newRules);
+  assertNull(mini.lastEffects);assertNull(mini.lastRules);assertNull(mini.newLamp);assertNull(mini.newColors);assertNull(mini.newest);
+  for(byte[] profile:mini.newProfiles)assertNull(profile);
+  assertFalse(lease.repository.sendRules(lease,rules,led));
+ }
  @Test public void retainedGattChangesSubscriberWithoutReconnect(){Observer a=new Observer(),b=new Observer();SessionRepository.Lease one=open(a);link(one);BluetoothGatt old=one.transport.gatt;assertTrue(one.repository.release(one,true));one.transport.status("no subscriber");assertEquals(0,a.status);SessionRepository.Lease two=open(b);assertTrue(two.reused);assertSame(one.transport,two.transport);assertSame(old,two.transport.gatt);two.transport.status("new subscriber");assertEquals(0,a.status);assertEquals(1,b.status);}
  @Test public void unsafeHandoffAndTimeoutRetireTransport(){SessionRepository.Lease one=open(new Observer());link(one);one.transport.busy=true;assertFalse(one.repository.release(one,true));assertNull(one.transport.gatt);SessionRepository.Lease two=open(new Observer());link(two);assertTrue(two.repository.release(two,true));Shadows.shadowOf(Looper.getMainLooper()).idleFor(16,TimeUnit.SECONDS);assertNull(two.transport.gatt);SessionRepository.Lease three=open(new Observer());assertFalse(three.reused);assertNotSame(two.transport,three.transport);}
 

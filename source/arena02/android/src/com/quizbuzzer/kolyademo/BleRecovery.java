@@ -276,6 +276,8 @@ final class BleRecovery {
     host.readIds[0] = MiniBle.TX;
     host.namesAvailable = false;
     host.suiteAvailable = host.deviceMetadata = host.profilesAvailable = host.fastWrites = false;
+    host.indicatorCharacteristic = host.indicatorCapability = false;
+    host.lastIndicator = null;
     host.firmwareVersion = "";
     host.checkpointProbeRequested=false;
     host.stopScan();
@@ -340,8 +342,14 @@ final class BleRecovery {
 
   void close() {
     if (host.receiverRegistered) {
-      host.context.unregisterReceiver(host.radioReceiver);
       host.receiverRegistered = false;
+      try {
+        host.context.unregisterReceiver(host.radioReceiver);
+      } catch (IllegalArgumentException alreadyReleased) {
+        // Context teardown can release its receiver first. It must not prevent
+        // retirement of the GATT, queued commands and delayed callbacks below.
+        host.record("Radio receiver already released");
+      }
     }
     host.disconnect();
     // Destroying the Activity also cancels delayed GATT retirement callbacks.
@@ -352,10 +360,5 @@ final class BleRecovery {
     }
     host.retiring.clear();
     host.h.removeCallbacksAndMessages(null);
-    for (BluetoothGatt old : host.retiring) try {
-      old.close();
-    } catch (SecurityException ignored) {
-    }
-    host.retiring.clear();
   }
 }

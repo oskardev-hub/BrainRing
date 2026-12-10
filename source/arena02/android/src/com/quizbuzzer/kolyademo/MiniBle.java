@@ -116,6 +116,10 @@ public final class MiniBle {
   boolean hydrating, servicesRequested, subscribing, writePending;
 
   final byte[][] initialSettings = new byte[12][];
+  final int[] configReadRevision = new int[16];
+  boolean indicatorCharacteristic, indicatorCapability;
+  byte[] lastIndicator;
+  boolean indicatorSettingsSupported() { return ready && indicatorCharacteristic && indicatorCapability; }
 
   BluetoothDevice radioRestoreDevice;
 
@@ -291,7 +295,7 @@ public final class MiniBle {
 
   int readStage;
 
-  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010"), UUID.fromString("91510020-19aa-4410-b503-74da6065c010"), UUID.fromString("91510021-19aa-4410-b503-74da6065c010"), UUID.fromString("91510022-19aa-4410-b503-74da6065c010") };
+  final UUID[] readIds = { TX, UUID.fromString("91510004-19aa-4410-b503-74da6065c010"), UUID.fromString("91510005-19aa-4410-b503-74da6065c010"), UUID.fromString("91510006-19aa-4410-b503-74da6065c010"), UUID.fromString("91510007-19aa-4410-b503-74da6065c010"), UUID.fromString("91510008-19aa-4410-b503-74da6065c010"), UUID.fromString("91510009-19aa-4410-b503-74da6065c010"), UUID.fromString("91510010-19aa-4410-b503-74da6065c010"), UUID.fromString("91510011-19aa-4410-b503-74da6065c010"), UUID.fromString("91510012-19aa-4410-b503-74da6065c010"), UUID.fromString("91510013-19aa-4410-b503-74da6065c010"), UUID.fromString("91510016-19aa-4410-b503-74da6065c010"), UUID.fromString("91510020-19aa-4410-b503-74da6065c010"), UUID.fromString("91510021-19aa-4410-b503-74da6065c010"), UUID.fromString("91510022-19aa-4410-b503-74da6065c010"), UUID.fromString("91510023-19aa-4410-b503-74da6065c010") };
 
   boolean ready, busy, scanning, awaitingAck;
 
@@ -315,6 +319,8 @@ public final class MiniBle {
   byte[] lastRejectedBody;
 
   int lastRejectedKind = -1;
+  // Monotonic outcome marker for UI transactions. Readback never erases a NACK.
+  int commandFailureRevision;
 
   int retries;
 
@@ -565,15 +571,24 @@ public final class MiniBle {
   void acceptModeSnapshot(int[] snapshot){bleTransactions.acceptModeSnapshot(snapshot);}
   public boolean lampCommand(LightSettings lamp) {if(ota!=null||quizReturning())return false;
     if(!ready || soundTransfer!=null || lamp==null || !lamp.valid()) return false;
-    newLamp=lamp.packet(); flush(); return true;
+    newLamp=lamp.packet();retryExplicit(newLamp);flush(); return true;
+  }
+
+  // A deliberate retry after the operator resolves a rejection is a new request.
+  // Automatic state() retries retain their existing unchanged-packet guard.
+  void retryExplicit(byte[] packet) {
+    if(packet==null||lastRejectedBody==null||packet.length!=20||lastRejectedBody.length!=20)return;
+    for(int i=0;i<17;i++)if(packet[i]!=lastRejectedBody[i])return;
+    lastRejectedBody=null;lastRejectedKind=-1;
   }
 
   FirmwareBleLink ota;
   boolean suiteAvailable, fastWrites, checkpointProbeRequested;
   public boolean suiteSupported(){return ready&&suiteAvailable;}
-  public boolean teamCommand(int kind,int index,int color,int enabled){if(ota!=null)return false;byte[]p=MiniPacket.packet(0x6e,0);p[2]=(byte)kind;p[3]=(byte)index;p[4]=(byte)(color>>16);p[5]=(byte)(color>>8);p[6]=(byte)color;p[7]=(byte)(kind==3?color>>>24:enabled);if(kind==3){p[4]=(byte)color;p[5]=(byte)(color>>>8);p[6]=(byte)(color>>>16);}MiniPacket.checksum(p);if(!ready||commands.size()>=32)return false;commands.addLast(p);flush();return true;}
+  public boolean teamCommand(int kind,int index,int color,int enabled){if(ota!=null)return false;byte[]p=MiniPacket.packet(0x6e,0);p[2]=(byte)kind;p[3]=(byte)index;p[4]=(byte)(color>>16);p[5]=(byte)(color>>8);p[6]=(byte)color;p[7]=(byte)(kind==3?color>>>24:enabled);if(kind==3){p[4]=(byte)color;p[5]=(byte)(color>>>8);p[6]=(byte)(color>>>16);}MiniPacket.checksum(p);if(!ready||commands.size()>=32)return false;retryExplicit(p);commands.addLast(p);flush();return true;}
   public boolean wirelessCommand(byte[]p) {if(ota!=null)return false;
     if(!ready||soundTransfer!=null||p==null||p.length!=20||p[0]!=0x6a||commands.size()>=31)return false;
+    int op=p[2]&255;if(op==1||op==2||op==3||op==4||op==7||op==11||op==13)retryExplicit(p);
     commands.addLast(p.clone());flush();return true;
   }
 
@@ -585,6 +600,7 @@ public final class MiniBle {
 
   public boolean artNetCommand(byte[] p) {if(ota!=null)return false;
     if (!ready || soundTransfer != null || p == null || p.length != 20 || p[0] != 0x64 || commands.size() >= 31) return false;
+    if(p[2]!=0)retryExplicit(p);
     commands.addLast(p.clone());
     if(p[2]==1) commands.addLast(ArtNetSettings.packet(0,254));
     flush(); return true;
@@ -605,11 +621,20 @@ public final class MiniBle {
     return artNetCommand(ArtNetSettings.packet(0,255));
   }
   public boolean readArtNet() {
-    if (!ready || soundTransfer != null || commands.size() > 14) return false;
+    if (!ready || !foregroundAllowed || ota != null || soundTransfer != null || commands.size() > 14) return false;
     commands.addLast(ArtNetSettings.packet(0,255));
     commands.addLast(ArtNetSettings.packet(0,254));
     for(int i=0;i<16;i++) commands.addLast(ArtNetSettings.packet(0,i));
     flush(); return true;
+  }
+
+  boolean readConfig(int field) {
+    if (!ready || !foregroundAllowed || busy || pendingChanges() || ota != null
+        || gatt == null || (field != 3 && field != 5 && field != 11 && field != 15)
+        || field == 11 && !profilesAvailable || field == 15 && !indicatorSettingsSupported()) return false;
+    readStage = field;
+    requestRead(gatt);
+    return true;
   }
 
   public boolean audioSupported() {

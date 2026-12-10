@@ -62,7 +62,7 @@ function mock({ screens, perm, blockFirst, insecure, unsupported }) {
   const status = await (await fetch(BASE + '/local/status')).json();
   check(status.lamp === `127.0.0.1:${LAMP}`, 'Bible Arena Local serves on localhost and forwards to the lamp');
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM });
   const errors = [];
   const watch = p => { p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); }); };
   async function consoleWith(opts) {
@@ -150,6 +150,9 @@ function mock({ screens, perm, blockFirst, insecure, unsupported }) {
   check(((await board()).falseStarts & 2) !== 0, 'after the check an early press is a false start again (rule kept)');
 
   // 4. Score board and splash: one press there, one press back; the timer keeps running.
+  // A focused button owns Space for keyboard accessibility. Return focus to
+  // the page before exercising the global game shortcut.
+  await A.page.evaluate(() => document.activeElement?.blur());
   await A.page.keyboard.press('Space'); // open
   await A.page.waitForFunction(() => document.querySelector('#phaseTitle').textContent.includes('відкриті'));
   const t0 = (await pub()).left;

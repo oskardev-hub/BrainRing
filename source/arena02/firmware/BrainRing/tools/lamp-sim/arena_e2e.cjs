@@ -315,17 +315,34 @@ const snap = async (page, name) => { if (process.env.BR_NO_SCREENSHOTS) return; 
     }
     const rows = page.locator('#apanel .alist').first().locator('.aline');
     const stakes = s.teams.map(t => Math.max(0, Math.floor(t.score / 2 / 50) * 50));
+    if (k === 0) {
+      await rows.nth(0).locator('input').fill(String(stakes[0]));
+      await rows.nth(1).locator('input').fill(String(stakes[1]));
+      await page.locator('#actions [data-op="a_bidding"]').click();
+      check((await api()).arena.stage === 'stakes', 'unrecorded stakes block the start of bidding');
+    }
     for (let i = 0; i < 4; i++) {
       const b = await st(page);
       if (i === 3) await rows.nth(i).locator('button:has-text("Ва-банк")').click();
       else { await rows.nth(i).locator('input').fill(String(stakes[i])); await rows.nth(i).locator('button:has-text("Записати")').click(); }
       await settle(page, b);
+      if (k === 0 && i === 0) check(await rows.nth(1).locator('input').inputValue() === String(stakes[1]), 'saving one stake preserves another pending team');
     }
     s = await api(); stakes[3] = s.teams[3].score;
     if (last) { const p = JSON.stringify(await pub()); check(p.indexOf('"stakes":null') >= 0, 'stakes hidden from the hall on the last question'); await snap(hall, 'hall_stakes_hidden'); }
     s = await op(page, 'a_bidding');
     if (k === 2) { s = await op(page, 'a_nobid'); check(s.arena.stage === 'done' && s.arena.result.code === 2, 'auction question without bids'); continue; }
     const w = k % 4;
+    if (k === 0) {
+      const beforeBid = await api();
+      await rows.nth(w).locator('input').fill('2.5');
+      await rows.nth(w).locator('button:has-text("Пропонує")').click();
+      check(JSON.stringify((await api()).arena.auction.bid) === JSON.stringify(beforeBid.arena.auction.bid), 'fractional auction bid is not silently rounded');
+      await page.locator('#actions [data-op="a_sold"]').click();
+      check((await api()).arena.stage === 'bidding', 'a pending bid blocks Sold');
+      await page.getByRole('button', {name:'Перечитати незаписані поля',exact:true}).click();
+      await page.click('#askYes');
+    }
     for (const [team, count] of [[(w + 1) % 4, 5], [w, 8]]) {
       const b = await st(page);
       await rows.nth(team).locator('input').fill(String(count));

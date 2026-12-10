@@ -14,7 +14,7 @@ public class AppUpdateCatalogTest{
  static byte[] manifest(int code,String name,String path,String pkg){
   return ("{\"schema\":1,\"package\":\""+pkg+"\",\"versionCode\":"+code+",\"versionName\":\""+name+"\",\"path\":\""+path+"\",\"sha256\":\""+String.format("%064d",0)+"\"}").getBytes(StandardCharsets.UTF_8);
  }
- static final String PKG="com.quizbuzzer.kolyademo.arena.bletest";
+ static final String PKG="com.quizbuzzer.kolyademo.brainring";
  @Test public void acceptsCanonicalRelease()throws Exception{
   AppUpdateCatalog c=AppUpdateCatalog.parse(manifest(419,"0.2.16","/bootstrap/BrainRing_0.2.16_Android419.apk",PKG));assertEquals(419,c.code);assertEquals("0.2.16",c.version);
  }
@@ -23,6 +23,7 @@ public class AppUpdateCatalogTest{
    try{AppUpdateCatalog.parse(manifest(419,"0.2.16",path,PKG));fail(path);}catch(java.io.IOException expected){}
   }
   try{AppUpdateCatalog.parse(manifest(419,"0.2.16","/bootstrap/BrainRing_0.2.16_Android419.apk","other.package"));fail();}catch(java.io.IOException expected){}
+  try{AppUpdateCatalog.parse(manifest(419,"0.2.16","/bootstrap/BrainRing_0.2.16_Android419.apk",LegacyBrainRing.LEGACY_PACKAGE));fail("retired package accepted");}catch(java.io.IOException expected){}
  }
  @Test public void rejectsInvalidVersion()throws Exception{
   try{AppUpdateCatalog.parse(manifest(0,"0.2.16","/bootstrap/BrainRing_0.2.16_Android0.apk",PKG));fail();}catch(java.io.IOException expected){}

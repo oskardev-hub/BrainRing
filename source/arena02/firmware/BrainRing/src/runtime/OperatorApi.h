@@ -346,11 +346,12 @@ inline Outcome command(State &st, ControllerCore &core, const char *cid, uint32_
   } else if (op == Op::Quiz) {
     // Any game command from any controller ends a running button check first.
     st.check.end();
-    if (!core.lamp.mode) o.result = Result::Invalid;
+    if (Arena::active(st.arena) || !core.lamp.mode) o.result = Result::Invalid;
     else { enterQuiz(core, now); o.result = Result::Accepted; o.action = 1; }
   } else if (op == Op::Lamp) {
     st.check.end();
-    if (core.lamp.mode || !sameView(view, current)) o.result = core.lamp.mode ? Result::Invalid : Result::Stale;
+    if (Arena::active(st.arena)) o.result = Result::Invalid;
+    else if (core.lamp.mode || !sameView(view, current)) o.result = core.lamp.mode ? Result::Invalid : Result::Stale;
     else if (!core.setLampMode(true, now)) o.result = Result::Invalid;
     else { o.result = Result::Accepted; o.action = 9; }
   } else if (core.lamp.mode) {

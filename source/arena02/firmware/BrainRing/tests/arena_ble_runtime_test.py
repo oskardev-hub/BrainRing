@@ -113,10 +113,20 @@ int main() {
   assert(!send(mask) && core.activeMask==15);
   auto color=config(0x6e,1);color.packet[3]=1;color.packet[4]=1;color.packet[7]=0;ControllerCore::checksum(color.packet);
   assert(!send(color) && core.activeMask==15);
-  auto rules=config(0x47);ControllerCore::checksum(rules.packet);
+  auto rules=config(0x47);rules.packet[5]=1;ControllerCore::checksum(rules.packet);
   assert(!send(rules));
   AudioRequest fx={};fx.epoch=blePeer.epoch;core.config(0x46,fx.packet);fx.packet[14]++;fx.packet[17]=5;ControllerCore::checksum(fx.packet);
   assert(!send(fx));
+  // The real Android lamp editor sends this valid legacy mode packet. Arena
+  // must retain ownership even while its buzzer core is parked for the board.
+  AudioRequest lamp={};lamp.epoch=blePeer.epoch;core.config(0x48,lamp.packet);
+  lamp.packet[2]=1;lamp.packet[17]=5;ControllerCore::checksum(lamp.packet);
+  for (const auto stage: {Arena::Setup,Arena::Board,Arena::Written,Arena::Done,Arena::Final}) {
+    arena.stage=stage;
+    assert(!send(lamp) && !core.lamp.mode && core.scores[1]==250);
+    assert(!send(rules) && !send(fx));
+  }
+  arena.stage=Arena::Board;
   auto rename=config(0x4e,1);rename.packet[3]=0;rename.packet[4]=3;memcpy(rename.packet+5,"New",3);ControllerCore::checksum(rename.packet);
   assert(send(rename) && !strcmp(core.teamNames[1],"New") && core.scoreJournal.count==1 && core.scores[1]==250);
   color.packet[7]=1;color.packet[17]=6;ControllerCore::checksum(color.packet);
@@ -130,7 +140,20 @@ int main() {
   arena.result=0;Arena::prepareBuzz(arena,core,7900);assert(send(packet(8,0)) && core.press(0,8200)==1);
   core.scores[0]=ControllerCore::ScoreMax;const auto count=core.scoreJournal.count;
   assert(!send(packet(9,0)) && core.live.phase==3 && core.scoreJournal.count==count);
-  puts("PASS production BLE: Arena final/hint and score guards, immediate award, retry ACK, stable roster, rename journal and setup bounds");
+  // The dedicated presentation packet works during the answer without
+  // copying zero-point Arena rules through the legacy Classic settings packet.
+  AudioRequest indicator={};indicator.epoch=blePeer.epoch;core.config(0x74,indicator.packet);
+  indicator.packet[3]=2;indicator.packet[4]=81;indicator.packet[17]=9;
+  ControllerCore::checksum(indicator.packet);const auto beforeIndicator=core.generation;
+  assert(send(indicator) && core.indicatorEffect==2 && core.indicatorSpeed==81);
+  assert(core.points==0 && core.live.phase==3 && core.generation==beforeIndicator);
+  assert(core.scores[0]==ControllerCore::ScoreMax && core.scoreJournal.count==count);
+  indicator.packet[17]=10;indicator.packet[4]=0;ControllerCore::checksum(indicator.packet);
+  assert(!send(indicator) && core.indicatorSpeed==81);
+  // Editing an unused lamp preset remains presentation-only during Arena.
+  core.config(0x48,lamp.packet);lamp.packet[5]=22;lamp.packet[17]=10;ControllerCore::checksum(lamp.packet);
+  assert(send(lamp) && !core.lamp.mode && core.lamp.brightness==22 && core.live.phase==3);
+  puts("PASS production BLE: Arena mode/final/hint and score guards, independent indicators, immediate award, retry ACK, stable roster, rename journal and setup bounds");
 }
 '''
 with tempfile.TemporaryDirectory() as directory:

@@ -7,7 +7,7 @@ import org.robolectric.*;import org.robolectric.annotation.*;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowBluetoothGatt;
 import org.robolectric.util.ReflectionHelpers;
-@RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi")
+@RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi",shadows=ReadableGattShadow.class)
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class SessionActivityLifecycleTest {
  @Test public void destroyedActivityRebindsSameGattAndRehydrates(){
@@ -42,14 +42,26 @@ public class SessionActivityLifecycleTest {
   byte[] scores=MiniPacket.packet(0x53,0);scores[1]=4;scores[10]=1;MiniPacket.checksum(scores);
   byte[][] frames={snapshot,MiniPacket.colors(deviceState),MiniPacket.effects(deviceState,new LedSettings()),MiniPacket.rules(deviceState,new LedSettings()),scores,new LightSettings().packet()};
   for(int i=0;i<frames.length;i++)service.getCharacteristic(mini.readIds[i]).setValue(frames[i]);
-  // The platform shadow replies only when the actual transport starts a read.
+  // Robolectric accepts the framework read but does not invent a peer response.
+  // Supply each reply through its public GATT shadow only after this transport
+  // has opened the corresponding read gate. This exercises the real callbacks.
   second.resume().visible();b.otaNotice.stop();
   assertSame(gatt,b.mini.gatt);
   Shadows.shadowOf(Looper.getMainLooper()).idle();
-  assertTrue(mini.diagnostics(),mini.connected());
+  for(int i=0;i<frames.length;i++){
+   assertEquals(i,mini.readStage);assertTrue(mini.readGate.pending());assertTrue(mini.busy);
+   assertTrue(shadow.readIncomingCharacteristic(service.getCharacteristic(mini.readIds[i])));
+   Shadows.shadowOf(Looper.getMainLooper()).idle();
+  }
+  assertTrue(mini.diagnostics()+" stage="+mini.stage+" read="+mini.readStage+" busy="+mini.busy+" label="+mini.label()+" gatt="+(mini.gatt==gatt),mini.connected());
   assertEquals(frames.length-1,mini.readStage);
   assertSame(gatt,mini.gatt);assertEquals(5,b.game.points);assertEquals(32,b.game.teamCount);assertEquals(77,b.game.scores[31]);assertEquals("Team",b.game.names[31]);
   assertTrue(b.game.history.toString().contains("фальстарт"));assertFalse(a.game.history.toString().contains("фальстарт"));
-  b.finish();second.pause().stop().destroy();assertNull(mini.gatt);
+  b.finish();second.pause().stop().destroy();
+  // With no running foreground-service owner, the repository permits only its
+  // bounded handoff window. Finishing the screen is not an explicit disconnect.
+  assertSame(gatt,mini.gatt);
+  Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(16));
+  assertNull(mini.gatt);
  }
 }

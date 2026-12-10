@@ -329,6 +329,23 @@ int main() {
     enterQuiz(clockMs);
     assert(!core.lamp.mode && core.live.phase == 7 && core.scores[1] == 250);
   }
+  // The new indicator-only command has the same durable ACK semantics as
+  // other settings. Neither a write failure nor retry may touch the match.
+  uint8_t indicators[20];core.config(0x74,indicators);
+  indicators[3]=2;indicators[4]=81;indicators[17]=uint8_t(400);indicators[18]=400>>8;
+  ControllerCore::checksum(indicators);
+  const auto savedScore=core.scores[1];const auto savedPhase=core.live.phase;
+  const auto oldAcks=acknowledged.size();
+  assert(core.accept(indicators,20,clockMs));acknowledge(400);
+  serviceSettings(true);assert(scheduled&&pendingAck&&acknowledged.size()==oldAcks);
+  failNvs=failFiles=true;stepStorage();serviceSettings(true);
+  assert(pendingAck&&acknowledged.size()==oldAcks&&core.scores[1]==savedScore&&core.live.phase==savedPhase);
+  failNvs=failFiles=false;clockMs+=1000;serviceSettings(true);stepStorage();serviceSettings(true);
+  assert(!pendingAck&&acknowledged.size()==oldAcks+1&&acknowledged.back()==400);
+  core=ControllerCore();arena=Arena::Game();restoreClassicProgress(clockMs);
+  assert(core.indicatorEffect==2&&core.indicatorSpeed==81&&core.indicatorBrightness==100);
+  assert(core.scores[1]==savedScore&&core.live.phase==savedPhase);
+  puts("PASS independent indicator settings: delayed durable ACK, failed-write retry, cold restore and untouched Arena final");
   puts("PASS Arena final is preserved across boot with a missing, torn, stale or roster-incompatible classic journal");
   puts("PASS durable receipt, journal compensation, BCP1/BCP2 migration");
   puts("PASS live classic checkpoint: delayed ACK, torn writes, replica recovery, reconnect, nonrunning timer and roster validation");

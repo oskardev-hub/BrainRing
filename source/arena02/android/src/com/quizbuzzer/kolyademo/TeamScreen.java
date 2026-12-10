@@ -19,6 +19,11 @@ final class TeamScreen {
   private final MainActivity host;
   private LinearLayout trash;
   private DraggedTeam dragging;
+  private AlertDialog editDialog;
+  private EditConfirmation editConfirmation;
+  private int editGeneration;
+  private long editDeadline;
+  private interface EditConfirmation { boolean matches(); }
 
   private static final class TeamSelection {
     final Game game;
@@ -26,6 +31,7 @@ final class TeamScreen {
     final String name;
     final boolean connected;
     final android.bluetooth.BluetoothGatt connection;
+    final int generation;
 
     TeamSelection(MainActivity host, int index) {
       game = host.game;
@@ -34,11 +40,12 @@ final class TeamScreen {
       name = game.names[index];
       connected = host.mini.connected();
       connection = host.mini.gatt;
+      generation = host.mini.connectionGeneration;
     }
 
     boolean current(MainActivity host) {
       return host.game == game && game.teamCount == count && name.equals(game.names[index])
-          && connected == host.mini.connected() && connection == host.mini.gatt;
+          && connected == host.mini.connected() && connection == host.mini.gatt && generation == host.mini.connectionGeneration;
     }
   }
 
@@ -280,6 +287,7 @@ final class TeamScreen {
   }
 
   void chooseFinalists() {
+    final TeamSelection selected=new TeamSelection(host,0);
     final boolean[] chosen = new boolean[Game.MAX_TEAMS];
     int active = 0;
     for (boolean b : host.game.active) if (b)
@@ -298,6 +306,7 @@ final class TeamScreen {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
 
           public void onClick(View v) {
+            if(!selected.current(host)||pending()){host.toast("Склад або підключення змінилися. Відкрийте склад знову");return;}
             int count = 0;
             for (boolean b : chosen) if (b)
               count++;
@@ -306,6 +315,11 @@ final class TeamScreen {
               return;
             }
             if(host.mini.suiteSupported()&&host.mini.commands.size()>=32){host.toast("Передача зайнята. Спробуйте ще раз");return;}
+            if(host.mini.suiteSupported()){
+              int mask=0;for(int n=0;n<host.game.teamCount;n++)if(chosen[n])mask|=1<<n;
+              if(!host.sendTeamCommand(3,0,mask,0)){host.toast("Передача зайнята. Склад не змінено");return;}
+              waitForEdit(dialog,()->{for(int n=0;n<host.game.teamCount;n++)if(host.game.active[n]!=chosen[n])return false;return true;});return;
+            }
             if (!host.game.selectTeams(chosen, host.now())) {
               host.toast("Склад змінюється між питаннями");
               return;
@@ -381,23 +395,47 @@ final class TeamScreen {
         return;
       }
       if(!host.requireEsp())return;
-      if(host.mini.suiteSupported()&&!host.sendTeamCommand(1,team,chosen[0],host.game.active[team]?1:0)){host.toast("Передача зайнята. Колір залишився у вікні");return;}
+      if(host.mini.suiteSupported()){
+        final int color=chosen[0];
+        if(!host.sendTeamCommand(1,team,color,host.game.active[team]?1:0)){host.toast("Передача зайнята. Колір залишився у вікні");return;}
+        waitForEdit(editor,()->host.game.colors[team]==color);return;
+      }
       host.game.setColor(team,chosen[0],host.now());host.save(false);if(!host.mini.suiteSupported())host.sendControllerSettings();editor.dismiss();host.build();
     }});}});editor.show();
   }
 
   boolean arbitraryRemovalSupported(){return FirmwareVersion.build(host.mini.firmwareVersion)>=2160005;}
-  boolean pending(){return host.teamRemovalPending();}
+  boolean pending(){return host.teamRemovalPending()||editDialog!=null;}
   void clearPending(){host.clearTeamRemoval();}
   boolean applyConfirmedRemoval(int count){return host.applyTeamRemoval(count);}
   void confirmedRosterCount(int count){host.confirmTeamRemovalCount(count);}
   void transportStatus(String value){
-    if(!pending())return;
+    if(editDialog!=null&&(!host.mini.linkEstablished()&&!host.mini.connected()||value.contains("не прийняв")||value.contains("Не вдалося зберегти"))){finishEdit(false,"Збереження не підтверджено. Введені значення залишено; перевірте стан гри та підключення");}
+    if(!host.teamRemovalPending())return;
     if(!host.mini.linkEstablished()&&!host.mini.connected()){clearPending();return;}
     if(value.contains("не прийняв")||value.contains("Не вдалося зберегти")){
       clearPending();host.toast("Команду не видалено. Перевірте прив’язки кнопок і спробуйте між питаннями.");
     }
   }
+  private void waitForEdit(AlertDialog dialog,EditConfirmation confirmation){
+    editDialog=dialog;editConfirmation=confirmation;editGeneration=host.mini.connectionGeneration;
+    editDeadline=SystemClock.elapsedRealtime()+20000;dialog.getButton(-1).setEnabled(false);
+    View content=dialog.findViewById(android.R.id.custom);if(content!=null)EffectEditor.setEnabled(content,false);if(dialog.getListView()!=null)dialog.getListView().setEnabled(false);
+    host.toast("Очікуємо підтвердження команди від контролера");host.handler.post(editPoll);
+  }
+  private void finishEdit(boolean success,String message){
+    AlertDialog dialog=editDialog;editDialog=null;editConfirmation=null;host.handler.removeCallbacks(editPoll);
+    if(dialog!=null&&dialog.isShowing()){dialog.getButton(-1).setEnabled(true);View content=dialog.findViewById(android.R.id.custom);if(content!=null)EffectEditor.setEnabled(content,true);if(dialog.getListView()!=null)dialog.getListView().setEnabled(true);if(success)dialog.dismiss();}
+    if(message!=null)host.toast(message);
+    if(success){host.save(false);host.build();}
+  }
+  private final Runnable editPoll=new Runnable(){public void run(){
+    if(editDialog==null)return;
+    if(!editDialog.isShowing()||host.destroyed){finishEdit(false,null);return;}
+    if(editGeneration!=host.mini.connectionGeneration||SystemClock.elapsedRealtime()>=editDeadline){finishEdit(false,"Контролер не підтвердив зміну. Перевірте підключення та повторіть");return;}
+    if(host.mini.connected()&&!host.mini.pendingChanges()&&editConfirmation.matches()){finishEdit(true,"Команду підтверджено контролером");return;}
+    host.handler.postDelayed(this,250);
+  }};
   private boolean canRemove(TeamSelection team) {
     String problem = null;
     if (host.page != 1 || !team.current(host))
@@ -552,6 +590,12 @@ final class TeamScreen {
               return;
             }
             if(host.mini.suiteSupported()&&host.mini.commands.size()+(rename?TeamNames.packets(i,value).size():0)+1>32){host.toast("Передача зайнята. Зміни залишилися у вікні");return;}
+            if(host.mini.suiteSupported()){
+              final boolean participates=active.isChecked();
+              if(rename&&!host.sendTeamName(i,value)){host.toast("Передача зайнята. Назву не змінено");return;}
+              if(!host.sendTeamCommand(1,i,host.game.colors[i],participates?1:0)){host.toast("Склад не надіслано. Перевірте підключення");return;}
+              waitForEdit(dialog,()->value.equals(host.game.names[i])&&host.game.active[i]==participates);return;
+            }
             if (!host.game.configureTeam(i, value, active.isChecked(), host.localMode && excluded.isChecked(), host.localMode && manual.isChecked(), host.now())) {
               host.toast("Стан питання змінився. Перевірте параметри");
               return;

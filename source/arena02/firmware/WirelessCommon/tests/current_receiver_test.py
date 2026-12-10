@@ -12,6 +12,7 @@ stub=r'''
 #include "ControllerCore.h"
 #include "BlePeer.h"
 #include "WiredPull.h"
+#include "WirelessOptionsTransaction.h"
 #include "DiagnosticRadio.h"
 template<class... T> void quizDiag(T...){}
 #include "ModeGate.h"

@@ -208,6 +208,29 @@ int main() {
     puts("PASS reboot while awaiting ladder hint preserves blocked gameplay and explicit next hint");
   }
   {
+    Match m;m.enter();m.start();Arena::Args a;a.cat=1;a.cell=0;m.ok(Arena::Op::Pick,a);
+    assert(m.core.live.phase==0&&m.core.waitSeconds==30);
+    a=Arena::Args();a.rule[11]=45;a.rule[12]=9;m.ok(Arena::Op::RulesSet,a);
+    assert(m.core.waitSeconds==45&&m.core.answerSeconds==9);
+    assert(m.core.button(false,1000)==3&&m.core.openedAt==1000);
+    m.now=1100;a.rule[11]=60;a.rule[12]=11;m.ok(Arena::Op::RulesSet,a);
+    assert(m.core.waitSeconds==45&&m.core.openedAt==1000&&m.core.answerSeconds==11);
+    m.ok(Arena::Op::Extend);assert(m.core.waitSeconds==60);
+    a=Arena::Args();a.rule[11]=90;m.ok(Arena::Op::RulesSet,a);
+    assert(m.core.waitSeconds==60&&m.core.openedAt==1000);
+    assert(m.core.tick(60999)==0&&m.core.live.phase==2);
+    assert(m.core.tick(61000)==4&&Arena::sync(m.game,m.core,61000));
+    assert(m.game.stage==Arena::Done);m.now=62000;m.next();
+    a=Arena::Args();a.cat=1;a.cell=1;m.ok(Arena::Op::Pick,a);
+    assert(m.core.live.phase==0&&m.core.waitSeconds==90);
+    assert(m.core.button(false,70000)==3&&m.core.press(0,70001)==1);
+    m.now=70100;a=Arena::Args();a.rule[12]=30;m.ok(Arena::Op::RulesSet,a);
+    assert(m.core.answerSeconds==11&&m.core.wonAt==70001);
+    assert(m.core.button(true,70200)==7);Arena::sync(m.game,m.core,70200);
+    assert(m.core.live.phase==2&&m.core.answerSeconds==30);
+    puts("PASS live timer edits: Reading uses next press limit; active open/+15 and answering deadlines preserved");
+  }
+  {
     ControllerCore c;c.remoteEnabled=true;c.autoAdvance=false;c.scores[0]=ControllerCore::ScoreMax;
     assert(c.button(false,1)==3 && c.press(0,2)==1);
     uint8_t command[20]={0x55,4,0};command[4]=c.live.roundToken;command[5]=c.live.phase;command[6]=c.live.team;command[17]=1;

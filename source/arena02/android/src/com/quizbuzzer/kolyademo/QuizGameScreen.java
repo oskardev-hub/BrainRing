@@ -16,6 +16,7 @@ import java.util.ArrayList;
 final class QuizGameScreen {
 
   private final MainActivity host;
+  final RehearsalScreen rehearsal;
   private TextView returnHint,returnButton;
 
   void refreshReturnToQuiz() {
@@ -28,7 +29,12 @@ final class QuizGameScreen {
 
   QuizGameScreen(MainActivity host) {
     this.host = host;
+    rehearsal = new RehearsalScreen(host);
   }
+
+  void trainingOptions() { rehearsal.show(); }
+  boolean result(int request, int result, Intent data) { return rehearsal.result(request, result, data); }
+  void destroy() { rehearsal.destroy(); }
 
   void roundView() {
     returnHint=returnButton=null;
@@ -54,14 +60,7 @@ final class QuizGameScreen {
       localExit=host.textAction("Завершити тренування", new View.OnClickListener() {
 
         public void onClick(View v) {
-          host.save(true);
-          host.localMode = false;
-          if (host.localBackup != null)
-            host.game = host.localBackup;
-          host.localBackup = null;
-          host.game.externalControl=true;
-          host.draftLoaded = false;
-          host.build();
+          rehearsal.exit();
         }
       });
     }
@@ -291,15 +290,24 @@ final class QuizGameScreen {
       items.add("Історія гри");
       if(canFinish)items.add("Завершити гру");
       if(host.game.phase!=Game.GAME_OVER&&host.localMode)items.add("Нова гра");
+      if(host.localMode&&host.editable())items.add("Назва питання");
+      if(host.localMode)items.add("Файл тренування");
       if(exitTraining!=null)items.add("Завершити тренування");
+      if(host.mini.connected())items.add("Пауза й скасування");
       if(host.mini.connected())items.add("Від’єднати контролер");
       new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Дії гри").setItems(items.toArray(new String[0]),new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){
         String action=items.get(which);
         if(action.equals("Історія гри"))host.selectPage(3);
         else if(action.equals("Завершити гру"))host.endMatch.performClick();
         else if(action.equals("Нова гра"))host.confirmNewGame();
+        else if(action.equals("Файл тренування"))trainingOptions();
+        else if(action.equals("Назва питання"))editQuestion();
         else if(action.equals("Пропустити питання"))host.finish.performClick();
         else if(action.equals("Завершити тренування")&&exitTraining!=null)exitTraining.performClick();
+        else if(action.equals("Пауза й скасування"))new ProductDialog.Builder(host,R.style.ProductDialog)
+          .setTitle("Дії під час гри")
+          .setMessage("Гра на контролері триває незалежно від телефона. Пауза, +10 секунд і скасування всього питання доступні в окремому тренуванні на телефоні. На контролері з підтримкою журналу рахунку можна компенсувати останню підтверджену зміну балів через історію; спроби й таймер при цьому не повертаються.")
+          .setNegativeButton("Закрити",null).setPositiveButton("Історія рахунку",(dialog,whichButton)->host.selectPage(3)).show();
         else new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Від’єднати контролер?").setMessage("Гра й рахунок залишаться на контролері.").setNegativeButton("Скасувати",null).setPositiveButton("Від’єднати",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){host.disconnectController();}}).show();
       }}).setNegativeButton("Закрити",null).show();
     }});
@@ -625,6 +633,9 @@ final class QuizGameScreen {
 
   void resetGame(boolean useDraft) {
     if (host.mini.connected()) {
+      if(host.mini.pendingChanges()||host.mini.busy||host.mini.writePending||host.mini.receivingSettings()||host.mini.ota!=null){
+        host.toast("Дочекайтеся підтвердження правил перед новою грою");return;
+      }
       if (!host.remoteMode) {
         host.toast("На підсумках коротко натисніть кнопку ведучого — нова гра");
         return;
@@ -635,34 +646,40 @@ final class QuizGameScreen {
         host.toast("Запит на нову гру надіслано");
       return;
     }
-    if (useDraft && (host.dWait < 0 || host.dWait > 120 || host.dSeconds < 5 || host.dSeconds > 300 || host.dAttempts < 0 || host.dAttempts > 255 || host.dPoints < 1 || host.dPoints > 20 || host.dWrong < 0 || host.dWrong > 20 || host.dFalsePenalty < 1 || host.dFalsePenalty > 20 || host.dQuestions < 0 || host.dQuestions > 500 || host.dTarget < 0 || host.dTarget > 9999)) {
+    if (!host.localMode) return;
+    if (useDraft && !host.validRules()) {
       host.toast("Перевірте межі значень у правилах");
       return;
     }
-    host.game.newGame();
+    final Game next=host.game.detachedCopy();
+    next.newGame();
     if (useDraft) {
-      host.game.falseStartBlock = host.dFalseBlock;
-      host.game.falseStartPoint = host.dFalsePoint;
-      host.game.falseStartPenalty = host.dFalsePenalty;
-      host.game.autoAdvance = host.dAuto;
-      host.game.waitSeconds = host.dWait;
-      host.game.attemptLimit = host.dAttempts;
-      host.game.wrongMode = host.dWrongMode;
-      host.game.timeoutMode = host.dTimeout;
-      host.game.maxQuestions = host.dQuestions;
-      host.game.targetScore = host.dTarget;
-      host.game.seconds = host.dSeconds;
-      host.game.points = host.dPoints;
-      host.game.wrongPenalty = host.dWrong;
-      host.game.useQueue = host.dQueue;
-      host.game.brightness = 100;
-      host.game.sound = host.dSound;
+      next.falseStartBlock = host.dFalseBlock;
+      next.falseStartPoint = host.dFalsePoint;
+      next.falseStartPenalty = host.dFalsePenalty;
+      next.autoAdvance = host.dAuto;
+      next.waitSeconds = host.dWait;
+      next.attemptLimit = host.dAttempts;
+      next.wrongMode = host.dWrongMode;
+      next.timeoutMode = host.dTimeout;
+      next.maxQuestions = host.dQuestions;
+      next.targetScore = host.dTarget;
+      next.seconds = host.dSeconds;
+      next.points = host.dPoints;
+      next.wrongPenalty = host.dWrong;
+      next.useQueue = host.dQueue;
+      next.brightness = 100;
+      next.sound = host.dSound;
     }
-    host.game.penalty = false;
-    host.game.answerLeft = host.game.seconds * 1000L;
+    next.penalty = false;
+    next.answerLeft = next.seconds * 1000L;
+    if (host.persistence == null || !host.persistence.saveRules(next, true, host.now())) {
+      host.toast("Не вдалося зберегти нове тренування. Поточну гру залишено"); return;
+    }
+    host.game = next;
     host.timeoutPlayed = false;
     host.draftLoaded = false;
-    host.save(true);
+    host.lastSaved = host.now();
     host.page = 0;
     host.build();
   }
@@ -672,6 +689,9 @@ final class QuizGameScreen {
       host.toast("Кількість питань можна змінити між питаннями або після гри");
       return;
     }
+    final Game displayed=host.game;
+    final Object connection=host.mini.gatt;
+    final boolean training=host.localMode;
     LinearLayout box = host.col();
     box.setPadding(host.dp(20), host.dp(12), host.dp(20), host.dp(12));
     box.addView(host.text("Скільки питань зіграти?", 14, host.INK));
@@ -689,6 +709,9 @@ final class QuizGameScreen {
       public void onShow(DialogInterface shown) {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
           public void onClick(View v) {
+            if(host.destroyed||!host.ownsSession()||host.game!=displayed||host.mini.gatt!=connection||host.localMode!=training){
+              host.toast("Контролер або гра змінилися. Відкрийте налаштування знову");return;
+            }
             int value;
             try { value = Integer.parseInt(input.getText().toString().trim()); }
             catch (Exception e) { input.setError("Введіть число від 0 до 500"); return; }
@@ -697,11 +720,15 @@ final class QuizGameScreen {
               host.toast("Питання вже почалося. Змініть кількість після його завершення"); return;
             }
             if (!host.requireEsp()) return;
+            if(!host.localMode){
+              Game candidate=host.game.detachedCopy();candidate.maxQuestions=value;
+              if(!ControllerRulesDraft.submit(host,candidate))return;
+              host.dQuestions=value;host.draftLoaded=true;dialog.dismiss();host.render();return;
+            }
             int prior = host.game.maxQuestions, priorDraft = host.dQuestions;
             host.game.maxQuestions = value;
             host.dQuestions = value;
             if (!host.save(true)) { host.game.maxQuestions = prior; host.dQuestions = priorDraft; return; }
-            host.sendControllerSettings();
             dialog.dismiss();
             host.render();
           }
@@ -712,6 +739,9 @@ final class QuizGameScreen {
   }
 
   void editQuestion() {
+    if (!host.localMode || host.mini.connected() || !host.editable()) return;
+    final Game source = host.game;
+    final int question = source.round;
     final EditText input = new EditText(host);
     input.setText(host.game.question);
     input.setHint("Назва або текст питання");
@@ -719,11 +749,17 @@ final class QuizGameScreen {
     new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Питання " + host.game.round).setView(input).setNegativeButton("Скасувати", null).setPositiveButton("Зберегти", new DialogInterface.OnClickListener() {
 
       public void onClick(DialogInterface d, int w) {
+        if (!host.localMode || host.mini.connected() || host.game != source || source.round != question || !host.editable()) {
+          host.toast("Питання змінилося. Відкрийте назву знову"); return;
+        }
         String q = input.getText().toString().trim();
         if (!q.equals(host.game.question)) {
-          host.game.checkpoint(host.now(), "Назва питання");
-          host.game.question = q;
-          host.save(false);
+          Game next = source.detachedCopy();
+          next.checkpoint(host.now(), "Назва питання"); next.question = q;
+          if (host.persistence == null || !host.persistence.save(next, true, host.now(), true)) {
+            host.toast("Не вдалося зберегти назву питання"); return;
+          }
+          host.game = next; host.lastSaved = host.now();
         }
         host.render();
       }
@@ -731,9 +767,16 @@ final class QuizGameScreen {
   }
 
   void confirmUndo() {
+    final Game displayed = host.game;
+    final Game previous = displayed.undoState();
+    if (!host.localMode || host.mini.connected() || previous == null) return;
     new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Скасувати «" + host.game.undoLabel + "»?").setMessage("Повернуться попередні бали й стан раунду.").setNegativeButton("Залишити", null).setPositiveButton("Скасувати дію", new DialogInterface.OnClickListener() {
 
       public void onClick(DialogInterface d, int w) {
+        if (!host.localMode || host.mini.connected() || host.game != displayed || displayed.undoState() != previous) {
+          host.toast("Стан змінився. Перевірте останню дію");
+          return;
+        }
         host.game.undo(host.now());
         host.timeoutPlayed = false;
         host.save(false);

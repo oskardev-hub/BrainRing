@@ -50,6 +50,7 @@ final class DeviceScreen {
       boolean open=steps.getVisibility()!=View.VISIBLE;Motion.changeLayout(welcome);steps.setVisibility(open?View.VISIBLE:View.GONE);((TextView)v).setText(open?"Згорнути підказки":"Як підключити контролер");
     }});
     welcome.addView(help);welcome.addView(steps);
+    welcome.addView(host.textAction("Тренування без контролера",v->host.trainingOptions()));
     host.body.addView(welcome,new LinearLayout.LayoutParams(-1,-2,1));
   }
 
@@ -172,7 +173,6 @@ final class DeviceScreen {
       host.pendingMiniScan = true;
       return;
     }
-    if(host.weather.ask()){host.pendingMiniScan=true;return;}
     try {
       android.bluetooth.BluetoothManager manager = (android.bluetooth.BluetoothManager) host.getSystemService(host.BLUETOOTH_SERVICE);
       android.bluetooth.BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();

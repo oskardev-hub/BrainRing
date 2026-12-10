@@ -10,15 +10,15 @@ public class MenuPlacementTest {
  @Test public void windowHasFinalPositionBeforeAttach(){
   AlertDialog d=new ProductDialog.Builder(a,R.style.ProductDialog).setTitle("Menu").setMessage("Test").setPositiveButton("OK",null).create();
   WindowManager.LayoutParams before=new WindowManager.LayoutParams();before.copyFrom(d.getWindow().getAttributes());
-  assertEquals(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL,before.gravity);assertEquals(a.dp(344),before.width);assertEquals(a.dp(12),before.y);assertEquals(0,before.windowAnimations);
-  d.show();Shadows.shadowOf(Looper.getMainLooper()).idle();WindowManager.LayoutParams after=d.getWindow().getAttributes();assertEquals(before.gravity,after.gravity);assertEquals(before.width,after.width);assertEquals(before.y,after.y);d.dismiss();
+  assertEquals(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL,before.gravity);assertEquals(a.dp(336),before.width);assertEquals(a.dp(12),before.y);
+  d.show();Shadows.shadowOf(Looper.getMainLooper()).idle();WindowManager.LayoutParams after=d.getWindow().getAttributes();assertEquals(before.gravity,after.gravity);assertEquals(before.width,after.width);assertEquals(before.y,after.y);assertEquals(before.windowAnimations,after.windowAnimations);d.dismiss();
  }
  @Test public void validatorsKeepPreparedWindowAndDoNotSlideContent(){
   EditText input=new EditText(a);input.setText("draft");AlertDialog d=new ProductDialog.Builder(a,R.style.ProductDialog).setView(input).setPositiveButton("Save",null).create();
   ProductDialog.onShow(d,shown->d.getButton(-1).setOnClickListener(v->input.setError("invalid")));d.show();Shadows.shadowOf(Looper.getMainLooper()).idle();
   assertEquals(0,d.getWindow().getDecorView().getTranslationY(),.001f);assertEquals(0,d.getWindow().getDecorView().getTranslationX(),.001f);d.getButton(-1).performClick();assertTrue(d.isShowing());assertNotNull(input.getError());d.dismiss();
  }
- @Test public void lampEditorRetainsNeutralAction(){new EffectEditor(a,true).show();AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d.getButton(-3));assertEquals(View.VISIBLE,d.getButton(-3).getVisibility());assertEquals("До гри",d.getButton(-3).getText().toString());d.dismiss();}
+ @Test public void lampEditorRetainsNeutralAction(){new EffectEditor(a,true).show();AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d.getButton(-3));assertEquals(View.VISIBLE,d.getButton(-3).getVisibility());assertEquals("Режим світильника",d.getButton(-3).getText().toString());d.dismiss();}
  @Test public void openingAnEditorDoesNotRequestKeyboardAutomatically(){AlertDialog d=new ProductDialog.Builder(a,R.style.ProductDialog).setView(new EditText(a)).create();assertEquals(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN,d.getWindow().getAttributes().softInputMode&WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE);d.show();d.dismiss();}
  @Test public void pageAppearsWithoutPositionalTranslation(){a.goPage(1);assertEquals(0,a.body.getTranslationX(),.001f);assertEquals(0,a.body.getTranslationY(),.001f);a.goPage(2);assertEquals(0,a.body.getTranslationX(),.001f);assertFalse(a.ruleInputs[0].hasFocus());}
  @Test public void quietScanMarkerNeverSchedulesAnimation(){

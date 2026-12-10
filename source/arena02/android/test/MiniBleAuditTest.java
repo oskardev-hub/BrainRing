@@ -22,14 +22,17 @@ public final class MiniBleAuditTest {
   e=new MiniBleTransportTest.Env();d=MiniBleTransportTest.device();g=MiniBleTransportTest.open(e,d,true);MiniBleTransportTest.finish(e,g);
   e.ble.state(new Game(),new LedSettings(),new LightSettings());byte[] failed=g.writes.get(0);MiniBleTransportTest.writeDone(g);
   MiniBleTransportTest.changed(g,new byte[]{0x45,4,failed[17],failed[18],2});
-  ok(e.ble.connected()&&!g.disconnected&&e.status.contains("Не вдалося зберегти"),"storage rejection is visible without reconnecting");
+  ok(e.ble.linkEstablished()&&!g.disconnected&&!e.ble.connected()&&g.reading.getUuid().equals(MiniBle.TX),"storage rejection keeps GATT and rereads authoritative state before controls resume");
+  MiniBleTransportTest.finish(e,g);
   int count=g.writes.size();for(int n=0;n<13;n++){MiniBleTransportTest.changed(g,MiniBleTransportTest.snapshot(1));Handler.advance(1000);if(g.reading!=null){g.cb.onCharacteristicRead(g,g.reading,MiniBleTransportTest.readValue(g.reading.getUuid()),0);Handler.advance(0);}}
   ok(e.ble.connected()&&d.clients.size()==1&&g.writes.size()==count,"storage failure never enters ACK retry/reconnect loop");
   e.ble.state(new Game(),new LedSettings(),new LightSettings());Handler.advance(100);ok(g.writes.size()>count,"manual save retries unchanged settings after storage rejection");e.ble.close();
   e=new MiniBleTransportTest.Env();d=MiniBleTransportTest.device();g=MiniBleTransportTest.open(e,d,true);MiniBleTransportTest.finish(e,g);
   e.ble.state(new Game(),new LedSettings(),new LightSettings());failed=g.writes.get(0);
   MiniBleTransportTest.changed(g,new byte[]{0x45,4,failed[17],failed[18],2});e.ble.state(new Game(),new LedSettings(),new LightSettings());
-  ok(g.writes.size()==1,"early storage NACK waits for native ATT completion");MiniBleTransportTest.writeDone(g);Handler.advance(100);ok(g.writes.size()==2&&!g.disconnected,"save resumes on same GATT after native completion");e.ble.close();
+  ok(g.writes.size()==1,"early storage NACK waits for native ATT completion");MiniBleTransportTest.writeDone(g);Handler.advance(100);
+  ok(g.writes.size()==1&&!g.disconnected&&!e.ble.connected()&&g.reading.getUuid().equals(MiniBle.TX),"native completion starts readback before the explicit retry");
+  MiniBleTransportTest.finish(e,g);Handler.advance(100);ok(g.writes.size()==2&&!g.disconnected,"explicit save resumes on same GATT after authoritative readback");e.ble.close();
   System.out.println("PASS "+checks+" additional audit failure-path checks");
  }
 }

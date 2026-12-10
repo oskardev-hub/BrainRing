@@ -210,6 +210,7 @@ public:
     c->setValue((uint8_t *)value, strlen(value));
   }
 };
+static bool indicatorSettingsAvailable = false;
 class MetadataRead : public NimBLECharacteristicCallbacks {
   void onRead(NimBLECharacteristic *c, NimBLEConnInfo &info) override {
     touchPeer(info);
@@ -219,7 +220,7 @@ class MetadataRead : public NimBLECharacteristicCallbacks {
     String value = "{\"product\":\"BrainRing\",\"lightingBackend\":\"wled\",\"wledUi\":false,\"wled\":true,\"wifiBle\":true,\"ip\":\"" + ip +
       "\",\"quizVersion\":\"" + String(WLED_RELEASE_NAME) + "\",\"wifiSta\":" + (sta ? "true" : "false") +
       ",\"wifiConfigured\":" + (wifiConfigured() ? "true" : "false") +
-      ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"scoreBits\":32,\"scoreHistoryVersion\":2,\"settingsState\":" + String(unsigned(settingsState.load())) + "}";
+      ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"scoreBits\":32,\"scoreHistoryVersion\":2,\"wiredIndicatorSettings\":" + String(indicatorSettingsAvailable ? 1 : 0) + ",\"settingsState\":" + String(unsigned(settingsState.load())) + "}";
     // Only the subscribed current BLE owner receives a diagnostic session map.
     xSemaphoreTake(lock,portMAX_DELAY);const bool diagOwner=connected&&statusSubscribed&&blePeer.owner==info.getConnHandle();const uint32_t diagEpoch=blePeer.epoch;xSemaphoreGive(lock);
     if(diagOwner&&value.endsWith("}")){value.remove(value.length()-1);value+=",\"diagBoot\":"+String(quizDiagBootId())+",\"diagEpoch\":"+String(diagEpoch)+"}";}
@@ -268,16 +269,21 @@ void reconcileCommandSession(){
 static bool arenaBleAllows(const AudioRequest &request, uint8_t phase) {
     if (!operatorArenaActive()) return true;
     const uint8_t *p = request.packet;
+    // Arena owns the mode until its explicit Exit. A lamp editor must not
+    // suspend its state machine while the buzzer core is parked between cells.
+    if (p[0] == 0x48 && p[2]) return false;
+    // The template coordinator owns gameplay rules even during Setup.
+    // Legacy presentation edits may keep the same timers/advance behavior.
+    if (p[0] == 0x47) return false;
+    if (p[0] == 0x46 && (core.waitSeconds != p[14] ||
+        core.answerSeconds != (uint16_t(p[15]) | (uint16_t(p[16]) << 8)) ||
+        core.autoAdvance != ((p[12] & 128) != 0))) return false;
     if (operatorArenaSetupLocked() && p[0] == 0x6e &&
         ((p[2] == 2 && (p[3] < 2 || p[3] > Arena::MaxTeams)) ||
          (p[2] == 4 && core.teamCount <= 2))) return false;
     if (!operatorArenaSetupLocked()) {
       // The tournament owns rules and team slots until it ends. Presentation
       // and names remain editable without changing who may play the question.
-      if (p[0] == 0x47) return false;
-      if (p[0] == 0x46 && (core.waitSeconds != p[14] ||
-          core.answerSeconds != (uint16_t(p[15]) | (uint16_t(p[16]) << 8)) ||
-          core.autoAdvance != ((p[12] & 128) != 0))) return false;
       if (p[0] == 0x6e) {
         if (p[2] == 2 || p[2] == 3 || p[2] == 4) return false;
         if (p[2] == 1 && (p[3] >= core.teamCount || p[7] > 1 ||
@@ -480,6 +486,9 @@ bool setupBle() {
   if (history) history->setCallbacks(new ScoreHistoryRead());
   auto diag=service->createCharacteristic("91510021-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ,BrDiag::PageMax);if(diag)diag->setCallbacks(new DiagnosticRead());
   auto buttonDiag=service->createCharacteristic("91510022-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ,BrDiag::PageMax);if(buttonDiag)buttonDiag->setCallbacks(new DiagnosticRead(true));
+  auto indicators=service->createCharacteristic("91510023-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ);
+  indicatorSettingsAvailable = indicators != nullptr;
+  if (indicators) indicators->setCallbacks(new ConfigRead(0x74));
   if (!server->start()) { quizLog("BLE ERROR GATT server start failed"); return false; }
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(SERVICE); /* NimBLE expects GAP connection mode, not an HCI advertising event

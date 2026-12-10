@@ -17,6 +17,21 @@ import static org.junit.Assert.*;
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class HostGameFlowTest {
+  @Test public void undoConfirmationCannotUndoANewerAction() {
+    try (org.robolectric.android.controller.ActivityController<MainActivity> activity =
+        Robolectric.buildActivity(MainActivity.class).setup()) {
+      MainActivity app = activity.get(); app.localMode = true; app.game.externalControl = false;
+      app.game.adjustScore(0, 3, app.now()); app.confirmUndo();
+      AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog(); assertTrue(dialog.isShowing());
+      app.game.adjustScore(1, 7, app.now()); Game latest = app.game.undoState();
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+      assertEquals(3, app.game.scores[0]); assertEquals(7, app.game.scores[1]); assertSame(latest, app.game.undoState());
+      app.confirmUndo(); ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+      assertEquals(3, app.game.scores[0]); assertEquals(0, app.game.scores[1]); assertFalse(app.game.canUndo());
+    }
+  }
   @Test public void timerAppearsOnlyDuringTimedPhases() {
     try (org.robolectric.android.controller.ActivityController<MainActivity> activity =
         Robolectric.buildActivity(MainActivity.class).setup()) {

@@ -148,6 +148,8 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.profilesAvailable=service.getCharacteristic(host.readIds[11])!=null;
         host.scoreHistoryAvailable=supportsScope&&service.getCharacteristic(host.readIds[12])!=null;
         host.diagnosticAvailable=service.getCharacteristic(host.readIds[13])!=null;host.buttonDiagnosticAvailable=service.getCharacteristic(host.readIds[14])!=null;
+        host.indicatorCharacteristic=service.getCharacteristic(host.readIds[15])!=null;
+        host.indicatorCapability=false;host.lastIndicator=null;
         host.namesAvailable = true;
         for (int i = 6; i < 10; i++) if (service.getCharacteristic(host.readIds[i]) == null)
           host.namesAvailable = false;
@@ -215,7 +217,13 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         }
         if(host.finishQuizStatusRead(value,code))return;
         host.record("ATT READ field="+host.readStage+" id="+id+" status="+code+" bytes="+(value==null?-1:value.length)+" mtu="+host.negotiatedMtu+" elapsed="+(android.os.SystemClock.elapsedRealtime()-host.operationAt)+"ms");
-        if(host.readStage>=13){host.resourceReadRetries=0;host.ackTime=android.os.SystemClock.elapsedRealtime();host.receiveDiagnostic(value,code);host.flush();return;}
+        if(host.readStage==13||host.readStage==14){host.resourceReadRetries=0;host.ackTime=android.os.SystemClock.elapsedRealtime();host.receiveDiagnostic(value,code);host.flush();return;}
+        if(host.readStage==15){
+          host.resourceReadRetries=0;host.ackTime=android.os.SystemClock.elapsedRealtime();
+          if(code==0&&MiniPacket.configValid(value,0x74)){host.lastIndicator=value.clone();host.configReadRevision[15]++;host.listener.settings(value.clone());}
+          else host.status("Не вдалося прочитати індикатори контролера");
+          host.flush();return;
+        }
         if(host.readStage==12){
           host.scoreHistory=code==0?ControllerScoreHistory.decode(value):null;
           host.resourceReadRetries=0;
@@ -261,6 +269,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         } else if(host.readStage==11){
           if(value==null||value.length!=222||value[0]!=0x4b||value[1]!=1){host.connectionFailure(257);return;}
           try{for(int i=0;i<11;i++){int fx=value[2+i*20]&255;if(fx>=WledCatalog.NAMES.length)throw new IllegalArgumentException();EffectProfile p=EffectProfile.fromBlob(value,2+i*20);host.lastProfiles[i*2]=p.packet(i,fx);host.lastProfiles[i*2+1]=p.extraPacket(i,fx);}}catch(Exception ex){host.connectionFailure(257);return;}
+          host.configReadRevision[11]++;
           if(!host.ready)host.initialSettings[11]=value.clone();else host.listener.settings(value.clone());
         } else if (host.readStage == 10) {
           if (value == null || value.length > 512) {
@@ -272,7 +281,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.metadataUnavailable=false;host.metadataRetryAt=0;
           String metadataText = new String(value, java.nio.charset.StandardCharsets.UTF_8);
           host.record("ESP metadata · " + metadataText);
-          try{org.json.JSONObject metadata=new org.json.JSONObject(metadataText);host.bindDiagnosticPeer(metadata.optLong("diagBoot",-1),metadata.optLong("diagEpoch",-1));host.observeLampWifi(metadata);}catch(org.json.JSONException ignored){}
+          try{org.json.JSONObject metadata=new org.json.JSONObject(metadataText);host.bindDiagnosticPeer(metadata.optLong("diagBoot",-1),metadata.optLong("diagEpoch",-1));host.observeLampWifi(metadata);host.indicatorCapability=metadata.optInt("wiredIndicatorSettings",0)==1;}catch(org.json.JSONException ignored){host.indicatorCapability=false;}
           String key = "\"quizVersion\":\"";
           int start = metadataText.indexOf(key);
           host.suiteAvailable=metadataText.contains("\"suiteUpdate\":true");
@@ -315,6 +324,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             host.status("Не вдалося прочитати налаштування контролера");
             return;
           }
+          host.configReadRevision[host.readStage]++;
           boolean keepPending = host.ready && host.readStage == 5 && (host.quizReturning() || host.newLamp != null && !Arrays.equals(host.newLamp, host.lastLamp));
           if (!keepPending) {
             if (host.readStage == 5) {

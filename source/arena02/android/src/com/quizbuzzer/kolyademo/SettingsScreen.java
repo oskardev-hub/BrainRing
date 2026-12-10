@@ -56,46 +56,7 @@ final class SettingsScreen {
     host.gap(host.body, 10);
   }
 
-  void indicatorOptions() {
-    final LedSettings draft = host.led.copy();
-    LinearLayout box = host.col();
-    box.setPadding(host.dp(12),host.dp(12),host.dp(12),host.dp(12));
-
-    LinearLayout samples=host.row();for(int i=0;i<Math.min(4,host.game.teamCount);i++){View dot=new View(host);dot.setBackground(host.shape(host.game.colors[i],8,0));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,host.dp(24),1);lp.rightMargin=host.dp(6);samples.addView(dot,lp);}host.gap(box,8);box.addView(samples);
-    box.addView(host.text("Кольори команд (змінюються на вкладці «Команди»)",12,host.MUTED));
-    host.gap(box, 12);
-    final Spinner effect = new Spinner(host);
-    effect.setAdapter(host.choices(new String[] { "Постійне світло", "Плавне дихання", "Плавна пробіжка" }));
-    effect.setSelection(draft.indicatorEffect);
-    box.addView(effect);
-    final TextView speedLabel = host.text("Швидкість · " + draft.indicatorSpeed + "%", 14, host.INK);
-    box.addView(speedLabel);
-    final SeekBar speed = new SeekBar(host);
-    speed.setMax(99);
-    speed.setProgress(draft.indicatorSpeed - 1);
-    box.addView(speed);
-    speed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-
-      public void onProgressChanged(SeekBar s, int p, boolean user) {
-        speedLabel.setText("Швидкість · " + (p + 1) + "%");
-      }
-
-      public void onStartTrackingTouch(SeekBar s) {
-      }
-
-      public void onStopTrackingTouch(SeekBar s) {
-      }
-    });
-    ScrollView scroll = new ProductScrollView(host);
-    scroll.addView(box);
-    final AlertDialog editor=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Індикатори команд").setView(scroll).setNegativeButton("Скасувати",null).setPositiveButton("Зберегти",null).create();
-    ProductDialog.onShow(editor,new DialogInterface.OnShowListener(){public void onShow(DialogInterface ignored){editor.getButton(-1).setOnClickListener(new View.OnClickListener(){public void onClick(View v){
-      if(!host.requireEsp())return;
-      host.led.indicatorEffect=effect.getSelectedItemPosition();host.led.indicatorBrightness=100;host.led.indicatorSpeed=speed.getProgress()+1;
-      host.getSharedPreferences("demo",0).edit().putString("ledSettings",host.led.encode()).apply();
-      host.sendControllerSettings();host.toast("Параметри індикаторів надіслані");editor.dismiss();
-    }});}});editor.show();
-  }
+  void indicatorOptions() { new IndicatorSettingsEditor(host).show(); }
 
   void ledOptions() {
     host.ledOptions(false);
@@ -121,7 +82,7 @@ final class SettingsScreen {
     host.dQueue = host.game.useQueue;
     host.dSound = host.game.sound;
     SharedPreferences pr = host.getSharedPreferences(host.localMode?"rehearsal":"demo", host.MODE_PRIVATE);
-    if (host.localMode && pr.getBoolean("userRulesPending", false))
+    if ((host.localMode && pr.getBoolean("userRulesPending", false)) || ControllerRulesDraft.pending(host))
       try {
         org.json.JSONObject o = new org.json.JSONObject(pr.getString("userRules", ""));
         host.dFalseBlock = o.optBoolean("falseStartBlock", host.dFalseBlock);
@@ -157,7 +118,7 @@ final class SettingsScreen {
       if (host.saveHint != null) host.saveHint.setVisibility(dirty || host.mini.pendingChanges() || host.mini.syncing() ? View.VISIBLE : View.GONE);
       host.rulesSave.setAlpha(canSave ? 1 : .65f);
       if (host.saveHint != null)
-        host.put(host.saveHint, dirty ? (host.getSharedPreferences("demo", host.MODE_PRIVATE).getBoolean("userRulesPending", false) ? "Локально збережено · очікує підтвердження контролера" : "Є незбережені зміни") : host.mini.connected() ? "Налаштування контролера" : host.localMode ? "Окремий тест на телефоні" : "Підключіть контролер для запису налаштувань");
+        host.put(host.saveHint, dirty ? (ControllerRulesDraft.pending(host) ? "Чернетка на телефоні · ще не підтверджено контролером" : "Є незбережені зміни") : host.mini.connected() ? "Налаштування контролера" : host.localMode ? "Окремий тест на телефоні" : "Підключіть контролер для запису налаштувань");
       if(host.saveHint!=null && dirty && !host.editable()) host.put(host.saveHint,"Чернетку збережено на екрані · дочекайтеся завершення питання або підключення");
       if(host.saveHint!=null && (host.mini.pendingChanges() || host.mini.syncing())) host.put(host.saveHint,"Очікуємо підтвердження контролера");
       host.put(host.rulesSave,host.mini.pendingChanges() || host.mini.syncing() ? "Зберігаємо…" : dirty ? "Зберегти зміни" : host.mini.connected() ? "Налаштування актуальні" : "Змін немає");
@@ -360,21 +321,28 @@ final class SettingsScreen {
       host.gap(host.body, 12);
     }
     LinearLayout overview = host.card();
-    host.heading(overview, "Правила матчу", can ? "" : host.mini.connected() || host.localMode ? "Зміни доступні між питаннями." : "Підключіть контролер для змін.");
+    host.heading(overview, "Правила класичної гри", can ? "" : host.mini.connected() || host.localMode ? "Зміни доступні між питаннями." : "Підключіть контролер для змін.");
     if (!host.mini.connected() && !host.localMode) {
       overview.addView(host.button("Підключити контролер", host.SOFT, host.ACC, new View.OnClickListener() {
         public void onClick(View view) { host.selectPage(0); }
       }));
     }
     if(!can || !host.mini.connected() && !host.localMode)settingsCard(overview);
-    LinearLayout timing = ruleBlock("01", "Час", "");
+    LinearLayout timing = ruleBlock("01", "Класична гра · час", "Правила турніру Bible Arena змінюйте в його пульті.");
     host.numberField(timing, "Очікування кнопки, с", "0 — чекати без обмеження", host.dWait, 6, can);
     host.numberField(timing, "Час на відповідь, с", "Від 5 до 300 секунд", host.dSeconds, 0, can);
     timePresets(timing, can);
+    host.gap(timing,8);
+    timing.addView(host.text("Коли час відповіді вийшов",14,host.INK));
+    modeField(timing,new String[]{"Рішення приймає ведучий","Зарахувати неправильну відповідь","Завершити питання без відповіді"},host.localMode?host.dTimeout:0,1,can&&host.localMode);
+    if(!host.localMode)timing.addView(host.text("Автоматичні дії таймера доступні лише в тренуванні на телефоні. На контролері рішення після завершення часу приймає ведучий.",12,host.MUTED));
     settingsCard(timing);
     LinearLayout scoring = ruleBlock("02", "Спроби та бали", "");
     host.numberField(scoring, "Спроб на питання", "0 — без обмежень", host.dAttempts, 1, can);
     host.numberField(scoring, "Балів за відповідь", "Від 1 до 20 балів", host.dPoints, 2, can);
+    host.numberField(scoring, "Штраф за неправильну відповідь", "0 — без штрафу; максимум 20 балів", host.dWrong, 3, can);
+    scoring.addView(host.text("Після неправильної відповіді",14,host.INK));
+    modeField(scoring,new String[]{"Дозволити наступну спробу","Завершити питання після помилки"},host.dWrongMode,0,can);
     Switch queue = new Switch(host);
     queue.setText("Черга відповідей");
     queue.setChecked(host.dQueue);
@@ -390,7 +358,7 @@ final class SettingsScreen {
     queue.setMinHeight(host.dp(48));
     scoring.addView(queue);
     host.gap(scoring, 6);
-    scoring.addView(host.text("Після помилки відповідає наступна команда.", 12, host.MUTED));
+    scoring.addView(host.text("Якщо дозволені наступні спроби, черга передає відповідь наступній допущеній команді. Без черги команди натискають знову.", 12, host.MUTED));
     settingsCard(scoring);
     LinearLayout rules = ruleBlock("03", "Фальстарт", "");
     CheckBox fsBlock = new CheckBox(host);
@@ -441,6 +409,19 @@ final class SettingsScreen {
     rules.addView(penalty);
     settingsCard(rules);
 
+    LinearLayout completion=ruleBlock("04","Перехід і підсумки","");
+    host.numberField(completion,"Питань у грі","0 — без обмеження; максимум 500",host.dQuestions,4,can);
+    host.numberField(completion,"Балів для перемоги","0 — без цілі; максимум 9999",host.dTarget,5,can);
+    Switch automatic=new Switch(host); automatic.setText("Автоматично до наступного питання");
+    automatic.setChecked(host.dAuto); automatic.setEnabled(can); automatic.setTextColor(host.INK); automatic.setMinHeight(host.dp(48));
+    automatic.setOnCheckedChangeListener((button,on)->{host.dAuto=on;host.draftStatus();}); completion.addView(automatic);
+    completion.addView(host.text("Після завершення питання перейти до читання наступного. Прийом кнопок усе одно відкриває ведучий. Ліміт питань або цільовий рахунок завершує гру.",12,host.MUTED));
+    if(host.localMode){
+      Switch sound=new Switch(host);sound.setText("Звуки тренування на телефоні");sound.setChecked(host.dSound);sound.setEnabled(can);sound.setTextColor(host.INK);sound.setMinHeight(host.dp(48));
+      sound.setOnCheckedChangeListener((button,on)->{host.dSound=on;host.draftStatus();});completion.addView(sound);
+    }
+    settingsCard(completion);
+
     if (host.settingsSection == 0) {
       host.saveHint = host.text("", 12, host.MUTED);
       host.saveHint.setGravity(Gravity.CENTER);
@@ -477,6 +458,7 @@ final class SettingsScreen {
         host.actionRow(device,icons[i],titles[i],notes[i],new View.OnClickListener(){public void onClick(View v){
           switch(action){case 0:host.wirelessScreen.show();break;case 1:host.wifiScreen.show();break;case 2:host.arenaScreen.show();break;case 3:host.ledOptions(true);break;case 4:host.indicatorOptions();break;case 5:host.soundUi.show();break;case 6:host.artNetScreen.show();break;case 7:host.selectPage(3);break;default:SoftwareUpdateScreen.show(host);}
         }});
+        if(i==3){host.divider(device);host.actionRow(device,10,"Світильник · WLED","Профіль світла та окреме перемикання режиму",v->host.lampScreen.show());}
         if(i==0){host.divider(device);host.actionRow(device,7,"Дротові входи світильника","Підтяжка GPIO",v->host.wirelessScreen.showWiredPull());}
         if(i+1<starts[g+1])host.divider(device);
       }
@@ -504,10 +486,11 @@ final class SettingsScreen {
           host.ruleInputs[i].requestFocus();
       }
     }
-    return valid;
+    return valid && host.dWrongMode>=0 && host.dWrongMode<=1 && host.dTimeout>=0 && host.dTimeout<=2;
   }
 
   boolean applyRules() {
+    if(host.destroyed||!host.ownsSession())return false;
     if (!host.requireEsp())
       return false;
     if (!host.draftDirty())
@@ -527,36 +510,40 @@ final class SettingsScreen {
       host.toast("Завершіть раунд перед зміною правил");
       return false;
     }
-    host.game.checkpoint(host.now(), "Правила гри");
-    host.game.falseStartBlock = host.dFalseBlock;
-    host.game.falseStartPoint = host.dFalsePoint;
-    host.game.falseStartPenalty = host.dFalsePenalty;
-    host.game.autoAdvance = host.dAuto;
-    host.game.waitSeconds = host.dWait;
-    host.game.attemptLimit = host.dAttempts;
-    host.game.wrongMode = host.dWrongMode;
-    host.game.timeoutMode = host.dTimeout;
-    host.game.maxQuestions = host.dQuestions;
-    host.game.targetScore = host.dTarget;
-    host.game.seconds = host.dSeconds;
-    host.game.points = host.dPoints;
-    host.game.wrongPenalty = host.dWrong;
-    host.game.useQueue = host.dQueue;
-    host.game.brightness = 100;
-    host.game.sound = host.dSound;
-    host.game.penalty = false;
-    host.game.log("Правила гри оновлено");
-    if (!host.save(true))
-      return false;
-    if (host.localMode) {
-      if (!host.getSharedPreferences("rehearsal", host.MODE_PRIVATE).edit().putString("userRules", GameStateJournal.rules(host.game)).putBoolean("userRulesPending", false).commit()) {
-        host.toast("Не вдалося зберегти тренування"); return false;
-      }
-    } else {
-      host.getSharedPreferences("demo", host.MODE_PRIVATE).edit().remove("userRulesPending").remove("userRules").apply();
+    final Game next = host.game.detachedCopy();
+    next.checkpoint(host.now(), "Правила гри");
+    next.falseStartBlock = host.dFalseBlock;
+    next.falseStartPoint = host.dFalsePoint;
+    next.falseStartPenalty = host.dFalsePenalty;
+    next.autoAdvance = host.dAuto;
+    next.waitSeconds = host.dWait;
+    next.attemptLimit = host.dAttempts;
+    next.wrongMode = host.dWrongMode;
+    next.timeoutMode = host.dTimeout;
+    next.maxQuestions = host.dQuestions;
+    next.targetScore = host.dTarget;
+    next.seconds = host.dSeconds;
+    next.points = host.dPoints;
+    next.wrongPenalty = host.dWrong;
+    next.useQueue = host.dQueue;
+    next.brightness = 100;
+    next.sound = host.dSound;
+    next.penalty = false;
+    next.log("Правила гри оновлено");
+    if(!host.localMode){
+      // Only a later authoritative 0x46/0x47 readback may update host.game.
+      // NACK, disconnect and a partly accepted batch retain the requested draft.
+      return ControllerRulesDraft.submit(host,next);
     }
+    // Publish only after the state, backup and legacy-draft cleanup commit
+    // together. A disk error leaves both the live model and edited fields intact.
+    if (host.persistence == null || !host.persistence.saveRules(next, host.localMode, host.now())) {
+      host.toast("Не вдалося зберегти правила. Чернетку залишено для повторної спроби");
+      return false;
+    }
+    host.game = next;
+    host.lastSaved = host.now();
     host.loadDraft();
-    host.sendControllerSettings();
     return true;
   }
 }

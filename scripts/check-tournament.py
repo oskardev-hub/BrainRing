@@ -27,6 +27,8 @@ if args.group in ('all', 'web'):
     checks.append(('embedded-web-parity', [sys.executable, str(FW / 'tools/operator_web_build.py'), '--check']))
     for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs'):
         checks.append((Path(name).stem, ['node', str(FW / 'tools/lamp-sim' / name)]))
+    for name in ('season.test.cjs', 'stage_popup.test.cjs'):
+        checks.append((Path(name).stem, ['node', '--test', str(FW / 'tools/lamp-sim' / name)]))
     checks.append(('desktop-protocols', ['node', '--test', str(ROOT / 'source/arena02/desktop/classic-link.test.mjs')]))
     checks.append(('public-adapter', ['bash', str(ROOT / 'scripts/check-web-public.sh')]))
 if args.group == 'browser':
@@ -48,10 +50,18 @@ if args.group == 'browser':
     for name in ('console.html', 'public.html'):
         (pages / name).write_text(read_page(name), encoding='utf-8')
     for name in ('operator_keyboard.e2e.cjs', 'operator_media_test.cjs',
-                 'operator_confirmation_scope.cjs', 'operator_poll_race.cjs'):
+                 'operator_confirmation_scope.cjs', 'operator_poll_race.cjs',
+                 'operator_setup_options.e2e.cjs', 'classic_flow_e2e.cjs', 'network_e2e.cjs'):
         checks.append((Path(name).stem, ['node', str(FW / 'tools/lamp-sim' / name), str(sim), str(pages)]))
+    checks.append(('arena_e2e', ['node', str(FW / 'tools/lamp-sim/arena_e2e.cjs'), str(sim), str(pages), str(args.output / 'arena-screens')]))
+    helper = os.environ.get('BR_LOCAL_HELPER')
+    if not helper or not Path(helper).is_file() or not os.access(helper, os.X_OK):
+        parser.error('--group browser requires BR_LOCAL_HELPER built from current desktop/local sources')
+    checks.append(('stage_e2e', ['node', str(FW / 'tools/lamp-sim/stage_e2e.cjs'), str(sim), str(pages), str(Path(helper).resolve()), str(args.output / 'stage-screens')]))
 if args.group in ('all', 'radio'):
     checks.append(('full-radio-runtime', [sys.executable, str(ROOT / 'source/arena02/firmware/WirelessCommon/tests/full_radio_runtime_test.py')]))
+    checks.append(('wireless-options-runtime', [sys.executable, str(ROOT / 'source/arena02/firmware/WirelessCommon/tests/wireless_options_runtime_test.py')]))
+    checks.append(('native-ui-bridge', [sys.executable, str(ROOT / 'tests/native_ui_bridge_test.py')]))
 if args.group in ('all', 'native'):
     checks.append(('signed-ota-checkpoint', [sys.executable, str(ROOT / 'tests/run_native.py')]))
     checks.append(('checkpoint-migrations', [sys.executable, str(ROOT / 'tests/managed_checkpoint_migration_test.py')]))
@@ -87,7 +97,7 @@ def run(item):
     return {'test': name, 'status': 'PASS' if passed else 'FAIL', 'seconds': round(time.monotonic() - start, 2)}
 
 results = []
-workers = 1 if args.group == 'browser' and os.environ.get('BR_SIM_PORT') else max(1, min(args.jobs, 8))
+workers = 1 if args.group == 'browser' else max(1, min(args.jobs, 8))
 with ThreadPoolExecutor(max_workers=workers) as pool:
     for future in as_completed([pool.submit(run, check) for check in checks]):
         item = future.result()

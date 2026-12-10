@@ -31,8 +31,8 @@ public class WirelessScreenTest {
   assertNull(s.dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)==null?null: s.dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).getVisibility()==android.view.View.VISIBLE?s.dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL):null);
   assertFalse(s.description(0).contains("OTA"));a.mini.commands.clear();s.labels[0].performClick();
   android.app.AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertTrue(d.isShowing());
-  android.widget.ListView list=d.getListView();assertEquals(3,list.getCount());
-  assertEquals("Налаштування кнопки",list.getItemAtPosition(0));assertEquals("Змінити роль / замінити",list.getItemAtPosition(1));assertEquals("Відв’язати",list.getItemAtPosition(2));assertTrue(a.mini.commands.isEmpty());d.dismiss();
+  android.widget.ListView list=d.getListView();assertEquals(4,list.getCount());
+  assertEquals("Налаштування кнопки",list.getItemAtPosition(0));assertEquals("Змінити роль / замінити",list.getItemAtPosition(1));assertEquals("Діагностика кнопки",list.getItemAtPosition(2));assertEquals("Відв’язати",list.getItemAtPosition(3));assertTrue(a.mini.commands.isEmpty());d.dismiss();
  }
  @Test public void disconnectedTransportCannotKeepShowingOnline(){WirelessScreen s=a.wirelessScreen;s.show();byte[]p=new byte[20];p[0]=0x6b;p[1]=4;p[2]=0;p[6]=0;p[7]=1;p[14]=(byte)(4000&255);p[15]=(byte)(4000>>8);p[18]=(byte)136;MiniPacket.checksum(p);s.receive(p);assertTrue(s.description(0).contains("На зв’язку"));a.mini.ready=false;s.transportStatus("Відключено");assertFalse(s.description(0).contains("На зв’язку"));org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(7));assertFalse(s.description(0).contains("На зв’язку"));}
  @Test public void configuredLongSleepRemainsSleepUntilItsWindowExpires(){a.mini.ready=true;WirelessScreen s=a.wirelessScreen;byte[]p=new byte[20];p[0]=0x6b;p[1]=4;p[2]=0;p[6]=0;p[16]=(byte)0xc6;p[17]=(byte)200;p[18]=(byte)137;MiniPacket.checksum(p);s.receive(p);assertTrue(s.description(0).contains("Сон"));p[17]=(byte)200;p[18]=(byte)136;MiniPacket.checksum(p);s.receive(p);assertFalse(s.description(0).contains("Сон"));}
@@ -71,6 +71,8 @@ public class WirelessScreenTest {
   System.arraycopy(sent,4,readback,3,13);
   MiniPacket.checksum(readback);
   screen.receive(readback);
+  assertTrue(editor.isShowing()); // Readback alone must not close before the matching write ACK.
+  a.mini.commands.clear();a.mini.awaitingAck=false;screen.transportStatus("Збережено");
   assertFalse(editor.isShowing());
  }
 }

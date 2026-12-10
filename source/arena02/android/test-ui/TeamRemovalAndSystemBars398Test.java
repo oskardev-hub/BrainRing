@@ -36,7 +36,7 @@ public class TeamRemovalAndSystemBars398Test {
   View chrome=(View)a.root.getParent();
   chrome.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY));
   chrome.layout(0,0,360,800);
-  ViewGroup header=(ViewGroup)a.root.getChildAt(0);
+  ViewGroup header=(ViewGroup)a.body.getChildAt(0);
   View trash=header.getChildAt(1);
   assertEquals(a.dp(48),trash.getWidth());
   assertEquals(a.dp(48),trash.getHeight());
@@ -82,8 +82,11 @@ public class TeamRemovalAndSystemBars398Test {
   int flags=a.getWindow().getDecorView().getSystemUiVisibility();
   assertTrue((flags&View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)!=0);
   View chrome=(View)a.root.getParent();chrome.dispatchApplyWindowInsets(new WindowInsets.Builder().setSystemWindowInsets(android.graphics.Insets.of(0,32,0,24)).build());
-  android.widget.FrameLayout.LayoutParams margins=(android.widget.FrameLayout.LayoutParams)a.root.getLayoutParams();assertEquals(32,margins.topMargin);assertEquals(24,margins.bottomMargin);assertEquals(0,chrome.getPaddingTop());
-  a.build();margins=(android.widget.FrameLayout.LayoutParams)a.root.getLayoutParams();assertEquals(32,margins.topMargin);assertEquals(24,margins.bottomMargin);assertEquals(0,chrome.getPaddingTop());
+  for(int pass=0;pass<2;pass++){
+   chrome.measure(View.MeasureSpec.makeMeasureSpec(a.dp(360),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(a.dp(800),View.MeasureSpec.EXACTLY));chrome.layout(0,0,a.dp(360),a.dp(800));
+   android.widget.FrameLayout.LayoutParams margins=(android.widget.FrameLayout.LayoutParams)a.root.getLayoutParams();assertEquals(0,margins.topMargin);assertEquals(0,margins.bottomMargin);assertEquals(0,chrome.getPaddingTop());assertEquals(32+a.dp(12),a.body.getPaddingTop());
+   View dock=a.root.getChildAt(a.root.getChildCount()-1);assertEquals(a.dp(800)-24-a.dp(8),dock.getBottom());if(pass==0)a.build();
+  }
  }
  @Test public void noOfflineEntryButHardwareControlsStay(){
   MainActivity a=open();

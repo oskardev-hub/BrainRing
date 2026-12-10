@@ -186,6 +186,19 @@ final class SessionRepository {
  void sendSettings(Lease lease,Game game,LedSettings led,LightSettings lamp){
   if(owns(lease))transport.state(game,led,lamp);
  }
+ boolean sendRules(Lease lease,Game candidate,LedSettings led){
+  if(!normalConnectionAllowed(lease)||candidate==null||led==null||!transport.connected()||transport.hydrating
+      ||transport.ota!=null||transport.busy||transport.writePending||transport.pendingChanges())return false;
+  byte[] effects=MiniPacket.effects(candidate,led),rules=MiniPacket.rules(candidate,led);
+  if(!MiniPacket.configValid(effects,0x46)||!MiniPacket.configValid(rules,0x47)
+      ||candidate.points<1||candidate.seconds!=0&&candidate.seconds<5)return false;
+  transport.retryExplicit(effects);transport.retryExplicit(rules);
+  // An explicit retry after a failed durable write must be sent even if the
+  // lamp's current RAM/readback already happens to contain the chosen values.
+  transport.lastEffects=transport.lastRules=null;
+  transport.newEffects=effects;transport.newRules=rules;
+  transport.flush();refreshAfterStage();return true;
+ }
  private void resetRemoval(){removalCount=-1;removalIndex=-1;}
  private boolean sameRemovalSession(){return transport!=null&&removalGeneration==transport.connectionGeneration;}
  boolean removalPending(Lease lease,long now){

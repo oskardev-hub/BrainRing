@@ -5,9 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newGateway(t *testing.T, lamp string) *gateway {
@@ -35,10 +37,63 @@ func TestNormalizeLamp(t *testing.T) {
 			t.Errorf("%q -> %q, %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"", "localhost", "127.0.0.1", "https://192.168.1.5", "http://"} {
+	for _, bad := range []string{"", ":8742", "http://:8742/arena", "http://[]:8742", "localhost", "LOCALHOST.", "127.0.0.1", "[::ffff:127.0.0.1]", "0.0.0.0", "[::]", "https://192.168.1.5", "http://", "lamp.local:0", "lamp.local:65536", "http://user:secret@lamp.local"} {
 		if _, err := normalizeLamp(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func TestTargetSaveFailurePreservesLiveAddress(t *testing.T) {
+	g := newGateway(t, "192.168.1.10")
+	if err := g.setTarget("192.168.1.20"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(g.cfgPath)
+	if err != nil || string(b) != "192.168.1.20\n" || g.target() != "192.168.1.20" {
+		t.Fatal("saved target not published")
+	}
+	// This reliably rejects rename even when tests run as root; chmod would not.
+	bad := filepath.Join(t.TempDir(), "directory")
+	if err := os.Mkdir(bad, 0700); err != nil {
+		t.Fatal(err)
+	}
+	g.cfgPath = bad
+	if err := g.setTarget("192.168.1.30"); err == nil {
+		t.Fatal("directory target accepted")
+	}
+	if g.target() != "192.168.1.20" {
+		t.Fatal("failed save silently changed live proxy destination")
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(bad), "lamp-*.tmp"))
+	if len(left) != 0 {
+		t.Fatal("failed save left temporary files", left)
+	}
+}
+
+func TestOccupiedPortIdentificationAndTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		code int
+		want bool
+	}{
+		{`{"version":1,"lamp":"","app":"BibleArenaLocal"}`, 200, true},
+		{`{"version":1,"lamp":"192.168.1.5"}`, 200, true},
+		{`<html>unrelated service</html>`, 200, false},
+		{`{"version":1}`, 200, false},
+		{`{"version":1,"lamp":"","app":"unrelated"}`, 200, false},
+		{`{"version":1,"lamp":""}`, 500, false},
+	} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.code); io.WriteString(w, tc.body) }))
+		if got := existingHelper(&http.Client{Timeout: time.Second}, s.URL+"/"); got != tc.want {
+			t.Errorf("%s: %v", tc.body, got)
+		}
+		s.Close()
+	}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer s.Close()
+	if existingHelper(&http.Client{Timeout: 30 * time.Millisecond}, s.URL+"/") {
+		t.Fatal("hung foreign service accepted")
 	}
 }
 

@@ -23,6 +23,9 @@ compatible_layouts["de614f0a606221af5bbb63933b7b8b12"]="f9a821cbe058278576eb9b98
 compatible_layouts["bb91f810442ab305f67bf9347caa7ffc"]="f9a821cbe058278576eb9b98daffe74d"
 # Arena admission rejects commands before mutation; the desktop checkpoint codec is unchanged.
 compatible_layouts["1baa34678a1e7d34820e0e2771ea40e3"]="a10ac9e64cf279fb1fcbfd6347a5eb5c"
+# 532 synchronizes the next press timer while reading. Only the sync method
+# changes; all 531 Core/Arena members and BRGAME03 codec bytes are identical.
+compatible_layouts["4942eef9046a2d934f28d7eea0612dd3"]="65728fd8114ff198de568a6075f09f27"
 abi=compatible_layouts.get(abi,abi)
 header=root/'CheckpointAbi.h' 
 content='#pragma once\n#define BRAINRING_CHECKPOINT_ABI "'+abi+'"\n'

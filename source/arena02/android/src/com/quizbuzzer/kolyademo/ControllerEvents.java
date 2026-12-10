@@ -1,5 +1,4 @@
 package com.quizbuzzer.kolyademo;
-import android.content.SharedPreferences;
 /** Receives device settings; the controller remains authoritative during hydration. */
 final class ControllerEvents {
  private final MainActivity host;
@@ -16,6 +15,13 @@ final class ControllerEvents {
           return;
         }
         if (ArtNetSettings.response(p)) { host.artNetScreen.receive(p); return; }
+        if (frameKind==0x74) {
+          if (MiniPacket.configValid(p,0x74)) {
+            host.led.indicatorEffect=p[3]&255;host.led.indicatorBrightness=100;host.led.indicatorSpeed=p[4]&255;
+            host.getSharedPreferences("demo",0).edit().putString("ledSettings",host.led.encode()).apply();
+          }
+          return;
+        }
         if (p != null && p.length == 20 && p[0] == 0x61) {
           boolean was = host.startupUnlocked;
           SoundSettings audio = SoundSettings.read(p);
@@ -31,12 +37,13 @@ final class ControllerEvents {
         if(frameKind==0x43||frameKind==0x46||frameKind==0x47||frameKind==0x53||frameKind==0x73||frameKind==0x48){
           if(!MiniPacket.configValid(p,frameKind))return;
         }else if(frameKind!=0x4e&&frameKind!=0x4b&&frameKind!=0x57)return;
-        // ESP hydration is authoritative; an old phone draft must not shadow it.
-        if (host.mini != null && host.mini.receivingSettings()) {
+        // The lamp model is always authoritative. An explicitly saved draft
+        // for this same lamp survives hydration only in the separate fields.
+        if (host.mini != null && host.mini.receivingSettings() && !ControllerRulesDraft.owned(host)) {
           host.draftLoaded = false;
-          host.getSharedPreferences("demo", host.MODE_PRIVATE).edit().remove("userRulesPending").remove("userRules").apply();
+          ControllerRulesDraft.discard(host);
         }
-        boolean keepDraft = host.page == 2 && host.draftDirty();
+        boolean keepDraft = host.draftDirty() && (host.page == 2 || ControllerRulesDraft.owned(host));
         int kind = p[0] & 255;
         ControllerSettingsReducer.Result result=ControllerSettingsReducer.apply(host.game,host.led,host.lamp,p);
         if(!result.accepted)return;
@@ -70,9 +77,7 @@ final class ControllerEvents {
         if (kind == 0x47)
           host.ruleFieldsSeen |= 2;
         if (host.ruleFieldsSeen == 3) {
-          SharedPreferences preferences = host.getSharedPreferences("demo", host.MODE_PRIVATE);
-          if (preferences.getBoolean("userRulesPending", false) && GameStateJournal.matchesRules(host.game, preferences.getString("userRules", ""))) {
-            preferences.edit().putBoolean("userRulesPending", false).commit();
+          if (!host.mini.pendingChanges() && ControllerRulesDraft.observed(host)) {
             if (host.page == 2 && !host.draftDirty())
               host.draftLoaded = false;
           }

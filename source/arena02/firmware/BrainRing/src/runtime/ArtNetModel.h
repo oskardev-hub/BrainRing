@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include "SoundCueRouting.h"
 // ArtDmx is a DMX transport, not a scene-ID API. Map channels in MagicQ once.
 struct ArtNetConfig {
   static const unsigned EVENTS = 16, SIZE = 84;
@@ -77,17 +78,14 @@ struct ArtNetOutput {
 };
 // Observe the controller's actual visual/game transitions, never raw queued team clicks.
 struct ArtNetObserver {
-  int mode=-1, scene=-1; uint32_t key=UINT32_MAX;
+  int mode=-1;
+  SoundCueRouting::Observer cues;
   template<class Frame> int observe(const Frame &f,bool lamp) {
-    bool change=mode!=-1 && mode!=int(lamp);
-    int event=-1;
-    if(change) event=lamp?13:12;
-    if(mode!=int(lamp)) { mode=lamp; scene=-1; }
-    if(!lamp && (scene!=f.scene || key!=f.animationKey)) {
-      if(!change && (scene!=-1 || key!=UINT32_MAX))
-        event=f.scene==0?0:f.scene==1?1:f.scene==2?(f.team>=1 && f.team<=4?f.team+1:-1):f.scene==3?6:f.scene==4?7:f.scene==6?8:f.scene==8?9:f.scene==9?10:f.scene==7?11:-1;
-      scene=f.scene; key=f.animationKey;
-    }
-    return event;
+    const bool first=mode<0,change=!first&&mode!=int(lamp);
+    mode=lamp;
+    const int event=cues.observe(f.scene,f.team,f.phase,f.roundToken,f.animationKey,lamp);
+    // Keep the established Art-Net mode signals and silent initial snapshot.
+    if(change)return lamp?13:12;
+    return first?-1:event;
   }
 };

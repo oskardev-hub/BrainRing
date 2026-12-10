@@ -434,6 +434,9 @@ inline bool sync(Game &g, ControllerCore &core, uint32_t now) {
     core.falseStartBlockedMask |= g.blockedMask & all;
     core.refreshMask();
   }
+  // Editing the future press limit during reading applies to the next Open.
+  // An already open countdown (including an explicit +15s) keeps its limit.
+  if (core.live.phase == 0) core.waitSeconds = g.rules.pressSeconds;
   if (core.live.phase != 3 && core.live.phase != 6 && core.answerSeconds != g.rules.answerSeconds) {
     core.answerSeconds = g.rules.answerSeconds; // mentor time ends with the verdict
   }

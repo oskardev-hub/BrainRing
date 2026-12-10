@@ -166,6 +166,23 @@ int main() {
     puts("no settings write per game command: ok");
   }
   {
+    // Browser mode commands share the same ownership rule as BLE and HOST.
+    // A parked buzzer core does not make an active tournament a Classic game.
+    ControllerCore c; State st; Arena::defaults(st.arena);st.arena.teams=c.teamCount;
+    for(const auto stage:{Arena::Setup,Arena::Board,Arena::Written,Arena::Done,Arena::Final}) {
+      st.arena.stage=stage;Arena::park(st.arena,c,100);
+      if(stage==Arena::Final)c.finishGame(100);
+      const Game before(c);
+      assert(run(st,c,"lamp",110)==Result::Invalid&&!c.lamp.mode&&Game(c)==before);
+    }
+    st.arena.stage=Arena::Board;Arena::park(st.arena,c,120);
+    Arena::Args args;
+    assert(Arena::command(st.arena,c,Arena::Op::Exit,args,130,nullptr)==Arena::Res::Accepted);
+    assert(run(st,c,"lamp",140)==Result::Accepted&&c.lamp.mode);
+    assert(run(st,c,"quiz",150)==Result::Accepted&&!c.lamp.mode);
+    puts("Arena owns mode on browser commands until explicit exit: ok");
+  }
+  {
     // Reply sizes: a usual roster fits the small poll buffer (2560 B on the lamp).
     ControllerCore c; State st; c.newGame(1, true);
     assert(c.resizeTeams(8));

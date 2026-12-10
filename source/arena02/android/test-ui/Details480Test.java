@@ -42,15 +42,15 @@ public class Details480Test {
  @Test public void details()throws Exception{
   a.otaNotice.stop();a.localMode=true;a.game.newGame();page("25-training",0,0);
   QuizGameScreen g=new QuizGameScreen(a);g.questionLimitOptions();dialog("26-question-count");g.editQuestion();dialog("27-question");
-  g.confirmFinish();dialog("28-skip");a.game.undoLabel="Зміна рахунку";g.confirmUndo();dialog("29-undo");
+  g.confirmFinish();dialog("28-skip");a.game.adjustScore(0,1,a.now());g.confirmUndo();dialog("29-undo");
   TeamScreen teams=new TeamScreen(a);teams.chooseFinalists();dialog("30-finalists");teams.hexColor(new ColorWheel(a,0xff008cff,null),0xff008cff);dialog("31-hex");
   a.game.open(a.now());a.game.press(0,a.now());page("32-answer",0,0);
   a.localMode=false;a.remoteMode=true;a.mini.ready=true;a.mini.physicalConnected=true;a.mini.profilesAvailable=true;a.mini.firmwareVersion="OTA2_LOCAL_2160033";
   EffectEditor effects=new EffectEditor(a,false);effects.show();effects.choose();dialog("33-effects-list");effects.pickColor(effects.profile(),0);dialog("34-effect-color");effects.dialog.dismiss();
   a.wirelessScreen.show();a.wirelessScreen.inputsButton.performClick();dialog("35-inputs");
-  a.wirelessScreen.rows[0]=new byte[20];a.wirelessScreen.buttonMenu(0);AlertDialog menu=ShadowAlertDialog.getLatestAlertDialog();menu.getListView().performItemClick(null,2,2);dialog("36-unpair");a.wirelessScreen.close();
+  a.wirelessScreen.rows[0]=new byte[20];a.wirelessScreen.buttonMenu(0);AlertDialog menu=ShadowAlertDialog.getLatestAlertDialog();menu.getListView().performItemClick(null,3,3);dialog("36-unpair");a.wirelessScreen.close();
   a.wifiScreen.show();a.wifiScreen.setManual(true);frame(a.wifiScreen.dialog.getWindow().getDecorView(),"37-manual-wifi",0,true);
-  WifiScreenTest.savedNetwork(a.wifiScreen,"Home WiFi");View forget=ActivitySmokeTest.findText(a.wifiScreen.dialog.getWindow().getDecorView(),"Забути мережу");forget.performClick();dialog("38-forget");a.wifiScreen.close();
+  WifiScreenTest.savedNetwork(a.wifiScreen,"Home WiFi");View forget=ActivitySmokeTest.findText(a.wifiScreen.dialog.getWindow().getDecorView(),"Забути збережену мережу");forget.performClick();dialog("38-forget");a.wifiScreen.close();
   ManagedUpdateScreen.show(a);dialog("39-recovery");
  }
 }

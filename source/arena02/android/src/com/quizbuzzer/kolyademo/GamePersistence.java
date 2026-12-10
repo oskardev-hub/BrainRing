@@ -20,6 +20,7 @@ final class GamePersistence {
   boolean owns(){return repository.owner==this;}
   Game restore(boolean local,long now)throws Exception{if(!owns())throw new IllegalStateException("Retired game owner");return repository.store(local).restore(now);}
   boolean save(Game game,boolean local,long now,boolean wait){return owns()&&repository.store(local).save(game,now,wait);}
+  boolean saveRules(Game game,boolean local,long now){return owns()&&repository.store(local).saveRules(game,now);}
   boolean flush(boolean local){return owns()&&repository.store(local).flush();}
   void release(){if(owns())repository.owner=null;onFailure=null;}
  }

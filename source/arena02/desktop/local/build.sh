@@ -4,7 +4,7 @@
 # Needs Go 1.24.7+ and Python 3. No certificates or keys are read by this build.
 set -eu
 cd "$(dirname "$0")"
-VERSION="${VERSION:-1.0.1}"
+VERSION="${VERSION:-1.0.2}"
 OUT=dist
 rm -rf "$OUT"; mkdir -p "$OUT/win" "$OUT/mac"
 go test ./...

@@ -49,6 +49,8 @@ final class SignedFirmwareUploader {
  boolean metadataOwned=false,staged=false,aborting=false;
  String progressText="Готуємо Bluetooth…";
  Thread loader;
+ volatile InputStream documentInput;
+ boolean loadingFile;
  SignedFirmwareUploader(MainActivity h){
   app=h.getApplicationContext();mini=h.mini;repository=h.updateSessionLease().repository;
   screen=new WeakReference<>(h);address=mini.reconnectAddress();version=mini.firmwareVersion;
@@ -59,8 +61,20 @@ final class SignedFirmwareUploader {
  void detachUi(){if(dialog!=null){dialog.setOnCancelListener(null);dialog.dismiss();}dialog=null;label=null;screen.clear();}
  void progress(String text){progressText=text;if(label!=null)label.setText(text);}
  final Runnable deadline=new Runnable(){public void run(){if(current())finish("Час передавання вичерпано. Стан запису не підтверджено.");}};
+ final Runnable fileReadDeadline=new Runnable(){public void run(){if(current()&&loadingFile)finish("Файл не відповів вчасно. Передавання не починалося; виберіть пакет знову.");}};
+ static String fileProblem(MainActivity h){
+  if(h.destroyed||!h.ownsSession()||!h.mini.connected())return "Підключіть контролер перед передаванням файлу";
+  if(PhoneOtaCatalog.installed(h.mini.firmwareVersion)<=0)return FirmwareVersion.usb(h.mini.firmwareVersion)
+    ?"Ця прошивка оновлюється через USB. Файл .brota не відкриває для неї OTA-канал."
+    :"Підписаний OTA-канал контролера не підтверджено";
+  if(!FirmwareBleLink.available(h.mini))return "Контролер не підтримує передавання підписаного файлу";
+  if(h.otaNotice.appRequired())return "Спочатку встановіть доступне оновлення застосунку";
+  if(!LocalWifiUpdater.idle(h))return "Завершіть питання перед підготовкою прошивки";
+  return null;
+ }
  static void pick(MainActivity h){
-  if(!h.requireEsp()||UpdateCoordinator.busy(h))return;
+  String problem=fileProblem(h);if(problem!=null){h.toast(problem);return;}
+  if(UpdateCoordinator.busy(h)){h.toast("Дочекайтеся завершення поточного оновлення");return;}
   SignedFirmwareUploader u=new SignedFirmwareUploader(h);if(!u.register())return;
   try{h.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),PICK);}
   catch(Exception e){u.finish(null);h.toast("Вибір файлу недоступний");}
@@ -114,23 +128,40 @@ final class SignedFirmwareUploader {
   if(u.retained())u.detachUi();else u.finish(null);
  }
  static void result(MainActivity h,int result,Intent data){
-  SignedFirmwareUploader u=get(h);if(u==null)return;
+  SignedFirmwareUploader u=get(h);if(u==null){if(result==Activity.RESULT_OK&&!h.destroyed&&h.ownsSession())h.toast("Сеанс вибору файлу завершився. Виберіть пакет знову");return;}
   if(result!=Activity.RESULT_OK||data==null||data.getData()==null){u.finish(null);return;}u.load(data.getData());
  }
  boolean current(){return !closed&&UpdateCoordinator.owns(ticket)&&(retained()||ui()!=null);}
- void load(final Uri uri){loader=new Thread(new Runnable(){public void run(){try{
+ void load(final Uri uri){
+  MainActivity host=ui();if(!current()||host==null){finish(null);return;}
+  if(loadingFile||file!=null||link!=null)return;
+  loadingFile=true;
+  label=host.text("Читаємо й перевіряємо підписаний пакет. На контролер ще нічого не передається…",16,host.INK);
+  label.setPadding(host.dp(24),host.dp(18),host.dp(24),host.dp(18));
+  dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Файл оновлення").setView(label)
+   .setNegativeButton("Скасувати",(d,w)->finish(null)).setOnCancelListener(d->finish(null)).show();
+  work.postDelayed(fileReadDeadline,20000);
+  loader=new Thread(new Runnable(){public void run(){try{
   byte[] bytes;try(InputStream in=app.getContentResolver().openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){
-   if(in==null)throw new IOException("Файл недоступний");byte[]block=new byte[8192];int n;while(!closed&&(n=in.read(block))!=-1){if(out.size()+n>0x300000)throw new IOException("Пакет завеликий");out.write(block,0,n);}bytes=out.toByteArray();
+   documentInput=in;
+   if(closed||Thread.currentThread().isInterrupted())return;
+   if(in==null)throw new IOException("Файл недоступний");byte[]block=new byte[8192];int n;while(!closed&&!Thread.currentThread().isInterrupted()&&(n=in.read(block))!=-1){if(out.size()+n>0x300000)throw new IOException("Пакет завеликий");out.write(block,0,n);}bytes=out.toByteArray();
   }
-  if(closed)return;final SignedFirmwareFile checked=new SignedFirmwareFile(bytes);checked.verifyServerSignature();work.post(new Runnable(){public void run(){if(current()){file=checked;choose();}}});
- }catch(final Exception e){work.post(new Runnable(){public void run(){if(current())finish(e.getMessage());}});}}},"signed-package");loader.start();}
+  if(closed)return;final SignedFirmwareFile checked=new SignedFirmwareFile(bytes);checked.verifyServerSignature();work.post(new Runnable(){public void run(){
+   if(!current())return;loadingFile=false;work.removeCallbacks(fileReadDeadline);
+   if(!sameController()){finish("Контролер змінився. Виберіть пакет знову.");return;}
+   if(dialog!=null){dialog.setOnCancelListener(null);dialog.dismiss();dialog=null;}
+   file=checked;choose();
+  }});
+ }catch(final Exception e){work.post(new Runnable(){public void run(){if(current())finish(e.getMessage());}});}
+ finally{documentInput=null;}}},"signed-package");loader.start();}
  void choose(){MainActivity host=ui();if(host==null||!host.foreground){finish(null);return;}dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Підписаний пакет")
   .setMessage("Контрольні суми збігаються. Контролер перевірить підпис і допуск випуску. Перезапуск буде окремою дією.")
   .setPositiveButton("Оновлення контролера",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){role=1;start();}})
   .setNeutralButton("Підготувати оновлення кнопок",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){role=2;start();}})
   .setNegativeButton("Скасувати",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){finish(null);}}).setOnCancelListener(new DialogInterface.OnCancelListener(){public void onCancel(DialogInterface d){finish(null);}}).create();dialog.show();}
  void start(){
-  MainActivity host=ui();if(!current()||host==null||!host.foreground||file==null||!sameController()||!LocalWifiUpdater.idle(host)){finish("Контролер не готовий до передавання");return;}
+  MainActivity host=ui();if(!current()||host==null||!host.foreground||file==null||!sameController()||fileProblem(host)!=null){finish("Контролер не готовий до передавання");return;}
   // Verify imported packages too; the controller independently verifies
   // the exact envelope, image role and authorization before any install.
   try{file.verifyServerSignature();}catch(Exception e){finish("Підпис пакета не підтверджено");return;}
@@ -184,7 +215,9 @@ final class SignedFirmwareUploader {
  }
  void finish(String message){
   if(closed)return;MainActivity host=ui();boolean own=UpdateCoordinator.owns(ticket),pinned=retained();
-  closed=true;work.removeCallbacksAndMessages(null);if(loader!=null)loader.interrupt();
+  closed=true;loadingFile=false;work.removeCallbacksAndMessages(null);if(loader!=null)loader.interrupt();
+  final InputStream input=documentInput;documentInput=null;
+  if(input!=null)new Thread(()->{try{input.close();}catch(Exception ignored){}},"signed-package-close").start();
   if(link!=null)link.release();link=null;
   repository.unpinStage(ticket);UpdateCoordinator.release(ticket);detachUi();
   if(!own)return;
