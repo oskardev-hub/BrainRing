@@ -56,5 +56,24 @@ public final class MiniBleResumeKnownTest {
     env.manager.adapter.scanner.callback.onScanResult(0,MiniBleTransportTest.advertisement(device));Handler.advance(350);
     MiniBleTransportTest.check(device.clients.size()==2,"radio restoration uses one fresh advertisement");
     env.ble.close();
+
+    env = new MiniBleTransportTest.Env();
+    device = MiniBleTransportTest.device();
+    link = MiniBleTransportTest.open(env, device, true);
+    MiniBleTransportTest.finish(env, link);
+    env.rememberController(device.getAddress());
+    env.ble.pauseDiscovery();
+    link.cb.onConnectionStateChange(link, 8, 0);
+    Handler.advance(60000);
+    env.ble.resumeDiscovery();
+    Handler.advance(48000);
+    MiniBleTransportTest.check(env.manager.adapter.scanner.starts > 3,
+        "a previously connected controller receives bounded recovery rounds after foreground return");
+    Handler.advance(100000);
+    int attempts = env.manager.adapter.scanner.starts;
+    Handler.advance(100000);
+    MiniBleTransportTest.check(attempts == env.manager.adapter.scanner.starts,
+        "foreground recovery still stops at its deadline");
+    env.ble.close();
   }
 }

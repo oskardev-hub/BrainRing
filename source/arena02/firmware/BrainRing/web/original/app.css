@@ -18,6 +18,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .setup .sub{color:var(--teal);margin:6px 0 24px;font-weight:600}
 .setup .big{display:block;width:100%;margin:10px 0;padding:15px;border:0;border-radius:14px;font-size:17px;font-weight:800;
   background:linear-gradient(135deg,var(--gold),var(--gold2));color:#1a1000}
+.setup [hidden]{display:none}
+.setup .code:not(input){font-size:32px;font-weight:800;letter-spacing:.18em;color:var(--gold);margin:12px 0}
 .setup .big.alt{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
 .setup input.code{width:180px;font-size:32px;letter-spacing:10px;text-align:center;padding:10px;border-radius:12px;border:1px solid var(--line);background:#0b0d14;color:#fff}
 .setup .note{color:var(--mute);font-size:13px;line-height:1.55;margin-top:14px}

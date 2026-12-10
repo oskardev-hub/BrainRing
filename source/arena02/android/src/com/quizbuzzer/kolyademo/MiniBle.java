@@ -195,10 +195,7 @@ public final class MiniBle {
     try {
       BluetoothAdapter a = adapter();
       if (a != null && a.isEnabled()) {
-        bleRecovery.connect(a.getRemoteDevice(address), true);
-        // This address was saved after a healthy session. Keep recovering if the
-        // board is temporarily powered off when the app starts.
-        hadReadySession = retryDevice != null;
+        bleRecovery.reconnectKnown(a.getRemoteDevice(address));
       }
     } catch (SecurityException e) {
       status("Потрібен дозвіл Bluetooth");
@@ -361,7 +358,7 @@ public final class MiniBle {
           } else if (state == BluetoothAdapter.STATE_ON && foregroundAllowed && radioRestoreDevice != null) {
             BluetoothDevice device = radioRestoreDevice;
             radioRestoreDevice = null;
-            if(mayRestore(device))bleRecovery.connect(device,true);
+            if(mayRestore(device))bleRecovery.reconnectKnown(device);
           }
         }
       });

@@ -12,9 +12,11 @@ public final class ArenaWebPackSyncTest {
  static final class Lamp implements ArenaWebPackSync.Lamp{
   ArenaOperatorLan.Reply state=reply(200,"{\"ready\":false,\"bytes\":4}");
   ArenaOperatorLan.Reply uploaded=reply(200,"{\"ready\":true}");
-  int reads,writes;byte[] stored;
+  int reads,writes;byte[] stored;boolean transportLost;
   public ArenaOperatorLan.Reply status(){reads++;return state;}
-  public ArenaOperatorLan.Reply upload(byte[] bytes){writes++;stored=bytes;return uploaded;}
+  public ArenaOperatorLan.Reply upload(byte[] bytes)throws IOException{
+   writes++;stored=bytes;if(transportLost)throw new IOException("simulated LAN loss");return uploaded;
+  }
  }
  public static void main(String[] args)throws Exception{
   byte[] pack={1,2,3,4};
@@ -24,6 +26,13 @@ public final class ArenaWebPackSyncTest {
   check(ArenaWebPackSync.sync(pack,ready,()->true)==READY&&ready.writes==0,"no write when lamp already verifies pack");
   final Lamp different=new Lamp();different.state=reply(200,"{\"ready\":false,\"bytes\":5}");
   check(ArenaWebPackSync.sync(pack,different,()->true)==INCOMPATIBLE&&different.writes==0,"mismatched firmware does not receive an archive");
+  byte[] prior={4,3,2,1,5};
+  final Lamp oneBehind=new Lamp();oneBehind.state=reply(200,"{\"ready\":false,\"bytes\":5}");
+  check(ArenaWebPackSync.sync(pack,prior,oneBehind,()->true)==READY&&Arrays.equals(oneBehind.stored,prior),"536 can provision the unchanged 2160051 asset");
+  final Lamp next=new Lamp();
+  check(ArenaWebPackSync.sync(pack,prior,next,()->true)==READY&&Arrays.equals(next.stored,pack),"new firmware receives only the new bytes");
+  final Lamp collision=new Lamp();
+  check(ArenaWebPackSync.sync(pack,new byte[]{9,8,7,6},collision,()->true)==INCOMPATIBLE&&collision.writes==0,"cannot guess between two different packs of equal length");
   final Lamp invalid=new Lamp();invalid.state=reply(200,"{\"ready\":\"false\",\"bytes\":4}");
   check(ArenaWebPackSync.sync(pack,invalid,()->true)==UNAVAILABLE&&invalid.writes==0,"no upload on malformed discovery response");
   final Lamp activate=new Lamp();
@@ -34,6 +43,14 @@ public final class ArenaWebPackSyncTest {
   check(ArenaWebPackSync.sync(pack,queue,()->true)==READY&&queue.writes==1,"retry checks ready before writing again");
   final Lamp busy=new Lamp();busy.uploaded=reply(409,"{\"ready\":false}");
   check(ArenaWebPackSync.sync(pack,busy,()->true)==BUSY,"409 is retryable");
+  final Lamp lost=new Lamp();lost.transportLost=true;
+  check(ArenaWebPackSync.sync(pack,lost,()->true)==RETRY,"unconfirmed upload retries through status");
+  lost.state=reply(200,"{\"ready\":true,\"bytes\":4}");
+  check(ArenaWebPackSync.sync(pack,lost,()->true)==READY&&lost.writes==1,"lost reply never duplicates a committed upload");
+  final Lamp overloaded=new Lamp();overloaded.state=reply(503,"{}");
+  check(ArenaWebPackSync.sync(pack,overloaded,()->true)==RETRY&&overloaded.writes==0,"temporary status failure is retried without a write");
+  final Lamp forbidden=new Lamp();forbidden.uploaded=reply(401,"{}");
+  check(ArenaWebPackSync.sync(pack,forbidden,()->true)==UNAVAILABLE,"authorization failure is not retried");
   final Lamp rejected=new Lamp();rejected.uploaded=reply(400,"{}");
   check(ArenaWebPackSync.sync(pack,rejected,()->true)==INCOMPATIBLE,"400 verification failure is not retried");
   final Lamp cancelled=new Lamp();

@@ -10,7 +10,8 @@ import org.json.JSONObject;
 /** Optional native upload of the APK's exact web assets, never game data or a firmware image. */
 final class ArenaWebPackSync {
  static final String ASSET="arena-web.pack";
- enum Result { READY, UNSUPPORTED, INCOMPATIBLE, BUSY, UNAVAILABLE, CANCELLED }
+ static final String PREVIOUS_ASSET="arena-web-2160051.pack";
+ enum Result { READY, UNSUPPORTED, INCOMPATIBLE, BUSY, RETRY, UNAVAILABLE, CANCELLED }
  interface Paired { boolean current(); }
  interface Lamp {
   ArenaOperatorLan.Reply status()throws IOException;
@@ -32,24 +33,43 @@ final class ArenaWebPackSync {
  }
 
  static Result sync(byte[] pack,Lamp lamp,Paired stillPaired){
-  if(pack==null||pack.length==0||pack.length>ArenaOperatorLan.WEB_PACK_LIMIT)return Result.INCOMPATIBLE;
+  return sync(pack,null,lamp,stillPaired);
+ }
+ static Result sync(byte[] current,byte[] previous,Lamp lamp,Paired stillPaired){
+  if(!validPack(current))return Result.INCOMPATIBLE;
   try{
    if(!stillPaired.current())return Result.CANCELLED;
    ArenaOperatorLan.Reply reply=lamp.status();
    if(reply.status==404)return Result.UNSUPPORTED;
+   if(retryableStatus(reply.status))return Result.RETRY;
    if(reply.status!=200)return Result.UNAVAILABLE;
    JSONObject status=readJson(reply);
    if(!(status.opt("ready") instanceof Boolean)||!(status.opt("bytes") instanceof Number))return Result.UNAVAILABLE;
-   if(((Number)status.get("bytes")).doubleValue()!=pack.length)return Result.INCOMPATIBLE;
+   final double expected=((Number)status.get("bytes")).doubleValue();
+   final byte[] pack;
+   // Old lamps advertise only size, then independently verify the pinned SHA-256.
+   // Choose only an exact shipped asset and refuse ambiguous equal-size builds.
+   if(current.length==expected){
+    if(validPack(previous)&&previous.length==expected&&!java.util.Arrays.equals(current,previous))
+     return Result.INCOMPATIBLE;
+    pack=current;
+   }else if(validPack(previous)&&previous.length==expected)pack=previous;
+   else return Result.INCOMPATIBLE;
    if(status.getBoolean("ready"))return Result.READY;
    if(!stillPaired.current())return Result.CANCELLED;
    reply=lamp.upload(pack);
    if(reply.status==202||reply.status==409)return Result.BUSY;
    if(reply.status==404)return Result.UNSUPPORTED;
    if(reply.status==400)return Result.INCOMPATIBLE;
+   if(retryableStatus(reply.status))return Result.RETRY;
    return reply.status==200&&Boolean.TRUE.equals(readJson(reply).opt("ready"))?Result.READY:Result.UNAVAILABLE;
-  }catch(IOException|JSONException error){return Result.UNAVAILABLE;}
+  }catch(IOException error){return Result.RETRY;}
+   catch(JSONException error){return Result.UNAVAILABLE;}
  }
+
+ private static boolean validPack(byte[] pack){return pack!=null&&pack.length>0&&pack.length<=ArenaOperatorLan.WEB_PACK_LIMIT;}
+
+ private static boolean retryableStatus(int status){return status==408||status>=500&&status<=599;}
 
  private static JSONObject readJson(ArenaOperatorLan.Reply reply)throws JSONException{
   return new JSONObject(new String(reply.body,StandardCharsets.UTF_8));

@@ -43,6 +43,13 @@ final class BleRecovery {
     }, Math.max(350, host.retireUntil - android.os.SystemClock.elapsedRealtime()));
   }
 
+  void reconnectKnown(BluetoothDevice device) {
+    connect(device, true);
+    // A remembered controller has already completed a healthy session. Keep
+    // the regular recovery rounds after a background loss or a radio restart.
+    host.hadReadySession = host.retryDevice == device;
+  }
+
   void rediscover() {
     if (host.userDetached || !host.foregroundAllowed || host.retryDevice == null || host.gatt != null || host.scanning)
       return;
@@ -235,7 +242,7 @@ final class BleRecovery {
         if (a != null && a.isEnabled()) {
           BluetoothDevice device = host.radioRestoreDevice;
           host.radioRestoreDevice = null;
-          connect(device, true);
+          reconnectKnown(device);
           return;
         }
       }

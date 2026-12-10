@@ -115,8 +115,16 @@ function mock({ screens, perm, blockFirst, insecure, unsupported }) {
     await tab.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 3000 }).catch(() => {});
     check(await tab.evaluate(() => !!document.fullscreenElement && getComputedStyle(document.querySelector('#gofull')).display === 'none'),
       'in a normal window the same button really enters full screen and disappears');
+    await tab.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
     await tab.close();
   }
+  await stage.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); });
+  // Some headless Chromium builds also keep the containing browser window
+  // full-screen after a document exits. Reset it before changing the viewport.
+  const cdp = await A.ctx.newCDPSession(stage);
+  const { windowId } = await cdp.send('Browser.getWindowForTarget');
+  await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+  await cdp.detach();
   await stage.setViewportSize({ width: 1920, height: 1080 });
   await A.page.waitForTimeout(300); await A.page.screenshot({ path: path.join(shots, '21_console_stage_opened.png') });
 

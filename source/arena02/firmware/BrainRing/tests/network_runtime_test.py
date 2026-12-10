@@ -174,6 +174,17 @@ int main(){blePeer.connect(1);initializeWifi();updateWifi(now);assert(WiFi.modeV
  credentials("FreshNet","test5678");assert(run(request(3)));
  now+=11999;
  assert(run(request(0))&&tx->last[3]==4&&tx->last[18]==WifiReason::Other);
+ // Associate, acquire DHCP, then lose the lease and the radio link.
+ // The DHCP grace interval must end when the driver drops the association.
+ WiFi.statusValue=WL_CONNECTED;WiFi.ip=0x1401a8c0;updateWifi(++now);
+ WiFi.statusValue=WL_IDLE_STATUS;WiFi.associatedWithoutIp=true;WiFi.ip=0;
+ assert(run(request(0))&&tx->last[3]==2&&(tx->last[18]>>4)==WifiReason::Addressing);
+ int beforeDrop=WiFi.joins;
+ WiFi.associatedWithoutIp=false;
+ disconnectReason.store(200);
+ assert(run(request(0))&&tx->last[3]==4&&(tx->last[18]&15)==WifiReason::SignalLost);
+ now+=999;updateWifi(now);assert(WiFi.joins==beforeDrop);
+ updateWifi(++now);assert(WiFi.joins==beforeDrop+1&&!routerTrafficAllowed());
  puts("PASS production STA-only runtime: boot STA for ESP-NOW, staged save/readback, duplicate commit, DHCP IP status, reconnect, failed NVS, active-game guards, stale peer, async scan/sort, forget, scan timeout, deferred NVS ACK and radio maintenance during active question");}
 '''
 with tempfile.TemporaryDirectory() as tmp:

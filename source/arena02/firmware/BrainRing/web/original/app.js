@@ -1236,13 +1236,55 @@
   }
   function pair() {
     setupCard(
-      (ANDROID ? '<div class="note">Підтвердьте доступ до лампи в застосунку та повторіть.</div>' :
+      (ANDROID ? '<button class="big" id="pair-request">Запросити доступ</button><div id="pair-comparison" class="code" hidden></div><button class="big" id="pair-approve" hidden>Відкрити підтвердження</button>' :
         '<a class="big" href="/arena">Відкрити головний пульт</a><div class="note">Підтвердьте доступ у головному пульті, потім поверніться сюди.</div>') +
-      '<button class="big" id="retry">Перевірити доступ</button><button class="big alt" id="offline">Працювати з іграми без лампи</button>',
+      '<button class="big alt" id="retry">Перевірити доступ</button><button class="big alt" id="offline">Працювати з іграми без лампи</button>',
       'Підключення до лампи'
     );
     $('#retry').onclick = boot;
     $('#offline').onclick = () => { online = false; home(); startPoll(); };
+    if (ANDROID) nativePairControls();
+  }
+
+  function nativePairControls() {
+    const request = $('#pair-request'), approve = $('#pair-approve'), comparison = $('#pair-comparison');
+    const message = $('#err');
+    let proof = '';
+    async function exchange(mode) {
+      try {
+        const response = await fetch('/arena/api/v2/pair', {
+          method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: form({ mode, proof })
+        });
+        if (!request.isConnected) return;
+        const result = await response.json();
+        if (!request.isConnected) return;
+        if (response.ok && result.res === 'ok') { boot(); return; }
+        if (response.ok && result.res === 'waiting' && /^\d{4}$/.test(String(result.code))) {
+          comparison.textContent = result.code;
+          comparison.hidden = approve.hidden = false;
+          message.textContent = 'Звірте код у вікні підтвердження.';
+          setTimeout(() => { if (request.isConnected) exchange('claim'); }, 1300);
+          return;
+        }
+        request.disabled = false;
+        comparison.hidden = approve.hidden = true;
+        if (result.res === 'denied') message.textContent = 'Доступ відхилено.';
+        else if (result.res === 'expired') message.textContent = 'Час підтвердження вичерпано. Запросіть доступ ще раз.';
+        else if (response.status === 429) message.textContent = 'Забагато запитів. Спробуйте пізніше.';
+        else message.textContent = 'Не вдалося підтвердити доступ. Повторіть запит.';
+        if (response.status < 500) proof = '';
+      } catch (error) {
+        request.disabled = false;
+        message.textContent = 'Немає зв’язку з лампою. Відновіть Wi-Fi та повторіть.';
+      }
+    }
+    request.onclick = () => {
+      if (!proof) proof = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+      request.disabled = true;
+      exchange('request');
+    };
+    approve.onclick = () => window.BRArenaLocal.showApproval();
   }
   function openHall() {
     if (ANDROID) window.BRArenaLocal.showPublic();

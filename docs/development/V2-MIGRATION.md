@@ -653,3 +653,45 @@ Still to verify on hardware: physical buzz ordering and false starts, the
 hall's readability and motion on the projector, Android WebView and connected
 use, the lamp's memory and Wi-Fi stability under the hall/pult workload, and
 lamp power-loss recovery. No installable firmware or APK was built or delivered.
+
+### Release 535 web-sync follow-up
+
+Base: `release/535-web-sync` at `d1f28203da9688816a7cbd4bd7b493c2afefcf1c`.
+The archived working snapshot matched the 1,037 files in the supplied
+535 source ZIP. Git blob IDs for the thirteen edited existing files also
+matched the immutable GitHub commit. Work took place in an isolated copy.
+
+- The native Original Show operator now starts the existing v2 browser-access
+  request when no paired cookie exists. It displays the comparison code, opens
+  the existing native approval screen and waits for approval before rechecking
+  operator access. The audience cannot open that approval screen.
+- A background Bluetooth disconnect and radio restart now keep the existing
+  bounded recovery rounds for a remembered controller. The test reproduced
+  early abandonment before the change and exercises the end of the deadline.
+- The firmware leaves DHCP time to renew on an associated router link. A loss
+  of association during that renewal now starts the ordinary backoff promptly.
+  Tests verify that loss of IP prevents router traffic and that reassociation
+  remains deferred during active gameplay.
+- The paired, digest-pinned hall web pack rechecks the lamp after transient
+  LAN errors within the existing bounded retry schedule. Each retry checks
+  readiness before sending bytes, including after a lost upload response.
+
+The headless stage test exits document and browser fullscreen before resizing
+the test window. This is fixture setup for the mocked external display.
+
+Local evidence: 98/98 portable checks, 62/62 Android JVM models, Chromium
+Original Show operator/hall smoke and Chromium native-bridge first access,
+plus the historic signed button transport suite (29 model cases).
+All 138 Android Java sources compiled against API 37 and produced DEX.
+The exported web pack was 60,818 bytes. The rebuilt ESP32-S3 lamp APP
+was 1,760,208 bytes, leaving 9,264 bytes in its unchanged 1,769,472-byte
+OTA slot. The partition-table binary matched the 535 build. Both button
+profiles rebuilt to 788,848 bytes each with 1,310,720-byte OTA slots.
+
+Development binaries retain their existing sequence numbers. The signed
+manifest is separate from the APP bytes, and its verified hashes bind the
+exact lamp image and one exact button variant. A new rollout needs a fresh
+sequence, the production approval signature, and exact device-test
+attestation. Pixel 8 foreground/background behavior, DHCP after actual
+router/Wi-Fi loss with live ESP-NOW buttons, and OTA activation, reconnect
+and power-loss recovery on real hardware remain unverified.

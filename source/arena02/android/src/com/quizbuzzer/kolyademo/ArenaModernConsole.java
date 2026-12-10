@@ -221,12 +221,15 @@ final class ArenaModernConsole {
    ArenaWebPackSync.Result result;
    try{
     byte[] pack=ArenaWebPackSync.read(host.getAssets().open(ArenaWebPackSync.ASSET));
-    result=ArenaWebPackSync.sync(pack,new ArenaWebPackSync.Lamp(){
+    byte[] previous=null;
+    try{previous=ArenaWebPackSync.read(host.getAssets().open(ArenaWebPackSync.PREVIOUS_ASSET));}catch(IOException missing){/* old local builds may not bundle a previous pack */}
+    result=ArenaWebPackSync.sync(pack,previous,new ArenaWebPackSync.Lamp(){
      @Override public ArenaOperatorLan.Reply status()throws IOException{return ArenaOperatorLan.webPackStatus(job.address);}
      @Override public ArenaOperatorLan.Reply upload(byte[] bytes)throws IOException{return ArenaOperatorLan.uploadWebPack(job.address,job.cookie,bytes);}
     },()->currentWebPack(job));
    }catch(IOException ignored){return;}
-   if(result==ArenaWebPackSync.Result.BUSY&&attempt<WEB_PACK_RETRY_MS.length&&currentWebPack(job)){
+   if((result==ArenaWebPackSync.Result.BUSY||result==ArenaWebPackSync.Result.RETRY)&&
+      attempt<WEB_PACK_RETRY_MS.length&&currentWebPack(job)){
     host.handler.postDelayed(()->runWebPackSync(job,attempt+1),WEB_PACK_RETRY_MS[attempt]);
    }
   });}catch(java.util.concurrent.RejectedExecutionException busy){
@@ -410,6 +413,12 @@ final class ArenaModernConsole {
     if(readonly||id<=0||!current(view,document,revision))return;
     if(mediaPicker.busy()){fileReply(view,document,revision,id,400,"Завершіть попередній вибір медіафайлів");return;}
     documentFiles.save(view,name,mime,text,(status,value)->fileReply(view,document,revision,id,status,value));
+   });
+  }
+  @JavascriptInterface public void showApproval(){
+   final long revision=document.revision;
+   if(!readonly&&document.original)host.runOnUiThread(()->{
+    if(current(view,document,revision)&&host.foreground)host.arenaScreen.openPending();
    });
   }
   @JavascriptInterface public void showPublic(){
