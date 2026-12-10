@@ -26,7 +26,7 @@ if args.group in ('all', 'host'):
 if args.group in ('all', 'web'):
     checks.append(('embedded-web-parity', [sys.executable, str(FW / 'tools/operator_web_build.py'), '--check']))
     checks.append(('scenario-embedded-parity', [sys.executable, str(FW / 'tools/arena_web_build.py'), '--check']))
-    for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs', 'scenario_client_test.cjs'):
+    for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs', 'scenario_client_test.cjs', 'public_sync_test.cjs'):
         checks.append((Path(name).stem, ['node', str(FW / 'tools/lamp-sim' / name)]))
     for name in ('season.test.cjs', 'stage_popup.test.cjs'):
         checks.append((Path(name).stem, ['node', '--test', str(FW / 'tools/lamp-sim' / name)]))
@@ -57,6 +57,7 @@ if args.group == 'browser':
                  'operator_533_regressions.cjs', 'scenario_e2e.cjs', 'scenario_board_e2e.cjs'):
         checks.append((Path(name).stem, ['node', str(FW / 'tools/lamp-sim' / name), str(sim), str(pages)]))
     checks.append(('arena_e2e', ['node', str(FW / 'tools/lamp-sim/arena_e2e.cjs'), str(sim), str(pages), str(args.output / 'arena-screens')]))
+    checks.append(('original_smoke', ['node', str(FW / 'tools/lamp-sim/original_smoke.cjs'), str(sim), str(FW)]))
     helper = os.environ.get('BR_LOCAL_HELPER')
     if not helper or not Path(helper).is_file() or not os.access(helper, os.X_OK):
         parser.error('--group browser requires BR_LOCAL_HELPER built from current desktop/local sources')
@@ -68,6 +69,7 @@ if args.group in ('all', 'radio'):
 if args.group in ('all', 'native'):
     checks.append(('signed-ota-checkpoint', [sys.executable, str(ROOT / 'tests/run_native.py')]))
     checks.append(('checkpoint-migrations', [sys.executable, str(ROOT / 'tests/managed_checkpoint_migration_test.py')]))
+    checks.append(('release-version-policy', [sys.executable, str(ROOT / 'tests/release_version_policy_test.py')]))
 
 def run(item):
     name, source = item
