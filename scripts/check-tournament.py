@@ -70,6 +70,7 @@ if args.group in ('all', 'native'):
     checks.append(('signed-ota-checkpoint', [sys.executable, str(ROOT / 'tests/run_native.py')]))
     checks.append(('checkpoint-migrations', [sys.executable, str(ROOT / 'tests/managed_checkpoint_migration_test.py')]))
     checks.append(('release-version-policy', [sys.executable, str(ROOT / 'tests/release_version_policy_test.py')]))
+    checks.append(('bootstrap-consistency', [sys.executable, str(ROOT / 'tests/bootstrap_consistency_test.py')]))
 
 def run(item):
     name, source = item

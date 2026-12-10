@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Serve only verified, explicitly approved OTA artifacts, never build folders."""
 import argparse
+import fcntl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ssl
 import re
@@ -13,6 +14,25 @@ from urllib.parse import urlsplit, parse_qsl
 from release_gate import served_release
 
 
+def read_verified_bootstrap(folder, name):
+    index=folder/'index.json'
+    if not index.is_file():
+        return None
+    # Publishers already hold this lock while switching catalogue + digest.
+    # Read both from the same generation, but never hold the lock during HTTP IO.
+    with (folder/'.bootstrap-publish.lock').open('a+b') as lock:
+        fcntl.flock(lock,fcntl.LOCK_SH)
+        records=json.loads(index.read_text())
+        record=records.get(name)
+        target=folder/name
+        if not record or record.get('delivery')!='manual-bootstrap' or target.is_symlink():
+            return None
+        data=target.read_bytes()
+        if len(data)!=record['size'] or digest(data).hex()!=record['sha256']:
+            raise ValueError('Bootstrap changed')
+        return data
+
+
 def handler(repository, publickey):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -20,12 +40,9 @@ def handler(repository, publickey):
                 path = urlsplit(self.path)
                 bootstrap=re.fullmatch(r'/bootstrap/([A-Za-z0-9_-][A-Za-z0-9_.-]{0,180})',path.path)
                 if bootstrap and (not path.query or all(k in ('utm_source','utm_medium','utm_campaign','utm_content','utm_term') for k,v in parse_qsl(path.query,keep_blank_values=True))):
-                    folder=Path(repository).parent/'bootstrap';index=folder/'index.json'
-                    if not index.exists():self.send_error(404);return
-                    records=json.loads(index.read_text());record=records.get(bootstrap[1]);target=folder/bootstrap[1]
-                    if not record or record.get('delivery')!='manual-bootstrap' or target.is_symlink():self.send_error(404);return
-                    data=target.read_bytes()
-                    if len(data)!=record['size'] or digest(data).hex()!=record['sha256']:raise ValueError('Bootstrap changed')
+                    folder=Path(repository).parent/'bootstrap'
+                    data=read_verified_bootstrap(folder,bootstrap[1])
+                    if data is None:self.send_error(404);return
                     self.send_response(200);self.send_header('Content-Type','application/octet-stream');self.send_header('Content-Length',str(len(data)));self.send_header('Content-Disposition','attachment; filename="'+bootstrap[1]+'"');self.send_header('X-BrainRing-Delivery','manual-bootstrap-only');self.end_headers();self.wfile.write(data);return
                 if path.path == '/health'  and not path.query:
                     current=served_release(repository,publickey)
