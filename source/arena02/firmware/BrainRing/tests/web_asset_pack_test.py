@@ -9,6 +9,8 @@ import sys
 import tempfile
 
 fw = Path(__file__).resolve().parents[1]
+assets = fw.parent.parent / 'android/assets'
+historical = [assets / f'arena-web-216005{i}.pack' for i in (1, 2)]
 with tempfile.TemporaryDirectory(prefix='brainring-web-pack-') as d:
     tmp = Path(d)
     pack = tmp / 'test.pack'
@@ -38,6 +40,7 @@ with tempfile.TemporaryDirectory(prefix='brainring-web-pack-') as d:
 #include <string>
 #include <vector>
 #include <openssl/sha.h>
+#include <zlib.h>
 #include "WebAssetPack.h"
 #include "TaskMemory.h"
 struct File {
@@ -77,16 +80,42 @@ namespace BrainRingRuntime {
 }
 '''
     test = r'''
+std::string readPack(const char *filename) {
+ std::ifstream in(filename,std::ios::binary);
+ return {(std::istreambuf_iterator<char>(in)),{}};
+}
+void checkAssets(const std::string &pack) {
+ for(size_t i=0;i<Arena::assetsCount;i++){
+  const auto &asset=Arena::assets[i];
+  if(asset.data)continue;
+  const auto item=WebAssetPack::content(asset);
+  assert(item.bytes&&item.length);
+  assert(pack.find(std::string(reinterpret_cast<const char*>(item.bytes),item.length))!=std::string::npos);
+  std::vector<unsigned char> raw(512*1024);
+  z_stream stream{};
+  stream.next_in=const_cast<unsigned char*>(item.bytes);
+  stream.avail_in=item.length;
+  stream.next_out=raw.data();
+  stream.avail_out=raw.size();
+  assert(inflateInit2(&stream,16+MAX_WBITS)==Z_OK);
+  assert(inflate(&stream,Z_FINISH)==Z_STREAM_END&&stream.total_out&&stream.total_in==item.length);
+  assert(inflateEnd(&stream)==Z_OK);
+ }
+}
+void checkStatus(bool modern,const char *expected) {
+ char json[WebAssetPack::StatusCapacity];
+ WebAssetPack::statusJson(json,sizeof json,modern);
+ assert(strstr(json,expected));
+}
 int main(int argc,char **argv) {
  assert(argc>=2);
- std::ifstream in(argv[1],std::ios::binary);
- std::string pack((std::istreambuf_iterator<char>(in)),{});
+ std::string pack=readPack(argv[1]);
  std::string bad(pack);bad[bad.size()/2]^=1;
  using namespace WebAssetPack;
  using namespace BrainRingRuntime;
  const auto *asset=Arena::findAsset("/arena/og/hall/");
- assert(asset&&!asset->data&&!data(*asset));
- assert(data(*Arena::findAsset("/arena/scenarios/public")));
+ assert(asset&&!asset->data&&!content(*asset).bytes);
+ assert(content(*Arena::findAsset("/arena/scenarios/public")).bytes);
  assert(!allowed("",false,{false,0,"test-owner"},"","lamp"));
  assert(!allowed("",true,{false,0,""},"","lamp"));
  assert(!allowed("",true,{false,0,"test-owner"},"https://elsewhere","lamp"));
@@ -94,11 +123,50 @@ int main(int argc,char **argv) {
  assert(allowed("",true,{false,0,"test-owner"},"http://lamp","lamp"));
  assert(allowed("",true,{true,0,"test-owner"},"https://lamp","lamp"));
  files["/br-web-v1.pack"]={bad.begin(),bad.end()};
- begin();assert(!ready()&&!data(*asset));
- if(argc==3){
-  files["/br-web-v1.pack"]={pack.begin(),pack.end()};
-  begin();assert(ready()&&memcmp(data(*asset),pack.data()+asset->packOffset,asset->length)==0);
-  puts("PASS verified flash cache after reboot");return 0;
+ begin();assert(!ready()&&!content(*asset).bytes);
+ checkStatus(false,"\"ready\":false,\"bytes\":60249");
+ checkStatus(true,"\"bytes\":61116,\"sha256\":\"c6b297b26734acf75ea048f3fb8edfde0867b1fa2a8c4a6829db1d4546cb41c9\"");
+ if(argc>=3){
+  const std::string initial=argc==3?pack:readPack(argv[2]);
+  assert(!initial.empty()&&supportsSize(initial.size())&&!supportsSize(61115));
+  auto corrupt=initial;corrupt[3]^=1;
+  assert(accept(corrupt.data(),corrupt.size())==400&&!busy());
+  if(argc==3||!strcmp(argv[3],"boot")){
+   files["/br-web-v1.pack"]={initial.begin(),initial.end()};
+   begin();
+  }else{
+   assert(accept(initial.data(),initial.size())==202&&busy()&&work());
+  }
+  assert(ready());
+  checkAssets(initial);
+  if(argc==3){
+   checkStatus(true,"\"ready\":true");
+   puts("PASS verified current flash cache after reboot");return 0;
+  }
+  checkStatus(false,"\"ready\":true,\"bytes\":60249");
+  checkStatus(true,"\"ready\":false,\"bytes\":61116");
+  const auto *js=Arena::findAsset("/arena/og/app.js");
+  const auto previous=content(*js);
+  const std::string inFlight(reinterpret_cast<const char*>(previous.bytes),previous.length);
+  core.live.phase=3;
+  assert(accept(pack.data(),pack.size())==409&&!busy());
+  core.live.phase=0;
+  failRename=true;
+  assert(accept(pack.data(),pack.size())==202&&work()&&content(*js).bytes==previous.bytes);
+  const auto &cached=files["/br-web-v1.pack"];
+  assert(std::string(cached.begin(),cached.end())==initial);
+  failRename=false;
+  assert(accept(pack.data(),pack.size())==202&&work());
+  checkAssets(pack);
+  checkStatus(true,"\"ready\":true");
+  checkStatus(false,"\"ready\":true");
+  const auto current=content(*js);
+  assert(current.bytes!=previous.bytes&&!memcmp(previous.bytes,inFlight.data(),inFlight.size()));
+  assert(accept(initial.data(),initial.size())==200&&!busy()&&content(*js).bytes==current.bytes);
+  assert(accept(corrupt.data(),corrupt.size())==400&&content(*js).bytes==current.bytes);
+  printf("PASS %zu via %s: all gzip routes, atomic promotion to %zu, no downgrade, in-flight bytes preserved\n",
+      initial.size(),argv[3],pack.size());
+  return 0;
  }
  assert(accept(bad.data(),bad.size())==400&&!busy()&&!queued);
  core.live.phase=2;assert(accept(pack.data(),pack.size())==409&&!busy());
@@ -110,11 +178,11 @@ int main(int argc,char **argv) {
  assert(files["/br-web-v1.pack"][bad.size()/2]==uint8_t(bad[bad.size()/2]));
  failRename=false;
  assert(accept(pack.data(),pack.size())==202&&work()&&ready()&&!busy());
- const uint8_t *served=data(*asset);
+ const uint8_t *served=content(*asset).bytes;
  assert(served && memcmp(served,pack.data()+asset->packOffset,asset->length)==0);
- assert(accept(pack.data(),pack.size())==200&&data(*asset)==served&&!work());
- char json[56]; statusJson(json,sizeof json); assert(strstr(json,"\"ready\":true"));
- assert(accept(bad.data(),bad.size())==400&&data(*asset)==served);
+ assert(accept(pack.data(),pack.size())==200&&content(*asset).bytes==served&&!work());
+ checkStatus(true,"\"ready\":true");
+ assert(accept(bad.data(),bad.size())==400&&content(*asset).bytes==served);
  puts("PASS exact digest, authorization, no writes during rounds, atomic install, idempotence");
 }
 '''
@@ -123,6 +191,9 @@ int main(int argc,char **argv) {
     binary=tmp/'fixture'
     subprocess.run(['g++','-std=c++17','-fsanitize=undefined','-fno-sanitize-recover=all',
                     '-I'+str(tmp), '-I'+str(fw/'src/adapters'),'-I'+str(fw/'src/runtime'),
-                    str(tmp/'fixture.cpp'),str(fw/'src/arena/ArenaAssets.cpp'),'-lcrypto','-o',str(binary)],check=True)
+                    str(tmp/'fixture.cpp'),str(fw/'src/arena/ArenaAssets.cpp'),'-lcrypto','-lz','-o',str(binary)],check=True)
     subprocess.run([str(binary),str(pack)],check=True)
     subprocess.run([str(binary),str(pack),'boot'],check=True)
+    for old_pack in historical:
+        for entry in ['boot', 'upload']:
+            subprocess.run([str(binary),str(pack),str(old_pack),entry],check=True)

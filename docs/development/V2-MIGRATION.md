@@ -695,3 +695,48 @@ sequence, the production approval signature, and exact device-test
 attestation. Pixel 8 foreground/background behavior, DHCP after actual
 router/Wi-Fi loss with live ESP-NOW buttons, and OTA activation, reconnect
 and power-loss recovery on real hardware remain unverified.
+
+### Original Show score recovery after 536
+
+Baseline `release/536-integrated` at `5d295d4a10b944cdd6181a018b35434cf62e6826`,
+tree `d795dd08dc6812f7c78f7b747617f3f19563f1a0`. Reconstructed all 1,045
+tracked blobs and verified the recursive Git tree hash. This commit omits
+`web/original/index.html`. Restoring the canonical entry from the earlier
+private source archive reproduced the exact baseline generated assets before
+changes (`arena_web_build.py --check`).
+
+When the score command reached the lamp and its HTTP response was lost, the
+operator could see the old revealed question and score it again. Reproduced
+200 becoming 400 through the Android JavaScript bridge in Chromium with the
+release-derived C++ lamp simulator. For firmware advertising `scoreDoc`,
+the revision-checked document write now applies validated score deltas and
+stores the next screen and history under the same runtime lock. A stale
+revision applies neither change. The operator waits for a fresh lamp snapshot
+after a lost response. It does not resend the action. A wrong-answer verdict
+from a new client references the controller generation. Replaying it after
+the answering team changes leaves the new team in control. Older firmware
+still uses its existing score command and does not gain these guarantees.
+
+The Chromium match verified loss before send and after receipt, stale
+replay, an intervening queued team, reload, both scores and the winner on
+the separate hall page. The Android socket and hardware were modeled. The
+production Original runtime fixture verified that both the document and
+score survive together in the last complete checkpoint and that an
+interrupted checkpoint write preserves the earlier one. The portable gate
+passed 100/100 and Android JVM suite passed 62/62, including BLE background
+retention and bounded reconnect. Android export and the regenerated lamp
+manifest agree on a 61,116-byte web pack.
+
+The signed OTA host models exercised activation, rollback, interrupted BLE
+and Wi-Fi transfers, and persisted checkpoints without changing a channel.
+Physical advertising and reconnection after the lamp reboot, real switch or
+router interruption, and behavior on the Pixel 8 and projector remain
+unverified. No production rollout or device build was performed here.
+
+## Candidate Android 537 and firmware 2160053
+
+The candidate is based on release/536-integrated (5d295d4a10b944cdd6181a018b35434cf62e6826) and includes the Original Show revision-checked score and document transaction. The WebPack endpoint serves verified 60,249-byte and 60,818-byte fallback packs. It accepts the 61,116-byte pack through native negotiation and verifies each exact SHA-256 before writing to LittleFS. A successful upgrade keeps in-flight asset responses valid and keeps the current pack active when an older Android reconnects.
+
+The host regression reproduced Android 536 rejecting a lamp that advertised only 61,116 bytes. The exact 535 and 536 Android pack selection code could provision lamp 2160053 after the fix, and Android 537 could provision lamps 2160051, 2160052 and 2160053. Mixed operator and hall versions completed a match in Chromium with scores 150:200. The full 537 pair also passed loss before a score request, loss after commit and duplicate delivery. The separate hall converged on the lamp's score and match state.
+
+The Android 537 package was built and aligned using compile SDK 37. The release signing configuration was unavailable in this environment. Physical Pixel, radio, LittleFS and OTA activation remain outside this run. Tests and build logs are kept with the candidate handoff.

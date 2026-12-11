@@ -221,9 +221,9 @@ final class ArenaModernConsole {
    ArenaWebPackSync.Result result;
    try{
     byte[] pack=ArenaWebPackSync.read(host.getAssets().open(ArenaWebPackSync.ASSET));
-    byte[] previous=null;
-    try{previous=ArenaWebPackSync.read(host.getAssets().open(ArenaWebPackSync.PREVIOUS_ASSET));}catch(IOException missing){/* old local builds may not bundle a previous pack */}
-    result=ArenaWebPackSync.sync(pack,previous,new ArenaWebPackSync.Lamp(){
+    byte[] previous=readOptionalPack(ArenaWebPackSync.PREVIOUS_ASSET);
+    byte[] oldest=readOptionalPack(ArenaWebPackSync.OLDEST_ASSET);
+    result=ArenaWebPackSync.sync(pack,previous,oldest,new ArenaWebPackSync.Lamp(){
      @Override public ArenaOperatorLan.Reply status()throws IOException{return ArenaOperatorLan.webPackStatus(job.address);}
      @Override public ArenaOperatorLan.Reply upload(byte[] bytes)throws IOException{return ArenaOperatorLan.uploadWebPack(job.address,job.cookie,bytes);}
     },()->currentWebPack(job));
@@ -236,6 +236,9 @@ final class ArenaModernConsole {
    if(attempt<WEB_PACK_RETRY_MS.length&&currentWebPack(job))
     host.handler.postDelayed(()->runWebPackSync(job,attempt+1),WEB_PACK_RETRY_MS[attempt]);
   }
+ }
+ private byte[] readOptionalPack(String name){
+  try{return ArenaWebPackSync.read(host.getAssets().open(name));}catch(IOException missing){return null;}
  }
  private void pairedCookie(String address,String cookie){
   if(cookie.isEmpty())browserCookies.remove(address);else browserCookies.put(address,cookie);

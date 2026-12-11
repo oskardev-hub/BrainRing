@@ -174,9 +174,9 @@ esp_err_t scenarioApi(httpd_req_t *req) {
       header("Origin",origin,sizeof origin);header("Host",host,sizeof host);
       header("X-BrainRing",marker,sizeof marker);header("Content-Type",type,sizeof type);
       if(!WebAssetPack::allowed(token,!strcmp(marker,"1"),{true,0,cookies},origin,host))status=403;
-      else if(strcmp(type,"application/octet-stream")||req->content_len!=Arena::WebPackBytes)status=400;
+      else if(strcmp(type,"application/octet-stream")||!WebAssetPack::supportsSize(req->content_len))status=400;
       else {
-        TaskMemory::Buffer data(static_cast<char*>(heap_caps_malloc(Arena::WebPackBytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)));
+        TaskMemory::Buffer data(static_cast<char*>(heap_caps_malloc(req->content_len,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)));
         if(!data)status=503;
         else {
           for(size_t at=0;at<req->content_len;){const int got=httpd_req_recv(req,data.get()+at,req->content_len-at);if(got<=0)return ESP_FAIL;at+=size_t(got);}
@@ -184,17 +184,18 @@ esp_err_t scenarioApi(httpd_req_t *req) {
         }
       }
     }else if(req->method!=HTTP_GET)status=405;
-    char json[56];const size_t n=WebAssetPack::statusJson(json,sizeof json);
+    char json[WebAssetPack::StatusCapacity];
+    const size_t n=WebAssetPack::statusJson(json,sizeof json,query=="v=2");
     return reply(req,status==202?"202 Accepted":statusLine(status),ArenaHttp::JsonType,json,n);
   }
   if(req->method==HTTP_GET){if(const auto *asset=Arena::findAsset(path.c_str())){
-    const auto *data=WebAssetPack::data(*asset);
+    const auto body=WebAssetPack::content(*asset);
     const bool setup=!WebAssetPack::ready()&&(path=="/arena/scenarios"||path=="/arena/scenarios/");
     httpd_resp_set_hdr(req,"Content-Security-Policy",ScenarioHttp::Policy);
     httpd_resp_set_hdr(req,"Referrer-Policy","no-referrer");
-    if(!data||setup)return reply(req,"503 Service Unavailable","text/html; charset=utf-8",WebAssetPack::Unavailable);
+    if(!body.bytes||setup)return reply(req,"503 Service Unavailable","text/html; charset=utf-8",WebAssetPack::Unavailable);
     httpd_resp_set_hdr(req,"Content-Encoding","gzip");
-    return reply(req,nullptr,asset->type,reinterpret_cast<const char*>(data),asset->length);
+    return reply(req,nullptr,asset->type,reinterpret_cast<const char*>(body.bytes),body.length);
   }}
   const bool original=path.rfind("/arena/og/api/",0)==0;
   const char *prefix=original?"/arena/og/api/":"/arena/scenarios/api/v1/";

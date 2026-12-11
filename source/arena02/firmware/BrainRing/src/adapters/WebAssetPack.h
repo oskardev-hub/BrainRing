@@ -11,8 +11,11 @@ bool ready();
 bool busy();
 void begin();
 bool work();
-const uint8_t *data(const Arena::Asset &asset);
+struct Content { const uint8_t *bytes; size_t length; };
+Content content(const Arena::Asset &asset);
+bool supportsSize(size_t length);
 bool allowed(const char *token, bool marker, OperatorWeb::Peer peer, const char *origin, const char *host);
 int accept(const char *bytes, size_t length);
-size_t statusJson(char *out, size_t capacity);
+constexpr size_t StatusCapacity=128;
+size_t statusJson(char *out, size_t capacity, bool modern);
 }

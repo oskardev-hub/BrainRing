@@ -113,16 +113,37 @@ int main(){
   const auto audience=req("GET","public","","","");
   assert(audience.status==200&&strstr(audience.text(),"\"bets\":{\"1\":1}"));
   assert(!strstr(audience.text(),"51729")&&!strstr(audience.text(),"71391")&&!strstr(audience.text(),"\"score\""));
+  const std::string scoreRev="rev="+std::to_string(game->rev)+"&score=1";
+  const char *board=R"({"v":2,"screen":"board","scores":true,"hist":{"0":{"3":75}}})";
+  assert(req("POST","doc",board,(scoreRev+"&d1=10&d3=oops").c_str()).status==400);
+  assert(req("POST","doc",board,(scoreRev+"&d3=75&d3=75").c_str()).status==400);
+  assert(req("POST","doc",board,(scoreRev+"&d3=75&d8=1").c_str()).status==400);
+  assert(core.scores[0]==0&&core.scores[2]==100&&strstr(game->doc,"stakes"));
+  const auto scoreQuery=scoreRev+"&d3=75";
+  assert(req("POST","doc",board,scoreQuery.c_str()).status==200);
+  assert(req("POST","doc",board,scoreQuery.c_str()).status==409&&core.scores[2]==175);
+  assert(strstr(req("GET","public","","","").text(),"\"score\":175"));
   workAt(35000);
   assert(LittleFS.exists(SavePath));
   const auto old=LittleFS.slots.at(SavePath);
-  assert(req("POST","cmd","op=score&d3=200").status==200);
+  const std::string more="rev="+std::to_string(game->rev)+"&score=1&d3=200";
+  assert(req("POST","doc",doc,more.c_str()).status==200&&core.scores[2]==375);
   failRename=true;workAt(36000);failRename=false;
   assert(LittleFS.slots.at(SavePath)==old);
   coldStart(baseline);
-  assert(originalActiveLocked()&&core.live.phase==0&&core.scores[2]==100);
+  assert(originalActiveLocked()&&core.live.phase==0&&core.scores[2]==175);
+  assert(strstr(game->doc,"board")&&!strstr(game->doc,"stakes"));
+  assert(req("POST","doc",board,scoreQuery.c_str()).status==409&&core.scores[2]==175);
   assert(!strcmp(core.teamNames[0],"Dawn")&&game->qid==2&&core.waitSeconds==30);
   assert((core.falseStartBlockedMask&3)==3&&core.openedAt==0);
+  assert(req("POST","cmd","op=question&q=3").status==200);
+  assert(req("POST","cmd","op=arm").status==200);
+  assert(core.press(0,34501)==1);
+  core.press(1,34502);
+  assert(core.live.team==1&&core.queueCount==1);
+  const std::string wrong="op=wrong&g="+std::to_string(core.generation);
+  assert(req("POST","cmd",wrong.c_str()).status==200&&core.live.team==2);
+  assert(req("POST","cmd",wrong.c_str()).status==409&&core.live.team==2&&core.attempts[1]==0);
   assert(req("POST","cmd","op=exit").status==202&&originalActiveLocked());
   failRemove=true;workAt(35000);failRemove=false;
   assert(originalActiveLocked()&&LittleFS.exists(SavePath));
@@ -136,7 +157,7 @@ int main(){
   coldStart(baseline);
   assert(!originalActiveLocked()&&core.scores[0]==23);
   assert(req("POST","cmd","op=enter").status==409); // leave previous bytes untouched
-  puts("PASS Original runtime authorization, audience, buzzer, checkpoint and Classic restore");
+  puts("PASS Original runtime authorization, audience, buzzer, atomic score, checkpoint and Classic restore");
 }
 '''
 with tempfile.TemporaryDirectory() as directory:

@@ -15,8 +15,8 @@ bool packAuth(AsyncWebServerRequest *r) {
 }
 void chunk(AsyncWebServerRequest *request,uint8_t *data,size_t length,size_t index,size_t total) {
   const bool pack=request->url()==WebAssetPack::Route;
-  if(pack&&(!index&&(total!=Arena::WebPackBytes||request->contentType()!="application/octet-stream"||!packAuth(request))))return;
-  const size_t max=pack?Arena::WebPackBytes:request->url().startsWith("/arena/og/")?BrainRingRuntime::OriginalDocMax:Scenario::ChunkSize;
+  if(pack&&(!index&&(!WebAssetPack::supportsSize(total)||request->contentType()!="application/octet-stream"||!packAuth(request))))return;
+  const size_t max=pack?total:request->url().startsWith("/arena/og/")?BrainRingRuntime::OriginalDocMax:Scenario::ChunkSize;
   if(!total||total>max||index>total||length>total-index)return;
   if(!index&&!request->_tempObject){
     void *memory=pack?heap_caps_malloc(sizeof(Body)+total+1,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT):TaskMemory::allocate(sizeof(Body)+total+1);
@@ -35,23 +35,25 @@ void handle(AsyncWebServerRequest *request) {
     if(!get){
       if(request->method()!=HTTP_POST)status=405;
       else if(!packAuth(request))status=403;
-      else if(request->contentType()!="application/octet-stream"||request->contentLength()!=Arena::WebPackBytes)status=400;
+      else if(request->contentType()!="application/octet-stream"||!WebAssetPack::supportsSize(request->contentLength()))status=400;
       else {
         const auto *body=static_cast<const Body*>(request->_tempObject);
-        status=body&&body->valid&&body->received==Arena::WebPackBytes?
+        status=body&&body->valid&&body->received==request->contentLength()?
             WebAssetPack::accept(reinterpret_cast<const char*>(body+1),body->received):503;
       }
     }
-    char json[56];WebAssetPack::statusJson(json,sizeof json);
+    const auto *version=request->getParam("v");
+    char json[WebAssetPack::StatusCapacity];
+    WebAssetPack::statusJson(json,sizeof json,version&&version->value()=="2");
     auto *out=request->beginResponse(status,"application/json",json);
     out->addHeader("Cache-Control","no-store");request->send(out);return;
   }
   if(get){if(const auto *asset=Arena::findAsset(path.c_str())){
-    const auto *data=WebAssetPack::data(*asset);
+    const auto body=WebAssetPack::content(*asset);
     const bool setup=!WebAssetPack::ready()&&(path=="/arena/scenarios"||path=="/arena/scenarios/");
-    auto *out=data&&!setup?request->beginResponse_P(200,asset->type,data,asset->length):
+    auto *out=body.bytes&&!setup?request->beginResponse_P(200,asset->type,body.bytes,body.length):
         request->beginResponse(503,"text/html; charset=utf-8",WebAssetPack::Unavailable);
-    if(data&&!setup)out->addHeader("Content-Encoding","gzip");
+    if(body.bytes&&!setup)out->addHeader("Content-Encoding","gzip");
     out->addHeader("Cache-Control","no-store");out->addHeader("X-Content-Type-Options","nosniff");
     out->addHeader("Content-Security-Policy",Policy);out->addHeader("Referrer-Policy","no-referrer");request->send(out);return;}}
   const bool original=path.startsWith("/arena/og/api/");

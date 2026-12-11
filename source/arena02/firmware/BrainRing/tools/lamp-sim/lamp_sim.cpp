@@ -213,8 +213,13 @@ static void handle(int fd, const Request &r) {
       if(api.arena.stage!=Arena::Off||scenarios->active())res=Show::Res::Off;
       else{res=Show::command(show,core,r.body.c_str(),t);if(res==Show::Res::Ok)saveShow();}
     }else if(r.method=="POST"&&route=="doc"){
-      uint32_t rev=0;OperatorApi::number(r.query.c_str(),"rev",rev);
-      res=Show::writeDoc(show,rev,r.body.data(),r.body.size());if(res==Show::Res::Ok)saveShow();
+      uint32_t rev=0,score=0;
+      if(!Scenario::queryNumber(r.query.c_str(),"rev",rev)||
+         !Scenario::queryNumber(r.query.c_str(),"score",score,true)||score>1)res=Show::Res::Invalid;
+      else {
+        res=Show::writeDoc(show,rev,r.body.data(),r.body.size(),score?&core:nullptr,r.query.c_str());
+        if(res==Show::Res::Ok)saveShow();
+      }
     }else if(!(r.method=="GET"&&route=="state"))return send(fd,404,"application/json","{}");
     OperatorApi::Out o(buffer,sizeof buffer);
     o.raw("{\"res\":\"");o.raw(Show::resName(res));o.raw("\",\"state\":");Show::state(o,show,core,t);o.put('}');

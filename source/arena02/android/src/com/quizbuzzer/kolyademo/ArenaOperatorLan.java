@@ -90,8 +90,8 @@ final class ArenaOperatorLan {
    if(!"application/x-www-form-urlencoded".equals(contentType)||bytes.length>ORIGINAL_CMD_LIMIT)return false;
    return new String(bytes,StandardCharsets.US_ASCII).matches("[A-Za-z0-9_.~*%&=+!()'\\-]*");
   }
-  return path.length()<=ORIGINAL.length()+18&&
-      path.startsWith(ORIGINAL)&&path.substring(ORIGINAL.length()).matches("doc\\?rev=[0-9]{1,10}")&&
+  return path.length()<=ORIGINAL.length()+120&&path.startsWith(ORIGINAL)&&
+      path.substring(ORIGINAL.length()).matches("doc\\?rev=[0-9]{1,10}(&score=1(&d[1-8]=-?[0-9]{1,6}){0,8})?")&&
       "application/json".equals(contentType)&&bytes.length<=ORIGINAL_DOC_LIMIT;
  }
  static Reply callOriginal(String ip,boolean audience,String method,String path,String contentType,byte[] bytes,String cookie)throws IOException{
@@ -117,7 +117,7 @@ final class ArenaOperatorLan {
   boolean upload=pack!=null;
   try(Socket socket=new Socket()){
    socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(upload?12000:3500);
-   String head=(upload?"POST":"GET")+" "+WEB_PACK+" HTTP/1.1\r\nHost: "+ip+
+   String head=(upload?"POST":"GET")+" "+WEB_PACK+"?v=2 HTTP/1.1\r\nHost: "+ip+
        "\r\nX-BrainRing: 1\r\nConnection: close\r\n";
    if(upload)head+="Cookie: br_web_http="+cookie+"\r\nContent-Type: application/octet-stream\r\nContent-Length: "+pack.length+"\r\n";
    OutputStream out=socket.getOutputStream();out.write((head+"\r\n").getBytes(StandardCharsets.US_ASCII));

@@ -224,11 +224,13 @@ Scenario::Response originalWeb(const Scenario::Request &in,const char *token,boo
   auto body=TaskMemory::buffer(ReplyMax);if(!body)return bad(503,"memory");
   TaskMemory::Buffer nextHall;
   bool nextScores=false;
-  uint32_t rev=0;
+  uint32_t rev=0, score=0;
   char op[16]={};
   if(cmd&&(!in.length||strlen(in.body)!=in.length||!Show::arg(in.body,"op",op,sizeof(op))))return bad(400,"invalid");
   if(doc){
-    if(!Scenario::queryNumber(in.query,"rev",rev)||!Show::validJson(in.body,in.length))return bad(400,"invalid");
+    if(!Scenario::queryNumber(in.query,"rev",rev)||
+       !Scenario::queryNumber(in.query,"score",score,true)||score>1||
+       !Show::validJson(in.body,in.length))return bad(400,"invalid");
     nextHall=projectDocument(in.body,in.length,nextScores);if(!nextHall)return bad(400,"invalid");
   }
   if(!lock||xSemaphoreTake(lock,pdMS_TO_TICKS(20))!=pdTRUE)return bad(503,"busy");
@@ -237,7 +239,7 @@ Scenario::Response originalWeb(const Scenario::Request &in,const char *token,boo
   bool busy=false,closing=false;
   if((doc||cmd)&&exitQueued){if(cmd&&!strcmp(op,"exit"))closing=true;else busy=true;}
   else if(doc){
-    res=game?Show::writeDoc(*game,rev,in.body,in.length):Show::Res::Off;
+    res=game?Show::writeDoc(*game,rev,in.body,in.length,score?&core:nullptr,in.query):Show::Res::Off;
     if(res==Show::Res::Ok){hall=std::move(nextHall);hallScores=nextScores;++change;}
   } else if(cmd) {
     if(!strcmp(op,"enter")){if(!originalActiveLocked()&&!start(in.now))busy=true;}

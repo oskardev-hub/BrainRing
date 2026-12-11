@@ -9,23 +9,48 @@
 namespace WebAssetPack {
 namespace {
 constexpr char Stored[]="/br-web-v1.pack", Temporary[]="/br-web-v1.tmp";
-std::atomic<const uint8_t *> published{nullptr};
+// Layouts and hashes from the shipped 2160051 and 2160052 ArenaAssets manifests.
+struct Format {
+  size_t size;
+  const uint8_t *digest;
+  size_t scriptLength, styleLength;
+};
+constexpr uint8_t Digest51[]={0x44,0x03,0x6a,0x21,0x30,0x7c,0x0e,0x83,0x28,0x21,0x31,0xce,0xdc,0xe4,0x35,0x9e,0x2c,0x7d,0x2e,0x0e,0x81,0xd6,0x28,0x0f,0x07,0xd1,0x61,0x42,0x45,0x1c,0x98,0x06};
+constexpr uint8_t Digest52[]={0x5c,0x20,0x45,0xbc,0x7b,0x6e,0x6d,0x58,0xc3,0xed,0xd5,0x69,0xf9,0x4d,0x32,0x36,0x3d,0x0e,0xe4,0xb9,0x28,0x9b,0x15,0x8a,0x0e,0x75,0xea,0x5c,0x19,0x85,0xd2,0x2b};
+constexpr Format Legacy51{60249,Digest51,24862,7132};
+constexpr Format Legacy52{60818,Digest52,25406,7157};
+const Format Current{Arena::WebPackBytes,Arena::WebPackDigest,0,0};
+
+struct Slot {
+  const Format *format;
+  const uint8_t *bytes;
+};
+Slot legacySlot{},currentSlot{};
+std::atomic<const Slot *> published{nullptr};
 std::atomic<bool> pending{false};
 TaskMemory::Buffer staged;
-TaskMemory::Buffer allocate() {
-  // No internal-heap fallback for a ~53 kB web pack.
-  return TaskMemory::Buffer(static_cast<char*>(heap_caps_malloc(Arena::WebPackBytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)));
+const Format *stagedFormat=nullptr;
+
+const Format *formatFor(size_t len) {
+  if(len==Current.size)return &Current;
+  if(len==Legacy51.size)return &Legacy51;
+  return len==Legacy52.size?&Legacy52:nullptr;
 }
-bool expected(const char *bytes,size_t len) {
-  if(!bytes||len!=Arena::WebPackBytes)return false;
+
+TaskMemory::Buffer allocate(size_t len) {
+  return TaskMemory::Buffer(static_cast<char*>(heap_caps_malloc(len,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)));
+}
+
+bool expected(const char *bytes,const Format &format) {
   uint8_t digest[32];
-  return mbedtls_sha256_ret(reinterpret_cast<const uint8_t*>(bytes),len,digest,0)==0&&
-         !memcmp(digest,Arena::WebPackDigest,sizeof digest);
+  return bytes&&mbedtls_sha256_ret(reinterpret_cast<const uint8_t*>(bytes),format.size,digest,0)==0&&
+         !memcmp(digest,format.digest,sizeof digest);
 }
-bool transfer(File &file,char *data,bool writing,bool verify=false) {
+
+bool transfer(File &file,char *data,size_t len,bool writing,bool verify=false) {
   uint8_t block[512];
-  for(size_t at=0;at<Arena::WebPackBytes;){
-    const size_t n=std::min(sizeof block,Arena::WebPackBytes-at);
+  for(size_t at=0;at<len;){
+    const size_t n=std::min(sizeof block,len-at);
     if(writing){memcpy(block,data+at,n);if(file.write(block,n)!=n)return false;}
     else if(file.read(block,n)!=n)return false;
     else if(verify){if(memcmp(block,data+at,n))return false;}
@@ -34,35 +59,60 @@ bool transfer(File &file,char *data,bool writing,bool verify=false) {
   }
   return true;
 }
-bool persist(char *bytes) {
+
+bool persist(char *bytes,size_t len) {
   if(!quizFilesystemReady())return false;
   File file=LittleFS.open(Temporary,"w");if(!file)return false;
-  bool ok=transfer(file,bytes,true);file.flush();ok=ok&&file.size()==Arena::WebPackBytes;file.close();
-  if(ok){file=LittleFS.open(Temporary,"r");ok=file&&file.size()==Arena::WebPackBytes&&transfer(file,bytes,false,true);file.close();}
+  bool ok=transfer(file,bytes,len,true);file.flush();ok=ok&&file.size()==len;file.close();
+  if(ok){file=LittleFS.open(Temporary,"r");ok=file&&file.size()==len&&transfer(file,bytes,len,false,true);file.close();}
   if(ok)ok=LittleFS.rename(Temporary,Stored);
   if(!ok)LittleFS.remove(Temporary);
   return ok;
 }
-void publish(TaskMemory::Buffer bytes) {
-  // This is immutable for the life of the firmware, including asynchronous
-  // HTTP sends using these pointers. Never replace an active pack.
-  published.store(reinterpret_cast<const uint8_t*>(bytes.release()),std::memory_order_release);
+
+void publish(TaskMemory::Buffer bytes,const Format &format) {
+  // Asynchronous responses may still hold the old bytes after promotion.
+  Slot &slot=&format==&Current?currentSlot:legacySlot;
+  slot={&format,reinterpret_cast<const uint8_t*>(bytes.release())};
+  published.store(&slot,std::memory_order_release);
+}
+
+bool alreadyServed(const Format &format) {
+  const auto *slot=published.load(std::memory_order_acquire);
+  return slot&&(slot->format==&Current||&format!=&Current);
 }
 }
+
 bool ready(){return published.load(std::memory_order_acquire)!=nullptr;}
 bool busy(){return pending.load(std::memory_order_acquire);}
-const uint8_t *data(const Arena::Asset &asset) {
-  if(asset.data)return asset.data;
-  const auto *bytes=published.load(std::memory_order_acquire);
-  return bytes&&asset.packOffset<=Arena::WebPackBytes&&asset.length<=Arena::WebPackBytes-asset.packOffset?bytes+asset.packOffset:nullptr;
+bool supportsSize(size_t len){return formatFor(len)!=nullptr;}
+
+Content content(const Arena::Asset &asset) {
+  if(asset.data)return {asset.data,asset.length};
+  const auto *slot=published.load(std::memory_order_acquire);
+  if(!slot)return {};
+  size_t offset=asset.packOffset,len=asset.length;
+  if(slot->format!=&Current){
+    // The other packed routes share offsets and lengths across these releases.
+    constexpr size_t scriptOffset=28255;
+    if(!strcmp(asset.path,"/arena/og/app.js")){offset=scriptOffset;len=slot->format->scriptLength;}
+    if(!strcmp(asset.path,"/arena/og/app.css")){offset=scriptOffset+slot->format->scriptLength;len=slot->format->styleLength;}
+  }
+  return offset<=slot->format->size&&len<=slot->format->size-offset?Content{slot->bytes+offset,len}:Content{};
 }
+
 void begin() {
   if(ready()||!quizFilesystemReady())return;
-  File file=LittleFS.open(Stored,"r");if(!file||file.size()!=Arena::WebPackBytes)return;
-  auto bytes=allocate();
-  if(bytes&&transfer(file,bytes.get(),false)&&expected(bytes.get(),Arena::WebPackBytes))publish(std::move(bytes));
+  File file=LittleFS.open(Stored,"r");
+  if(!file)return;
+  const Format *format=formatFor(file.size());
+  if(format){
+    auto bytes=allocate(format->size);
+    if(bytes&&transfer(file,bytes.get(),format->size,false)&&expected(bytes.get(),*format))publish(std::move(bytes),*format);
+  }
   file.close();
 }
+
 bool allowed(const char *token,bool marker,OperatorWeb::Peer peer,const char *origin,const char *host) {
   if(!marker)return false;
   if(origin&&*origin){
@@ -72,19 +122,21 @@ bool allowed(const char *token,bool marker,OperatorWeb::Peer peer,const char *or
   return BrainRingRuntime::operatorAuthorizedDevice(token,peer)!=0;
 }
 int accept(const char *bytes,size_t len) {
-  if(!expected(bytes,len))return 400;
-  if(ready())return 200;
+  const Format *format=formatFor(len);
+  if(!format||!expected(bytes,*format))return 400;
+  if(alreadyServed(*format))return 200;
   using namespace BrainRingRuntime;
   if(!lock||xSemaphoreTake(lock,pdMS_TO_TICKS(25))!=pdTRUE)return 409;
   int status=409;
-  if(ready())status=200;
+  if(alreadyServed(*format))status=200;
   else if(!busy()&&!desktopActive()&&
           !managedBusy()&&!suiteActive()&&!sharedWorkBusy()&&settingsWorkerAvailable()&&
           core.live.phase!=2&&core.live.phase!=3&&core.live.phase!=6){
-    auto copy=allocate();
+    auto copy=allocate(len);
     if(!copy)status=503;
     else {
-      memcpy(copy.get(),bytes,len);staged=std::move(copy);pending.store(true,std::memory_order_release);
+      memcpy(copy.get(),bytes,len);staged=std::move(copy);stagedFormat=format;
+      pending.store(true,std::memory_order_release);
       if(scheduleOriginalWork())status=202;
       else {staged.reset();pending.store(false,std::memory_order_release);}
     }
@@ -94,9 +146,24 @@ int accept(const char *bytes,size_t len) {
 bool work() {
   if(!busy())return false;
   auto bytes=std::move(staged);
-  if(bytes&&persist(bytes.get()))publish(std::move(bytes));
+  const Format &format=*stagedFormat;
+  if(bytes&&persist(bytes.get(),format.size))publish(std::move(bytes),format);
   pending.store(false,std::memory_order_release);
   return true;
 }
-size_t statusJson(char *out,size_t n){return snprintf(out,n,"{\"ready\":%s,\"bytes\":%u}",ready()?"true":"false",unsigned(Arena::WebPackBytes));}
+
+size_t statusJson(char *out,size_t n,bool modern) {
+  const auto *slot=published.load(std::memory_order_acquire);
+  // 2160051 is the shared asset both older Android versions can provision.
+  if(!modern)return snprintf(out,n,"{\"ready\":%s,\"bytes\":%u}",slot?"true":"false",unsigned(Legacy51.size));
+  char hex[65];
+  constexpr char digits[]="0123456789abcdef";
+  for(size_t i=0;i<32;++i){
+    hex[i*2]=digits[Current.digest[i]>>4];
+    hex[i*2+1]=digits[Current.digest[i]&15];
+  }
+  hex[64]=0;
+  return snprintf(out,n,"{\"ready\":%s,\"bytes\":%u,\"sha256\":\"%s\"}",
+                  slot&&slot->format==&Current?"true":"false",unsigned(Current.size),hex);
+}
 }

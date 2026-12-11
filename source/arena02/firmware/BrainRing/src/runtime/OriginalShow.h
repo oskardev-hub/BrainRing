@@ -202,6 +202,29 @@ inline bool intArg(const char *body, const char *name, long &v) {
   char *end = nullptr; v = strtol(b, &end, 10); return end && !*end;
 }
 
+// Validate every requested adjustment before changing any team. The same
+// function serves the legacy command and a revision-checked document write.
+inline Res applyScoreDeltas(ControllerCore &core, const char *fields) {
+  long deltas[Teams] = {};
+  unsigned seen = 0;
+  for (auto at = fields; at && *at;) {
+    if (at[0] == 'd') {
+      if (at[1] < '1' || at[1] > '8' || at[2] != '=') return Res::Invalid;
+      const unsigned team = unsigned(at[1] - '1');
+      const char key[] = {'d', at[1], 0};
+      if (team >= core.teamCount || (seen & (1u << team)) ||
+          !intArg(at, key, deltas[team]) || deltas[team] < -100000 ||
+          deltas[team] > 100000 || !core.canChangeScore(team, deltas[team])) return Res::Invalid;
+      seen |= 1u << team;
+    }
+    at = strchr(at, '&');
+    if (at) ++at;
+  }
+  for (unsigned i = 0; i < Teams; ++i)
+    if (deltas[i]) core.changeScore(i, deltas[i], deltas[i] > 0 ? ScoreJournal::Correct : ScoreJournal::Wrong);
+  return Res::Ok;
+}
+
 // Returns Ok when the command changed something that must be saved.
 inline Res command(State &st, ControllerCore &core, const char *body, uint32_t now) {
   char op[16] = {};
@@ -243,6 +266,19 @@ inline Res command(State &st, ControllerCore &core, const char *body, uint32_t n
     return core.button(false, now) == 3 ? Res::Ok : Res::Invalid;
   }
   if (!strcmp(op, "wrong")) {             // the team answered wrong: others may press
+    // New clients bind a verdict to the exact controller state they saw.
+    // A replay after the first verdict must not judge the next queued team.
+    char expected[16] = {};
+    if (arg(body, "g", expected, sizeof expected)) {
+      uint64_t generation = 0;
+      if (!*expected) return Res::Invalid;
+      for (const char *p = expected; *p; ++p) {
+        if (*p < '0' || *p > '9') return Res::Invalid;
+        generation = 10 * generation + unsigned(*p - '0');
+        if (generation > UINT32_MAX) return Res::Invalid;
+      }
+      if (generation != core.generation) return Res::Stale;
+    }
     if (core.live.phase != 3 && core.live.phase != 6) return Res::Invalid;
     return core.wrong(now) ? Res::Ok : Res::Invalid;
   }
@@ -267,20 +303,7 @@ inline Res command(State &st, ControllerCore &core, const char *body, uint32_t n
     }
     return Res::Ok;
   }
-  if (!strcmp(op, "score")) {             // deltas d1..dN, one journal entry per team
-    long d[Teams] = {}; bool any = false;
-    for (unsigned i = 0; i < teams && i < Teams; ++i) {
-      char key[4] = {'d', char('1' + i), 0};
-      if (intArg(body, key, d[i]) && d[i]) {
-        if (d[i] < -100000 || d[i] > 100000 || !core.canChangeScore(i, d[i])) return Res::Invalid;
-        any = true;
-      }
-    }
-    if (!any) return Res::Ok;
-    for (unsigned i = 0; i < teams && i < Teams; ++i)
-      if (d[i]) core.changeScore(i, d[i], d[i] > 0 ? ScoreJournal::Correct : ScoreJournal::Wrong);
-    return Res::Ok;
-  }
+  if (!strcmp(op, "score")) return applyScoreDeltas(core, body);
   if (!strcmp(op, "set")) {               // admin: exact score
     if (!intArg(body, "t", team) || team < 1 || team > long(teams) || !intArg(body, "v", v)) return Res::Invalid;
     if (v < -1000000 || v > 1000000) return Res::Invalid;
@@ -299,10 +322,12 @@ inline Res command(State &st, ControllerCore &core, const char *body, uint32_t n
 }
 
 // The page writes its document with the revision it last saw.
-inline Res writeDoc(State &st, uint32_t rev, const char *data, size_t n) {
+inline Res writeDoc(State &st, uint32_t rev, const char *data, size_t n,
+                    ControllerCore *scoringCore = nullptr, const char *deltas = nullptr) {
   if (!st.active) return Res::Off;
   if (rev != st.rev) return Res::Stale;
   if (n > DocMax || !validJson(data, n)) return Res::Invalid;
+  if (scoringCore && applyScoreDeltas(*scoringCore, deltas) != Res::Ok) return Res::Invalid;
   memcpy(st.doc, data, n); st.doc[n] = 0; st.docLen = uint32_t(n);
   ++st.rev;
   return Res::Ok;
@@ -314,6 +339,10 @@ inline void state(Out &o, const State &st, const ControllerCore &core, uint32_t 
   const auto &l = core.live;
   o.raw("{\"active\":"); o.boolean(st.active);
   o.raw(",\"rev\":"); o.unum(st.rev);
+  if (!projectedDoc) {
+    o.raw(",\"scoreDoc\":true,\"generation\":");
+    o.unum(core.generation);
+  }
   o.raw(",\"qid\":"); o.unum(st.qid);
   o.raw(",\"phase\":"); o.unum(l.phase);
   o.raw(",\"team\":"); o.unum(l.team);

@@ -33,6 +33,22 @@ public final class ArenaWebPackSyncTest {
   check(ArenaWebPackSync.sync(pack,prior,next,()->true)==READY&&Arrays.equals(next.stored,pack),"new firmware receives only the new bytes");
   final Lamp collision=new Lamp();
   check(ArenaWebPackSync.sync(pack,new byte[]{9,8,7,6},collision,()->true)==INCOMPATIBLE&&collision.writes==0,"cannot guess between two different packs of equal length");
+  byte[] oldest={7,6,5};
+  final Lamp twoBehind=new Lamp();twoBehind.state=reply(200,"{\"ready\":false,\"bytes\":3}");
+  check(ArenaWebPackSync.sync(pack,prior,oldest,twoBehind,()->true)==READY&&Arrays.equals(twoBehind.stored,oldest),
+    "537 can provision the exact second historical pack");
+  final Lamp sha=new Lamp();
+  sha.state=reply(200,"{\"ready\":false,\"bytes\":4,\"sha256\":\"9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a\"}");
+  check(ArenaWebPackSync.sync(pack,new byte[]{9,8,7,6},oldest,sha,()->true)==READY&&Arrays.equals(sha.stored,pack),
+    "v2 selects the pinned digest when two packages share a length");
+  final Lamp otherSha=new Lamp();
+  otherSha.state=reply(200,"{\"ready\":true,\"bytes\":4,\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"}");
+  check(ArenaWebPackSync.sync(pack,prior,oldest,otherSha,()->true)==INCOMPATIBLE&&otherSha.writes==0,
+    "ready cannot mask a mismatched digest");
+  final Lamp malformedSha=new Lamp();
+  malformedSha.state=reply(200,"{\"ready\":false,\"bytes\":4,\"sha256\":null}");
+  check(ArenaWebPackSync.sync(pack,prior,oldest,malformedSha,()->true)==UNAVAILABLE&&malformedSha.writes==0,
+    "a malformed digest cannot silently fall back to size");
   final Lamp invalid=new Lamp();invalid.state=reply(200,"{\"ready\":\"false\",\"bytes\":4}");
   check(ArenaWebPackSync.sync(pack,invalid,()->true)==UNAVAILABLE&&invalid.writes==0,"no upload on malformed discovery response");
   final Lamp activate=new Lamp();

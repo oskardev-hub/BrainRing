@@ -298,11 +298,14 @@
   });
   let S = fresh();
   let saving = false, dirty = false, saveTimer = 0;
+  let saveSettled = Promise.resolve(), scoreAwaitingState = false;
   function commit() { S.seq++; dirty = true; renderOp(); save(); }
   async function save() {
     clearTimeout(saveTimer);
     if (HALL || saving || !dirty || !lamp?.active) return;
     saving = true; dirty = false;
+    let settled;
+    saveSettled = new Promise(done => { settled = done; });
     const body = JSON.stringify(S), expected = rev;
     let retry = false;
     try {
@@ -326,8 +329,52 @@
       dirty = true; retry = true;
     } finally {
       saving = false;
+      settled();
       if (dirty) saveTimer = setTimeout(save, retry ? 1500 : 0);
     }
+  }
+
+  async function scoredUpdate(deltas, apply) {
+    if (scoring || scoreAwaitingState) return;
+    scoring = true;
+    try {
+      if (!lamp?.scoreDoc) {
+        // Older lamps have no combined write. Keep their existing protocol.
+        if (Object.keys(deltas).length && !await cmd('score', deltas)) return;
+        if (apply) { apply(S); commit(); }
+        return;
+      }
+      const original = S;
+      await saveSettled;
+      if (dirty) await save();
+      if (saving || dirty || S !== original || !online) {
+        toast('Зачекайте, доки пульт звірить стан лампи');
+        return;
+      }
+      const next = structuredClone(S);
+      if (apply) apply(next);
+      next.seq++;
+      const query = form({ rev, score: 1, ...deltas });
+      requestEpoch++;
+      try {
+        const r = await call('POST', 'doc?' + query, JSON.stringify(next), 'application/json');
+        if (!r?.state) throw Error('missing score state');
+        if (r.res === 'ok' || r.res === 'stale') {
+          S = r.state.doc?.v === 2 ? r.state.doc : fresh();
+          if (S.game && S.game !== GID) {
+            await takeLamp(r.state, true);
+            await showOperator(r.state);
+          } else await takeLamp(r.state, true);
+          if (r.res === 'stale') toast('Стан змінився. Показано стан лампи.');
+        } else toast('Лампа не прийняла нарахування');
+      } catch (error) {
+        // The lamp may have applied it. Reconcile by reading its document
+        // after reconnecting. Never resubmit an unconfirmed score change.
+        scoreAwaitingState = true;
+        online = false;
+        toast('Звіряємо нарахування після відновлення зв’язку');
+      } finally { requestEpoch++; }
+    } finally { scoring = false; renderOp(); }
   }
 
   const T = i => G?.teams[i - 1];
@@ -379,7 +426,6 @@
 
   // ================================================================ actions
   let startingQuestion = false, closingQuestion = false;
-  const purchases = new Set();
   const A = {
     screen(s) { S.screen = s; S.over = null; if (s !== 'finale') S.finale = null; commit(); },
     page(p) { S.page = p; if (S.screen !== 'board') S.screen = 'board'; commit(); },
@@ -421,7 +467,12 @@
     reopen(c, i) { S.used = S.used.filter(x => x !== cellId(c, i)); delete S.hist[cellId(c, i)]; closeMenu(); A.cell(c, i); },
     clue() { const q = curQ(); if (q && q.clues && S.q.clue < q.clues.length - 1) { S.q.clue++; commit(); } },
     arm() { cmd('arm', { s: 30 }); },
-    wrong() { cmd('wrong'); },
+    async wrong() {
+      if (!answering() || !online || closingQuestion) return;
+      closingQuestion = true;
+      try { await cmd('wrong', Number.isInteger(lamp.generation) ? { g: lamp.generation } : undefined); }
+      finally { closingQuestion = false; }
+    },
     again(t) { S.fx.second = S.fx.second.filter(x => x !== t); cmd('again', { t }); commit(); },
     async reveal() {
       if (!curQ() || S.q.reveal || closingQuestion) return;
@@ -438,23 +489,21 @@
     award(t, v) { S.award[t] = S.award[t] === v ? 0 : v; commit(); },
     res(t, v) { S.res[t] = S.res[t] === v ? 0 : v; commit(); },
     bet(t, v) { S.bets[t] = Math.max(0, parseInt(v, 10) || 0); dirty = true; S.seq++; save(); },
-    async score() {
-      if (!curQ() || !S.q.reveal || scoring) return;
-      scoring = true;
-      try {
-      const auction = curCat().auction, d = {}, shown = {}, doubled = [];
+    score() {
+      if (!curQ() || !S.q.reveal) return;
+      const auction = curCat().auction, deltas = {}, shown = {}, doubled = [];
       for (const t of teamIds()) {
         let v = auction ? (S.res[t] === 1 ? S.bets[t] || 0 : S.res[t] === -1 ? -(S.bets[t] || 0) : 0) : (S.award[t] || 0);
         if (v > 0 && S.fx.double.includes(t)) { v *= 2; doubled.push(t); }
-        if (v) { d['d' + t] = v; shown[t] = v; }
+        if (v) { deltas['d' + t] = v; shown[t] = v; }
       }
-      if (Object.keys(d).length && !(await cmd('score', d))) return;
-      S.fx.double = S.fx.double.filter(t => !doubled.includes(t));
-      S.hist[cellId(S.q.c, S.q.i)] = shown;
-      S.last = { s: Date.now(), d: shown };
-      S.q = null; S.screen = 'board'; S.award = {}; S.res = {};
-      commit();
-      } finally { scoring = false; }
+      const cell = cellId(S.q.c, S.q.i);
+      return scoredUpdate(deltas, next => {
+        next.fx.double = next.fx.double.filter(t => !doubled.includes(t));
+        next.hist[cell] = shown;
+        next.last = { s: Date.now(), d: shown };
+        next.q = null; next.screen = 'board'; next.award = {}; next.res = {};
+      });
     },
     async back() {
       if (closingQuestion || scoring) return;
@@ -481,16 +530,14 @@
       closeMenu(); commit();
     },
     pastor(t) { if (!S.cards.pastor.includes(t)) S.cards.pastor.push(t); S.over = { k: 'pastor', t }; commit(); },
-    async shop(t) {
-      if (S.cards.shop.includes(t) || purchases.has(t)) return;
-      purchases.add(t);
-      try {
-        if (await cmd('score', { ['d' + t]: -300 })) {
-          S.cards.shop.push(t); S.last = { s: Date.now(), d: { [t]: -300 } }; commit();
-        }
-      } finally { purchases.delete(t); }
+    shop(t) {
+      if (S.cards.shop.includes(t)) return;
+      return scoredUpdate({ ['d' + t]: -300 }, next => {
+        next.cards.shop.push(t);
+        next.last = { s: Date.now(), d: { [t]: -300 } };
+      });
     },
-    adjust(t, d) { cmd('score', { ['d' + t]: d }); },
+    adjust(t, d) { return scoredUpdate({ ['d' + t]: d }); },
     over(k) { S.over = S.over && S.over.k === k ? null : { k }; commit(); },
     close() { S.over = null; commit(); },
     dice() { S.over = { k: 'dice', a: 1 + Math.floor(Math.random() * 6), b: 1 + Math.floor(Math.random() * 6), s: Date.now() }; commit(); },
@@ -943,7 +990,7 @@
     }
   }
   function onClick(e) {
-    if (view !== 'game' || scoring) return;
+    if (view !== 'game' || scoring || scoreAwaitingState) return;
     const b = e.target.closest('[data-a]'); if (!b) return;
     if (e.target.closest('[data-stop]') && b.dataset.a === 'closeMenu' && b.classList.contains('menu')) return;
     const a = b.dataset.a, t = +b.dataset.t || 0;
@@ -976,7 +1023,7 @@
     }
   }
   function onKey(e) {
-    if (view !== 'game' || e.repeat || e.isComposing || scoring || startingQuestion || closingQuestion) return;
+    if (view !== 'game' || e.repeat || e.isComposing || scoring || scoreAwaitingState || startingQuestion || closingQuestion) return;
     if (e.target.closest('input,textarea,select,[contenteditable]')) { if (e.key === 'Enter' && S.screen === 'stakes') A.startQuestion(); return; }
     if (menuState && e.key === 'Escape') { closeMenu(); renderOp(); return; }
     if (e.key === 'Escape') { if (S.over) A.close(); return; }
@@ -1019,6 +1066,7 @@
         const state = HALL ? r : r.state;
         if (!HALL && lamp?.active && state && !state.active && view === 'game') { location.reload(); return; }
         await takeLamp(state);
+        if (!HALL && online && state.rev >= rev) scoreAwaitingState = false;
         if (!HALL && view === 'setup' && $('#offline')) await showOperator(state);
       }
     } catch (e) {

@@ -63,6 +63,9 @@ public class ArenaOperatorLanTest {
   check(ArenaOperatorLan.originalAllowed(false,"POST",og+"doc?rev=4294967295","application/json",new byte[12288]),"Original Show document exact bound");
   check(!ArenaOperatorLan.originalAllowed(false,"POST",og+"doc?rev=0","application/json",new byte[12289]),"Original Show document length bound");
   check(!ArenaOperatorLan.originalAllowed(false,"POST",og+"doc?rev=0&evil=1","application/json",new byte[1]),"No unexpected query parameters");
+  check(ArenaOperatorLan.originalAllowed(false,"POST",og+"doc?rev=33&score=1&d1=100&d8=-50","application/json",new byte[1]),"Original Show scored document");
+  check(!ArenaOperatorLan.originalAllowed(true,"POST",og+"doc?rev=33&score=1&d1=100","application/json",new byte[1]),"Original Show hall cannot score");
+  check(!ArenaOperatorLan.originalAllowed(false,"POST",og+"doc?rev=33&score=1&d1=100&anything=1","application/json",new byte[1]),"Original Show scoring query remains scoped");
   check(!ArenaOperatorLan.originalAllowed(true,"POST",og+"doc?rev=0","application/json",new byte[1]),"Original Show hall cannot write a document");
   check(!ArenaOperatorLan.originalAllowed(false,"POST",og+"cmd","application/x-www-form-urlencoded","op=enter\r\n".getBytes(StandardCharsets.US_ASCII)),"Original Show command rejects raw line breaks");
   check(!ArenaOperatorLan.originalAllowed(false,"GET",og+"../state","",empty),"Original Show path traversal blocked");
