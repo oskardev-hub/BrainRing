@@ -52,9 +52,9 @@ public class MainActivity extends Activity {
 
   final Handler handler = new Handler(Looper.getMainLooper());
   final OtaNotice otaNotice = new OtaNotice(this);
-  final WeatherTheme weatherTheme=new WeatherTheme();
+  final StageTheme theme=new StageTheme();
   final SceneFocus sceneFocus=new SceneFocus(this);
-  final WeatherFeed weather=new WeatherFeed(this);
+  StageBackdrop backdrop;
 
   LinearLayout root, body, hero, decisionRow, earlyBox, utilityRow;
 
@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
   final TeamExtension teamExtension=new TeamExtension(this);
   final int[] pageScroll = new int[4];
 
-  TextView gameActions;
+  View gameActions;
   LinearLayout teamGrid;
   TextView headerBadge, questionTitle, questionLimit, caption, status, title, hint, clock, primary, yes, no, addTime, pause, undo, finish, earlyText, queueText, rulesSave, teamHeading, teamInstruction, endMatch;
 
@@ -186,6 +186,8 @@ public class MainActivity extends Activity {
         if(lastWifiOnline&&!online&&foreground&&!arenaModernConsole.visible()&&wifiScreen.dialog==null)
           toast("Wi-Fi лампи втрачено. Bluetooth підключений.");
         lastWifiOnline=online;
+        if(page==2&&settingsSection==1&&wifiScreen.dialog==null&&root!=null)build();
+        offerWifiOnce(current);
         arenaModernConsole.networkChanged();
         arenaScreen.renderNetwork();
         wifiScreen.networkChanged();
@@ -203,7 +205,6 @@ public class MainActivity extends Activity {
         if(soundUi!=null)soundUi.transportStatus(value);
         arenaScreen.linkChanged();
         if (mini != null && mini.connected() && !shownConnection) {
-          if(foreground && mini.gatt!=null)handler.post(new Runnable(){public void run(){if(foreground&&mini.connected()&&!ProductDialog.hasOpen(MainActivity.this))weather.ask();}});
           getSharedPreferences("demo", 0).edit().putString("ledSettings", led.encode()).putString("lampSettings", lamp.encode()).apply();
           sessionLease.repository.rememberConnected(sessionLease);
           sessionLease.repository.ensureLinkService(sessionLease,MainActivity.this);
@@ -218,8 +219,10 @@ public class MainActivity extends Activity {
           startupRequested = true;
           mini.audioCommand(startupPacket(0));
         }
-        if (miniStatus != null)
-          put(miniStatus, value);
+        if (miniStatus != null) {
+          if (connectionProgress != null) deviceScreen.renderConnectionStatus(value);
+          else put(miniStatus, value);
+        }
         quizGameScreen.refreshReturnToQuiz();
         if (!destroyed && root != null && mini != null && (shownConnection != mini.connected() || shownActivity != mini.active())) {
           shownConnection = mini.connected();
@@ -245,14 +248,14 @@ public class MainActivity extends Activity {
         String[] names = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
           String device = mini.deviceName(list.get(i)), address = list.get(i).getAddress();
-          names[i] = (device.startsWith("QuizGPIO10") ? "Контролер зі стрічкою" : device.startsWith("QuizMini") ? "Міні-контролер" : "Контролер") + " · " + address.substring(Math.max(0, address.length() - 5));
+          names[i] = (device.startsWith("QuizGPIO10") ? "Лампа зі стрічкою" : device.startsWith("QuizMini") ? "Міні-лампа" : "Лампа") + " · " + address.substring(Math.max(0, address.length() - 5));
         }
         // The usual case is one lamp in the room: connect to it straight away.
         if (list.size() == 1) {
           connectFound(list, 0);
           return;
         }
-        new ProductDialog.Builder(MainActivity.this, R.style.ProductDialog).setTitle("Оберіть контролер").setItems(names, new DialogInterface.OnClickListener() {
+        new ProductDialog.Builder(MainActivity.this, R.style.ProductDialog).setTitle("Оберіть лампу").setItems(names, new DialogInterface.OnClickListener() {
 
           public void onClick(DialogInterface d, int which) {
             connectFound(list, which);
@@ -272,7 +275,7 @@ public class MainActivity extends Activity {
         System.arraycopy(savedScroll, 0, pageScroll, 0, Math.min(4, savedScroll.length));
       int[] savedSections=state.getIntArray("settingsScroll");
       if(savedSections!=null)System.arraycopy(savedSections,0,settingsScroll,0,Math.min(3,savedSections.length));
-      settingsSection = Math.max(0, Math.min(2, state.getInt("settingsSection", 0)));
+      settingsSection = Math.max(0, Math.min(1, state.getInt("settingsSection", 0)));
       journalFilter = Math.max(0, Math.min(2, state.getInt("journalFilter", 0)));
       page = Math.max(0, Math.min(3, state.getInt("page", 0)));
       exportData = state.getString("exportData", "");
@@ -400,7 +403,7 @@ public class MainActivity extends Activity {
 
   final Runnable connectionRebuild=new Runnable(){public void run(){if(!destroyed&&root!=null)build();}};
   void build() {
-    final float preservedNav=navigationBackground!=null?navigationBackground.position:(page==3?2:page);
+    final float preservedNav=navigationBackground!=null?navigationBackground.position:navIndex();
     if (mainScroll != null && builtPage >= 0)
       pageScroll[builtPage] = mainScroll.getScrollY();
     if(mainScroll!=null&&builtPage==2)settingsScroll[builtSection]=mainScroll.getScrollY();
@@ -429,7 +432,7 @@ public class MainActivity extends Activity {
     if(root==null){
       root=new FloatingPageLayout(this);root.setBackgroundColor(android.graphics.Color.TRANSPARENT);
       FrameLayout chrome=new PanelChrome(this);chrome.setBackgroundColor(BG);
-      weather.backdrop=new WeatherBackdrop(this);chrome.addView(weather.backdrop,new FrameLayout.LayoutParams(-1,-1));
+      backdrop=new StageBackdrop(this);chrome.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
       chrome.addView(root,new FrameLayout.LayoutParams(-1,-1));
       setContentView(chrome);
       chrome.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener(){public android.view.WindowInsets onApplyWindowInsets(View v,android.view.WindowInsets insets){
@@ -448,18 +451,23 @@ public class MainActivity extends Activity {
     ((FloatingPageLayout)root).configure(dp(UiSpacing.outer(this)),dp(12),dp(8));
     root.setClipToPadding(false);
     LinearLayout header = row(), left = col();
-    TextView brand = text(new String[] { "Гра", "Команди", "Налаштування", "Історія" }[page], getResources().getConfiguration().fontScale>1.3f?22:32, INK);
-    brand.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-    brand.setLetterSpacing(-.035f);
-    left.addView(brand);
-    gap(left, 5);
+    header.setGravity(Gravity.TOP);
+    brandTitle = text(pageTitle(), getResources().getConfiguration().screenWidthDp<=340||getResources().getConfiguration().fontScale>1.3f?22:28, INK);
+    brandTitle.setSingleLine(true);if(android.os.Build.VERSION.SDK_INT>=26)brandTitle.setAutoSizeTextTypeUniformWithConfiguration(15,28,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+    brandTitle.setTypeface(UiType.display(this));
+    brandTitle.setLetterSpacing(-.02f);
+    brandTitle.setMaxLines(1);
+    brandTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    if(android.os.Build.VERSION.SDK_INT>=28)brandTitle.setAccessibilityHeading(true);
+    left.addView(brandTitle);
+    gap(left, 6);
     left.addView(headerBadge = text("", 13, MUTED));
     header.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
     if(page==0&&(localMode||mini.connected()&&!controllerLampMode)){
-      gameActions=button("Дії гри  ···",SOFT,ACC,null);
-      gameActions.setContentDescription("Дії гри");
-      gameActions.setMinHeight(dp(48));
-      header.addView(gameActions,new LinearLayout.LayoutParams(-2,-2));
+      gameActions=uiWidgets.iconButton(19,"Дії гри",null);
+      header.addView(gameActions,new LinearLayout.LayoutParams(dp(48),dp(48)));
+    }else{
+      header.addView(uiWidgets.iconButton(15,"Довідка",v->HelpScreen.show(this)),new LinearLayout.LayoutParams(dp(48),dp(48)));
     }
 
     final ScrollView scroll = new EdgeFadeScrollView(this);
@@ -521,34 +529,32 @@ public class MainActivity extends Activity {
     final LinearLayout nav = row();
     FrameRatePolicy.view(nav);
     nav.setPadding(dp(5),dp(5),dp(5),dp(5));
-    int selection=page==3?2:page;
-    navigationBackground=new NavCapsuleDrawable(root,nav,dp(24),animateNextPage?navigationFrom:preservedNav,selection);
+    int selection=navIndex();
+    navigationBackground=new NavCapsuleDrawable(root,nav,dp(22),animateNextPage?navigationFrom:preservedNav,selection,NAV_LABELS.length);
     nav.setBackground(navigationBackground);
     nav.setElevation(0);
-    String[] labels = { "Гра", "Команди", "Налаштування" };
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < NAV_LABELS.length; i++) {
       final int target = i;
       LinearLayout item = col();
       item.setGravity(Gravity.CENTER);
-      item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x2080e3c4), shape(android.graphics.Color.TRANSPARENT,24,0), shape(0xffffffff,24,0)));
-      item.setSelected(i == page || (page == 3 && i == 2));
+      item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x22ffb224), shape(android.graphics.Color.TRANSPARENT,22,0), shape(0xffffffff,22,0)));
+      boolean selected = i==selection;
+      item.setSelected(selected);
       Motion.press(item);
-      boolean selected = i==page || (page==3&&i==2);
-      ProductIcon icon = new ProductIcon(this, i, selected ? ACC : MUTED);
-      item.addView(icon, new LinearLayout.LayoutParams(dp(23), dp(23)));
+      ProductIcon icon = new ProductIcon(this, NAV_ICONS[i], selected ? ACC : MUTED);
+      item.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
       gap(item, 4);
-      TextView label = text(i==2 && getResources().getConfiguration().fontScale>1.3f ? "Опції" : labels[i], 11, selected ? ACC : MUTED);
+      TextView label = text(NAV_LABELS[i], 11, selected ? INK : MUTED);
       bold(label);
       label.setGravity(Gravity.CENTER);
-      label.setMaxLines(2);
+      label.setMaxLines(1);
+      label.setEllipsize(android.text.TextUtils.TruncateAt.END);
       item.addView(label, new LinearLayout.LayoutParams(-1, -2));
-
-      item.setContentDescription(labels[i]);
+      item.setContentDescription(NAV_LABELS[i]);
       item.setFocusable(true);
       item.setOnClickListener(new View.OnClickListener() {
-
         public void onClick(View v) {
-          selectPage(target);
+          selectTab(target);
         }
       });
       item.setMinimumHeight(dp(56));
@@ -582,34 +588,77 @@ public class MainActivity extends Activity {
     animateNextPage = false;
   }
 
+  static final String[] NAV_LABELS = { "Гра", "Команди", "Правила", "Пристрої" };
+  static final int[] NAV_ICONS = { 0, 1, 2, 20 };
+  TextView brandTitle;
+
+  /** Bottom navigation slot of the visible page. History belongs to the game. */
+  int navIndex() {
+    return page == 0 || page == 3 ? 0 : page == 1 ? 1 : settingsSection == 1 ? 3 : 2;
+  }
+
+  String pageTitle() {
+    if (page == 0) return localMode || mini != null && mini.connected() ? "Питання " + game.round : "BrainRing";
+    if (page == 1) return "Команди";
+    if (page == 3) return "Історія гри";
+    return settingsSection == 1 ? "Пристрої" : "Правила гри";
+  }
+
+  /** Wi-Fi is optional but wanted: ask once, the first time a lamp reports no saved network. */
+  private void offerWifiOnce(LampNetwork net){
+    if(!net.known||net.configured||!net.address.isEmpty()||!foreground||!mini.connected()||wifiScreen.dialog!=null||arenaModernConsole.visible())return;
+    android.content.SharedPreferences prefs=getSharedPreferences("demo",0);
+    if(prefs.getBoolean("wifiPrompted",false))return;
+    prefs.edit().putBoolean("wifiPrompted",true).apply();
+    new ProductDialog.Builder(this,R.style.ProductDialog).setTitle("Підключити лампу до Wi‑Fi?")
+      .setMessage("Бажано: без Wi‑Fi не працюватимуть пульт на комп’ютері й екран залу. Для гри лише з телефона його можна пропустити. Пізніше: Пристрої → Wi‑Fi лампи.")
+      .setNegativeButton("Пізніше",null).setPositiveButton("Налаштувати",(d,w)->wifiScreen.show()).show();
+  }
+
+  void selectTab(int tab) {
+    if (tab < 2) selectPage(tab);
+    else selectSection(tab == 3 ? 1 : 0);
+  }
+
+  /** Opens the rules (0) or the devices (1) tab. */
+  void selectSection(final int section) {
+    if (page == 2 && settingsSection == section) return;
+    leaveRules(new Runnable(){public void run(){goTo(2, section);}}, page == 2 && section == 0);
+  }
+
   void selectPage(final int target) {
     if (target == page)
       return;
-    if (page == 2 && draftDirty()) {
-      new ProductDialog.Builder(this, R.style.ProductDialog).setTitle("Зберегти змінені правила?").setMessage("Ви змінили налаштування гри.").setPositiveButton("Зберегти", new DialogInterface.OnClickListener() {
+    leaveRules(new Runnable(){public void run(){goTo(target, settingsSection);}}, false);
+  }
 
+  /** Unsaved rules are confirmed before the rules tab is left; staying on it needs no prompt. */
+  private void leaveRules(final Runnable next, boolean stayingOnRules) {
+    if (page == 2 && settingsSection == 0 && !stayingOnRules && draftDirty()) {
+      new ProductDialog.Builder(this, R.style.ProductDialog).setTitle("Зберегти змінені правила?").setMessage("Ви змінили правила гри, але ще не зберегли їх.").setPositiveButton("Зберегти", new DialogInterface.OnClickListener() {
         public void onClick(DialogInterface d, int w) {
-          if (applyRules())
-            goPage(target);
+          if (applyRules()) next.run();
         }
       }).setNegativeButton("Не зберігати", new DialogInterface.OnClickListener() {
-
         public void onClick(DialogInterface d, int w) {
           draftLoaded = false;
-          goPage(target);
+          next.run();
         }
       }).setNeutralButton("Залишитися", null).show();
       return;
     }
-    goPage(target);
+    next.run();
   }
 
-  void goPage(int target) {
+  void goPage(int target) { goTo(target, settingsSection); }
+
+  void goTo(int target, int section) {
     if(!game.externalControl)game.releaseAll(now());
-    if (page == 2)
+    if (page == 2 && settingsSection == 0 && !(target == 2 && section == 0))
       draftLoaded = false;
-    navigationFrom=navigationBackground!=null?navigationBackground.position:(page==3?2:page);
+    navigationFrom=navigationBackground!=null?navigationBackground.position:navIndex();
     page = target;
+    settingsSection = Math.max(0, Math.min(1, section));
     animateNextPage=true;
     build();
   }
@@ -747,7 +796,6 @@ public class MainActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
     super.onRequestPermissionsResult(code, permissions, results);
-    if(code==WeatherFeed.PERMISSION){weather.permissionResult();if(pendingMiniScan&&foreground){pendingMiniScan=false;startMiniScan();}return;}
     if(code==LocalWifiUpdater.PERMISSION){LocalWifiUpdater.permission(this);return;}
     if (code == 81) {
       for (int result : results) if (result != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -831,27 +879,26 @@ public class MainActivity extends Activity {
       super(MainActivity.this);
       i = id;
       setOrientation(VERTICAL);
-      setPadding(dp(10), dp(8), dp(10), dp(8));
-      setGravity(Gravity.CENTER_VERTICAL);
+      setPadding(dp(14), dp(12), dp(14), dp(10));
+      setGravity(Gravity.START);
       setFocusable(true);
       setClickable(true);
       setElevation(0);
-      LinearLayout head = row();
+      // Scoreboard tile: short team-colour bar, name, large score, optional state.
       dot = new View(MainActivity.this);
-      head.addView(dot, new LinearLayout.LayoutParams(dp(10), dp(10)));
+      LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(dp(26), dp(4));
+      bar.bottomMargin = dp(8);
+      addView(dot, bar);
       name = text("", 14, INK);
       bold(name);
-      name.setMaxLines(2);
+      name.setMaxLines(1);
       name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-      LinearLayout.LayoutParams n = new LinearLayout.LayoutParams(0, -2, 1);
-      n.leftMargin = dp(7);
-      head.addView(name, n);
-      score = text("", 22, INK);
-      bold(score);
-      score.setPadding(dp(6), dp(2), dp(6), dp(2));
-
-      head.addView(score);
-      addView(head);
+      addView(name);
+      score = text("", 32, INK);
+      score.setTypeface(UiType.display(MainActivity.this));
+      score.setIncludeFontPadding(false);
+      score.setPadding(0, dp(2), 0, dp(2));
+      addView(score);
       state = text("", 12, MUTED);
       state.setMaxLines(2);
       state.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -866,7 +913,7 @@ public class MainActivity extends Activity {
 
         public boolean onLongClick(View v) {
           if (mini.connected() && remoteMode && led.pin == 48) {
-            if(dispatchGameCommand(2,i)!=SessionRepository.CommandResult.ACCEPTED)toast("Контролер зайнятий. Повторіть дію");
+            if(dispatchGameCommand(2,i)!=SessionRepository.CommandResult.ACCEPTED)toast("Лампа зайнята. Повторіть дію");
             return true;
           }
           if (mini.connected()) {
@@ -904,7 +951,11 @@ public class MainActivity extends Activity {
       put(name, game.names[i]);
       boolean changedScore=!score.getText().toString().isEmpty()&&!score.getText().toString().equals(String.valueOf(game.scores[i]));
       put(score, String.valueOf(game.scores[i]));if(changedScore)Motion.pulse(score);
-      if(!Integer.valueOf(game.colors[i]).equals(dot.getTag())){dot.setBackground(shape(game.colors[i], 8, 0));dot.setTag(Integer.valueOf(game.colors[i]));}
+      // While a team is answering the verdict buttons cover the lower grid: shrink the tiles.
+      boolean answering = game.phase == Game.WON || game.phase == Game.EXPIRED;
+      score.setTextSize(compact() ? 26 : answering ? 24 : 32);
+      setMinimumHeight(dp(compact() ? 64 : answering ? 74 : 92));
+      if(!Integer.valueOf(game.colors[i]).equals(dot.getTag())){dot.setBackground(shape(game.colors[i], 3, 0));dot.setTag(Integer.valueOf(game.colors[i]));}
       boolean selected = game.winner == i && (game.phase == Game.WON || game.phase == Game.EXPIRED || game.phase == Game.DONE);
       setSelected(selected);
       style(this, selected ? blend(game.colors[i], WHITE, .9f) : WHITE, selected ? game.colors[i] : LINE);
@@ -970,13 +1021,20 @@ public class MainActivity extends Activity {
       super(MainActivity.this);
     }
 
+    /** The timer is drawn as the lamp's own ring: a track and a lit arc that shrinks clockwise. */
     protected void onDraw(Canvas c) {
-      paint.setStyle(Paint.Style.FILL);
-      float left=dp(12),right=getWidth()-dp(12),bottom=getHeight()-dp(3),top=bottom-dp(5);
-      if(right<=left)return;
-      paint.setColor(0xff353743);c.drawRoundRect(left,top,right,bottom,dp(3),dp(3),paint);
+      float stroke=dp(7),size=Math.min(getWidth(),getHeight())-stroke-dp(4);
+      if(size<=0)return;
+      float cx=getWidth()/2f,cy=getHeight()/2f,r=size/2f;
+      paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeWidth(stroke);
+      paint.setColor(0xff262931);c.drawCircle(cx,cy,r,paint);
       float progress=Math.max(0,Math.min(1,fraction));
-      if(progress>0){paint.setColor(tint);c.drawRoundRect(left,top,left+(right-left)*progress,bottom,dp(3),dp(3),paint);}
+      if(progress>0){
+        paint.setColor((tint&0xffffff)|0x33000000);paint.setStrokeWidth(stroke*2.4f);
+        c.drawArc(cx-r,cy-r,cx+r,cy+r,-90,360*progress,false,paint);
+        paint.setColor(tint);paint.setStrokeWidth(stroke);
+        c.drawArc(cx-r,cy-r,cx+r,cy+r,-90,360*progress,false,paint);
+      }
     }
   }
 
@@ -1193,6 +1251,8 @@ public class MainActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    LampWatch.appVisible = true;
+    LampWatch.ensure(this);
     refreshLegacyBanner();
     if(sessionLease==null||!sessionLease.repository.owns(sessionLease)){finish();return;}
     FrameRatePolicy.window(getWindow());
@@ -1205,7 +1265,6 @@ public class MainActivity extends Activity {
     }
     arenaModernConsole.foregrounded();
     wifiScreen.foregrounded();
-    weather.resume();
     LocalWifiUpdater.attach(this);
     ManagedUpdateScreen.attach(this);
     SignedFirmwareUploader.attach(this);
@@ -1251,6 +1310,7 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onPause() {
+    LampWatch.appVisible = false;
     lampDragging = false;
     teamScreen.cancelDrag();
     boolean ownsSession=sessionLease.repository.owns(sessionLease);
@@ -1264,7 +1324,6 @@ public class MainActivity extends Activity {
     arenaModernConsole.backgrounded();
     wifiScreen.backgrounded();
 
-    weather.pause();
     otaNotice.stop();
     LocalWifiUpdater.pause(this);
     if(navigationBackground!=null)navigationBackground.finish();
@@ -1292,7 +1351,6 @@ public class MainActivity extends Activity {
     boolean handoff=ownsSession&&(LocalWifiUpdater.retained(this)||ManagedUpdateScreen.retained(this)||SignedFirmwareUploader.retained(this)||!localMode&&!UpdateLane.firmwareBusy(this)&&mini.keepGatt());
     otaNotice.detachPlan();
     if(ownsSession)sessionLease.repository.detachUi(sessionLease);
-    weather.destroy();
     sceneFocus.destroy();
     if(softwareUpdates!=null)softwareUpdates.close();
     if(persistence!=null)persistence.release();
@@ -1380,7 +1438,7 @@ public class MainActivity extends Activity {
   void showDiagnostics(){settingsScreen.showDebug();}
   private final SettingsScreen settingsScreen = new SettingsScreen(this);
 
-  private final DeviceScreen deviceScreen = new DeviceScreen(this);
+  final DeviceScreen deviceScreen = new DeviceScreen(this);
 
   private final JournalScreen journalScreen = new JournalScreen(this);
 }

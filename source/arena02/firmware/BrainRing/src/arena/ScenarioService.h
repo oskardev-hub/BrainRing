@@ -50,7 +50,7 @@ struct Service {
   CommandLedger ledger;
   uint32_t boot=1,committedRev=0,committedSession=0,committedSeq=1,observedGeneration=0,observedRevision=0;
   bool storageOK=true,recoveryFailed=false;size_t freeBytes=0;
-  Acquire acquire=nullptr;Release release=nullptr;Busy busy=nullptr;Teams teamsAllowed=nullptr;
+  Acquire acquire=nullptr;Release release=nullptr;Busy busy=nullptr,quiet=nullptr;Teams teamsAllowed=nullptr;
   Hash hash=nullptr;Random random=nullptr;void *context=nullptr;
   Service(Files &f,ControllerCore &c,uint32_t b):files(f),core(c),library(f),journal(f),game(TaskMemory::make<Game>()),boot(b?b:1){freeBytes=f.free();observedGeneration=c.generation;}
   struct Guard {
@@ -173,7 +173,15 @@ struct Service {
     if(get&&!strcmp(r.route,"hello")){Document d(1024);d["authorized"]=r.device!=0;d["boot"]=boot;auto caps=d.createNestedObject("caps");caps["scenarios"]=1;caps["maxPackage"]=MaxPackage;caps["maxQuestions"]=MaxQuestions;return response(d);}
     const bool publicRead=get&&!strcmp(r.route,"public");if(!r.device&&!publicRead)return error("unauthorized",401);
     if(get&&(publicRead||!strcmp(r.route,"state"))){
-      Guard guard(*this);if(!guard.held)return error("busy",503);sync(r.now);Document d(192*1024);
+      Guard guard(*this);if(!guard.held)return error("busy",503);
+      // The inactive generic mode normally projects the shared core. Do not
+      // disclose another active mode's hidden score through this endpoint.
+      if(quiet&&quiet(context)){
+        if(!publicRead)return error("other_mode_active",409);
+        Response out;strcpy(out.fallback,R"({"mode":"lamp","view":"logo","teams":[]})");
+        out.length=strlen(out.fallback);return out;
+      }
+      sync(r.now);Document d(192*1024);
       bool ok=publicRead?publicState(d,*game,package.get(),core,boot,r.now):privateState(d,*game,package.get(),core,boot,r.now,current(),freeBytes);
       if(!publicRead)d["persist"]["recoveryFailed"]=recoveryFailed;
       if(!ok)return error("memory",503);return response(d);

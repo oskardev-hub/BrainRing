@@ -96,7 +96,7 @@ final class FirmwareBleLink {
  }
  final Runnable bootTimeout=new Runnable(){public void run(){
   if(bootProbe==null)return;
-  fail("Контролер не відповіла на перевірку запущеного образу");
+  fail("Лампа не відповіла на перевірку запущеного образу");
  }};
  void readDone(byte[]b,int code){
   if(!active||!awaitRead)return;awaitRead=false;
@@ -116,7 +116,7 @@ final class FirmwareBleLink {
    host.h.postDelayed(new Runnable(){public void run(){if(active&&reply!=null)read();}},50);return;
   }
   int error=b[4]&255;int operation=sent==null?-1:sent[1]&255;boolean managed=(operation>=16&&operation<=27)||(operation>=32&&operation<=41);
-  if(error!=0&&error!=11&&!managed){fail("Контролер відхилила оновлення ("+error+"). Перевірте APP і стан пристрою");return;}
+  if(error!=0&&error!=11&&!managed){fail("Лампа відхилила оновлення ("+error+"). Перевірте APP і стан пристрою");return;}
   host.ackTime=android.os.SystemClock.elapsedRealtime();host.h.removeCallbacks(commandTimeout);Reply r=reply;reply=null;if(r!=null)r.received(b);
  }
  boolean valid(){if(!active)return false;if(host.gatt!=session||!host.ready){fail("Зв’язок перервано. Повторіть оновлення після підключення");return false;}return true;}
@@ -139,5 +139,5 @@ final class FirmwareBleLink {
   if(host.gatt==session)host.connectionFailure(257);
   failure.failed(why);
  }
- void disconnected(){if(!active)return;priorityRequested=false;clearLane(false);failure.failed("Зв’язок перервано. Якщо контролер перезапустився, підключіться знову");}
+ void disconnected(){if(!active)return;priorityRequested=false;clearLane(false);failure.failed("Зв’язок перервано. Якщо лампа перезапустилася, підключіться знову");}
 }

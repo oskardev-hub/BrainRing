@@ -41,7 +41,7 @@ final class ArtNetScreen {
     if(dialog==null||!dialog.isShowing())return;
     if(editorGeneration!=host.mini.connectionGeneration){status.setText("Підключення змінилося. Відкрийте Art-Net знову");updateActions();return;}
     confirmPending();
-    if((pendingGlobal!=null||pendingEvent!=null)&&android.os.SystemClock.elapsedRealtime()>=saveDeadline){pendingGlobal=pendingEvent=null;globalConfirmed=rgbConfirmed=eventConfirmed=false;saveError="Контролер не підтвердив збереження. Введені параметри залишено";status.setText(saveError);updateActions();}
+    if((pendingGlobal!=null||pendingEvent!=null)&&android.os.SystemClock.elapsedRealtime()>=saveDeadline){pendingGlobal=pendingEvent=null;globalConfirmed=rgbConfirmed=eventConfirmed=false;saveError="Лампа не підтвердила збереження. Введені параметри залишено";status.setText(saveError);updateActions();}
     if (host.foreground && host.mini.connected()) {
       if (settings.globalRead && settings.rgbRead)
         host.mini.readArtNetStatus();
@@ -65,7 +65,7 @@ final class ArtNetScreen {
     if(editorGeneration!=host.mini.connectionGeneration){host.toast("Підключення змінилося. Відкрийте Art-Net знову");return false;}
     if(!host.requireEsp())return false;
     if(!host.mini.artNetCommand(p)){host.toast("Передача ще триває. Зачекайте й повторіть");return false;}
-    status.setText("Очікуємо підтвердження від контролера…");return true;
+    status.setText("Очікуємо підтвердження від лампи…");return true;
   }
   private void updateActions(){
     boolean ready=editorGeneration==host.mini.connectionGeneration&&host.mini.connected()&&settings.globalRead&&settings.rgbRead&&pendingGlobal==null&&pendingEvent==null;
@@ -80,11 +80,11 @@ final class ArtNetScreen {
     if(!host.requireEsp())return;
     if(!host.mini.readArtNet()){host.toast("Зачекайте завершення передачі");return;}
     displayedEvent=-1;java.util.Arrays.fill(eventDrafts,null);settings=new ArtNetSettings();saveError="";rgbConfirmed=false;draftDirty=eventDirty=false;initialEvent=false;pendingGlobal=pendingEvent=null;globalConfirmed=eventConfirmed=false;
-    updateActions();status.setText("Читаємо налаштування з контролера…");
+    updateActions();status.setText("Читаємо налаштування з лампи…");
   }
   void transportStatus(String message){
     if(dialog==null||!dialog.isShowing()||message==null)return;
-    if(!host.mini.connected()||message.contains("не прийняв")||message.contains("відхил")||message.startsWith("Не вдалося")){
+    if(!host.mini.connected()||message.contains("не прийня")||message.contains("відхил")||message.startsWith("Не вдалося")){
       if(pendingGlobal!=null||pendingEvent!=null)saveError=message;
       pendingGlobal=pendingEvent=null;globalConfirmed=rgbConfirmed=eventConfirmed=false;
       if (!host.mini.linkEstablished()) {
@@ -119,7 +119,7 @@ final class ArtNetScreen {
     updateActions();
     String delivery=settings.error==1?"Не вдалося відкрити мережевий порт":settings.error==2?"Помилка відправлення UDP":settings.error==4?"Канали подій перекривають RGB":"Пакети відправляються";
     if(!settings.enabled)delivery="Передавання світла вимкнено";
-    else if(!settings.online)delivery="Немає Wi-Fi. Відкрийте «Wi-Fi контролера»";
+    else if(!settings.online)delivery="Немає Wi-Fi. Відкрийте «Wi-Fi лампи»";
     String result=pendingGlobal!=null||pendingEvent!=null?"Зберігаємо — очікуємо підтвердження ESP…\n":!saveError.isEmpty()?saveError+"\n":savedNow?"Збережено на ESP\n":"";
     String destination=settings.broadcast?"Broadcast (поточна підмережа ESP)":settings.target;
     status.setText(result+delivery+"\nESP: "+settings.localIp+" → MagicQ: "+destination+"\nОтримання сигналу перевірте в MagicQ."+(draftDirty?"\nЄ незбережені зміни":""));
@@ -130,7 +130,7 @@ final class ArtNetScreen {
     boolean saved=false;
     if(pendingGlobal!=null&&globalConfirmed&&rgbConfirmed){pendingGlobal=null;globalConfirmed=rgbConfirmed=false;draftDirty=false;saved=true;}
     if(pendingEvent!=null&&eventConfirmed){int event=pendingEvent[3]&255;host.getSharedPreferences("demo",0).edit().putString("artnetLabel"+event,pendingLabel).apply();pendingEvent=null;eventConfirmed=false;eventDrafts[event]=null;if(events.getSelectedItemPosition()==event)eventDirty=false;saved=true;}
-    if(saved){saveError="";status.setText("Збережено та підтверджено контролером");updateActions();}
+    if(saved){saveError="";status.setText("Збережено та підтверджено лампою");updateActions();}
     return saved;
   }
   private void showEvent(){
@@ -143,14 +143,14 @@ final class ArtNetScreen {
   }
   void close(){host.handler.removeCallbacks(poll);AlertDialog old=dialog;dialog=null;if(old!=null)old.dismiss();}
   void show(){
-    if(!host.requireEsp())return;close();
+    if(!host.mini.connected()){host.toast("Підключіть лампу, щоб відкрити цей розділ");return;}close();
     editorGeneration=host.mini.connectionGeneration;
     displayedEvent=-1;java.util.Arrays.fill(eventDrafts,null);
     settings=new ArtNetSettings();saveError="";rgbConfirmed=false;applying=true;draftDirty=eventDirty=initialEvent=false;pendingGlobal=pendingEvent=null;globalConfirmed=eventConfirmed=false;
     LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(8),host.dp(16),host.dp(16));
     status=host.text("Читаємо налаштування…",13,host.ACC);box.addView(status);
-    box.addView(host.text("Контролер і комп’ютер з MagicQ мають бути в одній мережі.",13,host.MUTED));
-    TextView wifiLink=host.textAction("Wi-Fi контролера",new View.OnClickListener(){public void onClick(View v){close();host.wifiScreen.show();}});
+    box.addView(host.text("Лампа і комп’ютер з MagicQ мають бути в одній мережі.",13,host.MUTED));
+    TextView wifiLink=host.textAction("Wi-Fi лампи",new View.OnClickListener(){public void onClick(View v){close();host.wifiScreen.show();}});
     enabled=new CheckBox(host);enabled.setText("Передавати світло в MagicQ");enabled.setTextColor(host.INK);box.addView(enabled);
     enabled.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton b,boolean on){if(!applying){draftDirty=true;pendingGlobal=null;globalConfirmed=rgbConfirmed=false;saveError="";}}});
     box.addView(host.text("Спосіб надсилання",13,host.INK));
@@ -171,7 +171,7 @@ final class ArtNetScreen {
         if(send(command)){pendingGlobal=command.clone();globalConfirmed=rgbConfirmed=false;saveError="";saveDeadline=android.os.SystemClock.elapsedRealtime()+20000;updateActions();}
       }catch(IllegalArgumentException e){host.toast(e.getMessage());}
     }});
-    box.addView(host.textAction("Перечитати з контролера",new View.OnClickListener(){public void onClick(View v){refresh();}}));box.addView(wifiLink);
+    box.addView(host.textAction("Перечитати з лампи",new View.OnClickListener(){public void onClick(View v){refresh();}}));box.addView(wifiLink);
     host.gap(box,12);
     final LinearLayout advanced=host.col();advanced.setVisibility(View.GONE);
     box.addView(host.button("Показати налаштування подій",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){
@@ -207,7 +207,7 @@ final class ArtNetScreen {
     applying=false;
     ScrollView scroll=new ProductScrollView(host);scroll.addView(box);
     final TextView saveCommand=save;
-    dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("MagicQ / Art-Net").setView(scroll).setNegativeButton("Закрити",null).setPositiveButton("Зберегти налаштування",null).create();
+    dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("MagicQ / Art‑Net").setView(scroll).setNegativeButton("Закрити",null).setPositiveButton("Зберегти налаштування",null).create();
     final AlertDialog shown=dialog;
     ProductDialog.onShow(shown,new DialogInterface.OnShowListener(){public void onShow(DialogInterface d){
       if(dialog!=shown||!shown.isShowing())return;

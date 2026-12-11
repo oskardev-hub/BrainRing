@@ -23,8 +23,8 @@ public class ActivitySmokeTest {
   a.page=0;a.build();layout(a);noHardwareText(a.root);
   a.mini.scanning=true;a.build();layout(a);
   assertNull(findText(a.root,"Підключення триває…"));assertNotNull(a.connectionProgress);assertNull(findText(a.root,"Спробувати знову"));
-  assertNotNull(findText(a.root,"Скасувати підключення"));noHardwareText(a.root);a.mini.scanning=false;
-  a.page=2;a.settingsSection=2;a.build();layout(a);noHardwareText(a.root);
+  assertNotNull(findText(a.root,"Скасувати пошук"));noHardwareText(a.root);a.mini.scanning=false;
+  a.page=2;a.settingsSection=1;a.build();layout(a);noHardwareText(a.root);
   a.mini.ready=true;a.mini.audioAvailable=true;a.soundUi.show();org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
   android.app.AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();noHardwareText(d.getWindow().getDecorView());
   a.soundUi.close();a.mini.ready=false;c.pause().stop().destroy();
@@ -67,13 +67,13 @@ public class ActivitySmokeTest {
  }
  @Test public void simplifiedNavigationAndSkip(){
   ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.page=0;a.build();layout(a);
-  assertNull(findText(a.root,"Пропустити питання"));assertNull(findText(a.root,"Питання"));assertNull(findText(a.root,"Перейти до WLED"));
-  assertNotNull(findText(a.root,"Дії гри  ···"));assertNull(findText(a.root,"Нова гра"));
+  assertNotNull(findText(a.root,"Пропустити питання"));assertNull(findText(a.root,"Перейти до WLED"));
+  assertNotNull(findGameActions(a));assertNull(findText(a.root,"Нова гра"));
   a.game.scores[0]=7;chooseGameAction(a,"Пропустити питання");org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
   android.app.AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertTrue(d.isShowing());d.getButton(-1).performClick();org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();assertEquals(2,a.game.round);assertEquals(7,a.game.scores[0]);
   for(int page=1;page<4;page++){a.page=page;a.build();layout(a);assertNull(findText(a.root,"Нова гра"));}
   a.page=2;a.settingsSection=0;a.build();layout(a);assertNotNull(a.ruleInputs[1]);a.ruleInputs[1].setText("3");assertEquals(3,a.dAttempts);a.ruleInputs[1].setText("0");assertEquals(0,a.dAttempts);
-  a.settingsSection=1;a.build();layout(a);assertNotNull(findText(a.root,"Безпроводові кнопки"));assertNotNull(findText(a.root,"Wi-Fi"));assertNotNull(findText(a.root,"Оновлення ПЗ"));
+  a.settingsSection=1;a.build();layout(a);assertNotNull(findText(a.root,"Кнопки команд і ведучого"));assertNull(findText(a.root,"Wi‑Fi лампи"));assertNotNull(findText(a.root,"Оновлення"));
   a.ledOptions(true);org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertNull(findText(d.getWindow().getDecorView(),"Підключення"));dismiss();
   a.page=0;a.mini.ready=true;a.remoteMode=true;a.localMode=false;a.game.externalControl=true;a.build();layout(a);a.render();assertEquals(View.VISIBLE,a.finish.getVisibility());assertNotSame(a.utilityRow,a.finish.getParent());a.mini.ready=false;
   a.miniOptions();org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertNull(findText(d.getWindow().getDecorView(),"Копіювати діагностику"));dismiss();
@@ -82,13 +82,13 @@ public class ActivitySmokeTest {
  @Test public void questionLimitOnDashboard(){
   ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();
   a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.page=0;a.build();layout(a);a.render();
-  assertNotNull(a.questionLimit);assertEquals("Питань: ∞",a.questionLimit.getText().toString());
-  assertTrue("question title and limit must not overlap",a.questionLimit.getTop()>=a.questionTitle.getBottom()||a.questionLimit.getLeft()>=a.questionTitle.getRight());
+  assertNotNull(a.questionLimit);assertEquals("без ліміту",a.questionLimit.getText().toString());
+  assertTrue("question limit sits in the header row",a.questionLimit.getParent()==a.gameActions.getParent());
   a.questionLimit.performClick();org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
   android.app.AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();EditText input=findEdit(d.getWindow().getDecorView());
   input.setText("501");d.getButton(-1).performClick();assertTrue(d.isShowing());assertEquals(0,a.game.maxQuestions);
   input.setText("12");d.getButton(-1).performClick();assertFalse(d.isShowing());assertEquals(12,a.game.maxQuestions);assertEquals(12,a.dQuestions);
-  assertEquals("Питань: 12",a.questionLimit.getText().toString());
+  assertEquals("з 12",a.questionLimit.getText().toString());
   a.game.open(a.now());a.render();assertFalse(a.questionLimit.isEnabled());
   a.page=2;a.settingsSection=0;a.build();assertNotNull(findText(a.root,"Питань у грі"));assertNotNull(a.ruleInputs[4]);assertEquals(12,a.dQuestions);
   c.pause().stop().destroy();
@@ -102,10 +102,11 @@ public class ActivitySmokeTest {
   a.mini.ready=false;c.pause().stop().destroy();
  }
  static void chooseGameAction(MainActivity a,String label){
-  TextView menu=findText(a.root,"Дії гри  ···");assertNotNull(menu);assertTrue(menu.performClick());
+  View menu=findGameActions(a);assertNotNull(menu);assertTrue(menu.performClick());
   android.app.AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertTrue(d.isShowing());
   ListView l=d.getListView();for(int i=0;i<l.getCount();i++)if(label.equals(l.getAdapter().getItem(i).toString())){assertTrue(l.performItemClick(null,i,i));return;}fail("Missing game action: "+label);
  }
+ static View findGameActions(MainActivity a){return a.gameActions!=null&&a.gameActions.getVisibility()==View.VISIBLE&&a.gameActions.isShown()?a.gameActions:null;}
  static TextView findText(View v,String text){
   if(v.getVisibility()!=View.VISIBLE)return null;
   if(v instanceof TextView && ((TextView)v).getText().toString().equals(text))return (TextView)v;

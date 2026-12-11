@@ -50,7 +50,7 @@ public class Details480Test {
   a.wirelessScreen.show();a.wirelessScreen.inputsButton.performClick();dialog("35-inputs");
   a.wirelessScreen.rows[0]=new byte[20];a.wirelessScreen.buttonMenu(0);AlertDialog menu=ShadowAlertDialog.getLatestAlertDialog();menu.getListView().performItemClick(null,3,3);dialog("36-unpair");a.wirelessScreen.close();
   a.wifiScreen.show();a.wifiScreen.setManual(true);frame(a.wifiScreen.dialog.getWindow().getDecorView(),"37-manual-wifi",0,true);
-  WifiScreenTest.savedNetwork(a.wifiScreen,"Home WiFi");View forget=ActivitySmokeTest.findText(a.wifiScreen.dialog.getWindow().getDecorView(),"Забути збережену мережу");forget.performClick();dialog("38-forget");a.wifiScreen.close();
+  WifiScreenTest.savedNetwork(a.wifiScreen,"Home WiFi");View forget=ActivitySmokeTest.findText(a.wifiScreen.dialog.getWindow().getDecorView(),"Забути мережу");forget.performClick();dialog("38-forget");a.wifiScreen.close();
   ManagedUpdateScreen.show(a);dialog("39-recovery");
  }
 }

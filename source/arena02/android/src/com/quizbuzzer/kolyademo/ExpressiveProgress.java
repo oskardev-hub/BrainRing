@@ -11,7 +11,7 @@ final class ExpressiveProgress extends View {
  void stop(){if(animator!=null){animator.cancel();animator=null;}scheduled=false;phase=0;}
  @Override protected void onDraw(Canvas c){
   super.onDraw(c);float d=getResources().getDisplayMetrics().density,w=Math.min(getWidth(),80*d),x=(getWidth()-w)/2,y=getHeight()/2f,h=3*d;
-  WeatherTheme theme=WeatherTheme.of(getContext());paint.setColor(theme==null?UiPalette.LINE:theme.line);c.drawRoundRect(x,y-h/2,x+w,y+h/2,h/2,h/2,paint);
+  StageTheme theme=StageTheme.of(getContext());paint.setColor(theme==null?UiPalette.LINE:theme.line);c.drawRoundRect(x,y-h/2,x+w,y+h/2,h/2,h/2,paint);
   paint.setColor(theme==null?UiPalette.ACC:theme.accent);float span=w*.33f,offset=scheduled?(w+span)*phase-span:(w-span)/2;
   float left=Math.max(x,x+offset),right=Math.min(x+w,x+offset+span);
   if(right>left)c.drawRoundRect(left,y-h/2,right,y+h/2,h/2,h/2,paint);

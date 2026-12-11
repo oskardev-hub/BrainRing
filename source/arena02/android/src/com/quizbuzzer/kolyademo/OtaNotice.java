@@ -135,7 +135,7 @@ final class OtaNotice {
    host.gap(content,12);TextView hint=host.text("Натисніть «Оновити»",17,host.INK);hint.setGravity(Gravity.CENTER);host.bold(hint);content.addView(hint);
    TextView arrow=host.text("↓",34,host.ACC);arrow.setGravity(Gravity.CENTER);content.addView(arrow);
   }
-  if(release>0)versionCard(content,"Контролер",SoftwareUpdateScreen.installedVersion(version),SoftwareUpdateScreen.catalogVersion(release));
+  if(release>0)versionCard(content,"Лампа",SoftwareUpdateScreen.installedVersion(version),SoftwareUpdateScreen.catalogVersion(release));
   if(offer!=null)versionCard(content,"Застосунок",AppUpdateCatalog.installedLabel(host),offer.version+" ("+offer.code+")");
 
   int installed=PhoneOtaCatalog.installed(version);
@@ -173,7 +173,7 @@ final class OtaNotice {
     if(controller==connection()&&version.equals(host.mini.firmwareVersion)){
      if(!staged){SoftwareUpdateScreen.show(host);if(host.softwareUpdates!=null)host.softwareUpdates.installMessage="";deferred=false;}
      startFirmware(offer);
-    }else{nextCheck=0;host.toast("Контролер змінився. Перевірте оновлення ще раз.");}
+    }else{nextCheck=0;host.toast("Лампа змінилася. Перевірте оновлення ще раз.");}
    }else if(offer!=null)installApp(offer);
   }});
   LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-2,1);

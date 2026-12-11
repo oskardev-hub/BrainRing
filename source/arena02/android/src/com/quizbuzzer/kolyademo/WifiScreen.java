@@ -24,11 +24,13 @@ final class WifiScreen {
  final MainActivity host;
  AlertDialog dialog,confirmation,passwordDialog;
  EditText ssid,password,dialogPassword;
- TextView status,detail,feedback,manualButton,passwordLabel,selectedLabel,ssidLabel,listTitle,passwordError;
+ TextView status,detail,feedback,manualButton,passwordLabel,selectedLabel,ssidLabel,listTitle,passwordError,stateTag;
  LinearLayout list,manual,actions;
  ProductScrollView scroll;
  Switch enabled;
  CheckBox openNetwork,showPassword;
+ LinearLayout content,networksHead;boolean webOnTop=true;
+ WifiArt.Glyph glyph;View badge,findButton;
  View saveButton,scanButton,forgetButton,webButton,retryButton,disableButton,changePassword,newPasswordButton;
  String webUrl="",actualIp="";
  int wifiState=-1,failure,step,rssi;
@@ -93,7 +95,12 @@ final class WifiScreen {
   boolean available=host.mini!=null&&editorGeneration==host.mini.connectionGeneration&&host.mini.connected()&&!saving&&!scanning();
   if(saveButton!=null)saveButton.setEnabled(available);
   if(list!=null)for(int i=0;i<list.getChildCount();i++)list.getChildAt(i).setEnabled(available);
-  if(webButton!=null)webButton.setEnabled(!saving);
+  if(webButton!=null){
+   webButton.setEnabled(!saving);
+   host.put((TextView)webButton,actualIp.isEmpty()?"Доступ комп’ютера":"Пульт і екран залу");
+   restyle((TextView)webButton,!actualIp.isEmpty());
+   placeWebButton(!actualIp.isEmpty());
+  }
   boolean known=savedNetwork();
   if(forgetButton!=null){forgetButton.setVisibility(known?View.VISIBLE:View.GONE);forgetButton.setEnabled(available);}
   if(retryButton!=null){
@@ -108,12 +115,36 @@ final class WifiScreen {
   if(disableButton!=null){disableButton.setVisibility(known&&savedEnabled?View.VISIBLE:View.GONE);disableButton.setEnabled(available);}
   if(scanButton!=null){
    scanButton.setEnabled(available);
-   host.put((TextView)scanButton,scanning()?"Пошук мереж…":networks.isEmpty()?"Знайти мережі":"Оновити список");
+   host.put((TextView)scanButton,scanning()?"Пошук…":"Оновити");
+  }
+  if(findButton!=null){
+   boolean has=!networks.isEmpty()||scanning();
+   findButton.setVisibility(has?View.GONE:View.VISIBLE);findButton.setEnabled(available);
+   restyle((TextView)findButton,actualIp.isEmpty());
+   if(networksHead!=null)networksHead.setVisibility(has?View.VISIBLE:View.GONE);
   }
   if(ssid!=null)ssid.setEnabled(!saving);
   if(password!=null)password.setEnabled(!saving&&(openNetwork==null||!openNetwork.isChecked()));
   if(enabled!=null)enabled.setEnabled(!saving);
   if(openNetwork!=null)openNetwork.setEnabled(!saving);
+ }
+
+ /** Online: the computer console is the next step, so it sits under the status. Otherwise it moves below the networks. */
+ private void placeWebButton(boolean top){
+  if(content==null||webButton==null||top==webOnTop)return;
+  int at=top?content.indexOfChild(actions)+1:content.indexOfChild((View)disableButton.getParent());
+  if(at<=0)return;
+  content.removeView(webButton);
+  if(!top)at--;
+  content.addView(webButton,Math.min(at,content.getChildCount()));
+  LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)webButton.getLayoutParams();
+  lp.topMargin=top?host.dp(12):0;webButton.setLayoutParams(lp);
+  webOnTop=top;
+ }
+ /** Exactly one filled button per state: the next step. */
+ private void restyle(TextView v,boolean primary){
+  host.style(v,primary?host.ACC:host.SOFT,0);
+  v.setTextColor(primary?host.ON_ACC:host.ACC);
  }
 
  private boolean writesPending(){
@@ -164,11 +195,12 @@ final class WifiScreen {
   if(!send(new byte[][]{WifiSettings.packet(5,0,0)})){buttons();return;}
   scanRequested=true;scanBaseline=lastGeneration;sawScanning=false;
   scanDeadline=SystemClock.uptimeMillis()+26000;
-  resetResults();notice("Лампа шукає мережі 2,4 ГГц…");buttons();
+  notice(networks.isEmpty()?"Лампа шукає мережі 2,4 ГГц…":"Оновлюємо список. Нижче залишено попередні результати.");
+  buttons();
  }
  private void resetResults(){
   resultCount=0;networks.clear();list.removeAllViews();Arrays.fill(parts,0);Arrays.fill(listed,false);
-  if(listTitle!=null)listTitle.setVisibility(View.GONE);
+  if(listTitle!=null)listTitle.setVisibility(View.VISIBLE);
  }
  private void scanFailed(String text){
   scanWhenReady=scanRequested=resultsLoading=false;
@@ -180,27 +212,53 @@ final class WifiScreen {
  }
 
  void show(){
-  if(!host.requireEsp())return;
+  if(!host.mini.connected()){host.toast("Підключіть лампу, щоб відкрити цей розділ");return;}
   close();
   editorGeneration=host.mini.connectionGeneration;
   clearStatus();savedName="";lastStatusAt=0;
   editing=scanRequested=saving=scanWhenReady=sawScanning=resultsLoading=manualOpen=autoScanned=false;
-  LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
+  LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));content=box;webOnTop=true;
   // Status card: what the lamp is doing now and what to do next.
-  status=host.text("Отримуємо стан лампи…",17,host.INK);host.bold(status);box.addView(status);
-  detail=host.text("",13,host.MUTED);box.addView(detail);detail.setVisibility(View.GONE);
-  feedback=host.text("",13,host.ACC);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  box.addView(feedback);feedback.setVisibility(View.GONE);
+  LinearLayout networkCard=host.card();
+  LinearLayout headRow=host.row();headRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+  android.widget.FrameLayout badgeBox=new android.widget.FrameLayout(host);badge=badgeBox;
+  badgeBox.setBackground(host.shape(host.SOFT,28,0));
+  glyph=new WifiArt.Glyph(host,host.MUTED);
+  badgeBox.addView(glyph,new android.widget.FrameLayout.LayoutParams(host.dp(30),host.dp(30),android.view.Gravity.CENTER));
+  headRow.addView(badgeBox,new LinearLayout.LayoutParams(host.dp(56),host.dp(56)));
+  LinearLayout headCopy=host.col();
+  stateTag=host.text("МЕРЕЖА ЛАМПИ",11,host.MUTED);host.bold(stateTag);stateTag.setLetterSpacing(.08f);
+  stateTag.setPadding(host.dp(10),host.dp(3),host.dp(10),host.dp(3));stateTag.setBackground(host.shape(host.SOFT,20,0));
+  headCopy.addView(stateTag,new LinearLayout.LayoutParams(-2,-2));host.gap(headCopy,6);
+  status=host.text("Отримуємо стан лампи…",18,host.INK);host.bold(status);headCopy.addView(status);
+  detail=host.text("",14,host.MUTED);headCopy.addView(detail);detail.setVisibility(View.GONE);
+  LinearLayout.LayoutParams hc=new LinearLayout.LayoutParams(0,-2,1);hc.leftMargin=host.dp(14);headRow.addView(headCopy,hc);
+  networkCard.addView(headRow);
+  box.addView(networkCard);
+  feedback=host.text("",13,host.INK);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  feedback.setPadding(host.dp(14),host.dp(10),host.dp(14),host.dp(10));feedback.setBackground(host.shape(host.SOFT,14,0));
+  LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-1,-2);fp.topMargin=host.dp(10);
+  box.addView(feedback,fp);feedback.setVisibility(View.GONE);
   actions=host.col();box.addView(actions);
   retryButton=host.button("Повторити підключення",host.ACC,host.ON_ACC,v->changeSavedConnection(true));
   actions.addView(retryButton);retryButton.setVisibility(View.GONE);
   newPasswordButton=host.button("Ввести пароль ще раз",host.SOFT,host.ACC,v->askPassword(savedName));
   actions.addView(newPasswordButton);newPasswordButton.setVisibility(View.GONE);
   host.gap(box,12);
-  // Networks.
-  scanButton=host.button("Знайти мережі",host.ACC,host.ON_ACC,v->beginScan());box.addView(scanButton);
-  host.gap(box,6);
-  listTitle=host.text("Мережі поруч з лампою · 2,4 ГГц",13,host.MUTED);box.addView(listTitle);listTitle.setVisibility(View.GONE);
+  // Next step once the lamp is on the network: open the computer console and the hall screen.
+  webButton=host.button("Доступ комп’ютера",host.SOFT,host.ACC,v->{close();host.arenaScreen.show();});
+  box.addView(webButton);
+  host.gap(box,12);
+  // Networks: a titled list with a small refresh pill; before the first scan, one clear call to action.
+  findButton=host.button("Знайти мережі",host.ACC,host.ON_ACC,v->beginScan());box.addView(findButton);
+  networksHead=host.row();networksHead.setGravity(android.view.Gravity.CENTER_VERTICAL);
+  listTitle=host.text("МЕРЕЖІ ПОРУЧ",12,host.MUTED);host.bold(listTitle);listTitle.setLetterSpacing(.08f);listTitle.setPadding(host.dp(4),0,0,0);
+  networksHead.addView(listTitle,new LinearLayout.LayoutParams(0,-2,1));
+  scanButton=host.button("Оновити",host.SOFT,host.ACC,v->beginScan());
+  ((TextView)scanButton).setTextSize(13);((TextView)scanButton).setSingleLine(true);scanButton.setMinimumWidth(host.dp(104));((TextView)scanButton).setMinWidth(host.dp(104));scanButton.setMinimumHeight(host.dp(40));((TextView)scanButton).setMinHeight(host.dp(40));scanButton.setPadding(host.dp(16),host.dp(6),host.dp(16),host.dp(6));
+  networksHead.addView(scanButton,new LinearLayout.LayoutParams(-2,-2));
+  LinearLayout.LayoutParams nh=new LinearLayout.LayoutParams(-1,-2);nh.topMargin=host.dp(14);nh.bottomMargin=host.dp(10);
+  box.addView(networksHead,nh);networksHead.setVisibility(View.GONE);
   list=host.col();box.addView(list);resetResults();
   // Hidden network / manual entry.
   manual=host.col();
@@ -239,16 +297,15 @@ final class WifiScreen {
   };
   ssid.addTextChangedListener(watcher);password.addTextChangedListener(watcher);
   host.gap(box,8);
-  manualButton=host.textAction("Ввести приховану мережу вручну",v->editNetwork("",true,true));
+  manualButton=host.textAction("Прихована мережа — ввести вручну",v->editNetwork("",true,true));
   box.addView(manualButton);box.addView(manual);setManual(false);
-  host.gap(box,8);
-  disableButton=host.textAction("Вимкнути Wi-Fi лампи",v->changeSavedConnection(false));
-  box.addView(disableButton);disableButton.setVisibility(View.GONE);
-  forgetButton=host.textAction("Забути збережену мережу",v->forgetNetwork());
-  box.addView(forgetButton);forgetButton.setVisibility(View.GONE);host.gap(box,12);
-  box.addView(host.text("Доступ комп’ютера / Екран для залу",15,host.INK));
-  webButton=host.button("Доступ комп’ютера",host.SOFT,host.ACC,v->{close();host.arenaScreen.show();});
-  box.addView(webButton);
+  host.gap(box,12);
+  LinearLayout footer=host.row();footer.setGravity(android.view.Gravity.CENTER);
+  disableButton=host.textAction("Вимкнути Wi-Fi",v->changeSavedConnection(false));
+  footer.addView(disableButton,new LinearLayout.LayoutParams(0,-2,1));disableButton.setVisibility(View.GONE);
+  forgetButton=host.textAction("Забути мережу",v->forgetNetwork());((TextView)forgetButton).setTextColor(UiPalette.DANGER);
+  footer.addView(forgetButton,new LinearLayout.LayoutParams(0,-2,1));forgetButton.setVisibility(View.GONE);
+  box.addView(footer);
   scroll=new ProductScrollView(host);scroll.addView(box);
   dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Wi-Fi лампи").setView(scroll)
       .setPositiveButton("Закрити",null).create();
@@ -397,7 +454,7 @@ final class WifiScreen {
  }
  void setManual(boolean open){
   manualOpen=open;manual.setVisibility(open?View.VISIBLE:View.GONE);
-  manualButton.setText(open?"Ввести іншу мережу вручну":"Ввести приховану мережу вручну");
+  manualButton.setText(open?"Ввести іншу мережу вручну":"Прихована мережа — ввести вручну");
  }
 
  void receive(byte[] packet){
@@ -437,7 +494,7 @@ final class WifiScreen {
    return;
   }
   scanRequested=false;
-  if(count==0){notice("Лампа не знайшла мереж 2,4 ГГц. Перевірте роутер або введіть назву вручну.");buttons();return;}
+  if(count==0){resetResults();notice("Лампа не знайшла мереж 2,4 ГГц. Перевірте роутер або введіть назву вручну.");buttons();return;}
   if(count>LIMIT){scanFailed("Отримано некоректний список мереж. Повторіть пошук.");return;}
   resetResults();resultCount=count;resultsLoading=true;scanDeadline=SystemClock.uptimeMillis()+22000;
   notice("Отримуємо список мереж…");
@@ -445,7 +502,7 @@ final class WifiScreen {
  }
  private void receiveNetwork(byte[] p){
   int i=p[3]&255,part=p[4]&255,len=p[5]&255;
-  if(i>=LIMIT||part>=PARTS||len==0||len>32||listed[i])return;
+  if(!resultsLoading||i>=resultCount||i>=LIMIT||part>=PARTS||len==0||len>32||listed[i])return;
   int off=part*11;
   if(off<len)System.arraycopy(p,8,names[i],off,Math.min(11,len-off));
   parts[i]|=1<<part;
@@ -474,13 +531,33 @@ final class WifiScreen {
   if(list==null)return;
   list.removeAllViews();
   for(final Network n:networks){
-   String mark=n.name.equals(savedName)&&savedNetwork()?(wifiState==3?"  ·  підключено":"  ·  збережена"):"";
-   View choice=host.button(bars(n.rssi)+"  "+n.name+(n.secured?"  ·  🔒":"  ·  відкрита")+mark,
-       host.WHITE,host.INK,v->chooseNetwork(n));
-   choice.setEnabled(!saving&&!scanning()&&host.mini.connected());list.addView(choice);
+   final boolean current=n.name.equals(savedName)&&savedNetwork();
+   final boolean live=current&&wifiState==3;
+   int level=WifiArt.Bars.level(n.rssi);
+   String note=(n.secured?"Захищена":"Відкрита")+(current?(live?" · підключено":" · збережена"):"");
+   LinearLayout row=host.row();
+   row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+   row.setMinimumHeight(host.dp(64));
+   row.setPadding(host.dp(16),host.dp(10),host.dp(16),host.dp(10));
+   row.setBackground(host.shape(live?UiPalette.SUCCESS_SOFT:host.WHITE,16,live?UiPalette.SUCCESS:host.LINE));
+   LinearLayout copy=host.col();
+   TextView title=host.text(n.name,16,host.INK);host.bold(title);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);copy.addView(title);
+   LinearLayout sub=host.row();sub.setGravity(android.view.Gravity.CENTER_VERTICAL);
+   if(n.secured){LinearLayout.LayoutParams lk=new LinearLayout.LayoutParams(host.dp(10),host.dp(12));lk.rightMargin=host.dp(6);sub.addView(new WifiArt.Lock(host,live?UiPalette.SUCCESS:host.MUTED),lk);}
+   sub.addView(host.text(note,13,live?UiPalette.SUCCESS:host.MUTED));
+   LinearLayout.LayoutParams sl=new LinearLayout.LayoutParams(-2,-2);sl.topMargin=host.dp(2);copy.addView(sub,sl);
+   row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+   LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(host.dp(24),host.dp(18));bp.leftMargin=host.dp(12);
+   row.addView(new WifiArt.Bars(host,level,level>=3||live?(live?UiPalette.SUCCESS:host.ACC):host.MUTED,UiPalette.LINE),bp);
+   row.setContentDescription(n.name+". "+note+". Сигнал "+level+" з 4");
+   row.setClickable(true);row.setFocusable(true);
+   row.setOnClickListener(v->chooseNetwork(n));
+   Motion.press(row);
+   row.setEnabled(!saving&&!scanning()&&host.mini.connected());
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=host.dp(8);
+   list.addView(row,lp);
   }
-  if(listTitle!=null)listTitle.setVisibility(networks.isEmpty()?View.GONE:View.VISIBLE);
-  ProductDialog.spaceContent(list);
+  buttons();
  }
  static String bars(int dbm){return dbm>=-55?"▂▄▆█":dbm>=-67?"▂▄▆ ":dbm>=-78?"▂▄  ":"▂   ";}
  private void receiveSaved(byte[] p){
@@ -505,13 +582,13 @@ final class WifiScreen {
   String net=savedName.isEmpty()?"":"«"+savedName+"»";
   switch(wifiState){
    case 0:
-    if(savedName.isEmpty()||!savedEnabled)headline("Wi-Fi вимкнено або не налаштовано",
-        savedName.isEmpty()?"Для звичайної гри Wi-Fi не потрібен. Він потрібен для екрана в залі й доступу з комп’ютера.":"Збережена мережа "+net+" вимкнена.");
+    if(savedName.isEmpty()||!savedEnabled)headline("Лампа не підключена до Wi-Fi",
+        savedName.isEmpty()?"Виберіть мережу нижче — тоді запрацюють пульт на комп’ютері й екран залу. Лампа бачить лише мережі 2,4 ГГц.":"Збережена мережа "+net+" вимкнена.");
     else headline("Wi-Fi вимкнено або не налаштовано","");
     break;
    case 3:
-    headline("Підключено"+(net.isEmpty()?"":" до "+net)+(actualIp.isEmpty()?"":" · "+actualIp),
-        "Екран для залу й доступ комп’ютера працюють через цю мережу."+(rssi!=0?"  Сигнал "+bars(rssi).trim():""));
+    headline(net.isEmpty()?"Лампа в мережі":savedName,
+        (actualIp.isEmpty()?"":actualIp+(rssi!=0?" · сигнал "+WifiArt.Bars.level(rssi)+" з 4":"")+"\n")+"Пульт на комп’ютері й екран залу працюють через цю мережу.");
     break;
    case 5:headline("Пошук мереж 2,4 ГГц…",net.isEmpty()?"":"Збережена мережа: "+net);break;
    case 2:{
@@ -540,6 +617,15 @@ final class WifiScreen {
    }
   }
   renderStatusMarks();
+  if(stateTag!=null){
+   boolean on=wifiState==3,bad=wifiState==4||wifiState==1,busy=wifiState==2||wifiState==5;
+   host.put(stateTag,on?"ПІДКЛЮЧЕНО":busy?"ПІДКЛЮЧАЄМО…":bad?"НЕМАЄ З’ЄДНАННЯ":"НЕ ПІДКЛЮЧЕНО");
+   int tone=on?UiPalette.SUCCESS:bad?UiPalette.DANGER:busy?host.ACC:host.MUTED;
+   int soft=on?UiPalette.SUCCESS_SOFT:bad?UiPalette.DANGER_SOFT:host.SOFT;
+   stateTag.setTextColor(tone);stateTag.setBackground(host.shape(soft,20,0));
+   if(glyph!=null)glyph.tint(tone);
+   if(badge!=null)badge.setBackground(host.shape(soft,28,0));
+  }
  }
  private int renderedState=-2;
  private void renderStatusMarks(){if(renderedState!=wifiState){renderedState=wifiState;renderNetworks();}}
@@ -567,7 +653,7 @@ final class WifiScreen {
    if(scanning())scanFailed("Bluetooth втрачено. Після підключення повторіть пошук.");
    if(saving){saving=false;notice("Bluetooth втрачено до підтвердження. Перевірте стан після підключення.");}
    buttons();
-  }else if(saving&&message!=null&&message.contains("Контролер не прийняв зміну")){
+  }else if(saving&&message!=null&&message.contains("Лампа не прийняла зміну")){
    commandRejected(3,0);
   }
  }

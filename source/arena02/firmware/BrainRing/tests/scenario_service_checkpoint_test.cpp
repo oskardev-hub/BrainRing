@@ -56,6 +56,11 @@ struct Harness {
 
 static void commandsSourceAndReplay(){
   Harness h;assert(h.get("state","",0).status==401);assert(h.get("public","",0).status==200);
+  h.core.scores[0]=8956;h.svc.quiet=[](void *){return true;};
+  auto quiet=h.get("public","",0);
+  assert(quiet.status==200&&quiet.text.find("8956")==std::string::npos&&quiet.text.find("score")==std::string::npos);
+  assert(h.get("state").status==409);
+  h.svc.quiet=nullptr;h.core.scores[0]=0;
   assert(h.raw("{}").status==400);h.begin();const uint32_t session=h.svc.game->sessionId;
   assert(h.fs.files[sourcePath(session)]==source&&h.svc.package&&h.svc.active());assert(h.persist());
   h.ok("{\"op\":\"next\"}");h.ok("{\"op\":\"next\"}");h.hit(0);

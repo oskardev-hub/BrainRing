@@ -27,7 +27,7 @@ final class SignedFirmwareUploader {
   if(u!=null&&u.retained()&&u.screen.get()!=h){u.detachUi();u.screen=new WeakReference<>(h);u.transferDialog();}
  }
  static void disconnect(MainActivity h){
-  SignedFirmwareUploader u=get(h);if(u!=null)u.finish("Зв’язок припинено користувачем. Перевірте стан контролера.");
+  SignedFirmwareUploader u=get(h);if(u!=null)u.finish("Зв’язок припинено користувачем. Перевірте стан лампи.");
  }
  static void observeReceipt(MainActivity h){
   if(h.destroyed||!h.ownsSession()||!h.mini.connected()||h.mini.userDetached||get(h)!=null)return;
@@ -63,11 +63,11 @@ final class SignedFirmwareUploader {
  final Runnable deadline=new Runnable(){public void run(){if(current())finish("Час передавання вичерпано. Стан запису не підтверджено.");}};
  final Runnable fileReadDeadline=new Runnable(){public void run(){if(current()&&loadingFile)finish("Файл не відповів вчасно. Передавання не починалося; виберіть пакет знову.");}};
  static String fileProblem(MainActivity h){
-  if(h.destroyed||!h.ownsSession()||!h.mini.connected())return "Підключіть контролер перед передаванням файлу";
+  if(h.destroyed||!h.ownsSession()||!h.mini.connected())return "Підключіть лампу перед передаванням файлу";
   if(PhoneOtaCatalog.installed(h.mini.firmwareVersion)<=0)return FirmwareVersion.usb(h.mini.firmwareVersion)
     ?"Ця прошивка оновлюється через USB. Файл .brota не відкриває для неї OTA-канал."
-    :"Підписаний OTA-канал контролера не підтверджено";
-  if(!FirmwareBleLink.available(h.mini))return "Контролер не підтримує передавання підписаного файлу";
+    :"Підписаний OTA-канал лампи не підтверджено";
+  if(!FirmwareBleLink.available(h.mini))return "Лампа не підтримує передавання підписаного файлу";
   if(android.os.Build.VERSION.SDK_INT<26)return "Передавання файлу через локальну мережу потребує Android 8 або новішої версії";
   if(h.otaNotice.appRequired())return "Спочатку встановіть доступне оновлення застосунку";
   if(!LocalWifiUpdater.idle(h))return "Завершіть питання перед підготовкою прошивки";
@@ -137,7 +137,7 @@ final class SignedFirmwareUploader {
   MainActivity host=ui();if(!current()||host==null){finish(null);return;}
   if(loadingFile||file!=null||link!=null)return;
   loadingFile=true;
-  label=host.text("Читаємо й перевіряємо підписаний пакет. На контролер ще нічого не передається…",16,host.INK);
+  label=host.text("Читаємо й перевіряємо підписаний пакет. На лампу ще нічого не передається…",16,host.INK);
   label.setPadding(host.dp(24),host.dp(18),host.dp(24),host.dp(18));
   dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Файл оновлення").setView(label)
    .setNegativeButton("Скасувати",(d,w)->finish(null)).setOnCancelListener(d->finish(null)).show();
@@ -150,20 +150,20 @@ final class SignedFirmwareUploader {
   }
   if(closed)return;final SignedFirmwareFile checked=new SignedFirmwareFile(bytes);checked.verifyServerSignature();work.post(new Runnable(){public void run(){
    if(!current())return;loadingFile=false;work.removeCallbacks(fileReadDeadline);
-   if(!sameController()){finish("Контролер змінився. Виберіть пакет знову.");return;}
+   if(!sameController()){finish("Лампа змінилася. Виберіть пакет знову.");return;}
    if(dialog!=null){dialog.setOnCancelListener(null);dialog.dismiss();dialog=null;}
    file=checked;choose();
   }});
  }catch(final Exception e){work.post(new Runnable(){public void run(){if(current())finish(e.getMessage());}});}
  finally{documentInput=null;}}},"signed-package");loader.start();}
  void choose(){MainActivity host=ui();if(host==null||!host.foreground){finish(null);return;}dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Підписаний пакет")
-  .setMessage("Підпис і контрольні суми підтверджено. Телефон передасть вибраний файл через тимчасову локальну мережу Wi-Fi. Контролер окремо перевірить допуск випуску. Встановлення та перезапуск будуть окремою дією.")
-  .setPositiveButton("Підготувати контролер",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){role=1;startFile();}})
+  .setMessage("Підпис і контрольні суми підтверджено. Телефон передасть вибраний файл через тимчасову локальну мережу Wi-Fi. Лампа окремо перевірить допуск випуску. Встановлення та перезапуск будуть окремою дією.")
+  .setPositiveButton("Підготувати лампу",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){role=1;startFile();}})
   .setNeutralButton("Підготувати оновлення кнопок",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){role=2;startFile();}})
   .setNegativeButton("Скасувати",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){finish(null);}}).setOnCancelListener(new DialogInterface.OnCancelListener(){public void onCancel(DialogInterface d){finish(null);}}).create();dialog.show();}
  void startFile(){
   MainActivity host=ui();
-  if(!current()||host==null||!host.foreground||file==null||!sameController()){finish("Контролер змінився. Виберіть пакет знову.");return;}
+  if(!current()||host==null||!host.foreground||file==null||!sameController()){finish("Лампа змінилася. Виберіть пакет знову.");return;}
   String problem=fileProblem(host);if(problem!=null){finish(problem);return;}
   SignedFirmwareFile selected=file;int selectedRole=role;
   // The live firmware accepts local Wi-Fi staging (38/33/39/40). Its
@@ -171,7 +171,7 @@ final class SignedFirmwareUploader {
   finish(null);LocalWifiUpdater.startFile(host,selectedRole,selected);
  }
  void start(){
-  MainActivity host=ui();if(!current()||host==null||!host.foreground||file==null||!sameController()||fileProblem(host)!=null){finish("Контролер не готовий до передавання");return;}
+  MainActivity host=ui();if(!current()||host==null||!host.foreground||file==null||!sameController()||fileProblem(host)!=null){finish("Лампа не готова до передавання");return;}
   // Verify imported packages too; the controller independently verifies
   // the exact envelope, image role and authorization before any install.
   try{file.verifyServerSignature();}catch(Exception e){finish("Підпис пакета не підтверджено");return;}
@@ -199,11 +199,11 @@ final class SignedFirmwareUploader {
  void send(final int op,byte[]data,final Runnable next){send(op,data,-1,next);}
  void send(final int op,byte[]data,final int expectedOffset,final Runnable next){
   if(!current()||link==null||!link.active)return;
-  if(!sameController()){finish("Контролер змінився. Стан запису не підтверджено.");return;}
+  if(!sameController()){finish("Лампа змінилася. Стан запису не підтверджено.");return;}
   if(cancelled){abort("Передавання скасовано. Поточну прошивку не замінено.");return;}
   link.exchange(op,data,s->{
    if(!current())return;
-   if((s[4]&255)!=0){abort("Контролер відхилив пакет · код "+(s[4]&255));return;}
+   if((s[4]&255)!=0){abort("Лампа відхилила пакет · код "+(s[4]&255));return;}
    if(expectedOffset>=0&&FirmwareFile.word(s,9)!=expectedOffset){abort("Зміщення запису не збігається. Передавання зупинено.");return;}
    if(expectedOffset>=0)at=expectedOffset;
    next.run();
@@ -217,7 +217,7 @@ final class SignedFirmwareUploader {
  void image(){
   final byte[] data=role==1?file.lamp:file.button;
   if(at==data.length){send(36,new byte[0],()->{
-   staged=true;finish("Образ записано. Перевірте стан контролера перед окремим встановленням.");
+   staged=true;finish("Образ записано. Перевірте стан лампи перед окремим встановленням.");
   });return;}
   progress("Запис перевіреного APP · "+(at*100L/data.length)+"%\n"+at+" / "+data.length+" байт\nПоточна прошивка ще запущена.");
   int n=Math.min(link.chunk(),data.length-at),end=at+n;
@@ -232,7 +232,7 @@ final class SignedFirmwareUploader {
   repository.unpinStage(ticket);UpdateCoordinator.release(ticket);detachUi();
   if(!own)return;
   if(host!=null&&message!=null)host.otaNotice.preparationProblem(message);
-  else if(pinned&&address!=null)app.getSharedPreferences("demo",0).edit().putString("signedStageReceipt:"+address,message==null?"Передавання припинено. Перевірте стан контролера.":message).apply();
+  else if(pinned&&address!=null)app.getSharedPreferences("demo",0).edit().putString("signedStageReceipt:"+address,message==null?"Передавання припинено. Перевірте стан лампи.":message).apply();
   if(host==null&&pinned)repository.finishDetachedUpdate();
   else if(pinned&&host!=null&&host.foreground){ConnectionService.stop(host);repository.refreshAfterStage();}
  }

@@ -21,7 +21,7 @@ bool wifiSettingsWorkBusy(){return wifiWork.busy();}
 
 struct Seen { char name[33]={}; int8_t rssi=-127;uint8_t secure=0; };
 static Seen networks[8];static uint8_t count=0,generation=0,lastError=0,scanError=0;
-static bool scanning=false,joining=false,restart=false;
+static bool scanning=false,joining=false,restart=false,awaitingDhcp=false;
 static std::atomic<uint32_t> currentRouterIp{0};
 // Driver disconnect reason (filled by the Wi-Fi event handler on the lamp).
 static std::atomic<unsigned> disconnectReason{0};
@@ -100,7 +100,7 @@ static void join(uint32_t now,bool resetAssociation=false){
  if(resetAssociation)WiFi.disconnect(false,false);
  disconnectReason.store(0);
  WiFi.begin(wifi.ssid,wifi.passLen?wifi.password:nullptr);
- attempted=now;joining=true;lastError=0;
+ attempted=now;joining=true;awaitingDhcp=false;lastError=0;
 }
 static uint8_t state(){if(scanning)return 5;if(!configured())return 0;if(restart)return 2;if(currentRouterIp.load())return 3;if(joining)return 2;return lastError?4:1;}
 bool localWifiCanStart(){return radioCoordinator().mode()==RadioCoordinator::Normal&&!wifiSettingsWorkBusy()&&!scanning&&!joining&&!restart&&!upload.active;}
@@ -192,17 +192,18 @@ void updateWifi(uint32_t now){
  const uint32_t address=routerAddress(),prior=currentRouterIp.exchange(address);
  const bool online=address!=0;
  if(online){
-  joining=false;lastError=0;failures=0;lastFailure=WifiReason::None;
+  joining=false;awaitingDhcp=false;lastError=0;failures=0;lastFailure=WifiReason::None;
 #ifdef ARDUINO
   if(prior!=address)quizLog("WIFI STA ready %s rssi=%d",WiFi.localIP().toString().c_str(),WiFi.RSSI());
   disconnectReason.exchange(0);
 #endif
  }else if(!scanning&&!restart&&configured()){
+  const bool associated=routerAssociated();
   if(prior){
    const unsigned reason=disconnectReason.exchange(0);
-   if(routerAssociated()){
+   if(associated){
     // The link is still up. Give DHCP time to renew without a new association.
-    joining=true;attempted=now;
+    joining=true;awaitingDhcp=true;attempted=now;
    }else{
     joining=false;lastError=1;backoff(now);
     lastFailure=WifiReason::classify(uint16_t(reason));
@@ -212,15 +213,23 @@ void updateWifi(uint32_t now){
    quizLog("WIFI STA lost IPv4 reason=%u",reason);
 #endif
   }
+  if(joining&&awaitingDhcp&&!associated){
+   // There is no existing link on which DHCP can renew. Back off from this
+   // disconnect instead of waiting for the DHCP deadline to expire.
+   joining=false;awaitingDhcp=false;lastError=1;backoff(now);
+   lastFailure=WifiReason::classify(uint16_t(disconnectReason.exchange(0)));
+   if(lastFailure==WifiReason::None)lastFailure=WifiReason::SignalLost;
+  }
   if(joining&&uint32_t(now-attempted)>=WifiReason::JoinTimeoutMs){
    const int linkStatus=int(WiFi.status());
-   joining=false;lastError=linkStatus==WL_CONNECT_FAILED?2:1;backoff(now);
+   joining=false;awaitingDhcp=false;lastError=linkStatus==WL_CONNECT_FAILED?2:1;backoff(now);
    const unsigned reason=disconnectReason.exchange(0);
-   lastFailure=WifiReason::joinTimeout(uint16_t(reason),routerAssociated());
+   lastFailure=WifiReason::joinTimeout(uint16_t(reason),associated);
 #ifdef ARDUINO
    quizLog("WIFI STA join timeout status=%d reason=%u",linkStatus,reason);
 #endif
   }
+  if(joining&&associated)awaitingDhcp=true;
   if(idle&&!joining&&int32_t(now-nextJoin)>=0)join(now,true);
  }
  bool send=false;xSemaphoreTake(lock,portMAX_DELAY);if(replyPending&&connected&&blePeer.current(replyEpoch)&&!pendingAck&&!pendingReject){send=true;replyPending=false;}if(!connected||!blePeer.current(replyEpoch))replyPending=false;xSemaphoreGive(lock);

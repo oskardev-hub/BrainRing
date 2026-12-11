@@ -20,9 +20,9 @@ public class WifiScreenTest {
   p=status(1);p[15]=1;MiniPacket.checksum(p);w.receive(p);w.buttons();
   assertEquals("",w.webUrl);assertEquals(View.VISIBLE,w.webButton.getVisibility());
  }
- @Test public void hydrateStatusAndCloseErasesPassword(){a.wifiScreen.show();assertTrue(a.wifiScreen.dialog.isShowing());a.mini.listener.settings(status(3));assertTrue(a.wifiScreen.status.getText().toString().contains("192.168.1.20"));a.wifiScreen.password.setText("secret123");a.wifiScreen.close();assertEquals("",a.wifiScreen.password.getText().toString());assertFalse(a.getSharedPreferences("demo",0).getAll().containsValue("secret123"));}
- @Test public void utf8ScanSelectionAndNestedDialogCleanup(){a.wifiScreen.show();byte[]name="Київ WiFi".getBytes(java.nio.charset.StandardCharsets.UTF_8);for(int part=0;part<3;part++){byte[]p=new byte[20];p[0]=0x67;p[1]=4;p[2]=1;p[4]=(byte)part;p[5]=(byte)name.length;p[6]=78;p[7]=1;int off=part*11;if(off<name.length)System.arraycopy(name,off,p,8,Math.min(11,name.length-off));MiniPacket.checksum(p);a.wifiScreen.receive(p);}assertEquals(1,a.wifiScreen.list.getChildCount());a.wifiScreen.list.getChildAt(0).performClick();assertEquals("Київ WiFi",a.wifiScreen.ssid.getText().toString());assertEquals(View.GONE,a.wifiScreen.forgetButton.getVisibility());savedNetwork(a.wifiScreen,"Київ WiFi");assertEquals(View.VISIBLE,a.wifiScreen.forgetButton.getVisibility());a.wifiScreen.forgetButton.performClick();assertTrue(a.wifiScreen.confirmation.isShowing());android.app.AlertDialog nested=a.wifiScreen.confirmation;a.wifiScreen.close();assertFalse(nested.isShowing());}
- @Test public void savePacketsAndRetryAfterReject(){byte[][]ps=WifiSettings.save("TestSSID","password123",true);assertTrue(ps.length<16);for(byte[]p:ps){assertEquals(20,p.length);int sum=0;for(byte b:p)sum^=b&255;assertEquals(0,sum);}assertEquals(1,ps[0][2]);assertEquals(3,ps[ps.length-5][2]);a.wifiScreen.show();a.mini.commands.clear();a.wifiScreen.ssid.setText("TestSSID");a.wifiScreen.password.setText("password123");find(a.wifiScreen.dialog.getWindow().getDecorView(),"Зберегти та підключити").performClick();assertTrue(a.mini.commands.size()>=ps.length);a.wifiScreen.transportStatus("Контролер не прийняв зміну");assertFalse(a.wifiScreen.saving);}
+ @Test public void hydrateStatusAndCloseErasesPassword(){a.wifiScreen.show();assertTrue(a.wifiScreen.dialog.isShowing());a.mini.listener.settings(status(3));assertTrue((a.wifiScreen.status.getText().toString()+a.wifiScreen.detail.getText()).contains("192.168.1.20"));a.wifiScreen.password.setText("secret123");a.wifiScreen.close();assertEquals("",a.wifiScreen.password.getText().toString());assertFalse(a.getSharedPreferences("demo",0).getAll().containsValue("secret123"));}
+ @Test public void utf8ScanSelectionAndNestedDialogCleanup(){a.wifiScreen.show();a.wifiScreen.resultsLoading=true;a.wifiScreen.resultCount=1;byte[]name="Київ WiFi".getBytes(java.nio.charset.StandardCharsets.UTF_8);for(int part=0;part<3;part++){byte[]p=new byte[20];p[0]=0x67;p[1]=4;p[2]=1;p[4]=(byte)part;p[5]=(byte)name.length;p[6]=78;p[7]=1;int off=part*11;if(off<name.length)System.arraycopy(name,off,p,8,Math.min(11,name.length-off));MiniPacket.checksum(p);a.wifiScreen.receive(p);}assertEquals(1,a.wifiScreen.list.getChildCount());a.wifiScreen.list.getChildAt(0).performClick();assertEquals("Київ WiFi",a.wifiScreen.ssid.getText().toString());assertEquals(View.GONE,a.wifiScreen.forgetButton.getVisibility());savedNetwork(a.wifiScreen,"Київ WiFi");assertEquals(View.VISIBLE,a.wifiScreen.forgetButton.getVisibility());a.wifiScreen.forgetButton.performClick();assertTrue(a.wifiScreen.confirmation.isShowing());android.app.AlertDialog nested=a.wifiScreen.confirmation;a.wifiScreen.close();assertFalse(nested.isShowing());}
+ @Test public void savePacketsAndRetryAfterReject(){byte[][]ps=WifiSettings.save("TestSSID","password123",true);assertTrue(ps.length<16);for(byte[]p:ps){assertEquals(20,p.length);int sum=0;for(byte b:p)sum^=b&255;assertEquals(0,sum);}assertEquals(1,ps[0][2]);assertEquals(3,ps[ps.length-5][2]);a.wifiScreen.show();a.mini.commands.clear();a.wifiScreen.ssid.setText("TestSSID");a.wifiScreen.password.setText("password123");find(a.wifiScreen.dialog.getWindow().getDecorView(),"Зберегти та підключити").performClick();assertTrue(a.mini.commands.size()>=ps.length);a.wifiScreen.transportStatus("Лампа не прийняла зміну");assertFalse(a.wifiScreen.saving);}
  @Test public void blankPasswordDoesNotOverwriteExistingNetwork(){
   a.wifiScreen.show();a.mini.commands.clear();a.wifiScreen.ssid.setText("Home");a.wifiScreen.password.setText("");
   find(a.wifiScreen.dialog.getWindow().getDecorView(),"Зберегти та підключити").performClick();
@@ -30,7 +30,12 @@ public class WifiScreenTest {
  }
  @Test public void disabledRouterStatusDoesNotRepeatOldScanError(){
   a.wifiScreen.show();byte[]p=status(0);p[4]=0;p[13]=3;MiniPacket.checksum(p);a.wifiScreen.receive(p);
-  assertEquals("Wi-Fi вимкнено або не налаштовано",a.wifiScreen.status.getText().toString());assertFalse(a.wifiScreen.enabled.isChecked());
+  assertEquals("Лампа не підключена до Wi-Fi",a.wifiScreen.status.getText().toString());assertFalse(a.wifiScreen.enabled.isChecked());
+ }
+ @Test public void staleScanPartDoesNotPopulateANewDialog(){
+  a.wifiScreen.show();WifiScreen w=a.wifiScreen;
+  byte[]q=new byte[20];q[0]=0x67;q[1]=4;q[2]=1;q[5]=1;q[6]=80;q[8]='X';MiniPacket.checksum(q);
+  w.receive(q);assertEquals(0,w.list.getChildCount());
  }
  @Test public void scanKeepsBusyUntilAllNetworkPartsArrive(){
   a.wifiScreen.show();WifiScreen w=a.wifiScreen;a.mini.commands.clear();w.scanRequested=true;w.scanBaseline=1;
@@ -83,5 +88,14 @@ public class WifiScreenTest {
   a.wifiScreen.show();WifiScreen w=a.wifiScreen;
   assertEquals(View.GONE,w.manual.getVisibility());assertEquals(View.VISIBLE,w.manualButton.getVisibility());
   w.manualButton.performClick();assertEquals(View.VISIBLE,w.manual.getVisibility());assertEquals(View.VISIBLE,w.ssid.getVisibility());
+ }
+ @Test public void unconfiguredLampIsOfferedWifiExactlyOnce(){
+  a.mini.physicalConnected=true;a.mini.lampNetwork.known=true;a.mini.lampNetwork.configured=false;a.mini.lampNetwork.address="";
+  a.mini.listener.lampNetworkChanged();org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
+  android.app.AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+  assertNotNull(d);assertTrue(d.isShowing());assertNotNull(find(d.getWindow().getDecorView(),"Підключити лампу до Wi‑Fi?"));
+  d.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick();
+  a.mini.listener.lampNetworkChanged();org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
+  assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()==null||!org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().isShowing()?null:"again");
  }
 }

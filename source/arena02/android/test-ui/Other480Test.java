@@ -30,7 +30,7 @@ public class Other480Test {
   Set<String> unique=new HashSet<>();for(int ms=0;ms<=duration;ms+=16){if(ms!=0)idle(16);unique.add(frame(view,name,ms,dialog));}
   System.out.println("SEQUENCE "+name+" duration_ms="+duration+" frames="+(duration/16+1)+" unique="+unique.size());
  }
- View click(String label){View v=ActivitySmokeTest.findText(a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
+ View click(String label){if(label.equals("Пристрій")){a.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",true).commit();a.goTo(2,1);return a.root;}if(label.startsWith("Дії гри")){View g=a.gameActions;assertNotNull(label,g);assertTrue(g.performClick());return g;}View v=ActivitySmokeTest.findText(a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
  void page(String name,int page,int section)throws Exception{
   a.page=page;a.settingsSection=section;a.build();idle(300);
   frame(screen(),name,0,false);

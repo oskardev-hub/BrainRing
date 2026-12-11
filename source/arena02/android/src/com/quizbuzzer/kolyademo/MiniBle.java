@@ -94,7 +94,7 @@ public final class MiniBle {
       if (!ready && active()) {
         record("APP recovery deadline reached; return to idle");
         disconnect();
-        status("Не вдалося відновити зв’язок. Перевірте, чи контролер увімкнений, і спробуйте знову");
+        status("Не вдалося відновити зв’язок. Перевірте, чи лампа увімкнена, і спробуйте знову");
       }
     }
   };
@@ -130,6 +130,7 @@ public final class MiniBle {
   int scanEpoch;
 
   ScanCallback activeScan;
+  long scanStartedNanos;
 
   int connectionGeneration;
 
@@ -195,15 +196,12 @@ public final class MiniBle {
     try {
       BluetoothAdapter a = adapter();
       if (a != null && a.isEnabled()) {
-        bleRecovery.connect(a.getRemoteDevice(address), true);
-        // This address was saved after a healthy session. Keep recovering if the
-        // board is temporarily powered off when the app starts.
-        hadReadySession = retryDevice != null;
+        bleRecovery.reconnectKnown(a.getRemoteDevice(address));
       }
     } catch (SecurityException e) {
       status("Потрібен дозвіл Bluetooth");
     } catch (IllegalArgumentException e) {
-      status("Повторіть пошук пристрою");
+      status("Повторіть пошук лампи");
     }
   }
 
@@ -277,7 +275,10 @@ public final class MiniBle {
 
   int snapshotReadRetries, readStartFailures, writeStartFailures;
   long snapshotNotificationRevision,snapshotReadNotificationRevision;
-  boolean gameSnapshotRequested;
+  boolean gameSnapshotRequested, pollSnapshot;
+  long lastSnapshotPoll;
+  /** Re-read the controller status once; used when the app returns to the screen. */
+  void requestSnapshot(){gameSnapshotRequested=true;}
 
   long lastMetadataPoll;
 
@@ -328,7 +329,7 @@ public final class MiniBle {
 
   long ackDeadline;
 
-  String label = "Контролер не підключено";
+  String label = "Лампу не підключено";
 
   boolean hadReadySession;
 
@@ -361,7 +362,7 @@ public final class MiniBle {
           } else if (state == BluetoothAdapter.STATE_ON && foregroundAllowed && radioRestoreDevice != null) {
             BluetoothDevice device = radioRestoreDevice;
             radioRestoreDevice = null;
-            if(mayRestore(device))bleRecovery.connect(device,true);
+            if(mayRestore(device))bleRecovery.reconnectKnown(device);
           }
         }
       });
@@ -446,7 +447,7 @@ public final class MiniBle {
       if (!scanning || found.isEmpty())
         return;
       stopScan();
-      status("Оберіть контролер зі списку");
+      status("Оберіть лампу зі списку");
       listener.devices(new ArrayList<BluetoothDevice>(found.values()));
     }
   };
@@ -469,10 +470,10 @@ public final class MiniBle {
       }
       stopScan();
       if (sawNonConnectable) {
-        status("Контролер поки не приймає підключення. Перевірте, чи він вільний");
+        status("Лампа поки не приймає підключення. Можливо, до неї підключений інший телефон");
         return;
       }
-      status("Контролер не знайдено. Перевірте, чи він увімкнений і знаходиться поруч, та повторіть пошук");
+      status("Лампу не знайдено. Перевірте, чи вона увімкнена й поруч, та повторіть пошук");
     }
   };
 
@@ -742,6 +743,12 @@ public final class MiniBle {
             if(gameSnapshotRequested){gameSnapshotRequested=false;readStage=0;}
             else if(diagnosticRequested&&now>=diagnosticNotBefore&&readStage!=diagnosticField){readStage=diagnosticField;}else if(scoreHistoryRequested&&supportsScoreHistory()&&now>=scoreHistoryPollAt){
               scoreHistoryRequested=false;scoreHistoryPollAt=now+2000;readStage=12;
+            } else if (now - lastSnapshotPoll >= 3000) {
+              // Status arrives by notification, which can be lost. Re-read it so a missed frame
+              // (phase, buttons, queue) cannot leave the phone out of step with the lamp.
+              lastSnapshotPoll = now;
+              pollSnapshot = true;
+              readStage = 0;
             } else if (readStage == 4)
               readStage = 5;
             else if (deviceMetadata && now >= metadataRetryAt && now - lastMetadataPoll >= 15000) {

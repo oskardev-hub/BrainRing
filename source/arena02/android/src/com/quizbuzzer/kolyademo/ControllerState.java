@@ -8,8 +8,14 @@ final class ControllerState {
   if(required>game.teamCount)game.resize(required);
   game.externalControl=true;game.adoptController(s[0],s[1],s[2],s[4],now);
   for(int i=0;i<Math.min(4,game.teamCount);i++){
-   game.manual[i]=game.excluded[i]=false;game.penaltyThrough[i]=0;
-   game.rejected[i]=game.active[i]&&(s[14]&(1<<i))==0;
+   game.manual[i]=false;game.penaltyThrough[i]=0;
+   // A cleared eligibility bit is "out of attempts" only after a wrong answer. While
+   // the question is still being read nobody has answered, so the lamp simply is not
+   // admitting this team: show that, not a false "attempts exhausted".
+   boolean blocked=game.active[i]&&(s[14]&(1<<i))==0;
+   boolean reading=s[0]==Game.READING;
+   game.rejected[i]=blocked&&!reading;
+   game.excluded[i]=blocked&&reading;
    game.held[i]=(s[16]&(1<<i))!=0;
   }
   for(int n=9;n<13;n++)if(s[n]>=0&&s[n]<game.teamCount&&!game.order.contains(s[n])){game.order.add(s[n]);game.pressTimes[s[n]]=0;}

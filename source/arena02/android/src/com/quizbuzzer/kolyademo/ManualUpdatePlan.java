@@ -42,14 +42,14 @@ final class ManualUpdatePlan {
   if(interruptedBeforeSend){finish("Перевірку перед запуском перервано. Команду не надіслано.");return;}
   if(active())work.postDelayed(detachedDeadline,Math.max(1,Math.min(expires-System.currentTimeMillis(),phaseUntil>0?phaseUntil-now():Long.MAX_VALUE)));
  }
- final Runnable detachedDeadline=()->{if(h==null&&active())finish("Час плану минув. Перевірте стан контролера; повтор не надіслано.");};
+ final Runnable detachedDeadline=()->{if(h==null&&active())finish("Час плану минув. Перевірте стан лампи; повтор не надіслано.");};
  // A detached preparation has no fresh UI/session evidence authorizing its
  // next mutation. Complete the old plan conservatively; its receipt survives.
  static void detachedStageResult(Context c,String id,String address,int role,int target){
   ManualUpdatePlan p=process;
   if(p==null||processContext!=c.getApplicationContext())return;
   if(p.stageMatches(id,address,role,target))
-   p.finish("Підготовка завершилася без екрана. Перевірте стан контролера перед продовженням.");
+   p.finish("Підготовка завершилася без екрана. Перевірте стан лампи перед продовженням.");
  }
  long now(){return SystemClock.elapsedRealtime();}
 
@@ -108,7 +108,7 @@ final class ManualUpdatePlan {
    if(phaseEnd<=wall||phaseEnd>end||phaseEnd-wall>maxPhase)throw new IllegalArgumentException("phase deadline");
    long earliest=j.optLong("notBeforeWall",wall+1500);
    if(earliest>end||earliest-wall>maxPhase)throw new IllegalArgumentException("notBefore");
-   operation.renew();planId=restoredId;phase=p;expires=end;notBefore=now()+Math.max(0,earliest-wall);phaseUntil=now()+phaseEnd-wall;message=p==LAMP_DOWNLOAD||p==BUTTON_DOWNLOAD?"Підготовка прошивки триває":p==BUTTON_WAIT?"Перевіряємо результат запуску кнопок":p==LAMP_WAIT?"Перевіряємо перезапуск контролера":"Перевіряємо встановлення застосунку";
+   operation.renew();planId=restoredId;phase=p;expires=end;notBefore=now()+Math.max(0,earliest-wall);phaseUntil=now()+phaseEnd-wall;message=p==LAMP_DOWNLOAD||p==BUTTON_DOWNLOAD?"Підготовка прошивки триває":p==BUTTON_WAIT?"Перевіряємо результат запуску кнопок":p==LAMP_WAIT?"Перевіряємо перезапуск лампи":"Перевіряємо встановлення застосунку";
   }catch(Exception e){prefs().edit().remove(KEY).apply();phase=0;planId="";}
  }
  void save(){
@@ -120,11 +120,11 @@ final class ManualUpdatePlan {
    if(!prefs().edit().putString(KEY,j.toString()).commit())throw new IllegalStateException("persist");
   }catch(Exception e){finish("Не вдалося зберегти план оновлення");}
  }
- boolean move(int p,String text){if(!UpdatePhase.allows(phase,p))return false;if(active()&&expired()){finish("Час плану минув. Перевірте стан контролера.");return false;}phase=p;phaseUntil=now()+UpdatePhase.timeout(p,PREPARE_TIMEOUT,RESUME_TIMEOUT);message=text;save();render();return phase==p;}
+ boolean move(int p,String text){if(!UpdatePhase.allows(phase,p))return false;if(active()&&expired()){finish("Час плану минув. Перевірте стан лампи.");return false;}phase=p;phaseUntil=now()+UpdatePhase.timeout(p,PREPARE_TIMEOUT,RESUME_TIMEOUT);message=text;save();render();return phase==p;}
  void render(){if(attached()&&h.softwareUpdates!=null)h.softwareUpdates.render();}
  void finish(String text){operation.renew();work.removeCallbacksAndMessages(null);buttonSendUntil=phaseUntil=0;phase=0;sending=false;planId="";buttonJournalId="";mac=null;appOffer=null;appTarget=lampTarget=buttonTarget=controllerRelease=0;prefs().edit().remove(KEY).apply();message=text;if(attached()){if(h.softwareUpdates!=null){h.softwareUpdates.installMessage=text;h.softwareUpdates.nextActivity=0;render();}else h.toast(text);}}
  boolean canCancelWaiting(){return active()&&!sending&&!laneBusy()&&(phase==APP_WAIT||phase==LAMP_WAIT||phase==LAMP||phase==BUTTON||phase==BUTTON_SEND||phase==BUTTON_WAIT);}
- void cancel(){if(canCancelWaiting())finish(phase==BUTTON_WAIT?"Спостереження зупинено. Контролер може продовжувати оновлення кнопок.":"План оновлення скасовано. Можна запустити оновлення знову.");}
+ void cancel(){if(canCancelWaiting())finish(phase==BUTTON_WAIT?"Спостереження зупинено. Лампа може продовжувати оновлення кнопок.":"План оновлення скасовано. Можна запустити оновлення знову.");}
  static int resumedLampDecision(int installed,int target){return installed<=0?0:installed==target?1:installed>target?-1:0;}
 
  boolean begin(AppUpdateCatalog app,int lamp,int button,byte[] selected){
@@ -132,7 +132,7 @@ final class ManualUpdatePlan {
   if(lamp<0||button<0||selected!=null&&(button==0||!validMac(selected)))return false;
   int installed=PhoneOtaCatalog.installed(h.mini.firmwareVersion);
   if((lamp>0||button>0)&&(!h.mini.connected()||h.mini.userDetached||h.mini.reconnectAddress()==null))return false;
-  if(button>0&&Math.max(installed,lamp)<2160025){h.toast("Спочатку оновіть контролер до версії 0.2.16 (25)");return false;}
+  if(button>0&&Math.max(installed,lamp)<2160025){h.toast("Спочатку оновіть лампу до версії 0.2.16 (25)");return false;}
   address=h.mini.reconnectAddress()==null?"":h.mini.reconnectAddress();controllerRelease=lamp>0?lamp:installed;mac=selected==null?null:selected.clone();
   int requestedApp=app==null?0:app.code;
   if(!validTargets(requestedApp,lamp,button,controllerRelease,address,mac))return false;
@@ -145,7 +145,7 @@ final class ManualUpdatePlan {
  void tick(){
   if(!active()||!attached()||!h.foreground)return;
   if(System.currentTimeMillis()>=expires){finish(phase==BUTTON_WAIT?"Час спостереження минув. Результат кнопок не підтверджено.":"Час оновлення минув. Запустіть його повторно.");return;}
-  if(!address.isEmpty()&&h.mini.userDetached){finish("Контролер від’єднано. План скасовано.");return;}
+  if(!address.isEmpty()&&h.mini.userDetached){finish("Лампу від’єднано. План скасовано.");return;}
   if(phase==BUTTON_SEND){tryButtonStart();return;}
   if(phaseUntil>0&&h.now()>=phaseUntil&&!laneBusy()&&!sending){
    finish(phase==BUTTON_WAIT?"Час спостереження минув. Перевірте стан кнопок; повтор не надіслано.":"Очікування завершено. Перевірте стан і повторіть оновлення.");return;
@@ -163,8 +163,8 @@ final class ManualUpdatePlan {
    if(!move(lampTarget>0?LAMP:BUTTON,"Застосунок оновлено"))return;
   }
   if(!sameController()){
-   if(h.mini.connected()&&!address.equals(h.mini.reconnectAddress())){finish("Підключено інший контролер. План скасовано.");return;}
-   message="Очікуємо підключення контролера";render();
+   if(h.mini.connected()&&!address.equals(h.mini.reconnectAddress())){finish("Підключено іншу лампу. План скасовано.");return;}
+   message="Очікуємо підключення лампи";render();
    if(!address.isEmpty()&&!h.mini.active()&&h.now()>=nextReconnect){nextReconnect=h.now()+12000;h.updateSessionLease().repository.reconnectSaved(h.updateSessionLease(),address);}
    return;
   }
@@ -173,36 +173,36 @@ final class ManualUpdatePlan {
   // before testing gameplay readiness, or a resumed plan can deadlock.
   if(phase==LAMP_WAIT){
    int decision=resumedLampDecision(installed,lampTarget);
-   if(decision<0){finish("Версія контролера змінилася. Перевірте оновлення знову.");return;}
-   message=decision==1?"Перевіряємо стан оновленого контролера":"Очікуємо підтвердження версії контролера";render();
+   if(decision<0){finish("Версія лампи змінилася. Перевірте оновлення знову.");return;}
+   message=decision==1?"Перевіряємо стан оновленої лампи":"Очікуємо підтвердження версії лампи";render();
    if(installed>0&&h.now()>=notBefore)verifyLamp();
    return;
   }
   if(phase==BUTTON_WAIT){
-   if(installed!=controllerRelease){finish("Версія контролера змінилася. Результат кнопок не підтверджено.");return;}
+   if(installed!=controllerRelease){finish("Версія лампи змінилася. Результат кнопок не підтверджено.");return;}
    if(h.now()>=notBefore)pollButtons();return;
   }
   if(!LocalWifiUpdater.idle(h)){message="Очікуємо завершення поточного питання";render();return;}
   if(phase==LAMP){
-   if(installed==lampTarget){notBefore=h.now();if(!move(LAMP_WAIT,"Перевіряємо стан контролера"))return;}
-   else if(installed>lampTarget){finish("Версія контролера змінилася. Перевірте оновлення.");return;}
+   if(installed==lampTarget){notBefore=h.now();if(!move(LAMP_WAIT,"Перевіряємо стан лампи"))return;}
+   else if(installed>lampTarget){finish("Версія лампи змінилася. Перевірте оновлення.");return;}
    else if(!h.otaNotice.appCatalogueChecked){h.otaNotice.nextCheck=0;return;}
-   else if(h.otaNotice.prepared(lampTarget)){if(!move(LAMP_INSTALL,"Контролер готовий до встановлення"))return;}
+   else if(h.otaNotice.prepared(lampTarget)){if(!move(LAMP_INSTALL,"Лампа готова до встановлення"))return;}
    else{
-    h.otaNotice.firmware=lampTarget;if(!move(LAMP_DOWNLOAD,"Завантажуємо прошивку контролера"))return;
+    h.otaNotice.firmware=lampTarget;if(!move(LAMP_DOWNLOAD,"Завантажуємо прошивку лампи"))return;
     LocalWifiUpdater.start(h,1,lampTarget,false);
-    if((LocalWifiUpdater.get(h)==null))finish("Не вдалося розпочати оновлення контролера");return;
+    if((LocalWifiUpdater.get(h)==null))finish("Не вдалося розпочати оновлення лампи");return;
    }
   }
   if(phase==LAMP_INSTALL){
-   if(!h.otaNotice.prepared(lampTarget)){finish("Підготовка контролера не підтверджена");return;}
+   if(!h.otaNotice.prepared(lampTarget)){finish("Підготовка лампи не підтверджена");return;}
    if(h.softwareUpdates!=null)h.softwareUpdates.close();
    ManagedUpdateScreen.showAndInstall(h,lampTarget);return;
   }
 
   if(phase==BUTTON){
    if(buttonTarget==0){finish("Оновлення завершено");return;}
-   if(installed!=controllerRelease||installed<2160025){finish("Контролер змінився. Перевірте оновлення.");return;}
+   if(installed!=controllerRelease||installed<2160025){finish("Лампа змінилася. Перевірте оновлення.");return;}
    if(!h.otaNotice.appCatalogueChecked){h.otaNotice.nextCheck=0;return;}
    if(!move(BUTTON_DOWNLOAD,"Перевіряємо збережений BIN кнопок"))return;LocalWifiUpdater.startButtonCache(h);
    if((LocalWifiUpdater.get(h)==null))finish("Не вдалося підготувати прошивку кнопок");return;
@@ -211,19 +211,19 @@ final class ManualUpdatePlan {
  }
  void stageResult(String id,String controller,int role,int target,int reported,boolean ok,String why){
   if(!attached()||!stageMatches(id,controller,role,target))return;
-  if(expired()||!sameController()){finish("План прострочено або контролер змінився. Перевірте стан.");return;}
+  if(expired()||!sameController()){finish("План прострочено або лампа змінилася. Перевірте стан.");return;}
   if(role==1){if(ok&&reported==target)lampPrepared(reported);else lampFailed();}
   else buttonPrepared(reported,ok,why);
  }
- void lampPrepared(int release){if(phase==LAMP_DOWNLOAD&&release==lampTarget)move(LAMP_INSTALL,"Контролер готовий до встановлення");}
+ void lampPrepared(int release){if(phase==LAMP_DOWNLOAD&&release==lampTarget)move(LAMP_INSTALL,"Лампа готова до встановлення");}
  boolean armLampRestart(){
   if(phase!=LAMP_INSTALL)return false;
   notBefore=h.now()+18000;
-  return move(LAMP_WAIT,"Очікуємо підтвердження перезапуску контролера");
+  return move(LAMP_WAIT,"Очікуємо підтвердження перезапуску лампи");
  }
  void lampRestart(){if(phase==LAMP_INSTALL)armLampRestart();}
- void lampCommitRejected(int code){if(phase==LAMP_WAIT)finish("Контролер відхилив активацію · код "+code+". Перевірте стан.");}
- void lampFailed(){if(phase==LAMP_DOWNLOAD||phase==LAMP_INSTALL)finish("Оновлення контролера не завершено");}
+ void lampCommitRejected(int code){if(phase==LAMP_WAIT)finish("Лампа відхилила активацію · код "+code+". Перевірте стан.");}
+ void lampFailed(){if(phase==LAMP_DOWNLOAD||phase==LAMP_INSTALL)finish("Оновлення лампи не завершено");}
  void buttonPrepared(int release,boolean ok,String why){
   if(!attached()||phase!=BUTTON_DOWNLOAD)return;
   if(!ok||release!=buttonTarget){finish(why==null?"Прошивку кнопок не підтверджено":why);return;}
@@ -236,18 +236,18 @@ final class ManualUpdatePlan {
   l.exchange(16,hello,new FirmwareBleLink.Reply(){public void received(byte[] ignored){if(!current(ticket,LAMP_WAIT)){l.release();return;}if((ignored[4]&255)!=0){l.release();sending=false;notBefore=h.now()+2000;return;}l.exchange(17,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] b){
    if(!current(ticket,LAMP_WAIT)){l.release();return;}
    int st=(b[5]&255)-16;
-   if((b[4]&255)!=0||!sameController()){l.release();sending=false;finish("Не підтверджено стан контролера");return;}
+   if((b[4]&255)!=0||!sameController()){l.release();sending=false;finish("Не підтверджено стан лампи");return;}
    OtaCommandJournal.observe(h,b);
    if(st==8&&(b[6]&2)!=0){l.exchange(20,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] r){l.release();if(!current(ticket,LAMP_WAIT))return;sending=false;if((r[4]&255)==0&&((r[5]&255)-16)!=8&&((r[5]&255)-16)!=10){OtaCommandJournal.observe(h,r);if(PhoneOtaCatalog.installed(h.mini.firmwareVersion)==lampTarget)lampDone();else finish("Стан гри відновлено. Нову прошивку не підтверджено; повторіть оновлення.");}else {message="Перевіряємо відновлення стану";notBefore=h.now()+2000;render();}}});return;}
    l.release();sending=false;
    if(st==10){finish("Попереднє встановлення не завершено");ManagedUpdateScreen.showRecoveryStatus(h,b);return;}
-   if(st==7||st==8){message="Очікуємо підтвердження готовності контролера";notBefore=h.now()+2000;render();return;}
-   if(st==5){finish("Контролер повідомив про помилку OTA · код "+(b[7]&255));return;}
-   if(st!=0&&st!=3&&st!=4&&st!=11){message="Очікуємо завершення операції контролера";render();notBefore=h.now()+2000;return;}
+   if(st==7||st==8){message="Очікуємо підтвердження готовності лампи";notBefore=h.now()+2000;render();return;}
+   if(st==5){finish("Лампа повідомила про помилку OTA · код "+(b[7]&255));return;}
+   if(st!=0&&st!=3&&st!=4&&st!=11){message="Очікуємо завершення операції лампи";render();notBefore=h.now()+2000;return;}
    if(PhoneOtaCatalog.installed(h.mini.firmwareVersion)==lampTarget)lampDone();else{message="Очікуємо підтвердження нової версії";notBefore=h.now()+2000;render();}
   }});}});
  }
- void lampDone(){if(buttonTarget>0)move(BUTTON,"Контролер оновлено");else finish("Контролер оновлено");}
+ void lampDone(){if(buttonTarget>0)move(BUTTON,"Лампу оновлено");else finish("Лампу оновлено");}
  boolean startingButtons(){return phase==BUTTON_SEND;}
  static boolean startTimedOut(long now,long until){return until>0&&now>=until;}
  void tryButtonStart(){
@@ -257,7 +257,7 @@ final class ManualUpdatePlan {
    finish("Не вдалося надіслати команду за 15 секунд. Натисніть «Оновити все» повторно.");return;
   }
   if(!h.foreground||!sameController()||laneBusy()||!LocalWifiUpdater.idle(h)){
-   message="Очікуємо Bluetooth та готовність контролера";render();work.postDelayed(buttonStartRetry,200);return;
+   message="Очікуємо Bluetooth та готовність лампи";render();work.postDelayed(buttonStartRetry,200);return;
   }
   sendButtons();
   if(phase==BUTTON_SEND&&!sending)work.postDelayed(buttonStartRetry,200);
@@ -265,16 +265,16 @@ final class ManualUpdatePlan {
  static String startReply(int error){
   switch(error){
    case 0:return "Команду прийнято · оновлення кнопок запущено";
-   case 3:return "Контролер не зміг зберегти чергу (код 3). Повторіть.";
+   case 3:return "Лампа не змогла зберегти чергу (код 3). Повторіть.";
    case 6:return "Збережена прошивка не відповідає вибраній версії (код 6).";
-   case 11:return "Контролер зайнятий (код 11). Повторіть після завершення.";
+   case 11:return "Лампа зайнята (код 11). Повторіть після завершення.";
    case 12:return "Завершіть поточне питання (код 12).";
    case 13:return "Немає готових кнопок. Розбудіть кнопку; потрібно щонайменше 20% заряду.";
    default:return "Не вдалося запустити оновлення кнопок · код "+error;
   }
  }
  void sendButtons(){
-  if(!sameController()||PhoneOtaCatalog.installed(h.mini.firmwareVersion)!=controllerRelease){finish("Контролер змінився");return;}
+  if(!sameController()||PhoneOtaCatalog.installed(h.mini.firmwareVersion)!=controllerRelease){finish("Лампа змінилася");return;}
   final long ticket=operation.capture();
   FirmwareBleLink l=FirmwareBleLink.acquire(h.mini,new FirmwareBleLink.Failure(){public void failed(String why){
    if(current(ticket,BUTTON_WAIT)){sending=false;notBefore=h.now()+3000;message="Відповідь втрачено. Перевіряємо стан без повторного запуску";render();}
@@ -286,13 +286,13 @@ final class ManualUpdatePlan {
   l.exchange(16,hello,new FirmwareBleLink.Reply(){public void received(byte[] reply){
    if(!current(ticket,BUTTON_SEND)){l.release();return;}
    if(!h.foreground){l.release();sending=false;finish("Запуск кнопок не надіслано: екран закрито.");return;}
-   if((reply[4]&255)!=0){l.release();finish("Контролер не підтвердив сеанс OTA");return;}
+   if((reply[4]&255)!=0){l.release();finish("Лампа не підтвердила сеанс OTA");return;}
    l.exchange(17,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] status){
     if(!current(ticket,BUTTON_SEND)){l.release();return;}
    if(!h.foreground){l.release();sending=false;finish("Запуск кнопок не надіслано: екран закрито.");return;}
-    if(!sameController()||PhoneOtaCatalog.installed(h.mini.firmwareVersion)!=controllerRelease||!LocalWifiUpdater.idle(h)){l.release();finish("Контролер не готовий до запуску кнопок");return;}
+    if(!sameController()||PhoneOtaCatalog.installed(h.mini.firmwareVersion)!=controllerRelease||!LocalWifiUpdater.idle(h)){l.release();finish("Лампа не готова до запуску кнопок");return;}
     OtaCommandJournal.observe(h,status);
-    if(!OtaCommandJournal.buttonQuiet(status)){l.release();finish("Контролер виконує іншу операцію. Повтор не надіслано.");return;}
+    if(!OtaCommandJournal.buttonQuiet(status)){l.release();finish("Лампа виконує іншу операцію. Повтор не надіслано.");return;}
     if(ButtonOtaTargets.supported(reply)){
      ButtonOtaTargets.capture(l,selected,()->current(ticket,BUTTON_SEND),targets->{
       if(targets==null){l.release();finish("Не вдалося підтвердити список кнопок. Запуск не надіслано.");return;}
@@ -303,7 +303,7 @@ final class ManualUpdatePlan {
   }});
  }
  void submitButtons(FirmwareBleLink l,long ticket,byte[] selected,int release,String targets){
-    if(!current(ticket,BUTTON_SEND)||!h.foreground||expired()||startTimedOut(h.now(),buttonSendUntil)||!sameController()||!LocalWifiUpdater.idle(h)||PhoneOtaCatalog.installed(h.mini.firmwareVersion)!=controllerRelease){l.release();if(current(ticket,BUTTON_SEND))finish("Контролер не готовий до запуску кнопок");return;}
+    if(!current(ticket,BUTTON_SEND)||!h.foreground||expired()||startTimedOut(h.now(),buttonSendUntil)||!sameController()||!LocalWifiUpdater.idle(h)||PhoneOtaCatalog.installed(h.mini.firmwareVersion)!=controllerRelease){l.release();if(current(ticket,BUTTON_SEND))finish("Лампа не готова до запуску кнопок");return;}
     OtaCommandJournal journal=new OtaCommandJournal(h);
     OtaCommandJournal.Entry entry=journal.beforeSend(OtaCommandJournal.Kind.BUTTON_START,address,release,selected,targets);
     if(entry==null){l.release();finish("Не вдалося зберегти команду або попередній запуск не перевірено");return;}
@@ -352,8 +352,8 @@ final class ManualUpdatePlan {
  static String buttonObservation(byte[] b){
   if(!OtaCommandJournal.validStatus(b))return "Стан кнопок не підтверджено";
   int pending=b[8]&255;
-  if(!OtaCommandJournal.buttonQuiet(b))return "Контролер виконує OTA · записів у черзі: "+pending;
+  if(!OtaCommandJournal.buttonQuiet(b))return "Лампа виконує OTA · записів у черзі: "+pending;
   if(pending>0)return "Активної передачі немає · записів у черзі: "+pending+". Версії кнопок не підтверджено.";
-  return "Контролер не повідомляє про активну передачу чи чергу. Версії окремих кнопок не підтверджено.";
+  return "Лампа не повідомляє про активну передачу чи чергу. Версії окремих кнопок не підтверджено.";
  }
 }

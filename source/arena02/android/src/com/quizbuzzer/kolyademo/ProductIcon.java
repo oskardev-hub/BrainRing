@@ -20,14 +20,14 @@ public final class ProductIcon extends View {
     super(context);
     symbol = s;
     color = c;
-    setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);WeatherTheme theme=WeatherTheme.of(context);if(theme!=null)theme.track(this);
+    setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);StageTheme theme=StageTheme.of(context);if(theme!=null)theme.track(this);
   }
 
   protected void onDraw(Canvas original) {
     Canvas c = original;
     c.save();
     c.scale(getWidth() / 24f, getHeight() / 24f);
-    WeatherTheme theme=WeatherTheme.of(getContext());int ink=theme==null?color:theme.ink(color);p.setColor(ink);
+    StageTheme theme=StageTheme.of(getContext());int ink=theme==null?color:theme.ink(color);p.setColor(ink);
     p.setStrokeWidth(1.7f);
     p.setStrokeCap(Paint.Cap.ROUND);
     p.setStrokeJoin(Paint.Join.ROUND);
@@ -108,6 +108,14 @@ public final class ProductIcon extends View {
       case 18: // warning
         path.moveTo(12,3);path.lineTo(22,20);path.lineTo(2,20);path.close();c.drawPath(path,p);c.drawLine(12,9.5f,12,14,p);
         p.setStyle(Paint.Style.FILL);c.drawCircle(12,17,1,p);break;
+      case 19: // more
+        p.setStyle(Paint.Style.FILL);for(int i=0;i<3;i++)c.drawCircle(5+i*7,12,1.9f,p);break;
+      case 20: // ring lamp: the BrainRing device
+        c.drawCircle(12,10,7.5f,p);p.setAlpha(110);c.drawCircle(12,10,4,p);p.setAlpha(255);c.drawLine(9,20.5f,15,20.5f,p);c.drawLine(12,17.5f,12,20.5f,p);break;
+      case 21: // chevron right
+        path.moveTo(9,5);path.lineTo(16,12);path.lineTo(9,19);c.drawPath(path,p);break;
+      case 22: // browser / cast to hall screen
+        c.drawRoundRect(2.5f,4,21.5f,17,2.5f,2.5f,p);c.drawLine(2.5f,8,21.5f,8,p);c.drawLine(9,20.5f,15,20.5f,p);break;
       case TRASH:
         c.drawLine(4, 6, 20, 6, p);
         c.drawLine(9, 3, 15, 3, p);

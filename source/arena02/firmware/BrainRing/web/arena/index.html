@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#090e18">
-<title>Bible Arena — пульт ведучого</title>
+<meta name="theme-color" content="#0c0d10">
+<title>BrainRing · Сценарії</title>
 <script src="/arena/android-local.js"></script>
-<script src="/arena/scenarios/season.js"></script>
 <link rel="stylesheet" href="/arena/scenarios/app.css">
 </head>
 <body>
 <div id="pairing" class="hidden"></div>
 <div id="app" class="hidden">
   <header class="top">
-    <span class="brand"><i aria-hidden="true"></i><span class="brand-copy">BIBLE ARENA<small>BrainRing</small></span></span>
+    <span class="brand"><i aria-hidden="true"></i><span class="brand-copy">Brain<b>Ring</b><small>Пульт сценаріїв</small></span></span>
+    <nav class="apps" aria-label="Формат гри"><a href="/arena">Класична і турнір</a><a href="/arena/scenarios" aria-current="page">Сценарії</a><a href="/arena/og">Покоління 12–18</a></nav>
     <span id="mode" class="pill"></span>
     <nav class="tabs" id="tabs" aria-label="Розділи пульта">
       <button data-tab="game">Гра</button>
@@ -25,7 +25,7 @@
     </nav>
     <span class="grow"></span>
     <span id="conn" class="status" role="status">…</span>
-    <button id="openPublic">Публічний екран</button>
+    <button id="openPublic" class="primary">Екран залу ↗</button>
   </header>
   <main>
     <div id="banners"></div>

@@ -82,6 +82,23 @@ public final class SoundUi {
     return (int) (n * activity.getResources().getDisplayMetrics().density + .5f);
   }
 
+  private LinearLayout card(String title) {
+    LinearLayout c = new LinearLayout(activity);
+    c.setOrientation(LinearLayout.VERTICAL);
+    c.setPadding(dp(16), dp(14), dp(16), dp(12));
+    android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+    bg.setColor(0xff262d28); bg.setCornerRadius(dp(18)); bg.setStroke(Math.max(1, dp(1)), UiPalette.LINE);
+    c.setBackground(bg);
+    TextView h = new TextView(activity);
+    h.setText(title); h.setTextColor(UiPalette.INK); h.setTextSize(16);
+    h.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+    c.addView(h);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+    lp.bottomMargin = dp(10);
+    c.setLayoutParams(lp);
+    return c;
+  }
+
   private TextView text(String s) {
     TextView v = new TextView(activity);
     v.setText(s);
@@ -126,7 +143,7 @@ public final class SoundUi {
 
   void transportStatus(String value) {
     if (pendingConfig == null || value == null) return;
-    if (!current() || value.contains("не прийняв") || value.startsWith("Не вдалося")) {
+    if (!current() || value.contains("не прийня") || value.startsWith("Не вдалося")) {
       // A matching status frame describes RAM; it cannot override a durable
       // write rejection, even when its values happen to equal this draft.
       pendingConfig = null;
@@ -138,7 +155,7 @@ public final class SoundUi {
   private boolean current() { return editorGeneration == mini.connectionGeneration && mini.audioSupported(); }
   private boolean loaded() { return current() && settingsGeneration == editorGeneration; }
   private boolean actionable() {
-    if (!loaded()) { message("Дочекайтеся читання з контролера або відкрийте звуки знову"); return false; }
+    if (!loaded()) { message("Дочекайтеся читання з лампи або відкрийте звуки знову"); return false; }
     if (loading || mini.audioBusy() || pendingConfig != null) { message("Дочекайтеся завершення передавання"); return false; }
     return true;
   }
@@ -173,7 +190,7 @@ public final class SoundUi {
     }
     byte[] command = config();
     if (!mini.audioCommand(command)) {
-      message("Підключіть контролер або дочекайтеся завершення передавання");
+      message("Підключіть лампу або дочекайтеся завершення передавання");
       return false;
     }
     pendingConfig = command; configFailureRevision = mini.commandFailureRevision; configDeadline = SystemClock.elapsedRealtime() + 20000;
@@ -184,24 +201,27 @@ public final class SoundUi {
 
   public void show() {
     if(closed||dialog!=null&&dialog.isShowing())return;
+    if(!mini.connected()){message("Підключіть лампу, щоб відкрити «Звуки»");return;}
     if (!mini.audioSupported()) {
-      message("На цьому контролері звук недоступний");
+      message("На цій лампі звук недоступний");
       return;
     }
     editorGeneration = mini.connectionGeneration;
     // Always refresh before the first write, including reopening on the same lamp.
     settingsGeneration = -1; globalDirty = false; java.util.Arrays.fill(modeDirty, false);
-    pendingConfig = null; notice = "Читаємо звуки з контролера…"; nextRead = 0;
+    pendingConfig = null; notice = "Читаємо звуки з лампи…"; nextRead = 0;
     LinearLayout box = new LinearLayout(activity);
     box.setOrientation(LinearLayout.VERTICAL);
-    box.setPadding(dp(20), dp(8), dp(20), dp(12));
+    box.setPadding(dp(16), dp(8), dp(16), dp(12));
+    LinearLayout general = card("Загальне"), detail = card("Звук події");
+    box.addView(general);
     enabled = new Switch(activity);
     enabled.setText("Звук увімкнено");
     enabled.setTextColor(UiPalette.INK);
     enabled.setOnCheckedChangeListener((button, checked) -> { if (!applying && loaded()) globalDirty = true; });
-    box.addView(enabled);
+    general.addView(enabled);
     final TextView volumeLabel = text("Гучність файлів · 100%");
-    box.addView(volumeLabel);
+    general.addView(volumeLabel);
     volume = new SeekBar(activity);
     volume.setMax(100);
     volume.setProgress(100);
@@ -218,18 +238,18 @@ public final class SoundUi {
         if (user && loaded()) globalDirty = true;
       }
     });
-    box.addView(volume);
-    box.addView(text("Вбудовані сигнали мають фіксований рівень. Перемикач угорі вимикає всі звуки."));
+    general.addView(volume);
+    general.addView(text("Вбудовані сигнали мають фіксований рівень. Перемикач угорі вимикає всі звуки."));
     
     TextView eventLabel=text("Подія");
     eventLabel.setTextSize(17);eventLabel.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
-    box.addView(eventLabel);
+
     events = spinner(SoundSettings.EVENTS);
-    box.addView(events);
+    detail.addView(events);
     modes = spinner(new String[] { "Без звуку", "Стандартний сигнал події", "Власний файл" });
-    box.addView(modes);
+    detail.addView(modes);
     fileInfo = text("");
-    box.addView(fileInfo);
+    detail.addView(fileInfo);
     events.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
 
       public void onItemSelected(android.widget.AdapterView<?> a, View v, int p, long id) {
@@ -239,7 +259,7 @@ public final class SoundUi {
       public void onNothingSelected(android.widget.AdapterView<?> a) {
       }
     });
-    listen = button("Прослухати на контролері", new View.OnClickListener() {
+    listen = button("Прослухати на лампі", new View.OnClickListener() {
 
       public void onClick(View v) {
         if (save()) {
@@ -249,7 +269,7 @@ public final class SoundUi {
           if (!mini.audioCommand(p)) message("Тест не надіслано. Дочекайтеся збереження й повторіть");
         }
       }
-    }); box.addView(listen);
+    }); detail.addView(listen);
     final LinearLayout filePanel=new LinearLayout(activity);filePanel.setOrientation(LinearLayout.VERTICAL);
     final TextView lengthLabel = text("Тривалість власного звуку · 1,00 с");
     filePanel.addView(lengthLabel);
@@ -310,21 +330,21 @@ public final class SoundUi {
       boolean open=filePanel.getVisibility()!=View.VISIBLE;filePanel.setVisibility(open?View.VISIBLE:View.GONE);
       ((Button)v).setText(open?"Власний аудіофайл  −":"Власний аудіофайл  ›");ProductDialog.resize(dialog,true);
     }});
-    filePanel.setVisibility(View.GONE);box.addView(fileToggle);box.addView(filePanel);
+    filePanel.setVisibility(View.GONE);detail.addView(fileToggle);detail.addView(filePanel);
     modes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
       public void onItemSelected(AdapterView<?> parent,View view,int position,long id){int event=events.getSelectedItemPosition();if(!applying&&loaded()&&event>=0&&draftModes[event]!=position){draftModes[event]=position;modeDirty[event]=true;}if(position==2){filePanel.setVisibility(View.VISIBLE);fileToggle.setText("Власний аудіофайл  −");}}
       public void onNothingSelected(AdapterView<?> parent){}
     });
     progress = text("");
-    box.addView(progress);
+    detail.addView(progress);
     cancelUpload=button("Скасувати завантаження", new View.OnClickListener() {
 
       public void onClick(View v) {
         cancelImport(); mini.cancelAudio();
       }
-    });cancelUpload.setVisibility(View.GONE);box.addView(cancelUpload);
+    });cancelUpload.setVisibility(View.GONE);detail.addView(cancelUpload);
     ScrollView scroll = new ProductScrollView(activity);
-    scroll.addView(box);
+    box.addView(detail);scroll.addView(box);
     dialog = new ProductDialog.Builder(activity, R.style.ProductDialog).setTitle("Звуки гри").setView(scroll).setNegativeButton("Закрити", null).setPositiveButton("Зберегти",null).create();
     final AlertDialog shown=dialog;
     shown.setOnDismissListener(new DialogInterface.OnDismissListener(){public void onDismiss(DialogInterface ignored){if(dialog==shown){handler.removeCallbacks(update);dialog=null;}}});
@@ -346,7 +366,7 @@ public final class SoundUi {
       for (Button b : new Button[]{listen, pickFile, deleteFile}) if (b != null) b.setEnabled(ready);
       if (dialog != null && dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null) dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(ready);
       cancelUpload.setVisibility(loading||mini.audioBusy()?View.VISIBLE:View.GONE);
-      String status=!current()?"Підключення змінилося. Відкрийте звуки знову":loading ? "Декодуємо аудіофайл…" : mini.audioBusy() ? "Завантаження на контролер · " + mini.audioProgress() + "%" : !mini.audioError().isEmpty() ? mini.audioError() : notice;
+      String status=!current()?"Підключення змінилося. Відкрийте звуки знову":loading ? "Декодуємо аудіофайл…" : mini.audioBusy() ? "Завантаження на лампу · " + mini.audioProgress() + "%" : !mini.audioError().isEmpty() ? mini.audioError() : notice;
       if(!status.contentEquals(progress.getText()))progress.setText(status);progress.setVisibility(status.isEmpty()?View.GONE:View.VISIBLE);
   }
 
@@ -394,7 +414,7 @@ public final class SoundUi {
                 message("Підключення змінилося. Аудіофайл не надіслано"); return;
               }
               if (!mini.uploadAudio(event, pcm))
-                message("Не вдалося почати передавання. Підключіть контролер і повторіть");
+                message("Не вдалося почати передавання. Підключіть лампу і повторіть");
               else {
                 message("Завантажуємо звук для: " + SoundSettings.EVENTS[event]);
                 if (dialog == null || !dialog.isShowing())
@@ -434,7 +454,7 @@ public final class SoundUi {
   }
 
   private void confirmConfig(long now) {
-    if (pendingConfig == null) { if (loaded() && notice.equals("Читаємо звуки з контролера…")) notice = ""; return; }
+    if (pendingConfig == null) { if (loaded() && notice.equals("Читаємо звуки з лампи…")) notice = ""; return; }
     if (!current() || configFailureRevision != mini.commandFailureRevision || !mini.audioError().isEmpty() || now >= configDeadline) {
       pendingConfig = null; notice = "Збереження не підтверджено. Введені параметри залишено"; return;
     }
@@ -443,6 +463,6 @@ public final class SoundUi {
     if (settings.enabled != (pendingConfig[3] != 0) || settings.pin != (pendingConfig[4] & 255)
         || settings.volume != (pendingConfig[5] & 255) || settings.modes[event] != (pendingConfig[7] & 255)) return;
     pendingConfig = null; globalDirty = false; modeDirty[event] = false;
-    notice = "Збережено на контролері"; fill();
+    notice = "Збережено на лампі"; fill();
   }
 }

@@ -64,7 +64,7 @@ public final class ProductDialog {
       dialog.setCanceledOnTouchOutside(false);
       configureWindow(dialog);
       polish(dialog);
-      WeatherTheme theme=WeatherTheme.of(getContext());
+      StageTheme theme=StageTheme.of(getContext());
       Context ctx=getContext();while(ctx instanceof android.content.ContextWrapper&&!(ctx instanceof MainActivity))ctx=((android.content.ContextWrapper)ctx).getBaseContext();
       if(ctx instanceof MainActivity)((MainActivity)ctx).sceneFocus.register(dialog);
       onShow(dialog, null);
@@ -136,11 +136,11 @@ public final class ProductDialog {
     window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
     if(android.os.Build.VERSION.SDK_INT>=29)window.setNavigationBarContrastEnforced(false);
     window.setDimAmount(.24f);
-    WeatherTheme theme=WeatherTheme.of(dialog.getContext());
+    StageTheme theme=StageTheme.of(dialog.getContext());
     if(theme!=null)window.setBackgroundDrawable(theme.dialog(22*density,Math.max(1,(int)density)));
   }
 
-  public static void polish(AlertDialog dialog) {
+  public static void polish(final AlertDialog dialog) {
     Window window=dialog.getWindow();
     if(window==null)return;
     float density=dialog.getContext().getResources().getDisplayMetrics().density;
@@ -152,6 +152,25 @@ public final class ProductDialog {
       title.setTextSize(22);
       title.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
       title.setLetterSpacing(-.025f);
+      if(title.length()<=20)title.setTypeface(UiType.display(dialog.getContext()));
+      title.setPadding(title.getPaddingLeft(),Math.max(title.getPaddingTop(),(int)(6*density)),title.getPaddingRight(),(int)(4*density));
+    }
+    android.widget.ListView list=null;
+    try{list=dialog.getListView();}catch(RuntimeException ignored){}
+    if(list!=null){
+      list.setDivider(new android.graphics.drawable.ColorDrawable(UiPalette.LINE));list.setDividerHeight(Math.max(1,(int)density));
+      list.setOverScrollMode(View.OVER_SCROLL_NEVER);
+      final float scale=density;
+      list.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener(){
+        private boolean pending;
+        public void onChildViewAdded(View parent,View child){
+          row(child,scale);
+          // Rows only get their final 54dp height here, after the first measure: refit the window once.
+          if(!pending){pending=true;parent.post(new Runnable(){public void run(){pending=false;if(dialog.isShowing())resize(dialog,false);}});}
+        }
+        public void onChildViewRemoved(View parent,View child){}
+      });
+      for(int i=0;i<list.getChildCount();i++)row(list.getChildAt(i),scale);
     }
     View custom=window.findViewById(android.R.id.custom);
     if(custom instanceof ViewGroup){
@@ -167,7 +186,7 @@ public final class ProductDialog {
     for (int id : new int[] { AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL }) {
       Button b = dialog.getButton(id);
       if (b != null) {
-        b.setAllCaps(false);Motion.press(b);WeatherTheme theme=WeatherTheme.of(dialog.getContext());if(theme!=null)theme.track(b,UiPalette.ACC);
+        b.setAllCaps(false);Motion.press(b);StageTheme theme=StageTheme.of(dialog.getContext());if(theme!=null)theme.track(b,UiPalette.ACC);
         b.setTextSize(15);
         b.setMinHeight((int) (48 * density));
         b.setMinimumWidth((int)(64*density));
@@ -179,6 +198,17 @@ public final class ProductDialog {
         }
       }
     }
+  }
+
+  /** One row of a list dialog: roomy touch target, destructive choices in red. */
+  static void row(View child,float d){
+    if(!(child instanceof TextView))return;
+    TextView t=(TextView)child;
+    t.setTextSize(16);t.setMinHeight((int)(54*d));t.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    t.setPadding((int)(24*d),0,(int)(24*d),0);
+    String text=String.valueOf(t.getText());
+    boolean danger=text.startsWith("Завершити гру")||text.startsWith("Нова гра")||text.startsWith("Завершити тренування");
+    t.setTextColor(danger?UiPalette.DANGER:UiPalette.INK);
   }
 
   // Custom dialog bodies share spacing; framework title/footer keep native insets.
@@ -237,7 +267,7 @@ public final class ProductDialog {
       e.setHintTextColor(UiPalette.MUTED);
       e.setTextSize(16);
       e.setMinimumHeight((int) (52 * d));
-      WeatherTheme theme=WeatherTheme.of(e.getContext());GradientDrawable bg=theme==null?new GradientDrawable():theme.shape(UiPalette.DARK,12*d,UiPalette.LINE,(int)Math.max(1,d));if(theme==null){bg.setColor(UiPalette.DARK);bg.setCornerRadius(12*d);bg.setStroke((int)Math.max(1,d),UiPalette.LINE);}
+      StageTheme theme=StageTheme.of(e.getContext());GradientDrawable bg=theme==null?new GradientDrawable():theme.shape(UiPalette.DARK,12*d,UiPalette.LINE,(int)Math.max(1,d));if(theme==null){bg.setColor(UiPalette.DARK);bg.setCornerRadius(12*d);bg.setStroke((int)Math.max(1,d),UiPalette.LINE);}
       e.setBackground(bg);
       e.setPadding((int) (14 * d), (int) (12 * d), (int) (14 * d), (int) (12 * d));
     }

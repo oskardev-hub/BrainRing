@@ -19,11 +19,11 @@ public class Motion415Test{
  @Test public void settingsTabsShowStaticCardsAndDialogs(){
   a.mini.ready=true;
   a.mini.audioAvailable=true;
-  a.goPage(2);
-  ActivitySmokeTest.findText(a.root,"Пристрій").performClick();
+  a.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",true).commit();
+  a.goTo(2,1);
   assertEquals(1,a.settingsSection);
   assertStatic(a.body);
-  for(String label:new String[]{"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Оновлення ПЗ"}){
+  for(String label:new String[]{"Кнопки команд і ведучого","Wi‑Fi лампи","Світло гри","Індикатори команд","Звуки","MagicQ / Art‑Net","Оновлення"}){
    View item=ActivitySmokeTest.findText(a.body,label);
    assertNotNull(label,item);
    while(!item.isClickable())item=(View)item.getParent();

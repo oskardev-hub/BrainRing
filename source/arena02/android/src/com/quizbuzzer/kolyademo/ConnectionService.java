@@ -23,14 +23,14 @@ public final class ConnectionService extends Service {
  public IBinder onBind(Intent i){return null;}
  public int onStartCommand(Intent i,int flags,int id){
   NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
-  if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(CHANNEL,"З’єднання Bible Arena",NotificationManager.IMPORTANCE_LOW));
+  if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(CHANNEL,"З’єднання з лампою",NotificationManager.IMPORTANCE_LOW));
   Intent back=new Intent(this,MainActivity.class);back.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
   PendingIntent pi=PendingIntent.getActivity(this,0,back,PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0));
   Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
   final long transportId=i==null?0:i.getLongExtra("transportId",0);
   final boolean linkOnly=i!=null&&i.getBooleanExtra("linkOnly",false)&&
       !AppInstaller.needsService()&&!UpdateCoordinator.firmwareBusy(this);
-  Notification notification=b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setContentTitle("Bible Arena")
+  Notification notification=b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setContentTitle("BrainRing")
       .setContentText(linkOnly?"Лампа підключена через Bluetooth":"З’єднання або оновлення триває")
       .setContentIntent(pi).setOngoing(true).build();
   if(linkOnly&&Build.VERSION.SDK_INT>=29)

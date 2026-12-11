@@ -3,7 +3,7 @@ import { actions, connectClassic } from './classic-link.mjs';
 
 const address = process.argv[2];
 if (!address) {
-  console.error('Використання: node classic-console.mjs <IP контролера>');
+  console.error('Використання: node classic-console.mjs <IP лампи>');
   process.exit(2);
 }
 

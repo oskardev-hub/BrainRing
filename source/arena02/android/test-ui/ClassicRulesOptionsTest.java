@@ -37,7 +37,7 @@ public class ClassicRulesOptionsTest {
     a.localMode=false;a.mini.ready=true;a.game.externalControl=true;a.draftLoaded=false;a.build();
     assertTrue(((RadioButton)a.root.findViewById(210)).isChecked());
     assertFalse(a.root.findViewById(211).isEnabled());assertFalse(a.root.findViewById(212).isEnabled());
-    assertNotNull(ActivitySmokeTest.findText(a.root,"Автоматичні дії таймера доступні лише в тренуванні на телефоні. На контролері рішення після завершення часу приймає ведучий."));
+    assertNotNull(ActivitySmokeTest.findText(a.root,"Автоматичні дії таймера доступні лише в тренуванні на телефоні. На лампі рішення після завершення часу приймає ведучий."));
   }
   @Test public void activeQuestionRetainsDraftWithoutApplyingRules(){
     a.ruleInputs[3].setText("5");a.game.open(a.now());a.render();

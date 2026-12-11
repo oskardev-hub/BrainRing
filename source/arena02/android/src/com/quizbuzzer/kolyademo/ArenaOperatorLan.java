@@ -8,6 +8,10 @@ import java.util.Locale;
 /** Narrow adapter for the current lamp operator API. No DNS, redirects or browser TLS overrides. */
 final class ArenaOperatorLan {
  static final String API="/arena/api/v2/";
+ static final String ORIGINAL="/arena/og/api/";
+ static final String WEB_PACK=ORIGINAL+"webpack";
+ static final int WEB_PACK_LIMIT=65536;
+ static final int ORIGINAL_DOC_LIMIT=12288,ORIGINAL_CMD_LIMIT=3072;
  static final String SCENARIOS="/arena/scenarios/api/v1/";
  static final int REPLY_LIMIT=16384;
  static final int SCENARIO_REPLY_LIMIT=128*1024,SCENARIO_CHUNK_LIMIT=8192;
@@ -75,6 +79,51 @@ final class ArenaOperatorLan {
    if(!"GET".equals(method))head+="Content-Type: "+contentType+"\r\nContent-Length: "+bytes.length+"\r\n";
    OutputStream out=socket.getOutputStream();out.write((head+"\r\n").getBytes(StandardCharsets.US_ASCII));out.write(bytes);out.flush();
    return parse(new BufferedInputStream(socket.getInputStream()),SCENARIO_REPLY_LIMIT);
+  }
+ }
+ static boolean originalAllowed(boolean audience,String method,String path,String contentType,byte[] bytes){
+  if(path==null||bytes==null)return false;
+  if("GET".equals(method))return bytes.length==0&&
+     (path.equals(ORIGINAL+"public")||!audience&&path.equals(ORIGINAL+"state"));
+  if(audience||!"POST".equals(method)||bytes.length==0)return false;
+  if(path.equals(ORIGINAL+"cmd")){
+   if(!"application/x-www-form-urlencoded".equals(contentType)||bytes.length>ORIGINAL_CMD_LIMIT)return false;
+   return new String(bytes,StandardCharsets.US_ASCII).matches("[A-Za-z0-9_.~*%&=+!()'\\-]*");
+  }
+  return path.length()<=ORIGINAL.length()+120&&path.startsWith(ORIGINAL)&&
+      path.substring(ORIGINAL.length()).matches("doc\\?rev=[0-9]{1,10}(&score=1(&d[1-8]=-?[0-9]{1,6}){0,8})?")&&
+      "application/json".equals(contentType)&&bytes.length<=ORIGINAL_DOC_LIMIT;
+ }
+ static Reply callOriginal(String ip,boolean audience,String method,String path,String contentType,byte[] bytes,String cookie)throws IOException{
+  if(!privateAddress(ip)||!originalAllowed(audience,method,path,contentType,bytes)||cookie==null||!cookie.matches("([0-9a-f]{32})?"))throw new IOException("invalid Original Show request");
+  try(Socket socket=new Socket()){
+   socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(3500);
+   String head=method+" "+path+" HTTP/1.1\r\nHost: "+ip+"\r\nX-BrainRing: 1\r\nConnection: close\r\n";
+   if(!audience&&!cookie.isEmpty())head+="Cookie: br_web_http="+cookie+"\r\n";
+   if("POST".equals(method))head+="Content-Type: "+contentType+"\r\nContent-Length: "+bytes.length+"\r\n";
+   OutputStream out=socket.getOutputStream();out.write((head+"\r\n").getBytes(StandardCharsets.US_ASCII));out.write(bytes);out.flush();
+   return parse(new BufferedInputStream(socket.getInputStream()),ORIGINAL_DOC_LIMIT+8192);
+  }
+ }
+ // Native-only maintenance action: none of the JavaScript allowlists accept this route.
+ static Reply webPackStatus(String ip)throws IOException{return callWebPack(ip,null,null);}
+ static Reply uploadWebPack(String ip,String cookie,byte[] pack)throws IOException{
+  if(cookie==null||!cookie.matches("[0-9a-f]{32}")||pack==null||pack.length==0||pack.length>WEB_PACK_LIMIT)
+   throw new IOException("invalid web pack upload");
+  return callWebPack(ip,cookie,pack);
+ }
+ private static Reply callWebPack(String ip,String cookie,byte[] pack)throws IOException{
+  if(!privateAddress(ip))throw new IOException("invalid lamp address");
+  boolean upload=pack!=null;
+  try(Socket socket=new Socket()){
+   socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(upload?12000:3500);
+   String head=(upload?"POST":"GET")+" "+WEB_PACK+"?v=2&p=3 HTTP/1.1\r\nHost: "+ip+
+       "\r\nX-BrainRing: 1\r\nConnection: close\r\n";
+   if(upload)head+="Cookie: br_web_http="+cookie+"\r\nContent-Type: application/octet-stream\r\nContent-Length: "+pack.length+"\r\n";
+   OutputStream out=socket.getOutputStream();out.write((head+"\r\n").getBytes(StandardCharsets.US_ASCII));
+   if(upload)out.write(pack);
+   out.flush();
+   return parse(new BufferedInputStream(socket.getInputStream()),1024);
   }
  }
  static Reply parse(InputStream in)throws IOException {

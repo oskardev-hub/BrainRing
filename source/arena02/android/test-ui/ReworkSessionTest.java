@@ -28,5 +28,5 @@ public class ReworkSessionTest {
  @Test public void offlineRehearsalHasARealEntryAndAnExit(){
   a.localBackup=a.game;a.localMode=true;a.remoteMode=false;a.game=new Game();a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.build();assertNull(ActivitySmokeTest.findText(a.root,"Спробувати без обладнання"));assertTrue(a.localMode);assertFalse(a.game.externalControl);assertNotNull(a.primary);a.primary.performClick();assertEquals(Game.OPEN,a.game.phase);a.tap(0);assertEquals(Game.WON,a.game.phase);a.judge(true);assertEquals(1,a.game.scores[0]);ActivitySmokeTest.chooseGameAction(a,"Завершити тренування");assertFalse(a.localMode);
  }
- @Test public void devicePageDoesNotConstructHiddenRuleEditors(){a.page=2;a.settingsSection=1;a.build();for(EditText input:a.ruleInputs)assertNull(input);assertNotNull(ActivitySmokeTest.findText(a.root,"Оновлення ПЗ"));}
+ @Test public void devicePageDoesNotConstructHiddenRuleEditors(){a.page=2;a.settingsSection=1;a.build();for(EditText input:a.ruleInputs)assertNull(input);assertNotNull(ActivitySmokeTest.findText(a.root,"Оновлення"));}
 }

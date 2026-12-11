@@ -160,10 +160,11 @@ final class BleTransactions {
           host.busy = false;
           host.h.removeCallbacks(host.writeRetry);
         }
+        host.record("LAMP NACK game command action=" + (host.inFlight[2] & 255) + " team=" + (host.inFlight[3] & 255) + " appPhase=" + (host.inFlight[5] & 255) + " bytes=" + java.util.Arrays.toString(host.inFlight));
         boolean open=host.inFlight[2]==0&&host.inFlight[5]==Game.READING;
         host.status(open&&host.classicRetrySupported()
-          ?"Контролер не прийняв дозвіл. Якщо всі команди заблоковані, повторіть це питання або пропустіть його"
-          :"Контролер не прийняв команду. Перевірте стан гри й повторіть дію");
+          ?"Лампа не прийняла дозвіл. Якщо всі команди заблоковані, повторіть це питання або пропустіть його"
+          :"Лампа не прийняла команду. Перевірте стан гри й повторіть дію");
         host.gameSnapshotRequested=true;
         host.flush();
         return;
@@ -186,6 +187,11 @@ final class BleTransactions {
       if (host.awaitingAck && rejected == host.lastSent) {
         host.record("ESP rejected sequence " + rejected + " kind " + host.inFlightKind);
         host.lastRejectedBody = host.inFlight == null ? null : host.inFlight.clone();
+        if (host.inFlight != null) {
+          StringBuilder hex = new StringBuilder();
+          for (byte x : host.inFlight) hex.append(String.format("%02x", x & 255));
+          host.record("LAMP NACK opcode=0x" + String.format("%02x", host.inFlight[0] & 255) + " kind=" + host.inFlightKind + " bytes=" + hex);
+        }
         host.lastRejectedKind = host.inFlightKind;
         host.awaitingAck = false;
         host.ackDeadline = 0;
@@ -193,7 +199,7 @@ final class BleTransactions {
         host.lastBody = null;
         Arrays.fill(host.newProfiles,null);
         host.newest = host.newColors = host.newEffects = host.newRules = host.newLamp = null;
-        host.status("Контролер не прийняв зміну: " + host.inFlightKind + " · перевірте налаштування та повторіть дію");
+        host.status("Лампа не прийняла зміну: " + host.inFlightKind + " · перевірте налаштування та повторіть дію");
         host.refreshAfterWrite = true;
         if (!host.busy)
           host.refreshSettings();

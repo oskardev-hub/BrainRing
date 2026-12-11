@@ -9,8 +9,14 @@ BR_API="${BR_COMPILE_API:-$ANDROID_SDK_ROOT/platforms/android-37.0/android.jar}"
 cd "$BR_APP"
 mkdir -p build
 BR_CLASSES="$(mktemp -d "$BR_APP/build/classes.XXXXXX")"
-BR_APK_NAME=BrainRing_Managed_OTA_0.2.16_Candidate.apk
-if [[ "${BR_PREVIEW_BUILD:-0}" == 1 ]]; then BR_APK_NAME=BrainRing_Managed_OTA_0.2.16_Candidate_UI_Preview.apk; fi
+BR_VER_TAG="$(python3 - <<'BR_TAG'
+import re
+t=open('AndroidManifest.xml').read()
+print(re.search(r'versionName="([^"]+)"',t)[1]+'_'+re.search(r'versionCode="([0-9]+)"',t)[1])
+BR_TAG
+)"
+BR_APK_NAME="BrainRing_${BR_VER_TAG}.apk"
+if [[ "${BR_PREVIEW_BUILD:-0}" == 1 ]]; then BR_APK_NAME="BrainRing_${BR_VER_TAG}_UI_Preview.apk"; fi
 # Keep display identity derived from the actual package manifest on every build.
 python3 - <<'BR_VERSION'
 from pathlib import Path

@@ -30,7 +30,7 @@ final class ManagedUpdateScreen {
   ManagedUpdateScreen s=get(h);
   if(s!=null&&s.retained()&&s.host!=h){
    s.detachUi();s.host=h;s.openDialog();
-   s.label.setText("Очікуємо підтвердження перезапуску контролера…");s.buttons(false,false);
+   s.label.setText("Очікуємо підтвердження перезапуску лампи…");s.buttons(false,false);
   }
  }
  static void destroy(MainActivity h){
@@ -77,7 +77,7 @@ final class ManagedUpdateScreen {
  static void show(MainActivity h){
   if(!h.requireEsp())return;
   if(!FirmwareVersion.managedState(h.mini.firmwareVersion)){
-   h.toast("Для оновлення з цієї версії спочатку підключіть контролер через USB.");return;
+   h.toast("Для оновлення з цієї версії спочатку підключіть лампу через USB.");return;
   }
   if(get(h)!=null)return;ManagedUpdateScreen s=new ManagedUpdateScreen(h);s.recoveryOnly=true;s.open();
  }
@@ -96,10 +96,10 @@ final class ManagedUpdateScreen {
   openDialog();refresh();
  }
  void openDialog(){
-  label=host.text("Читаємо стан контролера…",16,host.INK);
+  label=host.text("Читаємо стан лампи…",16,host.INK);
   android.widget.LinearLayout body=host.col();body.setPadding(host.dp(16),host.dp(8),host.dp(16),host.dp(12));body.addView(label);
   android.widget.ScrollView scroll=new ProductScrollView(host);scroll.addView(body);
-  dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(recoveryOnly?"Відновлення контролера":"Оновлення системи")
+  dialog=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(recoveryOnly?"Відновлення лампи":"Оновлення системи")
    .setView(scroll).setPositiveButton("Перевірити",null).setNegativeButton("Закрити",null).create();
   dialog.setOnDismissListener(new DialogInterface.OnDismissListener(){public void onDismiss(DialogInterface d){closeOperation();}});
   ProductDialog.onShow(dialog,new DialogInterface.OnShowListener(){public void onShow(DialogInterface d){dialog.getButton(-1).setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){action();}});dialog.getButton(-2).setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(state==10&&!recoveryOnly)command(20);else dialog.dismiss();}});}});
@@ -131,16 +131,16 @@ final class ManagedUpdateScreen {
     label.setText("Не вдалося відновити зв’язок. Стан гри збережено. Спробуйте підключитися ще раз.");
     dialog.getButton(-1).setText("Повторити підключення");dialog.getButton(-2).setText("Закрити");buttons(true,true);return;
    }
-   label.setText(expectedRelease>0&&installing?progressText(96,"Контролер перезапускається. Очікуємо підключення…"):installing||recoveryOnly?"Відновлюємо підключення після перезапуску…":"Підключаємося до контролера…");dialog.getButton(-2).setText("Закрити");buttons(false,true);
+   label.setText(expectedRelease>0&&installing?progressText(96,"Лампа перезапускається. Очікуємо підключення…"):installing||recoveryOnly?"Відновлюємо підключення після перезапуску…":"Підключаємося до лампи…");dialog.getButton(-2).setText("Закрити");buttons(false,true);
    if(address!=null&&!host.mini.active()&&host.foreground&&host.now()>=nextReconnect){nextReconnect=host.now()+12000;repository.reconnectUpdate(host.updateSessionLease(),ticket,mini,address);}
    schedule();return;
   }
-  if(address!=null&&!address.equals(host.mini.reconnectAddress())){label.setText("Підключено інший контролер");buttons(false,true);return;}
+  if(address!=null&&!address.equals(host.mini.reconnectAddress())){label.setText("Підключено іншу лампу");buttons(false,true);return;}
   reconnectUntil=0;command(17);
  }
  void command(final int op){
   if(!current()||requesting||host==null)return;
-  if(op!=17&&(address==null||!address.equals(host.mini.reconnectAddress())||host.mini.userDetached)){host.put(label,"Контролер змінився. Повторіть перевірку.");buttons(false,true);return;}
+  if(op!=17&&(address==null||!address.equals(host.mini.reconnectAddress())||host.mini.userDetached)){host.put(label,"Лампа змінилася. Повторіть перевірку.");buttons(false,true);return;}
   work.removeCallbacks(poll);
   link=FirmwareBleLink.acquire(host.mini,new FirmwareBleLink.Failure(){public void failed(String why){
    requesting=false;link=null;if(current()){if(commitSent){commitUnknown();return;}label.setText(installing?"Зв’язок перервано. Можна закрити й підключитися пізніше.":why);dialog.getButton(-2).setText("Закрити");buttons(false,true);schedule();}
@@ -154,7 +154,7 @@ final class ManagedUpdateScreen {
   requesting=true;final FirmwareBleLink active=link;
   byte[] hello=new byte[4];FirmwareFile.word(hello,0,active.nonce);
   active.exchange(16,hello,new FirmwareBleLink.Reply(){public void received(byte[] ignored){
-   if(!current()||(ignored[4]&255)!=0){active.release();link=null;requesting=false;if(current()){host.put(label,"Контролер не підтвердив сеанс OTA");buttons(false,true);schedule();}return;}
+   if(!current()||(ignored[4]&255)!=0){active.release();link=null;requesting=false;if(current()){host.put(label,"Лампа не підтвердила сеанс OTA");buttons(false,true);schedule();}return;}
    if(op==24&&(address==null||!address.equals(host.mini.reconnectAddress())||host.mini.userDetached)){active.release();link=null;requesting=false;installing=false;buttons(false,true);return;}
    final OtaCommandJournal journal=new OtaCommandJournal(host);
    final OtaCommandJournal.Entry entry=op==24?journal.beforeSend(OtaCommandJournal.Kind.ACTIVATE,address,expectedRelease,null):null;
@@ -180,12 +180,12 @@ final class ManagedUpdateScreen {
      releaseCommitPin();
     }
     if((op==17||op==20)&&error==0)OtaCommandJournal.observe(host,status);
-    if(error!=0){if(op==24){commitSent=false;host.otaNotice.manual.lampCommitRejected(error);installing=false;}if(op==20&&++rejectedResume>=3){label.setText("Не вдалося відновити збережений стан (код "+error+"). Дані не видалено. Перевірте версію контролера та повторіть відновлення.");dialog.getButton(-1).setText("Повторити відновлення");buttons(true,true);return;}label.setText(error==12?"Стан ще не готовий до безпечного перезапуску. Якщо грою керує ПК, цей клієнт має підтримувати збереження перед оновленням.":error==11?"Інша операція ще триває. Повторіть пізніше.":"Операцію відхилено: "+error);dialog.getButton(-1).setEnabled(false);schedule();return;}
-    if(op==19){installing=true;buttons(false,false);label.setText(progressText(94,"Зберігаємо стан контролера…"));dialog.getButton(-1).setEnabled(false);schedule();return;}
+    if(error!=0){if(op==24){commitSent=false;host.otaNotice.manual.lampCommitRejected(error);installing=false;}if(op==20&&++rejectedResume>=3){label.setText("Не вдалося відновити збережений стан (код "+error+"). Дані не видалено. Перевірте версію лампи та повторіть відновлення.");dialog.getButton(-1).setText("Повторити відновлення");buttons(true,true);return;}label.setText(error==12?"Стан ще не готовий до безпечного перезапуску. Якщо грою керує ПК, цей клієнт має підтримувати збереження перед оновленням.":error==11?"Інша операція ще триває. Повторіть пізніше.":"Операцію відхилено: "+error);dialog.getButton(-1).setEnabled(false);schedule();return;}
+    if(op==19){installing=true;buttons(false,false);label.setText(progressText(94,"Зберігаємо стан лампи…"));dialog.getButton(-1).setEnabled(false);schedule();return;}
     if(op==20){
      boolean updated=state==8&&expectedRelease>0&&PhoneOtaCatalog.installed(host.mini.firmwareVersion)==expectedRelease;
      if(updated)host.otaNotice.firmwareSucceeded();
-     installing=false;host.mini.checkpointProbeRequested=false;host.mini.status("Контролер підключено");dialog.dismiss();host.toast(updated?"100% · Прошивку контролера успішно оновлено":"Стан гри відновлено");host.otaNotice.start();return;
+     installing=false;host.mini.checkpointProbeRequested=false;host.mini.status("Лампу підключено");dialog.dismiss();host.toast(updated?"100% · Прошивку лампи успішно оновлено":"Стан гри відновлено");host.otaNotice.start();return;
     }
     if(op==24){restartAccepted();return;}
     if((status[5]&255)==26&&installing){
@@ -218,7 +218,7 @@ final class ManagedUpdateScreen {
  }
  void commitUnknown(){
   if(host==null||host.destroyed||!host.ownsSession()){
-   detachedResult("Відповідь активації втрачено. Перевірте стан контролера; повтор не надіслано.");return;
+   detachedResult("Відповідь активації втрачено. Перевірте стан лампи; повтор не надіслано.");return;
   }
   releaseCommitPin();showUnconfirmedRestart();
  }
@@ -237,18 +237,18 @@ final class ManagedUpdateScreen {
    case 0:text="Сервер перевірених оновлень ще не налаштовано. Автоматична видача вимкнена.";break;
    case 1:text="Перевіряємо оновлення…";break;
    case 2:text="Завантажуємо оновлення. Отримано: "+(FirmwareFile.word(s,9)&0xffffffffL)+" байт.";break;
-   case 3:text=role==1?"Оновлення готове. Натисніть «Встановити», щоб перезапустити контролер.":"Перевірена прошивка кнопок готова для нових прив’язаних пристроїв.";break;
+   case 3:text=role==1?"Оновлення готове. Натисніть «Встановити», щоб перезапустити лампу.":"Перевірена прошивка кнопок готова для нових прив’язаних пристроїв.";break;
    case 4:text=(s[6]&32)!=0?"Доступна нова підписана прошивка. Підготуйте її без перезапуску.":"Можна перевірити та підготувати схвалене оновлення.";break;
    case 5:text=errorText(detail)+"\nПоточну прошивку не замінено.";break;
    case 6:text=SoftwareUpdateScreen.activityText(s);break;
-   case 7:text="Контролер перезапускається. Застосунок залишається відкритим.";break;
-   case 8:text=bootReady?"Контролер готовий. Натисніть «Продовжити», щоб відновити збережений стан гри.":healthWaitStarted!=0&&host.now()-healthWaitStarted>=30000?"Контролер ще не підтвердив готовність. Гра залишається призупиненою. Закрийте вікно або перевірте стан знову; прошивка не змінюється.":"Стан гри збережено. Очікуємо підтвердження готовності контролера. Можна закрити це вікно без втрати стану.";break;
-   case 12:text="Контролер підключається до тимчасової мережі…";break;
-   case 13:text="Контролер очікує локальну передачу…";break;
+   case 7:text="Лампа перезапускається. Застосунок залишається відкритим.";break;
+   case 8:text=bootReady?"Лампа готова. Натисніть «Продовжити», щоб відновити збережений стан гри.":healthWaitStarted!=0&&host.now()-healthWaitStarted>=30000?"Лампа ще не підтвердила готовність. Гра залишається призупиненою. Закрийте вікно або перевірте стан знову; прошивка не змінюється.":"Стан гри збережено. Очікуємо підтвердження готовності лампи. Можна закрити це вікно без втрати стану.";break;
+   case 12:text="Лампа підключається до тимчасової мережі…";break;
+   case 13:text="Лампа очікує локальну передачу…";break;
    case 11:text="Нових оновлень поки немає.";break;
-   case 10:text=recoveryOnly?"Попереднє оновлення не завершено. Поверніться до гри без встановлення прошивки. Збережені дані не видаляються.":installing?"Стан контролера зафіксовано. Зберігаємо стан застосунку перед перезапуском…":"Попереднє встановлення не завершено. Завершіть встановлення або поверніться до гри.";break;
+   case 10:text=recoveryOnly?"Попереднє оновлення не завершено. Поверніться до гри без встановлення прошивки. Збережені дані не видаляються.":installing?"Стан лампи зафіксовано. Зберігаємо стан застосунку перед перезапуском…":"Попереднє встановлення не завершено. Завершіть встановлення або поверніться до гри.";break;
    case 9:text="У вас актуальна версія.";break;
-   default:text="Ця версія контролера не підтримує кероване оновлення.";
+   default:text="Ця версія лампи не підтримує кероване оновлення.";
   }
 
   host.put(label,state!=5?progressText(state==8?99:committed?95:92,text):text);
@@ -256,14 +256,14 @@ final class ManagedUpdateScreen {
   dialog.getButton(-1).setText(state==10?(recoveryOnly?"Повернутися до гри":"Завершити встановлення"):state==8?(bootReady?"Продовжити":"Очікуємо готовності"):state==11?"Перевірити знову":state==3&&role==1?"Встановити":state==5?"Повторити":"Перевірити");
   boolean working=state==1||state==2||state==6||state==7||state==12||state==13||state==8&&(s[6]&2)==0||state==10&&installing;
   if(working){buttons(false,state!=10&&state!=7);}else if(state==8){buttons(true,true);}else if(state==10){buttons(true,true);}else if(state==3&&role==1){buttons(true,!autoInstall);}else{buttons(state==5||state==4||state==11,true);}
-  if(recoveryOnly&&state!=8&&state!=10&&state!=7){if(host.mini.connected())host.mini.status("Контролер підключено");dialog.dismiss();host.otaNotice.start();}
+  if(recoveryOnly&&state!=8&&state!=10&&state!=7){if(host.mini.connected())host.mini.status("Лампу підключено");dialog.dismiss();host.otaNotice.start();}
 
  }
  static String errorText(int code){
   String why;
   switch(code){
-   case 1:why="Контролер не зміг перевірити або завантажити пакет. Перевірте Wi-Fi та повторіть. Якщо помилка залишається, можна передати підписаний файл.";break;
-   case 11:why="Контролер не синхронізував час. Перевірте доступ до інтернету.";break;
+   case 1:why="Лампа не змогла перевірити або завантажити пакет. Перевірте Wi-Fi та повторіть. Якщо помилка залишається, можна передати підписаний файл.";break;
+   case 11:why="Лампа не синхронізувала час. Перевірте доступ до інтернету.";break;
    case 20:why="Не вдалося встановити захищене HTTPS-з’єднання.";break;
    case 21:why="Сервер повернув помилку HTTP.";break;
    case 22:why="Розмір відповіді не відповідає підписаному пакету.";break;
@@ -276,13 +276,13 @@ final class ManagedUpdateScreen {
    case 29:why="Образ несумісний зі збереженням стану гри.";break;
    case 30:why="Передавання скасовано.";break;
    case 31:why="Час завантаження вичерпано.";break;
-   case 32:why="Для цієї версії контролера немає відповідного пакета кнопок.";break;
-   case 33:why="Контролер не підключений до Wi-Fi.";break;
-   case 35:why="Контролер не підключився до тимчасової мережі телефону.";break;
+   case 32:why="Для цієї версії лампи немає відповідного пакета кнопок.";break;
+   case 33:why="Лампа не підключена до Wi-Fi.";break;
+   case 35:why="Лампа не підключилася до тимчасової мережі телефону.";break;
    case 36:why="Телефон не встановив локальне з’єднання.";break;
    case 37:why="Неповні метадані підписаного пакета.";break;
-   case 38:why="Встановлений BIN контролера не збігається з підписаним комплектом кнопок. Потрібен сумісний випуск контролера та кнопок.";break;
-   case 34:why="Контролер ще перевіряє стабільність після запуску.";break;
+   case 38:why="Встановлений BIN лампи не збігається з підписаним комплектом кнопок. Потрібен сумісний випуск лампи та кнопок.";break;
+   case 34:why="Лампа ще перевіряє стабільність після запуску.";break;
    default:why="Оновлення призупинено.";
   }
   return why+" (код "+code+")";

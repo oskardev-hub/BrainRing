@@ -16,7 +16,7 @@ final class ArenaScreen {
  private final MainActivity host;
  private final BrowserAccessFrame[] devices=new BrowserAccessFrame[BrowserAccessFrame.LIMIT];
  private AlertDialog dialog,request;
- private LinearLayout pendingBox,devicesBox;
+ private LinearLayout pendingBox,devicesBox,ipBox;
  private TextView status,addressLabel;
  private BrowserAccessFrame pending;
  private int nextRead,action;
@@ -181,49 +181,68 @@ final class ArenaScreen {
 
  void show(){
   if(open())return;
-  LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));
-  status=host.text("",14,host.ACC);box.addView(status);
-  addressLabel=host.text("",14,host.INK);box.addView(addressLabel);host.gap(box,8);
-  box.addView(host.button("Копіювати адресу пульта",host.ACC,host.ON_ACC,v->copy(consoleUrl())));
-  box.addView(host.textAction("Копіювати адресу табло для залу",v->copy(consoleUrl()+"/public")));
-  box.addView(host.text("1. Відкрийте адресу пульта в Chrome на комп’ютері.\n"+
-      "2. Натисніть «Запросити доступ» і звірте код на телефоні.\n"+
-      "3. У пульті натисніть «Екран для залу».",13,host.MUTED));host.gap(box,12);
-  box.addView(host.text("Запит на підтвердження",16,host.INK));
-  pendingBox=host.col();box.addView(pendingBox);host.gap(box,10);
-  box.addView(host.text("Довірені браузери",16,host.INK));
-  devicesBox=host.col();box.addView(devicesBox);
-  box.addView(host.textAction("Сповіщення про запити",v->requestNotifications()));
-  box.addView(host.textAction("Пульт на цьому телефоні",v->{
+  if(!host.mini.connected()){host.toast("Підключіть лампу, щоб відкрити цей розділ");return;}
+  LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(4),host.dp(16),host.dp(12));
+  box.addView(section("На комп’ютері"));
+  status=host.text("",14,host.ACC);box.addView(status);host.gap(box,8);
+  box.addView(host.text("Основна адреса",12,host.MUTED));
+  addressLabel=host.text("",18,host.INK);addressLabel.setTypeface(UiType.medium());addressLabel.setTextIsSelectable(true);box.addView(addressLabel);host.gap(box,8);
+  box.addView(host.button("Копіювати адресу пульта",host.ACC,host.ON_ACC,v->copy(nameUrl())));
+  ipBox=host.col();box.addView(ipBox);
+  box.addView(host.button("Копіювати адресу екрана залу",host.SOFT,host.ACC,v->copy(nameUrl()+"/public")));
+  box.addView(host.text("1. Відкрийте адресу в Chrome на комп’ютері. Телефон, лампа й комп’ютер мають бути в одній Wi‑Fi мережі.\n"+
+      "2. Натисніть «Запросити доступ» і підтвердьте код тут, на телефоні.\n"+
+      "3. У пульті натисніть «Екран залу ↗» — табло відкриється на проекторі.",13,host.MUTED));host.gap(box,14);
+  box.addView(section("На цьому телефоні"));
+  box.addView(host.button("Пульт: класична гра й турнір",host.SOFT,host.INK,v->{
    if(dialog!=null)dialog.dismiss();
    host.arenaModernConsole.show();
   }));
-  box.addView(host.text("Збережений доступ діє для цього профілю браузера й тієї самої адреси з протоколом. Після відкликання або очищення даних браузера потрібне нове підтвердження.",12,host.MUTED));
+  box.addView(host.button("Пульт «Покоління 12–18»",host.SOFT,host.INK,v->{
+   if(dialog!=null)dialog.dismiss();
+   host.arenaModernConsole.showOriginal();
+  }));
+  host.gap(box,14);
+  box.addView(section("Доступ браузерів"));
+  box.addView(host.text("Запит на підтвердження",15,host.INK));
+  pendingBox=host.col();box.addView(pendingBox);host.gap(box,10);
+  box.addView(host.text("Довірені браузери",15,host.INK));
+  devicesBox=host.col();box.addView(devicesBox);
+  box.addView(host.textAction("Сповіщати про нові запити",v->requestNotifications()));
+  box.addView(host.text("Доступ діє для цього профілю браузера й тієї самої адреси. Після відкликання або очищення даних браузера знадобиться нове підтвердження.",12,host.MUTED));
   ProductScrollView scroll=new ProductScrollView(host);scroll.addView(box);
-  AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Доступ комп’ютера")
+  AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Пульт і екран залу")
       .setView(scroll).setPositiveButton("Готово",null).create();
   dialog=window;
-  window.setOnDismissListener(d->{if(dialog==window){dialog=null;pendingBox=devicesBox=null;status=addressLabel=null;}});
+  window.setOnDismissListener(d->{if(dialog==window){dialog=null;pendingBox=devicesBox=ipBox=null;status=addressLabel=null;}});
   window.show();nextAt=0;nextRead=0;
   renderNetwork();renderPending();renderDevices();tick();
  }
- private String consoleUrl(){
-  LampNetwork lan=host.mini==null?null:host.mini.lampNetwork;
-  if(!https&&lan!=null&&lan.fresh(SystemClock.elapsedRealtime())&&ArenaOperatorLan.privateAddress(lan.address))return "http://"+lan.address+"/arena";
-  return (https?"https":"http")+"://brainring.local/arena";
+ private TextView section(String title){
+  TextView t=host.text(title.toUpperCase(java.util.Locale.ROOT),11,host.MUTED);t.setLetterSpacing(.12f);t.setTypeface(UiType.medium());t.setPadding(0,host.dp(10),0,host.dp(6));return t;
  }
+ private String lampIp(){
+  LampNetwork lan=host.mini==null?null:host.mini.lampNetwork;
+  return lan!=null&&lan.fresh(SystemClock.elapsedRealtime())&&ArenaOperatorLan.privateAddress(lan.address)?lan.address:"";
+ }
+ private String nameUrl(){return (https?"https":"http")+"://brainring.local/arena";}
+ private String ipUrl(){String ip=lampIp();return ip.isEmpty()?"":"http://"+ip+"/arena";}
  private void copy(String url){
   ClipboardManager clipboard=host.getSystemService(ClipboardManager.class);
-  if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Bible Arena",url));host.toast("Адресу скопійовано");}
+  if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("BrainRing",url));host.toast("Адресу скопійовано");}
  }
  void renderNetwork(){
   if(!open()||status==null)return;
-  LampNetwork lan=host.mini==null?null:host.mini.lampNetwork;
-  String ip=lan==null?"":lan.address;
-  status.setText(ip.isEmpty()?"Підключіть лампу до Wi-Fi для доступу з комп’ютера.":"Лампа в мережі · "+ip);
-  addressLabel.setText(consoleUrl()+(ip.isEmpty()||consoleUrl().equals("http://"+ip+"/arena")?"":("\nЗапасна адреса HTTP: http://"+ip+"/arena"))+
-      (legacyCode>=1000?"\nКод для попередньої версії лампи: "+legacyCode:""));
-  addressLabel.setTextIsSelectable(true);
+  String ip=lampIp();
+  status.setText(ip.isEmpty()?"Підключіть лампу до Wi‑Fi для доступу з комп’ютера.":"Лампа в мережі · "+ip);
+  addressLabel.setText(nameUrl().replace("https://","").replace("http://","")+(legacyCode>=1000?"\nКод для попередньої версії лампи: "+legacyCode:""));
+  if(ipBox!=null){
+   ipBox.removeAllViews();
+   if(!ip.isEmpty()){
+    ipBox.addView(host.text("Не відкривається? Спробуйте IP-адресу: "+ip+"/arena",12,host.MUTED));
+    ipBox.addView(host.textAction("Копіювати IP-адресу",v->copy(ipUrl())));
+   }
+  }
  }
  private void renderPending(){
   if(!open()||pendingBox==null)return;

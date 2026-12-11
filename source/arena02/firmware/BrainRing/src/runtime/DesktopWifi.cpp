@@ -1,4 +1,5 @@
 #include "RuntimeContext.h"
+#include "OriginalRuntime.h"
 #include "ClassicOperator.h"
 #include "PublicProjection.h"
 #include "DurableClassicReceipt.h"
@@ -92,7 +93,7 @@ void classicHistory(const uint8_t *p, IPAddress ip, uint16_t port, uint32_t seq)
   xSemaphoreTake(lock, portMAX_DELAY);
   Result result = Result::Accepted;
   if ((p[31] != Version && !wide) || p[30] >= ScoreJournal::Capacity / perPage) result = Result::Invalid;
-  else if (controlling || suiteActive() || core.lamp.mode) result = Result::Unavailable;
+  else if (controlling || suiteActive() || originalActiveLocked() || core.lamp.mode) result = Result::Unavailable;
   else {
     put(packet + 24, core.generation);
     const auto &history = core.scoreJournal;

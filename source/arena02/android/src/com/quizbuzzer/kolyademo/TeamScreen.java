@@ -76,7 +76,7 @@ final class TeamScreen {
     placement.gravity = Gravity.CENTER_VERTICAL;
     placement.setMarginStart(host.dp(12));
     trash.setVisibility(View.INVISIBLE);
-    header.addView(trash, placement);
+    header.addView(trash, Math.min(1, header.getChildCount()), placement);
     trash.setOnDragListener(new View.OnDragListener() {
       public boolean onDrag(View view, DragEvent event) {
         return onTrashDrag(event);
@@ -268,21 +268,21 @@ final class TeamScreen {
     }
     
     TextView add=host.button("+ Додати команду",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){
-      if(!host.mini.connected()&&!host.localMode){host.toast("Підключіть контролер, щоб додати команду");return;}
+      if(!host.mini.connected()&&!host.localMode){host.toast("Підключіть лампу, щоб додати команду");return;}
       if(host.game.teamCount>=Game.MAX_TEAMS){host.toast("Досягнуто межу 32 команд");return;}
       if(!host.teamEditable()){host.toast("Додайте команду між питаннями");return;}
-      if(pending()){host.toast("Очікуємо підтвердження контролера");return;}
-      if(host.mini.connected()){if(!host.mini.suiteSupported()){host.toast("Оновіть контролер до 3.81 або новішого");return;}if(!host.sendTeamCommand(2,host.game.teamCount+1,0,0))host.toast("Передача зайнята. Спробуйте ще раз");}
+      if(pending()){host.toast("Очікуємо підтвердження лампи");return;}
+      if(host.mini.connected()){if(!host.mini.suiteSupported()){host.toast("Оновіть лампу до 3.81 або новішого");return;}if(!host.sendTeamCommand(2,host.game.teamCount+1,0,0))host.toast("Передача зайнята. Спробуйте ще раз");}
       else{host.game.resize(host.game.teamCount+1);host.save(false);host.build();}
     }});
     boolean canAdd=host.game.teamCount<Game.MAX_TEAMS&&host.teamEditable()&&(host.localMode||host.mini.suiteSupported());add.setEnabled(canAdd);add.setAlpha(canAdd?1:.55f);host.body.addView(teamList);host.gap(host.body,8);host.body.addView(add);
     if(!canAdd&&(host.mini.connected()||host.localMode)){
-      String reason=host.game.teamCount>=Game.MAX_TEAMS?"Досягнуто межу команд.":!host.teamEditable()?"Склад можна змінити між питаннями.":"Потрібне оновлення або дані контролера.";
+      String reason=host.game.teamCount>=Game.MAX_TEAMS?"Досягнуто межу команд.":!host.teamEditable()?"Склад можна змінити між питаннями.":"Потрібне оновлення або дані лампи.";
       host.body.addView(host.text(reason,12,host.MUTED));
     }
     host.gap(host.body,8);
     if(!host.mini.connected()&&!host.localMode) {
-      host.body.addView(host.textAction("Підключити контролер для змін",new View.OnClickListener(){public void onClick(View v){host.selectPage(0);}}));
+      host.body.addView(host.button("Підключити лампу для змін",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){host.selectPage(0);}}));
     }
   }
 
@@ -339,53 +339,12 @@ final class TeamScreen {
 
   void colorPicker(final int team) {
     if (pending()) {
-      host.toast("Очікуємо підтвердження контролера");
+      host.toast("Очікуємо підтвердження лампи");
       return;
     }
     final TeamSelection selected = new TeamSelection(host, team);
-    LinearLayout box = host.col();
-    box.setPadding(host.dp(16), host.dp(8), host.dp(16), host.dp(8));
-    final TextView preview = host.text("", 16, host.INK);
-    preview.setGravity(Gravity.CENTER);
-    preview.setContentDescription("Код кольору. Натисніть для введення HEX");
-    preview.setPadding(host.dp(12), host.dp(12), host.dp(12), host.dp(12));
-    box.addView(preview);
-    final int[] chosen = { host.game.colors[team] };
-    ColorWheel.Listener change = new ColorWheel.Listener() {
-
-      public void changed(int color) {
-        chosen[0] = color;
-        preview.setText(String.format(java.util.Locale.ROOT, "#%06X", color & 0xffffff));
-        preview.setBackground(host.shape(color, 14, 0));
-        preview.setTextColor(((Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000) > 145 ? 0xff101828 : 0xffffffff);
-      }
-    };
-    final ColorWheel wheel = new ColorWheel(host, host.game.colors[team], change);
-    change.changed(wheel.color());
-    preview.setOnClickListener(new View.OnClickListener() {
-
-      public void onClick(View v) {
-        host.hexColor(wheel, chosen[0]);
-      }
-    });
-    box.addView(wheel, new LinearLayout.LayoutParams(-1, host.dp(250)));
-    LinearLayout presets = host.row();
-    final int[] palette = { 0xffff0000, 0xffffff00, 0xff00ff00, 0xff00ffff, 0xff0000ff, 0xffff00ff };
-    for (final int c : palette) {
-      TextView swatch = host.button("", c, c, new View.OnClickListener() {
-
-        public void onClick(View v) {
-          wheel.setColor(c);
-        }
-      });
-      swatch.setContentDescription(String.format(java.util.Locale.ROOT, "Колір #%06X", c & 0xffffff));
-      LinearLayout.LayoutParams swatchLayout = new LinearLayout.LayoutParams(0, host.dp(40), 1);
-      swatchLayout.setMargins(host.dp(3), host.dp(3), host.dp(3), host.dp(3));
-      presets.addView(swatch, swatchLayout);
-    }
-    box.addView(presets);
-    box.addView(host.text("Червоний угорі, білий у центрі. Колір завжди на повній яскравості. HEX — натисніть код зверху.", 12, host.MUTED));
-    host.gap(box, 8);
+    final ColorPad pad = new ColorPad(host, host.game.colors[team]);
+    LinearLayout box = pad.view;
     ScrollView scroll = new ProductScrollView(host);
     scroll.addView(box);
     final AlertDialog editor=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(host.game.names[team]+" · колір").setView(scroll).setNegativeButton("Скасувати",null).setPositiveButton("Зберегти",null).create();
@@ -396,11 +355,11 @@ final class TeamScreen {
       }
       if(!host.requireEsp())return;
       if(host.mini.suiteSupported()){
-        final int color=chosen[0];
+        final int color=pad.color();
         if(!host.sendTeamCommand(1,team,color,host.game.active[team]?1:0)){host.toast("Передача зайнята. Колір залишився у вікні");return;}
         waitForEdit(editor,()->host.game.colors[team]==color);return;
       }
-      host.game.setColor(team,chosen[0],host.now());host.save(false);if(!host.mini.suiteSupported())host.sendControllerSettings();editor.dismiss();host.build();
+      host.game.setColor(team,pad.color(),host.now());host.save(false);if(!host.mini.suiteSupported())host.sendControllerSettings();editor.dismiss();host.build();
     }});}});editor.show();
   }
 
@@ -410,10 +369,10 @@ final class TeamScreen {
   boolean applyConfirmedRemoval(int count){return host.applyTeamRemoval(count);}
   void confirmedRosterCount(int count){host.confirmTeamRemovalCount(count);}
   void transportStatus(String value){
-    if(editDialog!=null&&(!host.mini.linkEstablished()&&!host.mini.connected()||value.contains("не прийняв")||value.contains("Не вдалося зберегти"))){finishEdit(false,"Збереження не підтверджено. Введені значення залишено; перевірте стан гри та підключення");}
+    if(editDialog!=null&&(!host.mini.linkEstablished()&&!host.mini.connected()||value.contains("не прийня")||value.contains("Не вдалося зберегти"))){finishEdit(false,"Збереження не підтверджено. Введені значення залишено; перевірте стан гри та підключення");}
     if(!host.teamRemovalPending())return;
     if(!host.mini.linkEstablished()&&!host.mini.connected()){clearPending();return;}
-    if(value.contains("не прийняв")||value.contains("Не вдалося зберегти")){
+    if(value.contains("не прийня")||value.contains("Не вдалося зберегти")){
       clearPending();host.toast("Команду не видалено. Перевірте прив’язки кнопок і спробуйте між питаннями.");
     }
   }
@@ -421,7 +380,7 @@ final class TeamScreen {
     editDialog=dialog;editConfirmation=confirmation;editGeneration=host.mini.connectionGeneration;
     editDeadline=SystemClock.elapsedRealtime()+20000;dialog.getButton(-1).setEnabled(false);
     View content=dialog.findViewById(android.R.id.custom);if(content!=null)EffectEditor.setEnabled(content,false);if(dialog.getListView()!=null)dialog.getListView().setEnabled(false);
-    host.toast("Очікуємо підтвердження команди від контролера");host.handler.post(editPoll);
+    host.toast("Очікуємо підтвердження команди від лампи");host.handler.post(editPoll);
   }
   private void finishEdit(boolean success,String message){
     AlertDialog dialog=editDialog;editDialog=null;editConfirmation=null;host.handler.removeCallbacks(editPoll);
@@ -432,8 +391,8 @@ final class TeamScreen {
   private final Runnable editPoll=new Runnable(){public void run(){
     if(editDialog==null)return;
     if(!editDialog.isShowing()||host.destroyed){finishEdit(false,null);return;}
-    if(editGeneration!=host.mini.connectionGeneration||SystemClock.elapsedRealtime()>=editDeadline){finishEdit(false,"Контролер не підтвердив зміну. Перевірте підключення та повторіть");return;}
-    if(host.mini.connected()&&!host.mini.pendingChanges()&&editConfirmation.matches()){finishEdit(true,"Команду підтверджено контролером");return;}
+    if(editGeneration!=host.mini.connectionGeneration||SystemClock.elapsedRealtime()>=editDeadline){finishEdit(false,"Лампа не підтвердила зміну. Перевірте підключення та повторіть");return;}
+    if(host.mini.connected()&&!host.mini.pendingChanges()&&editConfirmation.matches()){finishEdit(true,"Команду підтверджено лампою");return;}
     host.handler.postDelayed(this,250);
   }};
   private boolean canRemove(TeamSelection team) {
@@ -443,15 +402,15 @@ final class TeamScreen {
     else if (team.count <= 1)
       problem = "Має залишитися хоча б одна команда";
     else if (!host.mini.connected() && !host.localMode)
-      problem = "Спочатку підключіть контролер";
+      problem = "Спочатку підключіть лампу";
     else if (!host.teamEditable())
       problem = "Видалення доступне між питаннями";
     else if (team.connected && !host.mini.suiteSupported())
-      problem = "Контролер не підтримує зміну складу команд";
+      problem = "Лампа не підтримує зміну складу команд";
     else if (team.connected && !arbitraryRemovalSupported() && team.index != team.count - 1)
-      problem = "Ця версія ПЗ контролера дозволяє видалити лише останню команду";
+      problem = "Ця версія ПЗ лампи дозволяє видалити лише останню команду";
     else if (pending())
-      problem = "Очікуємо підтвердження контролера";
+      problem = "Очікуємо підтвердження лампи";
     if (problem != null)
       host.toast(problem);
     return problem == null;
@@ -499,7 +458,7 @@ final class TeamScreen {
 
   void teamOptions(final int i) {
     if (pending()) {
-      host.toast("Очікуємо підтвердження контролера");
+      host.toast("Очікуємо підтвердження лампи");
       return;
     }
     final TeamSelection selected = new TeamSelection(host, i);
@@ -522,7 +481,7 @@ final class TeamScreen {
     box.addView(host.text("До "+nameLimit+" символів, до 96 байтів UTF-8",12,host.MUTED));
     if (host.mini.connected() && !host.mini.namesSupported()) {
       host.gap(box, 6);
-      box.addView(host.text("На цьому контролері зміна назв недоступна.", 12, host.MUTED));
+      box.addView(host.text("На цій лампі зміна назв недоступна.", 12, host.MUTED));
     }
     host.gap(box, 16);
     final Switch active = new Switch(host);
@@ -573,7 +532,7 @@ final class TeamScreen {
             if (!host.requireEsp())
               return;
             try{TeamNames.encode(value);}catch(IllegalArgumentException error){name.setError("Введіть назву до "+nameLimit+" символів і 96 байтів UTF-8");return;}
-            if(rename&&value.codePointCount(0,value.length())>nameLimit){name.setError("Цей контролер підтримує до "+nameLimit+" символів");return;}
+            if(rename&&value.codePointCount(0,value.length())>nameLimit){name.setError("Ця лампа підтримує до "+nameLimit+" символів");return;}
             if (host.mini.connected() && !host.teamEditable() && active.isChecked() != host.game.active[i]) {
               host.toast("Склад змінюється під час читання питання");
               return;

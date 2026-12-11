@@ -23,12 +23,12 @@ public class FocusContinuityTest {
  @Test public void noBlurOnOrdinaryPagesOrDialog(){
   AlertDialog d=new ProductDialog.Builder(a,R.style.ProductDialog).setTitle("Test").setMessage("No blur").show();
   Shadows.shadowOf(Looper.getMainLooper()).idle();
-  assertEquals(1,a.sceneFocus.modalCount());assertEquals(0,radius(a.root),0);assertEquals(0,radius(a.weather.backdrop),0);
-  assertTrue(a.weather.backdrop.obscured);assertEquals(.24f,d.getWindow().getAttributes().dimAmount,.001f);
-  d.dismiss();Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(a.weather.backdrop.obscured);
+  assertEquals(1,a.sceneFocus.modalCount());assertEquals(0,radius(a.root),0);assertEquals(0,radius(a.backdrop),0);
+  assertTrue(a.backdrop.obscured);assertEquals(.24f,d.getWindow().getAttributes().dimAmount,.001f);
+  d.dismiss();Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(a.backdrop.obscured);
  }
  @Test public void shadeReversesWithoutJumping(){
-  View v=a.weather.backdrop;
+  View v=a.backdrop;
   a.sceneFocus.shade(v,SceneFocus.PAGE_SHADE);
   ValueAnimator up=a.sceneFocus.shadeAnimation;assertNotNull(up);up.setCurrentPlayTime(160);
   float middle=a.sceneFocus.shadeLevel;assertTrue(middle>0&&middle<SceneFocus.PAGE_SHADE);
@@ -38,10 +38,10 @@ public class FocusContinuityTest {
  }
  @Test public void modalReplacementKeepsWeatherFrozen(){
   AlertDialog first=new ProductDialog.Builder(a,R.style.ProductDialog).setTitle("First").setMessage("First").show();
-  Shadows.shadowOf(Looper.getMainLooper()).idle();assertTrue(a.weather.backdrop.obscured);
+  Shadows.shadowOf(Looper.getMainLooper()).idle();assertTrue(a.backdrop.obscured);
   first.dismiss();AlertDialog next=new ProductDialog.Builder(a,R.style.ProductDialog).setTitle("Next").setMessage("Next").show();
   Shadows.shadowOf(Looper.getMainLooper()).idle();
-  assertEquals(1,a.sceneFocus.modalCount());assertTrue(a.weather.backdrop.obscured);assertEquals(0,radius(a.root),0);
-  next.dismiss();Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(a.weather.backdrop.obscured);
+  assertEquals(1,a.sceneFocus.modalCount());assertTrue(a.backdrop.obscured);assertEquals(0,radius(a.root),0);
+  next.dismiss();Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(a.backdrop.obscured);
  }
 }

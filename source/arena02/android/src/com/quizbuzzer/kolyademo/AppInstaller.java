@@ -80,7 +80,7 @@ final class AppInstaller {
   final String result=error;main.post(new Runnable(){public void run(){
    if(context!=app||!job.current(id,ApkUpdateJob.Phase.DOWNLOAD))return;
    if(result!=null){fail(app,id,ApkUpdateJob.Phase.DOWNLOAD,result);return;}
-   job.move(id,ApkUpdateJob.Phase.DOWNLOAD,ApkUpdateJob.Phase.READY,"Оновлення завантажено. Відкрийте Bible Arena для встановлення.");
+   job.move(id,ApkUpdateJob.Phase.DOWNLOAD,ApkUpdateJob.Phase.READY,"Оновлення завантажено. Відкрийте BrainRing, щоб встановити.");
    publish(false);advance();releaseServiceIfIdle(app);
   }});
  }
@@ -178,7 +178,7 @@ final class AppInstaller {
    Intent intent=new Intent(Intent.ACTION_VIEW);
    intent.setDataAndType(AppUpdateProvider.URI,"application/vnd.android.package-archive");
    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-   intent.setClipData(ClipData.newRawUri("Bible Arena",AppUpdateProvider.URI));
+   intent.setClipData(ClipData.newRawUri("BrainRing",AppUpdateProvider.URI));
    h.startActivity(intent);
    app.getSharedPreferences("demo",0).edit().remove(KEY).apply();
    job.move(s.id,s.phase,ApkUpdateJob.Phase.HANDED_OFF,"Підтвердіть встановлення в Android");

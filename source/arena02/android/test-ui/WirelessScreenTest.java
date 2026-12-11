@@ -65,7 +65,7 @@ public class WirelessScreenTest {
 
   a.mini.ready=false;
   a.mini.physicalConnected=false;
-  screen.transportStatus("Контролер не підключено");
+  screen.transportStatus("Лампу не підключено");
   assertTrue(editor.isShowing());
   assertTrue(editor.getButton(-1).isEnabled());
 

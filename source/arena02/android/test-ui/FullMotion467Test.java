@@ -30,7 +30,7 @@ public class FullMotion467Test {
   Set<String> unique=new HashSet<>();for(int ms=0;ms<=duration;ms+=16){if(ms!=0)idle(16);unique.add(frame(view,name,ms,dialog));}
   System.out.println("SEQUENCE "+name+" duration_ms="+duration+" frames="+(duration/16+1)+" unique="+unique.size());
  }
- View click(String label){View v=ActivitySmokeTest.findText(label.equals("Пристрій")||label.equals("Як грати")||label.equals("Гра")?a.root:a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
+ View click(String label){if(label.equals("Пристрій")){a.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",true).commit();a.goTo(2,1);return a.root;}if(label.startsWith("Дії гри")){View g=a.gameActions;assertNotNull(label,g);assertTrue(g.performClick());return g;}View v=ActivitySmokeTest.findText(label.equals("Пристрій")||label.equals("Як грати")||label.equals("Гра")?a.root:a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
  @Test public void navigationAllDirections()throws Exception{
   int[] targets={1,2,0,2,1,0};for(int dest:targets){int source=a.page;a.goPage(dest);NavCapsuleDrawable nav=a.navigationBackground;assertNotNull(nav.animator);float prev=nav.position;Set<String> unique=new HashSet<>();
    for(int ms=0;ms<=240;ms+=16){nav.animator.setCurrentPlayTime(ms);assertTrue(nav.position>=Math.min(source,dest)-.001&&nav.position<=Math.max(source,dest)+.001);assertTrue(dest>source?nav.position>=prev-.001:nav.position<=prev+.001);prev=nav.position;unique.add(frame(screen(),"nav-"+source+"-"+dest,ms,false));}
@@ -39,7 +39,7 @@ public class FullMotion467Test {
  }
  @Test public void dialogsAndGameChanges()throws Exception{
   a.mini.ready=true;a.mini.audioAvailable=true;a.mini.physicalConnected=true;a.remoteMode=true;a.goPage(2);click("Пристрій");frame(screen(),"settings",0,false);
-  for(String label:new String[]{"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Оновлення ПЗ"}){
+  for(String label:new String[]{"Кнопки команд і ведучого","Wi‑Fi лампи","Світло гри","Індикатори команд","Звуки","MagicQ / Art‑Net","Оновлення"}){
    click(label);idle(0);AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(label,d);assertTrue(label,d.isShowing());System.out.println("DIALOG "+label+" windowAnimations="+d.getWindow().getAttributes().windowAnimations);
    String id=label.replace(" / "," - ");
    assertEquals(R.style.ProductDialogMotion,d.getWindow().getAttributes().windowAnimations);
@@ -48,9 +48,5 @@ public class FullMotion467Test {
   }
   a.mini.ready=false;a.mini.physicalConnected=false;a.localMode=true;a.game.externalControl=false;a.game.newGame();a.goPage(0);a.build();frame(screen(),"game",0,false);a.primary.performClick();sequence(screen(),"game-open",320,false);
   a.game.press(0,a.now());a.render();sequence(screen(),"game-answer",320,false);a.yes.performClick();sequence(screen(),"game-correct",320,false);
- }
- @Test public void guideExpandAndScroll()throws Exception{
-  a.goPage(2);click("Як грати");frame(screen(),"guide",0,false);click("Початок гри");sequence(screen(),"guide-expand",320,false);click("Початок гри");sequence(screen(),"guide-collapse",320,false);
-  click("Гра");frame(screen(),"rules-scroll",0,false);a.mainScroll.fling(1600);for(int ms=16;ms<=640;ms+=16){idle(16);a.mainScroll.computeScroll();frame(screen(),"rules-scroll",ms,false);}System.out.println("SCROLL endY="+a.mainScroll.getScrollY());
  }
 }

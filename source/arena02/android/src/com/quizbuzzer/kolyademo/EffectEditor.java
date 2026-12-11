@@ -19,13 +19,13 @@ final class EffectEditor {
  void show(){
   box.setPadding(host.dp(16),host.dp(8),host.dp(16),host.dp(12));
 
-  if(!lampMode){scenes=new Spinner(host);scenes.setAdapter(host.choices(LedSettings.SCENES));box.addView(scenes);scenes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>a,View v,int p,long id){if(scene!=p){scene=p;render();}}public void onNothingSelected(AdapterView<?>a){}});}
+  if(!lampMode){scenes=new Spinner(host);scenes.setAdapter(host.choices(LedSettings.SCENES));LinearLayout sceneCard=host.card();sceneCard.setBackground(host.shape(0xff262d28,18,host.LINE));TextView sceneTitle=host.text("Подія гри",16,host.INK);host.bold(sceneTitle);sceneCard.addView(sceneTitle);sceneCard.addView(host.text("Для кожної події — окремий ефект.",12,host.MUTED));sceneCard.addView(scenes);box.addView(sceneCard);host.gap(box,8);scenes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>a,View v,int p,long id){if(scene!=p){scene=p;render();}}public void onNothingSelected(AdapterView<?>a){}});}
   status=host.text("",13,host.ACC);box.addView(status);box.addView(body);render();
   ScrollView scroll=new ProductScrollView(host);scroll.addView(box);
-  AlertDialog.Builder builder=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(lampMode?"Світильник · WLED":"Ефекти подій · WLED").setView(scroll).setNegativeButton("Скасувати",null).setPositiveButton("Зберегти",null);
-  if(lampMode)builder.setNeutralButton(host.controllerLampMode?"До гри":"Режим світильника",null);
+  AlertDialog.Builder builder=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(lampMode?"Світильник · WLED":"Світло гри").setView(scroll).setNegativeButton("Скасувати",null).setPositiveButton("Зберегти",null);
+  if(lampMode&&host.controllerLampMode)builder.setNeutralButton("До гри",null); // entering lamp mode is no longer offered; only the way back to the game remains
   dialog=builder.create();
-  ProductDialog.onShow(dialog,new DialogInterface.OnShowListener(){public void onShow(DialogInterface d){dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->save());if(lampMode)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->switchMode());}});
+  ProductDialog.onShow(dialog,new DialogInterface.OnShowListener(){public void onShow(DialogInterface d){dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->save());if(lampMode&&host.controllerLampMode)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->switchMode());}});
   dialog.setOnDismissListener(d->host.handler.removeCallbacks(watch));dialog.show();
  }
  void render(){
@@ -42,7 +42,7 @@ final class EffectEditor {
   if(lampMode){Switch on=new Switch(host);on.setText("Світло ввімкнене");on.setTextColor(host.INK);on.setChecked(lamp.on);effect.addView(on);on.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton b,boolean checked){lamp.on=checked;}});
    toggle(effect,"Автоматично змінювати ефекти",lamp.cycle,b->lamp.cycle=b);
    slider(effect,"Інтервал зміни, с",lamp.interval,120,5,v->lamp.interval=v);
-   effect.addView(host.text("Збереження змінює профіль. Режим світильника вмикається окремою кнопкою після завершення турніру.",12,host.MUTED));}
+   effect.addView(host.text("Збереження змінює профіль світла.",12,host.MUTED));}
   String[] controls=WledCatalog.sliders(id);LinearLayout params=null;
   String[] fallback={"Швидкість","Інтенсивність","Параметр 1","Параметр 2","Параметр 3"};
   for(int i=0;i<5;i++){String raw=i<controls.length?controls[i]:"";if(raw.length()==0)continue;if(params==null)params=card("Рух і яскравість");final int index=i;slider(params,WledCatalog.label(raw,fallback[i]),get(p,i),i==4?31:255,new Value(){public void set(int value){setValue(p,index,value);}});}
@@ -81,16 +81,19 @@ final class EffectEditor {
   list.setOnItemClickListener(new AdapterView.OnItemClickListener(){public void onItemClick(AdapterView<?>a,View v,int pos,long item){int id=ids.get(pos);if(scene==10){lamp.effect=id;syncLamp();}else leds.effects[scene]=id;picker.dismiss();render();}});picker.show();
  }
  void pickColor(final EffectProfile p,final int index){
-  LinearLayout content=host.col();content.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));final EditText hex=new EditText(host);hex.setSingleLine();int initial=index==0?(p.color==0?EffectProfile.sceneColor(scene,host.game.colors[0]):p.color):index==1?p.color2:p.color3;hex.setText(String.format("#%06X",initial&0xffffff));
-  ColorWheel wheel=new ColorWheel(host,initial,new ColorWheel.Listener(){public void changed(int c){hex.setText(String.format("#%06X",c&0xffffff));}});content.addView(wheel,new LinearLayout.LayoutParams(-1,host.dp(220)));content.addView(hex);
-  final AlertDialog picker=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Колір "+(index+1)).setView(content).setNegativeButton("Скасувати",null).setPositiveButton("Вибрати",null).create();ProductDialog.onShow(picker,new DialogInterface.OnShowListener(){public void onShow(DialogInterface d){picker.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener(){public void onClick(View v){String value=hex.getText().toString().trim();if(!value.matches("#?[0-9a-fA-F]{6}")){hex.setError("#RRGGBB");return;}int c=0xff000000|Integer.parseInt(value.replace("#",""),16);if(index==0)p.color=c;else if(index==1)p.color2=c;else p.color3=c;picker.dismiss();render();}});}});picker.show();
+  int initial=index==0?(p.color==0?EffectProfile.sceneColor(scene,host.game.colors[0]):p.color):index==1?p.color2:p.color3;
+  final ColorPad pad=new ColorPad(host,initial);
+  ScrollView sv=new ProductScrollView(host);sv.addView(pad.view);
+  final AlertDialog picker=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Колір "+(index+1)).setView(sv).setNegativeButton("Скасувати",null).setPositiveButton("Вибрати",null).create();
+  ProductDialog.onShow(picker,new DialogInterface.OnShowListener(){public void onShow(DialogInterface d){picker.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener(){public void onClick(View v){int c=pad.color();if(index==0)p.color=c;else if(index==1)p.color2=c;else p.color3=c;picker.dismiss();render();}});}});
+  picker.show();
  }
  void syncLamp(){EffectProfile p=lamp.profiles[lamp.effect];lamp.speed=Math.max(1,p.speed*100/255);lamp.brightness=p.brightness;lamp.color=p.color==0?0xffffb36b:p.color;lamp.color2=p.color2;lamp.secondary[lamp.effect]=p.color2;}
  boolean current(){if(generation!=host.mini.connectionGeneration||!host.mini.connected()){host.toast("Підключення змінилося. Відкрийте ефекти знову");return false;}return true;}
  void save(){
   if(!current()||pending!=null||switching>=0)return;
   if(!leds.valid()||!profile().valid()){host.toast("Перевірте параметри ефекту");return;}
-  if(!host.mini.profilesAvailable){host.toast("Контролер не підтримує профілі WLED");return;}
+  if(!host.mini.profilesAvailable){host.toast("Лампа не підтримує профілі WLED");return;}
   byte[][] packets=new byte[22][];boolean changed=false;
   for(int i=lampMode?10:0;i<(lampMode?11:10);i++){
    EffectProfile p=i==10?lamp.profiles[lamp.effect]:leds.profile(i);int fx=i==10?lamp.effect:leds.effects[i];
@@ -102,7 +105,7 @@ final class EffectEditor {
   if(!changed&&light==null){host.toast(rememberPresets()?"Локальні профілі ефектів збережено":"Змін немає");dialog.dismiss();return;}
   pending=DeviceSettingsRequest.begin(host.mini,changed?packets:null,null,light);
   if(pending==null){host.toast("Дочекайтеся завершення передачі та повторіть");return;}
-  setWaiting("Зберігаємо профіль і перечитуємо контролер…");host.handler.post(watch);
+  setWaiting("Зберігаємо профіль і перечитуємо лампу…");host.handler.post(watch);
  }
  void setWaiting(String text){status.setText(text);dialog.getButton(-1).setEnabled(pending==null&&switching<0);if(lampMode)dialog.getButton(-3).setEnabled(pending==null&&switching<0);setEnabled(body,pending==null&&switching<0);if(scenes!=null)scenes.setEnabled(pending==null&&switching<0);}
  boolean rememberPresets(){
@@ -128,13 +131,13 @@ final class EffectEditor {
   boolean sent=enabled?host.mini.lampCommand(next):host.mini.returnToQuiz(next);
   if(!sent){host.toast("Зачекайте завершення поточної дії");return;}
   switching=enabled?1:0;switchDeadline=android.os.SystemClock.elapsedRealtime()+15000;
-  setWaiting("Очікуємо підтвердження режиму контролером…");host.handler.post(watch);
+  setWaiting("Очікуємо підтвердження режиму лампою…");host.handler.post(watch);
  }
  final Runnable watch=new Runnable(){public void run(){
   if(dialog==null||!dialog.isShowing()||host.destroyed)return;
-  if(pending!=null){int result=pending.poll();if(result!=0){String error=pending.error;pending=null;if(result>0){rememberPresets();host.toast("Профіль збережено та підтверджено контролером");dialog.dismiss();host.render();return;}setWaiting(error);return;}}
+  if(pending!=null){int result=pending.poll();if(result!=0){String error=pending.error;pending=null;if(result>0){rememberPresets();host.toast("Профіль збережено та підтверджено лампою");dialog.dismiss();host.render();return;}setWaiting(error);return;}}
   else if(switching>=0){
-   if(host.controllerLampMode==(switching==1)&&!host.mini.pendingChanges()){switching=-1;setWaiting("Режим підтверджено контролером");dialog.getButton(-3).setText(host.controllerLampMode?"До гри":"Режим світильника");return;}
+   if(host.controllerLampMode==(switching==1)&&!host.mini.pendingChanges()){switching=-1;setWaiting("Режим підтверджено лампою");{android.widget.Button b=dialog.getButton(-3);if(b!=null)b.setVisibility(host.controllerLampMode?android.view.View.VISIBLE:android.view.View.GONE);}return;}
    if(generation!=host.mini.connectionGeneration||android.os.SystemClock.elapsedRealtime()>=switchDeadline||host.mini.lastRejectedBody!=null&&(host.mini.lastRejectedBody[0]&255)==0x48||!host.mini.quizReturnError().isEmpty()){
     switching=-1;setWaiting("Режим не змінено. Завершіть активну гру або турнір та перевірте підключення");return;
    }

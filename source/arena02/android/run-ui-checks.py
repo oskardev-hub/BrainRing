@@ -84,9 +84,11 @@ test_package.mkdir(parents=True, exist_ok=True)
 for source in sources.values():
     (test_package / source.name).write_text(source.read_text())
 subprocess.run(['java', 'com.sun.tools.javac.Main', '-encoding', 'UTF-8', '-cp', cp, '-sourcepath', str(test_source), '-d', str(tc), *[str(test_package / (name + '.java')) for name in names]], check=True)
-cmd = ['java', '-Xmx1800m', '-Djava.awt.headless=true', '-Dpreview.dir=' + os.environ.get('BR_PREVIEW_DIR', str(build / 'previews')), '--add-opens=java.base/java.lang=ALL-UNNAMED', '--add-opens=java.base/java.util=ALL-UNNAMED', '-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2']
+cmd = ['java', '-Xmx1800m', '-Djava.awt.headless=true', '-Dpreview.dir=' + os.environ.get('BR_PREVIEW_DIR', str(build / 'previews')), '--add-opens=java.base/java.lang=ALL-UNNAMED', '--add-opens=java.base/java.util=ALL-UNNAMED', '-Drobolectric.dependency.repo.url=https://repo1.maven.org/maven2']
 if runtime:
     cmd += ['-Drobolectric.offline=true', '-Drobolectric.dependency.dir=' + runtime]
+if os.environ.get('BR_PLAIN_ANDROID_ALL'):
+    cmd += ['-Drobolectric.usePreinstrumentedJars=false']
 if args.sdks:
     cmd += ['-Drobolectric.enabledSdks=' + args.sdks]
 cmd += ['-cp', str(tc) + os.pathsep + cp, 'org.junit.runner.JUnitCore', *['com.quizbuzzer.kolyademo.' + n for n in names]]

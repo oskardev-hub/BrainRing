@@ -123,6 +123,9 @@ struct ControllerCore {
     return true;
   }
   bool setLampMode(bool on, uint32_t now) {
+#ifdef BR_NO_LAMP_MODE
+    if (on) return false;  // lamp mode removed in this build: the lamp always plays the quiz
+#endif
     if (on && live.phase != 0 && live.phase != 4 && live.phase != 7)
       return false;
     if (lamp.mode != on) {
@@ -136,6 +139,8 @@ struct ControllerCore {
     return true;
   }
   bool applyLampSettings(const uint8_t *p, uint32_t now) {
+    // Leaving lamp mode must never depend on the other fields of the packet being valid.
+    if (p[2] == 0 && lamp.mode) setLampMode(false, now);
     if (p[2] > 1 || p[3] > 1 || p[4] >= 220 || p[5] < 1 || p[5] > 100 || p[6] < 1 || p[6] > 100 ||
         p[7] < 5 || p[7] > 120 || p[14] > 1 ||
         (p[2] && live.phase != 0 && live.phase != 4 && live.phase != 7))

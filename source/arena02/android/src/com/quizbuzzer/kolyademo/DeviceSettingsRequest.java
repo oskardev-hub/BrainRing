@@ -73,14 +73,14 @@ final class DeviceSettingsRequest {
     if (generation != mini.connectionGeneration || !mini.linkEstablished() && !mini.connected())
       return fail("Підключення змінилося. Відкрийте налаштування знову");
     if (failureRevision != mini.commandFailureRevision)
-      return fail("Контролер не підтвердив збереження. Введені параметри залишено");
+      return fail("Лампа не підтвердила збереження. Введені параметри залишено");
     if (SystemClock.elapsedRealtime() >= deadline)
-      return fail("Контролер не підтвердив збереження. Перевірте зв’язок і перечитайте налаштування");
+      return fail("Лампа не підтвердила збереження. Перевірте зв’язок і перечитайте налаштування");
     if (mini.lastRejectedBody != null) {
       byte[] rejected = mini.lastRejectedBody;
       boolean ours = same(rejected, rules) || same(rejected, lamp);
       if (profiles != null) for (byte[] profile : profiles) ours |= same(rejected, profile);
-      if (ours) return fail("Контролер відхилив зміну. Завершіть поточну дію та повторіть");
+      if (ours) return fail("Лампа відхилила зміну. Завершіть поточну дію та повторіть");
     }
     if (!mini.connected() || mini.pendingChanges()) return 0;
     if (nextRead == reads.length) return 1;
@@ -93,7 +93,7 @@ final class DeviceSettingsRequest {
       return 0;
     }
     if (mini.configReadRevision[field] == readRevision) return 0;
-    if (!matches(field)) return fail("Налаштування на контролері змінилися. Перечитайте їх перед повтором");
+    if (!matches(field)) return fail("Налаштування на лампі змінилися. Перечитайте їх перед повтором");
     nextRead++; readRevision = -1;
     return nextRead == reads.length ? 1 : 0;
   }

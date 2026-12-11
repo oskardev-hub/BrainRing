@@ -30,7 +30,7 @@ final class UiWidgets {
   }
 
   GradientDrawable shape(int fill, int radius, int border) {
-    return host.weatherTheme.shape(fill,host.dp(radius),border,host.dp(1));
+    return host.theme.shape(fill,host.dp(radius),border,host.dp(1));
   }
 
   void style(View v, int fill, int border) {
@@ -39,14 +39,14 @@ final class UiWidgets {
     if (old instanceof Long && ((Long) old).longValue() == key)
       return;
     v.setTag(Long.valueOf(key));
-    v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff), host.shape(fill, 16, border), null));
+    v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff), host.shape(fill, 18, border), null));
   }
 
   TextView text(String value, int size, int color) {
     TextView v = new TextView(host);
     v.setText(value);
     v.setTextSize(size);
-    v.setTextColor(color);host.weatherTheme.track(v,color);
+    v.setTextColor(color);host.theme.track(v,color);
     v.setFontFeatureSettings("tnum");
     v.setLineSpacing(host.dp(2), 1.04f);
     v.setTextDirection(View.TEXT_DIRECTION_LOCALE);
@@ -86,14 +86,25 @@ final class UiWidgets {
     TextView v = host.text(label, 15, color);
     host.bold(v);
     v.setGravity(Gravity.CENTER);
-    v.setMinHeight(host.dp(50));
-    v.setPadding(host.dp(14), host.dp(11), host.dp(14), host.dp(11));
-    if (fill == host.ACC) {host.weatherTheme.text.remove(v);v.setTextColor(host.ON_ACC);}
+    v.setMinHeight(host.dp(52));
+    v.setPadding(host.dp(16), host.dp(12), host.dp(16), host.dp(12));
+    if (fill == host.ACC) {host.theme.text.remove(v);v.setTextColor(host.ON_ACC);}
     host.style(v, fill, fill == host.WHITE ? host.LINE : 0);
     v.setFocusable(true);
     v.setOnClickListener(listener);
     Motion.press(v);
     return v;
+  }
+
+  /** Round 48dp icon control for headers: help, game menu. */
+  View iconButton(int symbol,String description,View.OnClickListener listener){
+    android.widget.FrameLayout box=new android.widget.FrameLayout(host);
+    ProductIcon icon=new ProductIcon(host,symbol,host.INK);
+    box.addView(icon,new android.widget.FrameLayout.LayoutParams(host.dp(22),host.dp(22),Gravity.CENTER));
+    box.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff),host.shape(host.SOFT,24,0),null));
+    box.setContentDescription(description);box.setFocusable(true);box.setClickable(true);
+    box.setOnClickListener(listener);Motion.press(box);
+    return box;
   }
 
   TextView textAction(String label,View.OnClickListener listener){
@@ -105,7 +116,7 @@ final class UiWidgets {
     LinearLayout l = host.col();
     int padding=host.dp(UiSpacing.card(host));
     l.setPadding(padding,padding,padding,padding);
-    l.setBackground(host.shape(host.WHITE, 22, host.LINE));l.setElevation(0);
+    l.setBackground(host.shape(host.WHITE, 24, host.LINE));l.setElevation(0);
     return l;
   }
 
@@ -143,6 +154,7 @@ final class UiWidgets {
   void heading(LinearLayout parent, String title, String description) {
     TextView h = host.text(title, 17, host.INK);
     host.bold(h);
+    if(android.os.Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);
     parent.addView(h);
     if (description.length() > 0) {
       host.gap(parent, 5);
@@ -176,7 +188,7 @@ final class UiWidgets {
     LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
     cp.leftMargin = host.dp(12);
     item.addView(copy, cp);
-    item.addView(host.text("›", 26, host.MUTED));
+    item.addView(new ProductIcon(host, 21, UiPalette.FAINT), new LinearLayout.LayoutParams(host.dp(18), host.dp(18)));
     item.setFocusable(true);
     item.setContentDescription(note.isEmpty() ? title : title + ". " + note);
     item.setOnClickListener(action);

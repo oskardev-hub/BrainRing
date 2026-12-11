@@ -76,7 +76,7 @@ final class LocalWifiUpdater {
  final Runnable lifecycleCheck=new Runnable(){public void run(){
   if(!current())return;
   if(mini.userDetached){stopPreparation("Підключення припинено користувачем");return;}
-  if(now()>=operationUntil){stopPreparation("Час підготовки вичерпано. Перевірте стан контролера.");return;}
+  if(now()>=operationUntil){stopPreparation("Час підготовки вичерпано. Перевірте стан лампи.");return;}
   work.postDelayed(this,1000);
  }};
  final long operationUntil=SystemClock.elapsedRealtime()+10*60*1000L;
@@ -138,13 +138,13 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   if(file==null||role!=1&&role!=2){h.toast("Некоректний пакет оновлення");return;}
   try{file.verifyServerSignature();}catch(Exception e){fileRejected(h,"Підпис пакета не підтверджено");return;}
   int release=SignedFirmwareFile.word(file.envelope,12),installed=PhoneOtaCatalog.installed(h.mini.firmwareVersion);
-  if(release<=0||role==1&&release<=installed){fileRejected(h,"Вибраний пакет не новіший за встановлену прошивку контролера");return;}
+  if(release<=0||role==1&&release<=installed){fileRejected(h,"Вибраний пакет не новіший за встановлену прошивку лампи");return;}
   if(role==2&&!PhoneOtaCatalog.unified(installed)){h.toast("Ця версія не підтримує оновлення кнопок");return;}
   LocalWifiUpdater u=new LocalWifiUpdater(h,role,role==1?release:0);
   u.importedFile=true;u.file=file;if(role==2)u.requestedButtonRelease=release;
   if(!u.register()){h.toast("Інше оновлення триває");return;}
   h.otaNotice.preparationMessage="";if(role==2)h.otaNotice.buttonPreparationMessage="";
-  u.open();u.stage(0,"Перевіряємо готовність контролера до вибраного файлу…");u.preflight(h.now()+20000);
+  u.open();u.stage(0,"Перевіряємо готовність лампи до вибраного файлу…");u.preflight(h.now()+20000);
  }
  static void fileRejected(MainActivity h,String why){h.otaNotice.preparationProblem(why);h.toast(why);}
  static void start(MainActivity h,int role,int recovery,boolean automatic){
@@ -154,17 +154,17 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
    return;
   }
   if(!h.foreground||!h.mini.connected()||UpdateLane.operationsBusy(h)){
-   if(!automatic)h.otaNotice.preparationProblem("Інше оновлення триває або контролер не підключено.");
+   if(!automatic)h.otaNotice.preparationProblem("Інше оновлення триває або лампу не підключено.");
    return;
   }
-  if(!supported(h)){h.toast("Для оновлення через Wi-Fi спочатку оновіть контролер через USB.");return;}
+  if(!supported(h)){h.toast("Для оновлення через Wi-Fi спочатку оновіть лампу через USB.");return;}
   if(!idle(h)){if(!automatic)h.otaNotice.preparationProblem("Спочатку завершіть поточне питання");return;}
   if(role==2&&!PhoneOtaCatalog.unified(PhoneOtaCatalog.installed(h.mini.firmwareVersion))){h.toast("Ця версія не підтримує оновлення кнопок");return;}
   LocalWifiUpdater u=new LocalWifiUpdater(h,role,recovery);u.automaticCache=automatic;u.quiet=recovery==0;if(!u.register()){h.otaNotice.preparationProblem("Інше оновлення триває.");return;}if(role==1){h.otaNotice.preparationMessage="";u.stage(0,"Перевіряємо готовність лампи…");}if(role==2)h.otaNotice.buttonPreparationMessage="";if(!u.quiet)u.open();u.preflight(h.now()+20000);
  }
  void preflight(final long until){
   if(!current())return;
-  if(!foreground()||!sameController()||mini.userDetached||now()>=until){finish("Не вдалося перевірити стан контролера. Повторіть підключення.");return;}
+  if(!foreground()||!sameController()||mini.userDetached||now()>=until){finish("Не вдалося перевірити стан лампи. Повторіть підключення.");return;}
   link=FirmwareBleLink.acquire(mini,new FirmwareBleLink.Failure(){public void failed(String why){finish(why);}},false);
   if(link==null){work.postDelayed(new Runnable(){public void run(){preflight(until);}},200);return;}
   final FirmwareBleLink active=link;byte[] hello=new byte[4];FirmwareFile.word(hello,0,active.nonce);
@@ -183,11 +183,11 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
  void preflightResult(FirmwareBleLink active,byte[] s){
     active.release();link=null;if(!current())return;
     int mode=(s[5]&255)-16,flags=s[6]&255;
-    if(mode==8||mode==10){finish("Потрібно відновити стан контролера перед оновленням.");MainActivity host=ui();if(host!=null){if(!quiet&&ui()!=null)ManagedUpdateScreen.show(ui());else if(host.softwareUpdates!=null){host.softwareUpdates.mode=SoftwareUpdateScreen.RECOVER;host.softwareUpdates.render();}}return;}
+    if(mode==8||mode==10){finish("Потрібно відновити стан лампи перед оновленням.");MainActivity host=ui();if(host!=null){if(!quiet&&ui()!=null)ManagedUpdateScreen.show(ui());else if(host.softwareUpdates!=null){host.softwareUpdates.mode=SoftwareUpdateScreen.RECOVER;host.softwareUpdates.render();}}return;}
     if((s[4]&255)!=0){finish("Не вдалося перевірити стан оновлення");return;}
     if(role==2&&mode==3&&(s[13]&255)==1){finish(null);return;}
     if(role==2&&!PhoneOtaCatalog.independentButtons(installed)&&(flags&64)!=0){buttonCacheSatisfied=true;finish(null);return;}
-    if((flags&3)!=2||mode==6||mode==7||mode==12||mode==13){finish("Контролер виконує іншу операцію. Повторіть після завершення.");return;}
+    if((flags&3)!=2||mode==6||mode==7||mode==12||mode==13){finish("Лампа виконує іншу операцію. Повторіть після завершення.");return;}
     confirm();
  }
  static void permission(MainActivity h){
@@ -198,7 +198,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   LocalWifiUpdater u=UpdateCoordinator.processOwner(h,LocalWifiUpdater.class);
   if(u==null||u.screen.get()!=h)return;
   if(u.retained()){u.detachUi();return;}
-  u.finish("Екран закрито. Перевірте стан контролера перед повтором.");
+  u.finish("Екран закрито. Перевірте стан лампи перед повтором.");
  }
  void detachUi(){
   if(dialog!=null){dialog.setOnCancelListener(null);dialog.dismiss();}
@@ -240,7 +240,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   if(!current()||!confirmed)return;
   MainActivity host=ui();if(host==null||!promote()){finish("Не вдалося зберегти сеанс оновлення");return;}
   if(importedFile){
-   if(role==2&&cachedButtonRelease>requestedButtonRelease){finish("На контролері збережено новішу прошивку кнопок. Виберіть відповідний пакет.");return;}
+   if(role==2&&cachedButtonRelease>requestedButtonRelease){finish("На лампі збережено новішу прошивку кнопок. Виберіть відповідний пакет.");return;}
    // The selected package is already bounded, hashed and signature-checked;
    // importing it must not silently replace it with a catalogue download.
    stage(0,"Передаємо перевірений файл із телефону…");hotspot();return;
@@ -285,7 +285,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
  void cancelByUser(){stopPreparation("Підготовку скасовано. Можна повторити вручну.");}
 
  void hotspot(){
-  if(!current()||(!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Контролер не готовий до оновлення");return;}
+  if(!current()||(!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Лампа не готова до оновлення");return;}
   debug("hotspot_start installed="+installed+" target="+SignedFirmwareFile.word(file.envelope,12)+" bytes="+image().length);
   stage(20,"Створюємо тимчасову точку Wi-Fi…");hotspotPending=true;
   work.postDelayed(deadline,25000);
@@ -298,7 +298,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
      String ssid,password;
      if(Build.VERSION.SDK_INT>=30){SoftApConfiguration c=r.getSoftApConfiguration();ssid=c.getSsid();password=c.getPassphrase();}
      else{WifiConfiguration c=r.getWifiConfiguration();if(c==null)throw new IllegalStateException("Непідтримувана точка Wi-Fi");ssid=c.SSID;password=c.preSharedKey;}
-     token=new byte[16];new SecureRandom().nextBytes(token);config=encodeConfig(ssid,password,token);if(hotspotStatus!=null){hotspotStatus.setText("Точку Wi-Fi створено: "+ssid+"\nОчікуємо підключення контролера");hotspotStatus.setVisibility(android.view.View.VISIBLE);}waitForBle();
+     token=new byte[16];new SecureRandom().nextBytes(token);config=encodeConfig(ssid,password,token);if(hotspotStatus!=null){hotspotStatus.setText("Точку Wi-Fi створено: "+ssid+"\nОчікуємо підключення лампи");hotspotStatus.setVisibility(android.view.View.VISIBLE);}waitForBle();
     }catch(Exception e){finish("Не вдалося створити захищену мережу: "+e.getMessage());}
    }
    @Override public void onFailed(int reason){debug("hotspot_failed code="+reason);if(current())finish("Тимчасова точка недоступна (код "+reason+"). Вимкніть іншу активну точку доступу й повторіть.");}
@@ -315,7 +315,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
  // Android GATT link. Wait for a stable, fully hydrated lane before writing.
  void waitForBle(){
   if(!current())return;
-  if(address==null){finish("Адреса контролера невідома");return;}
+  if(address==null){finish("Адреса лампи невідома");return;}
   stage(24,"Очікуємо стабільне з’єднання Bluetooth…");
   if(!mini.connected()&&!mini.active())reconnectController();
   bleReadyUntil=android.os.SystemClock.elapsedRealtime()+45000;
@@ -327,7 +327,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   if(!idleNow()){finish("Оновлення зупинено");return;}
   long now=android.os.SystemClock.elapsedRealtime();
   if(now>=bleReadyUntil){
-   String reason=!mini.connected()?"Немає з’єднання з контролером":!sameController()?"Не підтверджено версію контролера":!FirmwareBleLink.available(mini)?"Немає сервісу OTA":"Bluetooth зайнятий поточними командами";
+   String reason=!mini.connected()?"Немає з’єднання з лампою":!sameController()?"Не підтверджено версію лампи":!FirmwareBleLink.available(mini)?"Немає сервісу OTA":"Bluetooth зайнятий поточними командами";
    mini.record("OTA LOCAL wait timeout: "+reason+" busy="+mini.busy+" ack="+mini.awaitingAck+" pending="+mini.pendingChanges());
    finish(reason);return;
   }
@@ -335,16 +335,16 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   if(!mini.connected()&&!mini.active())reconnectController();
   if(mini.connected()&&!sameController()){
    // During reconnection the version may not yet be hydrated.
-   if(mini.reconnectAddress()!=null&&!address.equals(mini.reconnectAddress())){finish("Підключено інший контролер");return;}
-   if(!mini.firmwareVersion.isEmpty()){finish("Версія контролера змінилася");return;}
+   if(mini.reconnectAddress()!=null&&!address.equals(mini.reconnectAddress())){finish("Підключено іншу лампу");return;}
+   if(!mini.firmwareVersion.isEmpty()){finish("Версія лампи змінилася");return;}
   }
   // The game heartbeat reads GATT every second. Requiring a completely
   // idle lane for a full second can starve OTA forever. The hotspot has
   // already settled for 1.8s; take the exclusive lane at the first safe gap.
   boolean ready=sameController()&&FirmwareBleLink.available(mini)&&mini.ota==null&&!mini.busy&&!mini.awaitingAck&&!mini.pendingChanges()&&mini.soundTransfer==null;
   if(ready){begin();return;}
-  stage(percent,!mini.connected()?"Відновлюємо з’єднання з контролером…":
-   !sameController()?"Очікуємо дані про версію контролера…":
+  stage(percent,!mini.connected()?"Відновлюємо з’єднання з лампою…":
+   !sameController()?"Очікуємо дані про версію лампи…":
    !FirmwareBleLink.available(mini)?"Очікуємо сервіс оновлення Bluetooth…":
    "Очікуємо завершення поточних команд Bluetooth…");
   work.postDelayed(this,100);
@@ -377,8 +377,8 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   if(mini.userDetached){stopPreparation("Підключення припинено користувачем");return;}
   if(!foreground()&&!confirmed&&!sameController()){work.postDelayed(this,1000);return;}
   if(!sameController()){
-   if(mini.connected()&&mini.reconnectAddress()!=null&&!address.equals(mini.reconnectAddress())){stopPreparation("Підключено інший контролер");return;}
-   if(mini.connected()&&address.equals(mini.reconnectAddress())&&!mini.firmwareVersion.isEmpty()){stopPreparation("Версія контролера змінилася");return;}
+   if(mini.connected()&&mini.reconnectAddress()!=null&&!address.equals(mini.reconnectAddress())){stopPreparation("Підключено іншу лампу");return;}
+   if(mini.connected()&&address.equals(mini.reconnectAddress())&&!mini.firmwareVersion.isEmpty()){stopPreparation("Версія лампи змінилася");return;}
    if(!mini.active()&&address!=null&&now()>=resumeNextConnect){resumeNextConnect=now()+5000;reconnectController();}
    work.postDelayed(this,500);return;
   }
@@ -389,7 +389,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   link.exchange(16,hello,new FirmwareBleLink.Reply(){public void received(byte[] status){if(current())poll.run();}});
  }};
  void begin(){
-  if(!current()||(!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Контролер не готовий");return;}
+  if(!current()||(!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Лампа не готова");return;}
   link=FirmwareBleLink.acquire(mini,new FirmwareBleLink.Failure(){public void failed(String why){recoverBle(why);}},true);
   if(link==null){work.postDelayed(bleReady,100);return;}
   work.removeCallbacks(deadline);
@@ -424,10 +424,10 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
     if(busySince==0||busyOp!=op){busySince=now;busyOp=op;}
     int mode=(s[5]&255)-16,flags=s[6]&255;
     String why=mode==8||mode==10?"Спочатку завершіть попереднє встановлення":
-      mode==6?"Контролер оновлює кнопку":
-      (flags&1)!=0?"Контролер виконує попередню перевірку або завантаження":
-      (flags&2)==0?"Контролер ще не готовий до оновлення":
-      "Контролер зайнятий іншою операцією";
+      mode==6?"Лампа оновлює кнопку":
+      (flags&1)!=0?"Лампа виконує попередню перевірку або завантаження":
+      (flags&2)==0?"Лампа ще не готова до оновлення":
+      "Лампа зайнята іншою операцією";
     stage(percent,why+"…");
     if(mode==8||mode==10||now-busySince>=60000){
       if(mode==8||mode==10){finish(null);if(!quiet&&ui()!=null)ManagedUpdateScreen.show(ui());}else finish(why+". Повторіть після завершення поточної операції.");return;
@@ -436,7 +436,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
     // busy response; no cancellation of another task or activation.
     work.postDelayed(new Runnable(){public void run(){
      if(!current())return;
-     if((!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Контролер не готовий до оновлення");return;}
+     if((!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Лампа не готова до оновлення");return;}
      send(op,data,done);
     }},1800);
     return;
@@ -445,7 +445,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
    // A fresh GATT owner expires that transaction without touching flash.
    if(op==38&&e==5&&(s[6]&128)!=0&&(s[5]&255)==17){
     link.release();
-    recoverBle("Контролер ще очікує завершення попередньої підготовки. Повторіть оновлення.");
+    recoverBle("Лампа ще очікує завершення попередньої підготовки. Повторіть оновлення.");
     return;
    }
    if(op==40&&e==3&&(s[5]&255)==21&&(s[7]&255)==2){
@@ -453,18 +453,18 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
     if(launchRetries++==0){
      launchIssued=false;
      link.release();link=null;
-     stage(28,"Контролер не запустив передавання. Повторюємо підготовку…");
+     stage(28,"Лампа не запустила передавання. Повторюємо підготовку…");
      work.postDelayed(new Runnable(){public void run(){if(current())waitForBle();}},1800);
-    }else finish("Контролер не зміг запустити оновлення. Перезапустіть контролер і повторіть. Якщо помилка повториться, оновіть через USB.");
+    }else finish("Лампа не змогла запустити оновлення. Перезапустіть лампу і повторіть. Якщо помилка повториться, оновіть через USB.");
     return;
    }
    if(op==40&&e==6){
     int detail=s[7]&255;
     String why=detail==24||detail==25||detail==37||detail==38?ManagedUpdateScreen.errorText(detail):
-      "Контролер відхилив пакет OTA: перевірте підпис, новизну випуску та відповідність BIN контролера підписаному комплекту (код 6).";
+      "Лампа відхилила пакет OTA: перевірте підпис, новизну випуску та відповідність BIN лампи підписаному комплекту (код 6).";
     stopPreparation(why);return;
    }
-   if(e!=0){stopPreparation("Контролер відхилив команду "+op+" (код "+e+")");return;}
+   if(e!=0){stopPreparation("Лампа відхилила команду "+op+" (код "+e+")");return;}
    if(op==38)ownsMetadata=true;
    busySince=0;busyOp=0;done.run();
   }});
@@ -487,8 +487,8 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
     finish(message);return;
    }
    if((state==3||role==2&&state==6)&&(role==2?(s[6]&64)!=0||state==3&&(s[13]&255)==2:(s[13]&255)==1)){int seq=SignedFirmwareFile.word(file.envelope,12);handingOffFirmware=role==1;if(role==2)buttonCacheSatisfied=true;finish(null);return;}
-   if(state==12)stage(34,"Контролер підключається до тимчасової мережі…");
-   else if(state==13&&!sending){if(hotspotStatus!=null)hotspotStatus.setText("Контролер підключився до локальної мережі");sending=true;push(new byte[]{s[9],s[10],s[11],s[12]});}
+   if(state==12)stage(34,"Лампа підключається до тимчасової мережі…");
+   else if(state==13&&!sending){if(hotspotStatus!=null)hotspotStatus.setText("Лампа підключилася до локальної мережі");sending=true;push(new byte[]{s[9],s[10],s[11],s[12]});}
    else if(state==2){long bytes=FirmwareFile.word(s,9)&0xffffffffL;flashProgress(bytes);long now=android.os.SystemClock.elapsedRealtime();if(transferStart==0)transferStart=now;
     long speed=bytes*1000/Math.max(1,now-transferStart)/1024;
     stage(38+(int)Math.min(52,bytes*52/image().length),"Передавання по Wi-Fi · BIN "+Math.min(100,bytes*100/image().length)+"% · "+bytes+" / "+image().length+" байт"+(now-transferStart>=2000?" · "+speed+" КіБ/с":""));}
@@ -582,7 +582,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
    // No Activity owns this result: keep only a diagnostic receipt, never
    // recreate an activation command or replay the old UI's manual plan.
    app.getSharedPreferences("demo",0).edit().putString("otaStageReceipt:"+connectionKey,
-      (why==null?"Підготовку завершено. Перевірте стан контролера перед встановленням.":why)).apply();
+      (why==null?"Підготовку завершено. Перевірте стан лампи перед встановленням.":why)).apply();
   }
   if(host==null&&pinned){ManualUpdatePlan.detachedStageResult(app,planId,address,role,role==1?recoveryRelease:requestedButtonRelease);repository.finishDetachedUpdate();}
   if(host==null||!host.foreground){repository.pauseAfterUpdate(host==null?null:host.updateSessionLease(),mini);if((host==null||!mini.connected())&&!AppInstaller.needsService())app.stopService(new Intent(app,ConnectionService.class));}
@@ -593,9 +593,9 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
  void showImportedResult(final MainActivity host,final int release){
   final boolean lamp=role==1;
   new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(lamp?"Прошивку підготовлено":"Прошивку кнопок збережено")
-   .setMessage(lamp?"Файл записано та перевірено контролером. Поточна прошивка ще працює; встановлення потребує окремого підтвердження.":"Файл збережено на контролері. У меню оновлень виберіть потрібні кнопки; їхні встановлені версії ще не змінилися.")
+   .setMessage(lamp?"Файл записано та перевірено лампою. Поточна прошивка ще працює; встановлення потребує окремого підтвердження.":"Файл збережено на лампі. У меню оновлень виберіть потрібні кнопки; їхні встановлені версії ще не змінилися.")
    .setNegativeButton("Пізніше",null).setPositiveButton(lamp&&host.otaNotice.firmwareAllowed()?"Встановити та перезапустити":"Відкрити оновлення",(d,w)->{
-    if(host.destroyed||!host.foreground||!host.ownsSession()||!sameController()||lamp&&!host.otaNotice.prepared(release)){host.toast("Контролер змінився. Перевірте стан оновлення.");return;}
+    if(host.destroyed||!host.foreground||!host.ownsSession()||!sameController()||lamp&&!host.otaNotice.prepared(release)){host.toast("Лампа змінилася. Перевірте стан оновлення.");return;}
     if(lamp&&host.otaNotice.firmwareAllowed())ManagedUpdateScreen.showAndInstall(host,release);
     else {SoftwareUpdateScreen.show(host);if(!lamp&&host.softwareUpdates!=null){host.softwareUpdates.cachedButtonRelease=release;host.softwareUpdates.buttonPanel();}}
    }).show();

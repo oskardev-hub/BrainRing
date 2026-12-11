@@ -43,7 +43,7 @@ final class ControllerSettingsReducer {
    game.attemptLimit=p[2]&255;game.useQueue=p[3]!=0;game.wrongMode=p[4]&255;game.points=p[5]&255;game.wrongPenalty=p[6]&255;game.maxQuestions=(p[7]&255)|((p[8]&255)<<8);game.targetScore=(p[9]&255)|((p[10]&255)<<8);
    for(int i=0;i<4;i++)game.active[i]=(p[11]&(1<<i))!=0;
   }else if(kind==0x53){
-   int round=Math.max(1,(p[10]&255)|((p[11]&255)<<8));boolean changed=game.round!=round;game.round=round;
+   int round=Math.max(1,(p[10]&255)|((p[11]&255)<<8));boolean changed=game.round!=round;game.round=round;game.anchorQuestion=round;game.anchorToken=game.lastToken;
    for(int i=0;i<4;i++)if((game.wideScoreMask&(1<<i))==0){int score=(short)((p[2+i*2]&255)|((p[3+i*2]&255)<<8));changed|=game.scores[i]!=score;game.scores[i]=score;}
    return result(true,changed,lamp);
   }else if(kind==0x73){

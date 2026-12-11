@@ -51,7 +51,7 @@ final class PhoneOtaCatalog {
   int target=j.getInt("buttonRelease");
   if(j.getInt("lampRelease")!=installed||target<installed)throw new SecurityException("Некоректний канал кнопок");
   byte[] base=exactEnvelope(installed),candidate=exactEnvelope(target);
-  if(!reusableImage(base,candidate,false))throw new SecurityException("Прошивка кнопок несумісна з контролером");
+  if(!reusableImage(base,candidate,false))throw new SecurityException("Прошивка кнопок несумісна з лампою");
   return target;
  }
 

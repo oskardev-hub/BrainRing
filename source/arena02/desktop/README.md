@@ -51,7 +51,7 @@ Chrome; no terminal, certificates or Chrome flags.
 2. Chrome opens the console. Enter the lamp address once (saved in
    the user config folder, `BibleArena/lamp.txt`), then approve access in Android.
 3. Extend the displays (Win+P → Extend; macOS: Displays, mirroring off).
-4. Press «Екран для залу» and allow «Manage windows on all displays». With
+4. Press «Екран залу» and allow «Manage windows on all displays». With
    several external screens the console asks which one and remembers it.
    If Chrome wants a separate click for fullscreen, the stage shows a large
    «На весь екран» button.

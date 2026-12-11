@@ -37,14 +37,14 @@ final class JournalScreen {
   void journalView() {
     host.journalStamp = stamp(host);
     LinearLayout summary = host.card();
-    host.heading(summary, "Рахунок", !host.localMode&&host.mini.supportsScoreHistory()?"Контролер":host.game.history.size() + " подій");
+    host.heading(summary, "Рахунок", !host.localMode&&host.mini.supportsScoreHistory()?"Лампа":host.game.history.size() + " подій");
     for (int i = 0; i < host.game.teamCount; i++) {
       LinearLayout row=host.row();row.setMinimumHeight(host.dp(36));
       View dot=new View(host);dot.setBackground(host.shape(host.game.colors[i],8,0));
       LinearLayout.LayoutParams marker=new LinearLayout.LayoutParams(host.dp(10),host.dp(10));marker.rightMargin=host.dp(10);row.addView(dot,marker);
       row.addView(host.text(host.game.names[i],15,host.INK),new LinearLayout.LayoutParams(0,-2,1));TextView points=host.text(String.valueOf(host.game.scores[i]),19,host.INK);host.bold(points);row.addView(points);summary.addView(row);
     }
-    if(!host.localMode){host.gap(summary,8);summary.addView(host.text(host.mini.supportsScoreHistory()?"Рахунок контролера.":"Події, отримані телефоном під час з’єднання; історія може бути неповною.",12,host.MUTED));}
+    if(!host.localMode){host.gap(summary,8);summary.addView(host.text(host.mini.supportsScoreHistory()?"Рахунок лампи.":"Події, отримані телефоном під час з’єднання; історія може бути неповною.",12,host.MUTED));}
     if(!host.localMode&&host.mini.supportsScoreHistory()){
       host.body.addView(summary);
       host.gap(host.body,16);
@@ -60,7 +60,7 @@ final class JournalScreen {
     }));
     host.body.addView(summary);
     host.gap(host.body, 16);
-    LinearLayout filters = host.compact() ? host.col() : host.row();
+    LinearLayout filters = host.row();
     String[] labels = { "Усі", "Відповіді", "Система" };
     for (int i = 0; i < 3; i++) {
       final int filter = i;
@@ -71,12 +71,12 @@ final class JournalScreen {
           host.build();
         }
       });
-      LinearLayout.LayoutParams lp=host.compact()?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
-      if(i<2){if(host.compact())lp.bottomMargin=host.dp(8);else lp.rightMargin=host.dp(8);}
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+      if(i<2)lp.rightMargin=host.dp(8);
       filters.addView(chip,lp);
     }
-    host.body.addView(filters);
-    host.gap(host.body, 14);
+    if(!host.game.history.isEmpty()){host.body.addView(filters);
+    host.gap(host.body, 14);}
     int shown = 0;
     LinearLayout list = host.card();
     for (String entry : host.game.history) {
@@ -112,7 +112,7 @@ final class JournalScreen {
     final ControllerScoreHistory history=host.mini.scoreHistory;
     final int[] board=host.mini.boardSnapshot==null?null:host.mini.boardSnapshot.clone();
     LinearLayout list=host.card();
-    host.heading(list,"Журнал рахунку","Останні 16 змін · з пам’яті контролера");
+    host.heading(list,"Журнал рахунку","Останні 16 змін · з пам’яті лампи");
     if(history==null||!history.current(board)||!history.durable){
       host.mini.requestScoreHistory();
       list.addView(host.text("Оновлюємо підтверджену історію…",13,host.MUTED));

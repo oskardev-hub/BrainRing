@@ -93,6 +93,11 @@ bool scheduled = false, legacyDesktop = false;
 std::vector<uint16_t> acknowledged;
 
 bool desktopActive() { return legacyDesktop; }
+bool originalMode=false;
+unsigned originalServiceCalls=0;
+bool originalActiveLocked(){return originalMode;}
+bool originalWorkBusy(){return false;}
+void originalServiceLocked(uint32_t){++originalServiceCalls;}
 bool wifiSettingsWorkBusy() { return false; }
 bool audioReadBusy() { return false; }
 bool settingsWorkerAvailable() { return true; }
@@ -200,6 +205,16 @@ int main() {
   assert(first.question == 1 && first.phase == 4 && first.scores[0] == 1);
   assert(first.history.count == 1 && first.history.entries[0].reason == ScoreJournal::Correct);
   assert(first.receipt.matches(durableClassicReceipt) && classicReceiptCurrentLocked());
+
+  // Sharing the physical core with the Original show must not publish its
+  // temporary score/rules/roster into the classic checkpoint.
+  const auto oldScore=core.scores[0];
+  originalMode=true;
+  core.scores[0]=1000;core.dirty=true;
+  serviceSettings(true);
+  assert(!scheduled&&originalServiceCalls==1&&persisted(core).matches(first));
+  core.scores[0]=oldScore;core.dirty=false;
+  originalMode=false;
 
   // Simulate power loss leaving both copies of the inactive slot truncated.
   assert(core.button(false, 140) == 1 && core.button(false, 150) == 3);

@@ -1,9 +1,22 @@
 package com.quizbuzzer.kolyademo;
-/** Soft dark grouped surfaces with a restrained system-blue accent. */
+/**
+ * BrainRing "Stage" palette: a dark, quiet stage where only the signal light is warm.
+ * One fixed identity shared with the lamp web console and the hall screen (web/shared tokens).
+ */
 final class UiPalette {
- static final int BG=0xff101312, SURFACE=0xff1c211e, DARK=0xff1c211e;
- static final int INK=0xfff4f2e9, MUTED=0xffb5b9b0, LINE=0xff3b443d;
- static final int ACC=0xfff5c976, SOFT=0xff343b32, ON_ACC=0xff281e0c;
- static final int SUCCESS=0xffafe2c3, DANGER=0xffffb3b7;
+ /** Window and page background. */
+ static final int BG=0xff0c0d10;
+ /** Cards and grouped panels. */
+ static final int SURFACE=0xff16181d;
+ /** Wells: inputs, track backgrounds. */
+ static final int DARK=0xff101216;
+ /** Raised secondary controls, chips, selected tabs. */
+ static final int SOFT=0xff22252c;
+ static final int LINE=0xff2a2e36;
+ static final int INK=0xfff4f1ea, MUTED=0xff9ba0ab, FAINT=0xff666b76;
+ /** The signal colour of the ring lamp: primary actions and live state only. */
+ static final int ACC=0xffffb224, ON_ACC=0xff1a1103, ACC_SOFT=0x29ffb224;
+ static final int SUCCESS=0xff3ddc97, DANGER=0xffff6b6b, INFO=0xff7cb8ff;
+ static final int SUCCESS_SOFT=0xff10291f, DANGER_SOFT=0xff2e1517;
  private UiPalette(){}
 }

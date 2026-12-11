@@ -375,7 +375,7 @@ const snap = async (page, name) => { if (process.env.BR_NO_SCREENSHOTS) return; 
   check(ph.join() === final.join(), 'phone console shows the same final score ' + final.join(' / '));
 
   // ------------------------------------------------------------ classic
-  s = await click(pc, '#arenaBtn');
+  s = await click(pc, '#classicBtn');
   check(!s.arena, 'back to the classic game');
   await pc.waitForSelector('#actions button[data-op="open"]');
   const classicBefore = scoreOf(await api());

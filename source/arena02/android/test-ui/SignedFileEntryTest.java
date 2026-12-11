@@ -61,7 +61,7 @@ public class SignedFileEntryTest {
     a.mini.firmwareVersion="OTA2_LOCAL_2160040"; confirm.getButton(-1).performClick();
     Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
     assertNull(SignedFirmwareUploader.get(a)); assertNull(Shadows.shadowOf(a).getNextStartedActivityForResult());
-    assertTrue(ShadowToast.getTextOfLatestToast().contains("Контролер змінився"));
+    assertTrue(ShadowToast.getTextOfLatestToast().contains("Лампа змінилася"));
   }
   @Test public void answeringOrBusyControllerDoesNotBeginFileTransfer() {
     a.game.phase=Game.WON; a.game.winner=0; screen.signedFile();
@@ -136,7 +136,7 @@ public class SignedFileEntryTest {
     SignedFirmwareUploader uploader=verifiedDocument();a.mini.firmwareVersion="OTA2_LOCAL_2160040";
     uploader.dialog.getButton(-1).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
     assertTrue(uploader.closed);assertNull(LocalWifiUpdater.get(a));assertNull(a.mini.ota);
-    assertTrue(a.otaNotice.preparationMessage.contains("Контролер змінився"));
+    assertTrue(a.otaNotice.preparationMessage.contains("Лампа змінилася"));
   }
   @Test public void preparedImportedFileRemainsReachableWithoutFirmwareCatalogueOrAutomaticActivation()throws Exception {
     SignedFirmwareFile file=OtaCommandJournalTest.signedFixture();int release=SignedFirmwareFile.word(file.envelope,12);

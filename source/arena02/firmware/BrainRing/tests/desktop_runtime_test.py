@@ -73,7 +73,9 @@ Input host;
 HostGesture hostGesture;
 ControllerCore core;
 Arena::Game arena;
-bool operatorArenaActive() { return Arena::active(arena); }
+bool originalMode=false;
+bool originalActiveLocked(){return originalMode;}
+bool operatorArenaActive() { return Arena::active(arena)||originalMode; }
 bool operatorClassicActionAllowedLocked(uint8_t action) { return Arena::classicAllowed(arena,core,action); }
 void operatorArenaSync(uint32_t at) { Arena::sync(arena,core,at); }
 bool hold = false;
@@ -342,6 +344,10 @@ int main() {
   history[31]=ClassicOperator::HistoryVersion;history[30]=core.scoreJournal.count-1;
   assert(exchange(history,ClassicOperator::HistoryReply)==0 && response[9]==2 && response[30]==1 && response[59]==1);
   assert(ScoreJournal::get(response.data()+41,4)==163200 && response[46]==ScoreJournal::Correct);
+  originalMode=true;
+  assert(exchange(history, ClassicOperator::HistoryReply)==uint8_t(Result::Unavailable));
+  assert(response[30]==0);
+  originalMode=false;
   assert(exchange(command(classicState(),Action::UndoScore),Reply)==0 && core.scores[0]==0);
   puts("PASS UDP history v1 compatibility and explicit v2 exact wide delta");
   core.lamp.mode = false;

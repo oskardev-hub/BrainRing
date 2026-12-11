@@ -23,53 +23,70 @@ final class DeviceScreen {
 
   void connectionView() {
     host.body.setGravity(Gravity.TOP);
-    LinearLayout welcome=host.col();welcome.setGravity(Gravity.CENTER_VERTICAL);
-    LinearLayout hero=host.card();hero.setPadding(host.dp(22),host.dp(24),host.dp(22),host.dp(18));hero.setBackground(host.shape(host.WHITE,28,host.LINE));
-    TextView tag=host.text(host.mini.active()?"ПІДКЛЮЧЕННЯ":"ПОЧАТОК ГРИ",11,host.ACC);
-    tag.setVisibility(View.GONE);
-    hero.setGravity(Gravity.CENTER_HORIZONTAL);
-    hero.addView(new ConnectionArtwork(host),new LinearLayout.LayoutParams(host.dp(76),host.dp(76)));host.gap(hero,18);
-    TextView title=host.text(host.mini.active()?"Підключення":"Підключіть Bible Arena",22,host.INK);
-    title.setGravity(Gravity.CENTER);title.setTextSize(24);host.bold(title);hero.addView(title);host.gap(hero,8);
-    TextView note=host.text(host.mini.active()?"Тримайте контролер поруч.":"Увімкніть контролер і оберіть його зі списку.",14,host.MUTED);note.setGravity(Gravity.CENTER);hero.addView(note);host.gap(hero,8);
-    host.miniStatus=host.text(host.mini.active()&&host.mini.label().equals("Контролер не підключено")?"Шукаємо контролер…":host.mini.label(),12,host.MUTED);host.miniStatus.setGravity(Gravity.CENTER);hero.addView(host.miniStatus);host.miniStatus.setVisibility(host.mini.active()?View.VISIBLE:View.GONE);host.gap(hero,4);
-    host.connectionProgress=new ExpressiveProgress(host,"Підключення контролера");
-    hero.addView(host.connectionProgress,new LinearLayout.LayoutParams(-1,host.dp(16)));
-    host.connectionProgress.busy(host.mini.active()&&!host.mini.connected());host.gap(hero,8);
-    host.addConnectionControls(hero);
-    welcome.addView(hero);host.gap(welcome,6);
-    LinearLayout steps=host.card();
-    connectionStep(steps,"01","Увімкніть контролер","Телефон підключається до Bible Arena через Bluetooth.");
+    boolean connecting=host.mini.active();
+    LinearLayout welcome=host.col();welcome.setGravity(Gravity.CENTER_HORIZONTAL);
+    host.gap(welcome,20);
+    ConnectionArtwork ring=new ConnectionArtwork(host);ring.scanning(connecting);
+    welcome.addView(ring,new LinearLayout.LayoutParams(host.dp(148),host.dp(148)));
+    host.gap(welcome,20);
+    TextView title=host.text(connecting?"Шукаємо лампу":"Підключіть лампу",24,host.INK);
+    title.setTypeface(UiType.display(host));title.setGravity(Gravity.CENTER);welcome.addView(title);host.gap(welcome,10);
+    TextView note=host.text(connecting?"Тримайте телефон поруч із лампою.":"Увімкніть лампу та натисніть «Знайти лампу». Інтернет і Wi‑Fi для гри не потрібні.",15,host.MUTED);
+    note.setGravity(Gravity.CENTER);note.setPadding(host.dp(12),0,host.dp(12),0);welcome.addView(note);host.gap(welcome,10);
+    host.miniStatus=host.text("",14,host.INK);host.miniStatus.setGravity(Gravity.CENTER);
+    host.miniStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    welcome.addView(host.miniStatus);renderConnectionStatus(host.mini.label());host.gap(welcome,6);
+    host.connectionProgress=new ExpressiveProgress(host,"Підключення лампи");
+    welcome.addView(host.connectionProgress,new LinearLayout.LayoutParams(-1,host.dp(16)));
+    host.connectionProgress.busy(host.mini.active()&&!host.mini.connected());host.gap(welcome,18);
+    final LinearLayout steps=host.card();
+    connectionStep(steps,"1","Увімкніть лампу","Зачекайте, поки вона засвітиться.");
     host.gap(steps,12);
-    connectionStep(steps,"02","Дозвольте пошук пристроїв","На Android 6–11 також потрібен дозвіл на геолокацію.");
+    connectionStep(steps,"2","Дозвольте «Пристрої поблизу»","На Android 6–11 система також просить дозвіл на геолокацію: без нього Bluetooth не шукає.");
     host.gap(steps,12);
-    connectionStep(steps,"03","Оберіть свою Bible Arena","Інтернет та підключення до Wi-Fi не потрібні.");
-
+    connectionStep(steps,"3","Оберіть лампу","Якщо ламп кілька, застосунок покаже список. Наступного разу підключиться сам.");
     steps.setVisibility(View.GONE);
-    TextView help=host.textAction("Як підключити контролер",new View.OnClickListener(){public void onClick(View v){
-      boolean open=steps.getVisibility()!=View.VISIBLE;Motion.changeLayout(welcome);steps.setVisibility(open?View.VISIBLE:View.GONE);((TextView)v).setText(open?"Згорнути підказки":"Як підключити контролер");
+    TextView help=host.textAction("Як підключити лампу",new View.OnClickListener(){public void onClick(View v){
+      boolean open=steps.getVisibility()!=View.VISIBLE;Motion.changeLayout(welcome);steps.setVisibility(open?View.VISIBLE:View.GONE);((TextView)v).setText(open?"Згорнути підказки":"Як підключити лампу");
     }});
-    welcome.addView(help);welcome.addView(steps);
-    welcome.addView(host.textAction("Тренування без контролера",v->host.trainingOptions()));
-    host.body.addView(welcome,new LinearLayout.LayoutParams(-1,-2,1));
+    welcome.addView(help);welcome.addView(steps,new LinearLayout.LayoutParams(-1,-2));
+    
+    host.body.addView(welcome,new LinearLayout.LayoutParams(-1,-2));
+    // The one action of this screen sits in the thumb zone, docked above the navigation.
+    host.primary=connecting
+      ? host.button("Скасувати пошук",host.SOFT,host.INK,v->host.disconnectController())
+      : host.button("Знайти лампу",host.ACC,host.ON_ACC,v->host.startMiniScan());
+    host.primary.setMinHeight(host.dp(56));
+    host.body.addView(host.primary);
   }
 
   private void connectionStep(LinearLayout parent,String number,String title,String note) {
     LinearLayout row=host.row(),copy=host.col();
     row.setGravity(Gravity.TOP);
-    TextView index=host.text(number,12,host.ACC);host.bold(index);index.setGravity(Gravity.CENTER);
-    index.setBackground(host.shape(host.SOFT,10,0));
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(host.dp(32),host.dp(32));lp.rightMargin=host.dp(12);row.addView(index,lp);
-    TextView heading=host.text(title,14,host.INK);host.bold(heading);copy.addView(heading);host.gap(copy,4);copy.addView(host.text(note,12,host.MUTED));
+    TextView index=host.text(number,13,host.ACC);host.bold(index);index.setGravity(Gravity.CENTER);
+    index.setBackground(host.shape(host.SOFT,14,0));
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(host.dp(28),host.dp(28));lp.rightMargin=host.dp(12);row.addView(index,lp);
+    TextView heading=host.text(title,15,host.INK);host.bold(heading);copy.addView(heading);host.gap(copy,4);copy.addView(host.text(note,13,host.MUTED));
     row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row);
+  }
+
+  void renderConnectionStatus(String value){
+    TextView line=host.miniStatus;if(line==null||host.mini==null)return;
+    String visible=connectionLabel(value,host.mini.active());
+    host.put(line,visible);
+    line.setVisibility(visible.isEmpty()?View.GONE:View.VISIBLE);
+  }
+  static String connectionLabel(String value,boolean active){
+    if(value==null||value.isEmpty()||value.equals("Лампу не підключено"))return active?"Шукаємо лампу…":"";
+    return value;
   }
 
   void miniOptions() {
     final AlertDialog[] holder = new AlertDialog[1];
     LinearLayout box = host.col();
     box.setPadding(host.dp(12),host.dp(8),host.dp(12),host.dp(12));
-    host.heading(box, host.mini.connected() ? "Пристрій підключено" : "Підключення", host.mini.label());
-    box.addView(host.button(host.mini.connected() ? "Від’єднати й знайти інший" : host.mini.active() ? "Повторити підключення" : "Знайти пристрій", host.ACC, host.ON_ACC, new View.OnClickListener() {
+    host.heading(box, host.mini.connected() ? "Лампа на зв’язку" : "Підключення", host.mini.label());
+    box.addView(host.button(host.mini.connected() ? "Від’єднати й знайти інший" : host.mini.active() ? "Повторити підключення" : "Знайти лампу", host.ACC, host.ON_ACC, new View.OnClickListener() {
 
       public void onClick(View v) {
         holder[0].dismiss();
@@ -90,39 +107,14 @@ final class DeviceScreen {
     }
     ScrollView sc = new ProductScrollView(host);
     sc.addView(box);
-    holder[0] = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Пристрій").setView(sc).setNegativeButton("Закрити", null).show();
+    holder[0] = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Лампа").setView(sc).setNegativeButton("Закрити", null).show();
   }
 
   void hostOptions() { playGuide(); }
 
-  static void addGuide(MainActivity host, LinearLayout target) {
-    String[][] sections = {
-      {"Початок гри", "Підключіть контролер. Назви, кольори й участь команд змінюються у вкладці «Команди», правила — у «Налаштування → Гра». Кнопка «Нова гра» на головній обнуляє рахунок і номер питання, зберігаючи налаштування."},
-      {"Як відповідати", "Ведучий читає питання, потім коротко натискає свою кнопку або «Дозволити відповіді» в додатку. Перша команда, яка натиснула, отримує право відповісти. Світлові бульбашки плавно рухаються й зливаються в кольорі команди; рух прискорюється в останні 5 секунд."},
-      {"Правильно чи неправильно", "Під час відповіді коротке натискання кнопки ведучого означає «Правильно», утримання 1 секунду — «Неправильно». Те саме можна обрати на екрані. За правильну відповідь команда отримує налаштовану кількість балів. Зелений імпульс — правильно, два червоні — неправильно."},
-      {"Спроби та черга", "Кількість спроб задається для кожної команди на одне питання. 0 — без обмежень, 1 — одна спроба, 3 — три. Неправильна відповідь витрачає спробу. Коли спроби закінчилися, команда чекає наступного питання. Якщо ввімкнено чергу, після помилки відповідає наступна команда, яка вже натиснула. Інакше допущені команди можуть натиснути знову. На новому питанні спроби відновлюються."},
-      {"Фальстарт", "Натискання до дозволу ведучого — фальстарт. За налаштуваннями команда може пропустити це питання, втратити бали або отримати обидва покарання. Кожна команда штрафується лише один раз за питання. Якщо обидві галочки вимкнені, буде лише світлове попередження: три червоні спалахи, потім колір команди."},
-      {"Повторення питання", "Якщо всі команди заблоковані, дозвіл відповідей не пропускає питання. У «Дії гри» оберіть «Повторити це питання» або свідомо пропустіть його. Повторення залишає номер, рахунок і журнал, але очищає спроби, фальстарти та чергу; уже застосовані штрафи не повертаються. На контролері, який підтримує повторення, утримання кнопки ведучого 3 секунди під час читання має ту саму дію. Для старішого ПЗ спочатку перевірте доступність дії в пульті."},
-      {"Час та пропуск питання", "Можна задати час очікування кнопки та час на відповідь. 0 для очікування — без обмежень. Коли час відповіді вийшов, рішення приймає ведучий. Кнопка «Пропустити питання» переводить до наступного без балів за відповідь; попередні штрафи залишаються. Кнопкою ведучого можна завершити питання без відповіді: утримуйте її 3 секунди, коли чекаєте натискання команди."},
-      {"Завершення та нова гра", "У «Дії гри» оберіть «Завершити гру», щоб показати підсумки. Під час очікування команди утримання кнопки ведучого 5 секунд також завершує гру. Рахунок залишиться. Після підсумків коротке натискання кнопки ведучого починає нову гру (не раніше ніж через 2 секунди після появи підсумків). Також є кнопка «Нова гра» на головній. Кількість питань обирайте праворуч від номера поточного питання: 0 — без обмежень; задана кількість — автоматичні підсумки на останньому питанні. Контролер показує світловий ефект завершення та зберігає рахунок і без підключеного телефона. Після вимкнення живлення лампа сама повертається до збереженої гри."},
-      {"Wi-Fi контролера", "Налаштування → Пристрій → Wi-Fi. Оберіть мережу 2,4 ГГц або введіть SSID вручну, введіть пароль і натисніть «Зберегти та підключити». Домашня мережа потрібна для мережевих функцій. Для звичайної гри достатньо Bluetooth."},
-      {"Звук та налаштування", "Звуки подій, налаштування стрічки й індикаторів доступні у розділі «Пристрій». Правила змінюються між питаннями; після змін натисніть «Зберегти». Контролер пам’ятає налаштування й може проводити гру без телефона."}
-    };
-    for(final String[] section:sections){
-      final LinearLayout block=host.col(),row=host.row();row.setMinimumHeight(host.dp(56));row.setPadding(0,host.dp(14),0,host.dp(14));
-      TextView title=host.text(section[0],16,host.INK);host.bold(title);row.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-      final TextView indicator=host.text("+",22,host.MUTED);indicator.setPadding(host.dp(12),0,host.dp(4),0);row.addView(indicator);
-      final TextView detail=host.text(section[1],14,host.INK);detail.setPadding(0,host.dp(2),0,host.dp(18));detail.setVisibility(View.GONE);block.addView(row);block.addView(detail);
-      row.setFocusable(true);row.setContentDescription(section[0]+". Розгорнути");row.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1880e3c4),null,host.shape(0xffffffff,10,0)));
-      row.setOnClickListener(new View.OnClickListener(){public void onClick(View v){boolean open=detail.getVisibility()!=View.VISIBLE;Motion.changeLayout(block);detail.setVisibility(open?View.VISIBLE:View.GONE);indicator.setText(open?"−":"+");row.setContentDescription(section[0]+(open?". Згорнути":". Розгорнути"));}});
-      Motion.press(row);target.addView(block);host.divider(target);
-    }
-
-  }
-
+  /** «Як грати» lives in the offline help now; one place for every explanation. */
   void playGuide() {
-    host.settingsSection = 2;
-    host.selectPage(2);
+    HelpScreen.show(host);
   }
 
   byte[] startupPacket(int mode) {
@@ -137,7 +129,7 @@ final class DeviceScreen {
     if(host.mini.active()){
       target.addView(host.textAction("Скасувати підключення",new View.OnClickListener(){public void onClick(View v){host.disconnectController();}}));
     }else{
-      TextView connect=host.button("Підключити пристрій",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){host.startMiniScan();}});
+      TextView connect=host.button("Знайти лампу",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){host.startMiniScan();}});
       target.addView(connect,new LinearLayout.LayoutParams(-1,-2));
     }
 
@@ -153,10 +145,22 @@ final class DeviceScreen {
     SessionRepository.Lease lease=host.updateSessionLease();lease.repository.disconnectByUser(lease);
   }
 
+  /** Sections that talk to the lamp still open without it: they explain what they do and offer to connect. */
+  boolean offlineSheet(String title,String what){
+    if(host.mini.connected()||host.localMode)return false;
+    LinearLayout box=host.col();box.setPadding(host.dp(20),host.dp(4),host.dp(20),host.dp(8));
+    box.addView(host.text(what,15,host.INK));host.gap(box,10);
+    box.addView(host.text("Підключіть лампу по Bluetooth — тоді тут можна буде змінювати налаштування.",14,host.MUTED));
+    final android.app.AlertDialog d=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(title).setView(box)
+      .setNegativeButton("Закрити",null).setPositiveButton("Підключити лампу",null).create();
+    ProductDialog.onShow(d,x->d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{d.dismiss();host.selectPage(0);host.startMiniScan();}));
+    d.show();return true;
+  }
+
   boolean requireEsp() {
     if (host.mini.connected() || host.localMode)
       return true;
-    host.toast("Підключіть пристрій, щоб зберегти зміни");
+    host.toast("Підключіть лампу, щоб зберегти зміни");
     return false;
   }
 

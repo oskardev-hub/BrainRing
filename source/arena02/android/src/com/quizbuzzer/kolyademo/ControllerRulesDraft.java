@@ -19,12 +19,12 @@ final class ControllerRulesDraft {
       host.toast("Дочекайтеся завершення синхронізації або оновлення");return false;
     }
     if(!save(host,candidate)){
-      host.toast("Не вдалося зберегти чернетку правил. На контролер нічого не надіслано");return false;
+      host.toast("Не вдалося зберегти чернетку правил. На лампу нічого не надіслано");return false;
     }
     host.ruleFieldsSeen=0;
     SessionRepository.Lease lease=host.updateSessionLease();
     if(!lease.repository.sendRules(lease,candidate,host.led)){
-      host.toast("Контролер зараз не готовий. Чернетку залишено для повторної спроби");return false;
+      host.toast("Лампа зараз не готова. Чернетку залишено для повторної спроби");return false;
     }
     host.draftStatus();return true;
   }

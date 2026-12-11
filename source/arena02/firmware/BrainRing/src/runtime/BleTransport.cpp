@@ -46,7 +46,9 @@ void pumpNotifications(uint32_t now){
   // notify() can return success while the host actually queues an ACL packet.
   // Never feed that queue when controller credits are exhausted; reserve
   // capacity for incoming ATT writes/reads and their responses.
-  const bool ok=freeBlocks>(v.urgent?2:4)&&credits>(v.urgent?0u:1u)&&target->notify(v.bytes,size_t(v.size),handle);
+  // credits==1 is the steady state on this controller: requiring >1 for ordinary
+  // frames starved every status snapshot (only urgent ACKs were ever sent).
+  const bool ok=freeBlocks>(v.urgent?2:4)&&credits>0u&&target->notify(v.bytes,size_t(v.size),handle);
   if(!ok&&(!lastPressureLog||uint32_t(now-lastPressureLog)>=3000)){
     lastPressureLog=now;
     Serial.printf("BR BLE PRESSURE msys=%d/%d credits=%u queue=%u heap=%u largest=%u ota=%u\n",

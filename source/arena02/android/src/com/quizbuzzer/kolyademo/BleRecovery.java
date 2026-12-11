@@ -40,7 +40,14 @@ final class BleRecovery {
           else host.beginConnect(d);
         }
       }
-    }, Math.max(350, host.retireUntil - android.os.SystemClock.elapsedRealtime()));
+    }, Math.max(150, host.retireUntil - android.os.SystemClock.elapsedRealtime()));
+  }
+
+  void reconnectKnown(BluetoothDevice device) {
+    connect(device, true);
+    // A remembered controller has already completed a healthy session. Keep
+    // the regular recovery rounds after a background loss or a radio restart.
+    host.hadReadySession = host.retryDevice == device;
   }
 
   void rediscover() {
@@ -67,8 +74,8 @@ final class BleRecovery {
       host.seekFreshAdvertisement = true;
       host.reconnectScan = true;
       host.scanning = true;
-      host.step("повторний пошук контролера");
-      host.status("Відновлюємо зв’язок · шукаємо контролер…");
+      host.step("повторний пошук лампи");
+      host.status("Відновлюємо зв’язок · шукаємо лампу…");
       host.launchScan(java.util.Collections.singletonList(new ScanFilter.Builder().setDeviceAddress(host.retryDevice.getAddress()).build()), 10000);
     } catch (SecurityException e) {
       host.disconnect();
@@ -104,7 +111,7 @@ final class BleRecovery {
       return;
     }
     host.step("з’єднання");
-    host.status(host.connectRetries == 0 ? "Підключаємо контролер…" : "Повторне підключення · спроба " + (host.connectRetries + 1) + "/3");
+    host.status(host.connectRetries == 0 ? "Підключаємо лампу…" : "Повторне підключення · спроба " + (host.connectRetries + 1) + "/3");
     try {
       host.attemptAt = android.os.SystemClock.elapsedRealtime();
       host.nativeDisconnected = false;
@@ -140,6 +147,7 @@ final class BleRecovery {
     host.record("FAIL stage=" + host.stage + " ready=" + host.ready + " physical=" + host.physicalConnected + " status=" + code + " elapsed=" + (android.os.SystemClock.elapsedRealtime() - host.attemptAt) + "ms");
     final boolean rapidNativeTimeout = code == 147 && !host.physicalConnected &&
         android.os.SystemClock.elapsedRealtime() - host.attemptAt < 2000;
+    final boolean linkTimeout = code == 147 && host.physicalConnected;
     BluetoothDevice device = host.retryDevice;
     if (!host.foregroundAllowed) {
       final boolean resume = host.hadReadySession && host.mayRestore(device) && BlePolicy.retry(code, 0);
@@ -169,23 +177,27 @@ final class BleRecovery {
       long delay;
       if (retry) {
         host.connectRetries = tried + 1;
-        delay = (host.compatibilityMode && host.adaptiveConnection && rapidNativeTimeout ? 3500L : 1200L) * host.connectRetries;
+        boolean settleRadio = host.compatibilityMode && host.adaptiveConnection && (rapidNativeTimeout || linkTimeout);
+        delay = (settleRadio ? 3500L : 1200L) * host.connectRetries;
+        if (settleRadio) host.retireUntil = Math.max(host.retireUntil, now + delay);
         host.record("RECOVERY cooldown="+delay+"ms rapidNativeTimeout="+rapidNativeTimeout);
       } else {
         host.connectRetries = 0;
         host.recoveryRounds = Math.min(3, rounds + 1);
         delay = 10000L * host.recoveryRounds;
       }
-      host.status(host.foregroundAllowed ? (retry ? "Відновлюємо зв’язок…" : "Очікуємо контролер · повтор через " + (delay / 1000) + " с") : "Відновимо зв’язок після повернення в застосунок");
+      host.status(host.foregroundAllowed ? (retry ? "Відновлюємо зв’язок…" : "Очікуємо лампу · повтор через " + (delay / 1000) + " с") : "Відновимо зв’язок після повернення в застосунок");
       if (host.foregroundAllowed)
         host.h.postDelayed(host.retryConnect, delay);
     } else
-      host.status(failure + ". Спробуйте підключити контролер ще раз.");
+      host.status(failure + ". Спробуйте підключити лампу ще раз.");
     host.record(failure);
   }
 
   void pauseDiscovery() {
     host.foregroundAllowed = false;
+    // Stay on the fast link in the background too: a relaxed interval with slave latency made the
+    // lamp lose the phone (supervision timeout 0x208) while its radio was busy with Wi-Fi and buttons.
     host.h.removeCallbacks(host.retryConnect);
     // Retire an in-flight connection/handshake before a delayed Android callback
     // can subscribe and switch the lamp into quiz mode while the app is hidden.
@@ -211,6 +223,7 @@ final class BleRecovery {
     try {
       host.foregroundAllowed = true;
       if(host.userDetached)return;
+      try { if (host.gatt != null && host.ready) host.gatt.requestConnectionPriority(android.bluetooth.BluetoothGatt.CONNECTION_PRIORITY_HIGH); } catch (RuntimeException ignored) {}
       if (host.keepGatt()) {
         long now = android.os.SystemClock.elapsedRealtime();
         host.ackTime = now;
@@ -235,7 +248,7 @@ final class BleRecovery {
         if (a != null && a.isEnabled()) {
           BluetoothDevice device = host.radioRestoreDevice;
           host.radioRestoreDevice = null;
-          connect(device, true);
+          reconnectKnown(device);
           return;
         }
       }
@@ -337,7 +350,7 @@ final class BleRecovery {
         }
       }, 1500);
     }
-    host.status("Контролер не підключено");
+    host.status("Лампу не підключено");
     if(interrupted!=null)interrupted.disconnected();
     if(arenaLane!=null)arenaLane.disconnected();
     host.h.removeCallbacks(host.arenaPump);ArenaTunnel.dropQueued(host);

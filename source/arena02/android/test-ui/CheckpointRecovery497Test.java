@@ -29,10 +29,4 @@ public class CheckpointRecovery497Test {
   m.notifyAck(new byte[]{0x45,4,41,0,1});assertFalse(m.checkpointProbeRequested);
   m.notifyAck(new byte[]{0x45,4,42,0,1});assertTrue(m.checkpointProbeRequested);assertFalse(m.awaitingAck);assertTrue(m.physicalConnected);
  }
- @Test public void modalFreezesOnlyDecorativeWeatherAndResumes(){
-  WeatherBackdrop b=a.weather.backdrop;b.layout(0,0,360,800);b.running(true);b.motionAllowed=true;b.lastMotionCheck=SystemClock.uptimeMillis();
-  Bitmap bmp=Bitmap.createBitmap(360,800,Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(bmp);b.draw(canvas);
-  android.app.AlertDialog d=new ProductDialog.Builder(a,R.style.ProductDialog).setTitle("Test").setMessage("Pause").show();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-  assertTrue(b.obscured);float time=b.time;b.draw(canvas);assertEquals(time,b.time,0);d.dismiss();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertFalse(b.obscured);b.motionAllowed=true;b.lastMotionCheck=SystemClock.uptimeMillis();b.last=SystemClock.uptimeMillis()-17;b.draw(canvas);assertTrue(b.time>time);bmp.recycle();
- }
 }

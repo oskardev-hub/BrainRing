@@ -42,6 +42,7 @@ public class GameTest{
  g=new Game();g.waitSeconds=30;g.open(100);g.pause(5100);g.resume(25100);g.tick(30100);ok(g.phase==Game.OPEN,"pause excluded from intake timer");g.tick(50100);ok(g.phase==Game.READING&&g.round==2,"intake timer resumes correctly");
  g=new Game();g.setColor(2,0xff8844ee,1);ok(g.colors[2]==0xff8844ee,"custom team color");g.undo(2);ok(g.colors[2]==0xffff21c9,"color selection undo");
  g=new Game();g.maxQuestions=1;g.open(100);g.press(0,110);g.correct(120);ok(g.phase==Game.GAME_OVER&&g.round==1,"game final takes priority over auto next");
+ g=new Game();g.adoptController(Game.READING,0,4,0,100);g.round=38;g.anchorQuestion=38;g.anchorToken=g.lastToken;g.adoptController(Game.READING,0,4,0,200);ok(g.round==38,"token offset from full question number does not flip the round");g.adoptController(Game.READING,0,5,0,300);ok(g.round==39,"next token advances from the anchored number");
  g=new Game();g.adoptController(Game.WON,2,7,100);ok(g.phase==Game.WON&&g.winner==1&&g.round==7,"phone adopts independent controller winner");
  g=new Game();g.adoptController(Game.EXPIRED,3,8,100);ok(g.phase==Game.EXPIRED&&g.winner==2&&g.answerLeft==0,"reconnect preserves expired accepted answer");
  g=new Game();g.adoptController(Game.WON,2,3,7000,100);ok(g.answerLeft==7000,"reconnect adopts remaining controller time");g.timeoutMode=1;g.timeoutFromController(200);ok(g.phase==Game.OPEN&&g.rejected[1],"controller expiry resolves once according to rule");

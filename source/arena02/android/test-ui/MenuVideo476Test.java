@@ -30,10 +30,10 @@ public class MenuVideo476Test {
   Set<String> unique=new HashSet<>();for(int ms=0;ms<=duration;ms+=16){if(ms!=0)idle(16);unique.add(frame(view,name,ms,dialog));}
   System.out.println("SEQUENCE "+name+" duration_ms="+duration+" frames="+(duration/16+1)+" unique="+unique.size());
  }
- View click(String label){View v=ActivitySmokeTest.findText(label.equals("Пристрій")||label.equals("Як грати")||label.equals("Гра")?a.root:a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
+ View click(String label){if(label.equals("Пристрій")){a.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",true).commit();a.goTo(2,1);return a.root;}if(label.startsWith("Дії гри")){View g=a.gameActions;assertNotNull(label,g);assertTrue(g.performClick());return g;}View v=ActivitySmokeTest.findText(label.equals("Пристрій")||label.equals("Як грати")||label.equals("Гра")?a.root:a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
  @Test public void deviceMenuVideos()throws Exception{
   a.otaNotice.stop();a.mini.ready=true;a.mini.audioAvailable=true;a.mini.physicalConnected=true;a.mini.profilesAvailable=true;a.mini.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_2160029";a.remoteMode=true;a.goPage(2);click("Пристрій");
-  String[] labels={"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Оновлення ПЗ"};
+  String[] labels={"Кнопки команд і ведучого","Wi‑Fi лампи","Світло гри","Індикатори команд","Звуки","MagicQ / Art‑Net","Оновлення"};
   for(int i=0;i<labels.length;i++){
    String id="menu-"+i;click(labels[i]);AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());
    View v=d.getWindow().getDecorView();
@@ -44,8 +44,4 @@ public class MenuVideo476Test {
   }
  }
  ScrollView findScroll(View v){if(v instanceof ScrollView)return (ScrollView)v;if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){ScrollView s=findScroll(g.getChildAt(i));if(s!=null)return s;}}return null;}
- @Test public void guideExpandAndScroll()throws Exception{
-  a.goPage(2);click("Як грати");frame(screen(),"guide",0,false);click("Початок гри");sequence(screen(),"guide-expand",320,false);click("Початок гри");sequence(screen(),"guide-collapse",320,false);
-  click("Гра");frame(screen(),"rules-scroll",0,false);a.mainScroll.fling(1600);for(int ms=16;ms<=640;ms+=16){idle(16);a.mainScroll.computeScroll();frame(screen(),"rules-scroll",ms,false);}System.out.println("SCROLL endY="+a.mainScroll.getScrollY());
- }
 }

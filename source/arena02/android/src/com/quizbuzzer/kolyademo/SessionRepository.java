@@ -153,6 +153,7 @@ final class SessionRepository {
   if(!owns(lease))return false;
   stopRecovery();resetRemoval();
   context.getSharedPreferences("demo",0).edit().putBoolean("rememberController",false).remove("controllerAddress").apply();
+  LampWatch.stop(context);
   transport.detachByUser();stopUnusedService();return true;
  }
  void rememberConnected(Lease lease){
@@ -251,7 +252,7 @@ final class SessionRepository {
   transport.resumeDiscovery();
   if(rehydrate&&lease.reused&&transport.connected()){
    if(retainable())transport.refreshSettings();else refreshAfterStage();
-  }
+  }else if(lease.reused&&transport.connected())transport.requestSnapshot();
  }
  void setRecoveryPermitted(Lease lease,boolean permitted){
   if(!owns(lease)||stagePinned()||permitted==recoveryPermitted)return;

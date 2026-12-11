@@ -103,7 +103,7 @@ final class BleHandshake {
 
   void prepareSubscription(BluetoothGatt source) {
     if (source != host.gatt) return;
-    if (host.compatibilityMode && !host.handshakeMtuAttempted) {
+    if (!host.handshakeMtuAttempted) {
       host.handshakeMtuAttempted=true;host.handshakeMtuPending=true;host.busy=true;
       host.operationAt=android.os.SystemClock.elapsedRealtime();host.step("узгодження розміру пакета");
       try {

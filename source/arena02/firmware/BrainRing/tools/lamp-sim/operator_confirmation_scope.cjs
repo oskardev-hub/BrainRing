@@ -69,7 +69,7 @@ async function run() {
     await command(first, () => ask(first).click(), 'a_enter');
     await first.waitForFunction(() => state.arena?.stage === 'setup');
     await second.waitForFunction(() => state.arena?.stage === 'setup');
-    await first.locator('#arenaBtn').click();
+    await first.locator('#classicBtn').click();
     await command(second, () => second.locator('#actions button[data-op="a_start"]').click(), 'a_start');
     await first.waitForFunction(() => state.arena?.stage === 'board');
     await ask(first).click();
@@ -77,7 +77,7 @@ async function run() {
     assert.equal(await first.evaluate(() => state.arena.stage), 'board');
     assert.deepEqual(firstRequests, ['skip', 'a_enter']);
 
-    await first.locator('#arenaBtn').click();
+    await first.locator('#classicBtn').click();
     await command(first, () => ask(first).click(), 'a_exit');
     await first.waitForFunction(() => !state.arena);
     assert.deepEqual(firstRequests, ['skip', 'a_enter', 'a_exit']);

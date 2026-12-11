@@ -2,7 +2,7 @@ package com.quizbuzzer.kolyademo;
 
 import android.widget.FrameLayout;
 
-/** Full-window host: one weather plane behind transparent content and controls.
+/** Full-window host: one static stage plane behind transparent content and controls.
  * No panel-colour strips or post-draw overlays belong here. */
 final class PanelChrome extends FrameLayout {
  static final int EDGE_DP=20;

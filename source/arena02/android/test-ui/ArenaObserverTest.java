@@ -87,9 +87,9 @@ public class ArenaObserverTest {
   a.page=3;a.build();TextView team=ActivitySmokeTest.findText(a.root,a.game.names[1]);assertNotNull(team);
   assertNotNull(ActivitySmokeTest.findText((View)team.getParent(),"1"));capture("07 — Історія");
   a.page=1;a.build();capture("08 — Команди");
-  a.page=2;for(int i=0;i<3;i++){a.settingsSection=i;a.build();capture("09."+i+" — Налаштування");}
-  a.settingsSection=1;a.build();
-  String[] labels={"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Оновлення ПЗ"};
+  a.page=2;for(int i=0;i<2;i++){a.settingsSection=i;a.build();capture("09."+i+" — Налаштування");}
+  a.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",true).commit();a.settingsSection=1;a.build();
+  String[] labels={"Кнопки команд і ведучого","Wi‑Fi лампи","Світло гри","Індикатори команд","Звуки","MagicQ / Art‑Net","Оновлення"};
   for(String label:labels){
    a.page=2;a.settingsSection=1;a.build();View v=ActivitySmokeTest.findText(a.root,label);assertNotNull(label,v);
    while(v!=null&&!v.isClickable())v=(View)v.getParent();

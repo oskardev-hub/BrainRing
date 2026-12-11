@@ -31,7 +31,7 @@ final class RehearsalScreen {
     String[] items = host.localMode
         ? new String[]{"Нове тренування", "Імпортувати тренування", "Експортувати тренування"}
         : new String[]{"Продовжити тренування", "Нове тренування", "Імпортувати тренування"};
-    new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Тренування без контролера")
+    new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Тренування")
         .setItems(items, (dialog, which) -> {
           String selected = items[which];
           if (selected.equals("Продовжити тренування")) restore();
@@ -45,7 +45,7 @@ final class RehearsalScreen {
     if (host.destroyed || !host.ownsSession()) return false;
     if (busy) { host.toast("Зачекайте завершення роботи з файлом"); return false; }
     if (host.mini.connected() || UpdateCoordinator.firmwareBusy(host) || host.mini.ota != null) {
-      host.toast("Від’єднайте контролер перед окремим тренуванням"); return false;
+      host.toast("Від’єднайте лампу перед окремим тренуванням"); return false;
     }
     return true;
   }

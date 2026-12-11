@@ -607,7 +607,7 @@ public final class Game {
     outcome = 0;
     outcomeUntil = 0;
     endReason = "";
-    round = 1;
+    round = 1; anchorQuestion = 0; anchorToken = lastToken = -1;
     phase = READING;
     winner = -1;
     resolved = false;
@@ -714,6 +714,9 @@ public final class Game {
     return out.toString();
   }
 
+  // Transient (not persisted): last full question number reported by the lamp and the token it matched.
+  public int anchorQuestion = 0, anchorToken = -1, lastToken = -1;
+
   public void adoptController(int p, int team, int token, long now) {
     adoptController(p, team, token, -1, now);
   }
@@ -734,11 +737,23 @@ public final class Game {
   public void adoptController(int p, int team, int token, int remaining, long now) {
     int previousRound = round, previousPhase=phase, previousWinner=winner;
     boolean changed = phase != p || winner != team - 1 || (round & 255) != token;
-    int candidate = (round & ~255) | token;
-    if (candidate < round - 128)
-      candidate += 256;
-    else if (candidate > round + 128 && candidate > 256)
-      candidate -= 256;
+    lastToken = token;
+    int candidate;
+    if (anchorQuestion > 0) {
+      // The lamp's 8-bit round token can run at an offset from its full question number
+      // (e.g. after session recovery). Follow the token relative to the last full number
+      // instead of re-deriving the high bits, which made the number flip 38 <-> 4.
+      if (anchorToken < 0) anchorToken = token;
+      int delta = (token - anchorToken) & 255;
+      if (delta > 128) delta -= 256;
+      candidate = anchorQuestion + delta;
+    } else {
+      candidate = (round & ~255) | token;
+      if (candidate < round - 128)
+        candidate += 256;
+      else if (candidate > round + 128 && candidate > 256)
+        candidate -= 256;
+    }
     round = Math.max(1, candidate);
     if (round != previousRound) {
       earlyTeam = -1;

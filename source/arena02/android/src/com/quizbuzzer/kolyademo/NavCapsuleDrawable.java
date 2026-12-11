@@ -14,13 +14,14 @@ final class NavCapsuleDrawable extends Drawable implements View.OnAttachStateCha
  int[] baseColors,pillColors;
  final Rect cachedBounds=new Rect();
  final float radius,density,from;
- final int selected;
+ final int selected,slots;
  final View target;
  float position;
  ValueAnimator animator;
- NavCapsuleDrawable(View source,View target,float radius,float from,int to){
-  this.target=target;this.radius=radius;density=target.getResources().getDisplayMetrics().density;
-  selected=Math.max(0,Math.min(2,to));this.from=Math.max(0,Math.min(2,from));position=this.from;
+ NavCapsuleDrawable(View source,View target,float radius,float from,int to){this(source,target,radius,from,to,3);}
+ NavCapsuleDrawable(View source,View target,float radius,float from,int to,int slots){
+  this.target=target;this.radius=radius;this.slots=Math.max(1,slots);density=target.getResources().getDisplayMetrics().density;
+  selected=Math.max(0,Math.min(this.slots-1,to));this.from=Math.max(0,Math.min(this.slots-1,from));position=this.from;
   if(!Motion.enabled(target.getContext()))position=selected;
   target.addOnAttachStateChangeListener(this);
   if(target.isAttachedToWindow())onViewAttachedToWindow(target);
@@ -37,8 +38,8 @@ final class NavCapsuleDrawable extends Drawable implements View.OnAttachStateCha
  public void onViewDetachedFromWindow(View view){finish();target.removeOnAttachStateChangeListener(this);}
  public void draw(Canvas c){
   b.set(getBounds());p.setShader(null);p.setStyle(Paint.Style.FILL);
-  WeatherTheme theme=WeatherTheme.of(target.getContext());
-  float pad=6*density,slot=(b.width()-pad*2)/3;
+  StageTheme theme=StageTheme.of(target.getContext());
+  float pad=5*density,slot=(b.width()-pad*2)/slots;
   boolean geometry=!cachedBounds.equals(getBounds());
   if(theme!=null){
    int[] bc=theme.gradient(UiPalette.SURFACE,true),pc=theme.gradient(UiPalette.SOFT,true);

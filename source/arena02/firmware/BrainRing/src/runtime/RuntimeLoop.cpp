@@ -136,6 +136,9 @@ void loop() {
   // Do not force a new quiz every loop: an explicit lamp mode request must remain active while BLE
   // is connected.
   lampMode = core.lamp.mode;
+#ifdef BR_NO_LAMP_MODE
+  if (lampMode) { core.setLampMode(false, now); lampMode = core.lamp.mode; }  // also clears a saved lamp mode
+#endif
   xSemaphoreGive(lock);
   const auto pulses=inputPulses.exchange(0,std::memory_order_relaxed);
   const bool pulse=enabledInputPulse(pulses,useWired,!radioInputsMuted());

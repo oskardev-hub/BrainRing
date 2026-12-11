@@ -83,7 +83,7 @@ void recordBattery(unsigned slot,const Packet&p,uint32_t now){
 uint8_t lastClaimMac[6]={};uint32_t lastClaimToken=0,lastClaimBoot=0,lastClaimSeq=0;uint8_t lastClaimRole=255;
 const uint8_t broadcast[6]={255,255,255,255,255,255};
 uint8_t channel(){uint8_t c=6;wifi_second_chan_t s;esp_wifi_get_channel(&c,&s);return c;}
-bool peer(const uint8_t*m){static uint8_t cache[17][6]={};static uint32_t used[17]={};static unsigned cursor=0;bool broad=!memcmp(m,broadcast,6);if(esp_now_is_peer_exist(m)){for(unsigned i=0;i<17;i++)if(!memcmp(cache[i],m,6))used[i]=millis();return true;}if(!broad){unsigned pick=cursor++%17;if(used[pick])esp_now_del_peer(cache[pick]);memcpy(cache[pick],m,6);used[pick]=millis()|1;}esp_now_peer_info_t p={};memcpy(p.peer_addr,m,6);p.ifidx=WIFI_IF_STA;return esp_now_add_peer(&p)==ESP_OK;}
+bool peer(const uint8_t*m){static uint8_t cache[17][6]={};static uint32_t used[17]={};static unsigned cursor=0;bool broad=!memcmp(m,broadcast,6);if(esp_now_is_peer_exist(m)){for(unsigned i=0;i<17;i++)if(!memcmp(cache[i],m,6))used[i]=millis();return true;}if(!broad){unsigned pick=0;for(unsigned i=1;i<17;i++){if(!used[i]){pick=i;break;}if(used[pick]&&int32_t(used[i]-used[pick])<0)pick=i;}(void)cursor;if(used[pick])esp_now_del_peer(cache[pick]);memcpy(cache[pick],m,6);used[pick]=millis()|1;}esp_now_peer_info_t p={};memcpy(p.peer_addr,m,6);p.ifidx=WIFI_IF_STA;return esp_now_add_peer(&p)==ESP_OK;}
 void send(const uint8_t*m,Packet p){seal(p);if(peer(m)&&esp_now_send(m,(uint8_t*)&p,sizeof(p))==ESP_ERR_ESPNOW_NOT_INIT)ready=false;}
 void receive(const uint8_t*m,const uint8_t*b,int n){if(managedReceive(m,b,n)||suiteReceive(m,b,n))return;
 #ifdef ARDUINO

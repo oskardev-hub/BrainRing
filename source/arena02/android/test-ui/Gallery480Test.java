@@ -30,7 +30,7 @@ public class Gallery480Test {
   Set<String> unique=new HashSet<>();for(int ms=0;ms<=duration;ms+=16){if(ms!=0)idle(16);unique.add(frame(view,name,ms,dialog));}
   System.out.println("SEQUENCE "+name+" duration_ms="+duration+" frames="+(duration/16+1)+" unique="+unique.size());
  }
- View click(String label){View v=ActivitySmokeTest.findText(a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
+ View click(String label){if(label.equals("Пристрій")){a.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",true).commit();a.goTo(2,1);return a.root;}if(label.startsWith("Дії гри")){View g=a.gameActions;assertNotNull(label,g);assertTrue(g.performClick());return g;}View v=ActivitySmokeTest.findText(a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
  void page(String name,int page,int section)throws Exception{
   a.page=page;a.settingsSection=section;a.build();idle(300);
   frame(screen(),name,0,false);
@@ -65,8 +65,8 @@ public class Gallery480Test {
   TeamScreen teams=new TeamScreen(a);teams.teamOptions(0);dialog("07-team");teams.colorPicker(0);dialog("08-color");
   QuizGameScreen game=new QuizGameScreen(a);game.showOrder();dialog("09-queue");game.confirmNewGame();dialog("10-new-game");
   a.localMode=false;a.remoteMode=true;a.mini.ready=true;a.mini.physicalConnected=true;a.mini.audioAvailable=true;a.mini.profilesAvailable=true;a.mini.firmwareVersion="OTA2_LOCAL_2160033";
-  page("11-device",2,1);
-  String[] labels={"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Оновлення ПЗ"};
+  a.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",true).commit();page("11-device",2,1);
+  String[] labels={"Кнопки команд і ведучого","Wi‑Fi лампи","Світло гри","Індикатори команд","Звуки","MagicQ / Art‑Net","Оновлення"};
   String[] names={"12-wireless","13-wifi","14-effects","15-indicators","16-sound","17-artnet","18-update"};
   for(int i=0;i<labels.length;i++){click(labels[i]);dialog(names[i]);}
   a.wirelessScreen.show();a.wirelessScreen.chooseRole(255);dialog("19-role");

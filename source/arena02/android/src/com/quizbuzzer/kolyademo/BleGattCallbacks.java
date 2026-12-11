@@ -55,7 +55,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         if (source != host.gatt)
           return;
         host.record("ANDROID Service Changed · pending write=" + host.awaitingAck);
-        if(host.ota!=null){host.ota.fail("Bluetooth: сервіси контролера змінилися під час OTA");return;}
+        if(host.ota!=null){host.ota.fail("Bluetooth: сервіси лампи змінилися під час OTA");return;}
         if(host.busy&&!host.writePending&&!host.readGate.pending()&&!host.subscriptionWritePending&&!host.handshakeMtuPending&&!host.servicesRequested){
           host.h.removeCallbacks(host.writeRetry);host.h.removeCallbacks(host.readRetry);host.h.removeCallbacks(host.subscribeRetry);host.busy=false;
         }
@@ -102,7 +102,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             host.servicesRequested = true;
             host.operationAt = android.os.SystemClock.elapsedRealtime();
             host.step("пошук сервісів");
-            host.status("Контролер знайдено · готуємо зв’язок…");
+            host.status("Лампу знайдено · готуємо зв’язок…");
             host.discoveryStarted = false;
             host.h.removeCallbacks(host.discoveryLater);
             host.h.postDelayed(host.discoveryLater, 120);
@@ -140,14 +140,17 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         }
         if (host.rx == null || descriptor == null) {
           host.disconnect();
-          host.status("На цьому пристрої вікторина недоступна. Оберіть інший контролер");
+          host.status("На цьому пристрої вікторина недоступна. Оберіть іншу лампу");
           return;
         }
         host.audioAvailable = service.getCharacteristic(UUID.fromString("91510014-19aa-4410-b503-74da6065c010")) != null;
         host.deviceMetadata = service.getCharacteristic(host.readIds[10]) != null;
         host.profilesAvailable=service.getCharacteristic(host.readIds[11])!=null;
         host.scoreHistoryAvailable=supportsScope&&service.getCharacteristic(host.readIds[12])!=null;
-        host.diagnosticAvailable=service.getCharacteristic(host.readIds[13])!=null;host.buttonDiagnosticAvailable=service.getCharacteristic(host.readIds[14])!=null;
+        BluetoothGattCharacteristic diagnostic = service.getCharacteristic(host.readIds[13]);
+        host.diagnosticAvailable = diagnostic != null && !ArenaTunnel.writable(diagnostic)
+            && (diagnostic.getProperties() & BluetoothGattCharacteristic.PROPERTY_READ) != 0;
+        host.buttonDiagnosticAvailable = service.getCharacteristic(host.readIds[14]) != null;
         host.indicatorCharacteristic=service.getCharacteristic(host.readIds[15])!=null;
         host.indicatorCapability=false;host.lastIndicator=null;
         host.classicRetryCapability=false;
@@ -209,7 +212,11 @@ final class BleGattCallbacks extends BluetoothGattCallback {
 
       public void run() {
         if(source==host.gatt&&FirmwareBleLink.ID.equals(id)){if(host.ota!=null)host.ota.readDone(value,code);return;}
-        if(ArenaTunnel.ID.equals(id)){if(source==host.gatt&&host.arena!=null)host.arena.readDone(value,code);return;}
+        // The classic lamp exposes the Arena UUID as a read-only BRD1 page.
+        if (source == host.gatt && host.arena != null && ArenaTunnel.ID.equals(id)) {
+          host.arena.readDone(value, code);
+          return;
+        }
         if (source != host.gatt || !host.readGate.complete(id))
           return;
         host.busy = false;
@@ -223,7 +230,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         if(host.readStage==15){
           host.resourceReadRetries=0;host.ackTime=android.os.SystemClock.elapsedRealtime();
           if(code==0&&MiniPacket.configValid(value,0x74)){host.lastIndicator=value.clone();host.configReadRevision[15]++;host.listener.settings(value.clone());}
-          else host.status("Не вдалося прочитати індикатори контролера");
+          else host.status("Не вдалося прочитати індикатори лампи");
           host.flush();return;
         }
         if(host.readStage==12){
@@ -234,6 +241,16 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           return;
         }
         if (code != 0) {
+          // A completed score poll is idempotent. A native disconnect still
+          // retires this GATT and cancels the delayed retry immediately.
+          if (code == 133 && host.ready && host.readStage == 4 && host.resourceReadRetries == 0) {
+            host.resourceReadRetries++;
+            host.busy = true;
+            host.operationAt = android.os.SystemClock.elapsedRealtime();
+            host.record("ATT score read status=133; retry once");
+            host.h.postDelayed(host.readRetry, 350);
+            return;
+          }
           if(code==17){
             if(host.resourceReadRetries++<2){
               host.busy=true;host.operationAt=android.os.SystemClock.elapsedRealtime();
@@ -256,6 +273,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           // Preserve the newer controller phase, including during hydration.
           if(host.boardSnapshot!=null&&host.snapshotReadNotificationRevision!=host.snapshotNotificationRevision){
             host.record("Ignore snapshot read superseded by live notification");
+            host.pollSnapshot=false;
             host.snapshotReadRetries=0;advanceRead(source);return;
           }
           int[] snapshot = MiniPacket.snapshot(value, MiniBle.SCOPED_TX.equals(id));
@@ -270,10 +288,15 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             return;
           }
           host.snapshotReadRetries = 0;
+          boolean polled = host.pollSnapshot;
+          boolean unchanged = polled && host.boardSnapshot != null && Arrays.equals(host.boardSnapshot, snapshot);
+          host.pollSnapshot = false;
           host.boardSnapshot = snapshot.clone();
           host.acceptModeSnapshot(snapshot);
-          if (host.ready)
+          if (host.ready && !unchanged) {
+            if (polled) host.record("Status re-read corrected the phone state");
             host.listener.snapshot(snapshot);
+          }
         } else if(host.readStage==11){
           if(value==null||value.length!=222||value[0]!=0x4b||value[1]!=1){host.connectionFailure(257);return;}
           try{for(int i=0;i<11;i++){int fx=value[2+i*20]&255;if(fx>=WledCatalog.NAMES.length)throw new IllegalArgumentException();EffectProfile p=EffectProfile.fromBlob(value,2+i*20);host.lastProfiles[i*2]=p.packet(i,fx);host.lastProfiles[i*2+1]=p.extraPacket(i,fx);}}catch(Exception ex){host.connectionFailure(257);return;}
@@ -282,10 +305,10 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         } else if (host.readStage == 10) {
           if (value == null || value.length > 512) {
             host.disconnect();
-            host.status("Не вдалося отримати дані контролера");
+            host.status("Не вдалося отримати дані лампи");
             return;
           }
-          if(host.metadataUnavailable && host.ready) host.status("Контролер підключено");
+          if(host.metadataUnavailable && host.ready) host.status("Лампу підключено");
           host.metadataUnavailable=false;host.metadataRetryAt=0;
           String metadataText = new String(value, java.nio.charset.StandardCharsets.UTF_8);
           host.record("ESP metadata · " + metadataText);
@@ -329,7 +352,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           int kind = new int[] { 0, 0x43, 0x46, 0x47, 0x53, 0x48 }[host.readStage];
           if (!MiniPacket.configValid(value, kind)) {
             host.disconnect();
-            host.status("Не вдалося прочитати налаштування контролера");
+            host.status("Не вдалося прочитати налаштування лампи");
             return;
           }
           host.configReadRevision[host.readStage]++;
@@ -377,6 +400,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.connectRetries = 0;
         if (first) {
           host.lastMetadataPoll = android.os.SystemClock.elapsedRealtime();
+          host.lastSnapshotPoll = host.lastMetadataPoll;
           host.hydrating = true;
           for (byte[] config : host.initialSettings) if (config != null)
             host.listener.settings(config.clone());
@@ -386,9 +410,11 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.listener.hydrationComplete();
           host.step("готово");
           long end=android.os.SystemClock.elapsedRealtime();boolean resync=host.syncStartedAt!=0;long elapsed=end-(resync?host.syncStartedAt:host.attemptAt);host.syncStartedAt=0;host.diag(DiagnosticJournal.SYNC,0,resync?3:2,(int)elapsed,0);host.record((resync?"RESYNC":"HANDSHAKE")+" total="+elapsed+"ms");
-          try{source.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED);}catch(RuntimeException ignored){}
+          // Stay on the fast interval while the app is on screen: BALANCED made Android pick
+          // interval 39 / latency 5 (field log), so every command waited 300-400 ms.
+          // pauseDiscovery() lowers it when the app leaves the screen.
           host.h.removeCallbacks(host.connectTimeout);
-          host.status(host.metadataUnavailable ? "Підключено · дані пристрою тимчасово недоступні" : "Контролер підключено");
+          host.status(host.metadataUnavailable ? "Підключено · дані пристрою тимчасово недоступні" : "Лампу підключено");
         }
         host.flush();
   }

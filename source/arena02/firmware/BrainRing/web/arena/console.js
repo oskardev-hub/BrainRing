@@ -57,7 +57,7 @@ function pairing() {
     el('p', { class: 'muted' }, 'Увійдіть у головному пульті за кодом лампи. Сценарії використовують той самий доступ. Після входу поверніться сюди.'),
     el('a', { class: 'button primary', href: '/arena' }, 'Відкрити головний пульт'),
     el('button', { onclick: () => location.reload() }, 'Перевірити доступ'),
-    el('p', {}, Native.on ? el('button', { onclick: openPublicScreen }, 'Екран сценарію для глядачів') : el('a', { href: SCENARIO_BASE + '/public' }, 'Екран сценарію для глядачів')))));
+    el('p', {}, Native.on ? el('button', { onclick: openPublicScreen }, 'Екран залу') : el('a', { href: SCENARIO_BASE + '/public' }, 'Екран залу')))));
 }
 
 // ------------------------------------------------------------------ polling
@@ -99,6 +99,9 @@ function setConn(ok) {
   const c = document.getElementById('conn');
   if (!c) return;
   const via = Native.on ? ' · Wi‑Fi' : '';
+  const status = ok ? 'online' : 'offline';
+  if (c.dataset.connection === status) return;
+  c.dataset.connection = status;
   c.replaceChildren(el('i', { class: 'dot ' + (ok ? 'ok' : 'bad') }), el('span', { class: 'label' }, ok ? 'Лампа на зв\'язку' + via : 'Немає зв\'язку'));
   c.title = ok ? 'лампа на зв\'язку' : 'немає зв\'язку з лампою: дії не надсилаються, стан може бути застарілим';
   if (!ok) for (const entry of App.media.values()) for (const media of entry.node.querySelectorAll('audio,video')) media.pause();
@@ -123,6 +126,7 @@ async function act(op, args, okText, context) {
 }
 function showTab(t) {
   if (!document.getElementById('tab-' + t)) t = 'game';
+  if (App.tab === 'game' && t !== 'game') clearHostMedia();
   App.tab = t; if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.tab === t);
   for (const s of document.querySelectorAll('main > section')) s.classList.toggle('hidden', s.id !== 'tab-' + t);
@@ -149,7 +153,7 @@ function hotkey(e) {
 function render() {
   const s = App.state; if (!s) return;
   const mode = document.getElementById('mode');
-  mode.textContent = s.mode === 'arena' ? (s.arena.rehearsal ? 'Репетиція' : 'Сценарій') : s.mode === 'lamp' ? 'Світильник' : 'Класична гра';
+  mode.textContent = 'Зараз: ' + (s.mode === 'arena' ? (s.arena.rehearsal ? 'репетиція' : 'сценарій') : s.mode === 'lamp' ? 'світильник' : 'класична гра');
   mode.className = 'pill ' + (s.mode === 'arena' ? (s.arena.rehearsal ? 'warn' : 'accent') : '');
   renderBanners(s);
   if (App.tab === 'game') renderGame(s); else setDock(null);
@@ -223,6 +227,7 @@ function refreshClock(s) {
   e.dataset.running = t.running ? '1' : ''; e.dataset.at = App.fetchedAt;
 }
 function tickTimers() {
+  if (Date.now() - App.lastOk >= 3500) return; // do not invent a countdown while disconnected
   for (const e of document.querySelectorAll('[data-left]')) {
     const left = e.dataset.running ? Math.max(0, Number(e.dataset.left) - (performance.now() - Number(e.dataset.at))) : Number(e.dataset.left);
     const text = fmtTime(left); if (e.textContent !== text) e.textContent = text;
@@ -326,11 +331,15 @@ function hostMedia(key, list) {
 function renderLampMode(s) { return renderClassic(s); }
 function renderClassic(s) {
   setDock(null);
-  return el('div', {}, el('div', { class: 'panel' },
-    el('div', { class: 'eyebrow' }, 'Сценарії BrainRing'), el('h2', {}, 'Оберіть або підготуйте гру'),
-    el('p', { class: 'muted' }, 'Створіть сценарій у редакторі, імпортуйте JSON / JSONL або відкрийте сценарій, уже збережений на лампі. Команди, правила й результати веде лампа.'),
-    el('div', { class: 'row' }, el('button', { class: 'primary big', onclick: () => showTab('library') }, 'Сценарії на лампі'),
-      el('button', { onclick: () => showTab('editor') }, 'Редактор'), el('a', { href: '/arena' }, 'Класична гра та турнір'))), readinessPanel(s, null));
+  const card = (n, title, text, go) => el('button', { class: 'choice', onclick: go },
+    el('span', { class: 'choice-n' }, n), el('strong', {}, title), el('small', {}, text));
+  return el('div', {}, el('div', { class: 'panel hero' },
+    el('div', { class: 'eyebrow' }, 'Сценарії BrainRing'), el('h1', {}, 'З чого почнемо?'),
+    el('p', { class: 'muted' }, 'Сценарій — це готова гра з раундами й питаннями. Команди, правила й рахунок веде лампа.'),
+    el('div', { class: 'choices' },
+      card('1', 'Запустити сценарій', 'Оберіть гру, уже збережену на лампі', () => showTab('library')),
+      card('2', 'Створити нову гру', 'Редактор питань або імпорт JSON / JSONL', () => showTab('editor')),
+      card('3', 'Класична гра й турнір', 'Звичайний брейн-ринг на кнопках', () => { location.href = '/arena'; }))), readinessPanel(s, null));
 }
 
 // ---------------------------------------------------------------- arena game
@@ -529,7 +538,7 @@ function publicPanel(s) {
   const a = s.arena, finished = a.state === 'finished';
   const views = ['auto', 'scores', 'board', 'blank', 'logo'];
   const cur = views.includes(a.view) ? a.view : 'auto';
-  return el('div', { class: 'panel' }, el('h2', {}, 'Публічний екран'),
+  return el('div', { class: 'panel' }, el('h2', {}, 'Екран залу'),
     el('div', { class: 'seg', role: 'group', 'aria-label': 'Що показувати глядачам' }, views.map(v => el('button', { class: v === cur ? 'on' : '', onclick: () => act('view', { view: v }) },
       { auto: 'Авто', scores: 'Рахунок', board: 'Табло', blank: 'Чорний', logo: 'Логотип' }[v]))),
     el('p', { class: 'muted', style: { fontSize: '.85em', margin: '10px 0 12px' } }, '«Авто» показує те, що відбувається в грі. Перемикання вкладок пульту глядачі не бачать.'),
@@ -772,7 +781,7 @@ async function removeFile(kind, id, refresh, base) {
 }
 function mediaPreparation() {
   if (App.mediaPreparation) return App.mediaPreparation;
-  const status = el('p', { class: 'muted', role: 'status' }, 'На кожному комп’ютері або телефоні виберіть ті самі оригінальні файли. Вони впізнаються за хешем; сценарій не змінюється. Публічний екран на цьому пристрої користується тим самим сховищем.');
+  const status = el('p', { class: 'muted', role: 'status' }, 'На кожному комп’ютері або телефоні виберіть ті самі оригінальні файли. Вони впізнаються за хешем; сценарій не змінюється. Екран залу на цьому пристрої користується тим самим сховищем.');
   const input = el('input', { type: 'file', multiple: true, accept: 'image/*,audio/*,video/*,text/plain,.txt', 'aria-label': 'Підготувати медіафайли на цьому пристрої' });
   input.addEventListener('change', async () => {
     input.disabled = true;
@@ -941,7 +950,7 @@ function renderSettings(s) {
     el('div', { class: 'panel' }, el('h2', {}, 'Правила й обладнання'),
       el('p', { class: 'muted' }, 'Правила сценарію — у редакторі. Налаштування класичної гри, режим світильника, мережа та кнопки — у головному пульті й Android.'),
       el('a', { href: '/arena' }, 'Відкрити головний пульт'))),
-    el('div', { class: 'side' }, el('div', { class: 'panel' }, el('h2', {}, 'Публічний екран'), screensHelp()), readinessPanel(s, null))));
+    el('div', { class: 'side' }, el('div', { class: 'panel' }, el('h2', {}, 'Екран залу'), screensHelp()), readinessPanel(s, null))));
 }
 
 // ------------------------------------------------------------------ public screen & monitors
@@ -951,32 +960,35 @@ async function openPublicScreen() {
     if (r) toast(r, 6000);
     return;
   }
-  // Multi-screen placement needs the Window Management API, available only on
-  // secure origins (HTTPS or localhost). Over plain http://lamp: manual fallback.
+  // Open during the original click, before requesting display permission.
+  // Awaiting getScreenDetails first can exhaust transient user activation and
+  // make even the manual fallback a blocked popup.
+  const w = window.open('/arena/scenarios/public', 'brainring-public', 'width=1280,height=720');
+  if (!w) { notify('Браузер заблокував вікно', 'Дозвольте спливаючі вікна для адреси лампи (значок у рядку адреси) і натисніть «Екран залу ↗» ще раз. Або відкрийте http://brainring.local/arena/scenarios/public вручну.'); return; }
   if ('getScreenDetails' in window && window.isSecureContext) {
     try {
       const details = await window.getScreenDetails();
       const target = details.screens.find(x => x !== details.currentScreen) || details.currentScreen;
-      const w = window.open('/arena/scenarios/public?auto=1', 'brainring-public', `left=${target.availLeft},top=${target.availTop},width=${target.availWidth},height=${target.availHeight}`);
-      if (w) { toast(`Публічний екран відкрито на «${target.label || 'другому моніторі'}». Натисніть у ньому «На весь екран».`, 5000); return; }
-    } catch (e) { /* permission denied: fall back */ }
+      if (target && !w.closed) {
+        w.moveTo(target.availLeft, target.availTop);
+        w.resizeTo(target.availWidth, target.availHeight);
+        toast(`Екран залу відкрито. Перевірте розташування на «${target.label || 'моніторі'}» та натисніть «На весь екран».`, 5000); return;
+      }
+    } catch (e) { /* permission denied or placement unavailable: use opened window */ }
   }
-  const w = window.open('/arena/scenarios/public', 'brainring-public', 'width=1280,height=720');
-  if (!w) { notify('Браузер заблокував вікно', 'Дозвольте спливаючі вікна для адреси лампи (значок у рядку адреси) і натисніть «Публічний екран» ще раз. Або відкрийте http://brainring.local/arena/scenarios/public вручну.'); return; }
-  toast('Перетягніть вікно на проектор і натисніть у ньому «На весь екран» (або F11).', 6000);
+  if (!w.closed) toast('Перетягніть вікно на проектор і натисніть у ньому «На весь екран» (або F11).', 6000);
 }
 function screensHelp() {
   if (Native.on) return el('div', {},
-    el('p', {}, 'Публічний екран показує лише те, що можна бачити гравцям: без відповідей до показу, без ставок до закриття, без нотаток ведучого.'),
+    el('p', {}, 'Екран залу показує лише те, що можна бачити гравцям: без відповідей до показу, без ставок до закриття, без нотаток ведучого.'),
     el('p', { class: 'muted' }, 'З телефона його можна вивести на телевізор чи проектор, підключений кабелем (USB‑C → HDMI) або як бездротовий екран Android. На комп\'ютері відкрийте адресу лампи /arena/scenarios/public.'),
     el('button', { onclick: openPublicScreen }, 'Вивести на другий екран'));
   const secure = window.isSecureContext, api = 'getScreenDetails' in window;
   return el('div', {},
-    el('p', {}, 'Публічний екран показує лише те, що можна бачити гравцям: без відповідей до показу, без ставок до закриття, без нотаток ведучого.'),
-    el('p', { class: 'muted' }, secure && api ? 'Браузер підтримує автоматичне розміщення на другому моніторі: натисніть «Публічний екран» і дозвольте доступ до екранів.' :
-      'Лампа працює через HTTP у локальній мережі, а автоматичне розміщення вікон на моніторах браузери дозволяють лише для HTTPS. Тому: натисніть «Публічний екран», перетягніть вікно на проектор і натисніть «На весь екран».'),
+    el('p', {}, 'Екран залу показує лише те, що можна бачити гравцям: без відповідей до показу, без ставок до закриття, без нотаток ведучого.'),
+    el('p', { class: 'muted' }, secure && api ? 'Браузер підтримує автоматичне розміщення на другому моніторі: натисніть «Екран залу ↗» і дозвольте доступ до екранів.' :
+      'Лампа працює через HTTP у локальній мережі, а автоматичне розміщення вікон на моніторах браузери дозволяють лише для HTTPS. Тому: натисніть «Екран залу ↗», перетягніть вікно на проектор і натисніть «На весь екран».'),
     el('button', { onclick: openPublicScreen }, 'Відкрити публічний екран'));
 }
 
 document.addEventListener('DOMContentLoaded', boot);
-

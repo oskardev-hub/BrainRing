@@ -28,13 +28,13 @@ final class SceneFocus {
  final Runnable reconcile=new Runnable(){public void run(){refresh();}};
  int modalCount(){int count=0;for(WeakReference<View> ref:dialogs)if(ref.get()!=null)count++;return count;}
  void refresh(){
-  if(host.destroyed||host.root==null||host.weather.backdrop==null)return;
+  if(host.destroyed||host.root==null||host.backdrop==null)return;
   host.handler.removeCallbacks(reconcile);
-  View backdrop=host.weather.backdrop;
+  View backdrop=host.backdrop;
   View top=null;for(int i=dialogs.size()-1;i>=0;i--){View v=dialogs.get(i).get();if(v==null)dialogs.remove(i);else if(top==null)top=v;}
-  // Ordinary pages keep the weather sharp. The shade affects only the weather plane.
+  // The game page keeps the stage bright; other pages dim only the background plane.
   shade(backdrop,host.page==0?0:PAGE_SHADE);
-  host.weather.backdrop.obscured(top!=null);
+  host.backdrop.obscured(top!=null);
  }
  void shade(View backdrop,float target){
   if(backdrop.getForeground()!=shade)backdrop.setForeground(shade);

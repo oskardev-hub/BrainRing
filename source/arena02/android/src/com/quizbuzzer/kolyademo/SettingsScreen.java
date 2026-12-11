@@ -21,33 +21,8 @@ final class SettingsScreen {
     this.host = host;
   }
 
+  /** Rules and devices are separate bottom tabs now; only the page padding remains here. */
   void settingsTabs() {
-    LinearLayout tabs = host.row();tabs.setPadding(host.dp(4),host.dp(4),host.dp(4),host.dp(4));tabs.setBackground(host.shape(0xff1c211e,18,0));
-    String[] labels = { "Гра", "Пристрій", "Як грати" };
-    for (int i = 0; i < 3; i++) {
-      final int section = i;
-      TextView tab = host.uiTab(labels[i], host.settingsSection == i, new View.OnClickListener() {
-
-        public void onClick(View v) {
-          if(host.settingsSection==section)return;
-          host.settingsSection = section;
-          host.build();
-        }
-      });
-      if(host.compact()){tab.setTextSize(12);tab.setPadding(host.dp(4),host.dp(10),host.dp(4),host.dp(10));}
-      tab.setMaxLines(2);
-      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,-2,host.compact()?(i==0?.65f:i==1?1.25f:1.1f):1f);
-      if(i<2)lp.rightMargin=host.dp(4);
-      tabs.addView(tab, lp);
-    }
-    // «?» opens the full offline knowledge base.
-    ProductIcon help=new ProductIcon(host,15,host.ACC);int pad=host.dp(12);help.setPadding(pad,pad,pad,pad);
-    android.widget.FrameLayout helpBox=new android.widget.FrameLayout(host);helpBox.addView(help,new android.widget.FrameLayout.LayoutParams(host.dp(24),host.dp(24),android.view.Gravity.CENTER));
-    helpBox.setContentDescription("Довідка");helpBox.setFocusable(true);
-    helpBox.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff),null,host.shape(0xffffffff,14,0)));
-    helpBox.setOnClickListener(v->HelpScreen.show(host));Motion.press(helpBox);
-    LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(host.dp(48),host.dp(48));hp.leftMargin=host.dp(4);tabs.addView(helpBox,hp);
-    host.body.addView(tabs,Math.min(2,host.body.getChildCount()),new LinearLayout.LayoutParams(-1,-2));host.body.addView(new android.view.View(host),Math.min(3,host.body.getChildCount()),new LinearLayout.LayoutParams(-1,host.dp(12)));
     host.body.setPadding(0,host.dp(12),0,host.dp(16));
   }
 
@@ -62,7 +37,7 @@ final class SettingsScreen {
     host.ledOptions(false);
   }
 
-  void ledOptions(boolean outputFirst){new EffectEditor(host,false).show();}
+  void ledOptions(boolean outputFirst){if(!host.mini.connected()){host.toast("Підключіть лампу, щоб відкрити цей розділ");return;}new EffectEditor(host,false).show();}
 
   void loadDraft() {
     host.dFalseBlock = host.game.falseStartBlock;
@@ -118,25 +93,30 @@ final class SettingsScreen {
       if (host.saveHint != null) host.saveHint.setVisibility(dirty || host.mini.pendingChanges() || host.mini.syncing() ? View.VISIBLE : View.GONE);
       host.rulesSave.setAlpha(canSave ? 1 : .65f);
       if (host.saveHint != null)
-        host.put(host.saveHint, dirty ? (ControllerRulesDraft.pending(host) ? "Чернетка на телефоні · ще не підтверджено контролером" : "Є незбережені зміни") : host.mini.connected() ? "Налаштування контролера" : host.localMode ? "Окремий тест на телефоні" : "Підключіть контролер для запису налаштувань");
+        host.put(host.saveHint, dirty ? (ControllerRulesDraft.pending(host) ? "Чернетка на телефоні · ще не підтверджено лампою" : "Є незбережені зміни") : host.mini.connected() ? "Налаштування лампи" : host.localMode ? "Окремий тест на телефоні" : "Підключіть лампу для запису налаштувань");
       if(host.saveHint!=null && dirty && !host.editable()) host.put(host.saveHint,"Чернетку збережено на екрані · дочекайтеся завершення питання або підключення");
-      if(host.saveHint!=null && (host.mini.pendingChanges() || host.mini.syncing())) host.put(host.saveHint,"Очікуємо підтвердження контролера");
+      if(host.saveHint!=null && (host.mini.pendingChanges() || host.mini.syncing())) host.put(host.saveHint,"Очікуємо підтвердження лампи");
       host.put(host.rulesSave,host.mini.pendingChanges() || host.mini.syncing() ? "Зберігаємо…" : dirty ? "Зберегти зміни" : host.mini.connected() ? "Налаштування актуальні" : "Змін немає");
     }
   }
 
   void numberField(LinearLayout panel, String label, String note, int initial, final int key, boolean enabled) {
-    LinearLayout field = host.col();
-    field.setPadding(0, host.dp(4), 0, host.dp(6));
-    TextView caption = host.text(label, 14, host.INK);
+    final boolean inline = !host.compact() && host.getResources().getConfiguration().screenWidthDp >= 400;
+    LinearLayout field = inline ? host.row() : host.col();
+    field.setPadding(0, host.dp(6), 0, host.dp(8));
+    if (inline) field.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout copy = host.col();
+    TextView caption = host.text(label, 15, host.INK);
     host.bold(caption);
-    field.addView(caption);
-    host.gap(field, 4);
+    copy.addView(caption);
+    TextView noteView = host.text(note, 12, host.MUTED);
+    copy.addView(noteView);
     LinearLayout controls = host.row();
+    controls.setGravity(Gravity.CENTER_VERTICAL);
     final EditText input = new EditText(host);
     host.ruleInputs[key] = input;
     input.setTextColor(host.ACC);
-    input.setTextSize(22);
+    input.setTextSize(20);
     input.setGravity(Gravity.CENTER);
     input.setSingleLine();
     input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
@@ -146,19 +126,26 @@ final class SettingsScreen {
     input.setContentDescription(label);
     input.setEnabled(enabled);
     input.setAlpha(enabled ? 1 : .6f);
-    input.setMinimumHeight(host.dp(50));
-    input.setPadding(host.dp(8), host.dp(10), host.dp(8), host.dp(10));
+    input.setMinimumHeight(host.dp(48));
+    input.setPadding(host.dp(6), host.dp(8), host.dp(6), host.dp(8));
     input.setBackground(host.shape(host.BG, 12, host.LINE));
     TextView minus = stepButton("−", label, input, key, -1, enabled);
     TextView plus = stepButton("+", label, input, key, 1, enabled);
-    controls.addView(minus, new LinearLayout.LayoutParams(host.dp(48), -2));
-    LinearLayout.LayoutParams valueLayout = new LinearLayout.LayoutParams(0, -2, 1);
-    valueLayout.setMargins(host.dp(8), 0, host.dp(8), 0);
+    controls.addView(minus, new LinearLayout.LayoutParams(host.dp(44), -2));
+    LinearLayout.LayoutParams valueLayout = inline ? new LinearLayout.LayoutParams(host.dp(68), -2) : new LinearLayout.LayoutParams(0, -2, 1);
+    valueLayout.setMargins(host.dp(6), 0, host.dp(6), 0);
     controls.addView(input, valueLayout);
-    controls.addView(plus, new LinearLayout.LayoutParams(host.dp(48), -2));
-    field.addView(controls);
-    host.gap(field, 4);
-    field.addView(host.text(note, 12, host.MUTED));
+    controls.addView(plus, new LinearLayout.LayoutParams(host.dp(44), -2));
+    if (inline) {
+      field.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+      LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, -2);
+      cl.leftMargin = host.dp(10);
+      field.addView(controls, cl);
+    } else {
+      field.addView(copy);
+      host.gap(field, 6);
+      field.addView(controls);
+    }
     panel.addView(field);
     input.addTextChangedListener(new android.text.TextWatcher() {
 
@@ -229,6 +216,13 @@ final class SettingsScreen {
   private LinearLayout ruleBlock(String number, String title, String description) {
     LinearLayout card = host.card();
     LinearLayout top = host.row();
+    TextView badge = host.text(number, 12, host.ACC);
+    host.bold(badge);
+    badge.setGravity(android.view.Gravity.CENTER);
+    badge.setBackground(host.shape(host.SOFT, 12, 0));
+    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(host.dp(26), host.dp(26));
+    bp.rightMargin = host.dp(12);
+    top.addView(badge, bp);
     TextView heading = host.text(title, 18, host.INK);
     host.bold(heading);
     top.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
@@ -298,44 +292,27 @@ final class SettingsScreen {
     boolean can = host.editable();
     host.rulesEditable = can;
     host.settingsTabs();
-    if (host.settingsSection != 0 && host.draftDirty()) {
-      LinearLayout pending=host.card();
-      host.heading(pending,"Незбережені правила","Чернетка не втрачена. Поверніться до правил, щоб перевірити та зберегти її.");
-      pending.addView(host.button("До правил гри",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){host.settingsSection=0;host.build();}}));
-      settingsCard(pending);
-    }
     if (host.settingsSection == 1) { deviceView(); return; }
-    if (host.settingsSection == 2) {
-      LinearLayout full=host.card();
-      host.heading(full,"Довідка Bible Arena","Кнопки, турнір Bible Arena, публічний екран, Wi‑Fi, оновлення, безпека акумуляторів. Пошук працює без інтернету.");
-      full.addView(host.button("Відкрити довідку",host.ACC,host.ON_ACC,v->HelpScreen.show(host)));
-      settingsCard(full);
-      DeviceScreen.addGuide(host, host.body);
-      TextView credit=host.text("Погодні дані: Open-Meteo (CC BY 4.0)",11,host.MUTED);
-      credit.setAutoLinkMask(android.text.util.Linkify.WEB_URLS);credit.setText("Погодні дані: https://open-meteo.com (CC BY 4.0)");
-      host.gap(host.body,12);host.body.addView(credit);
-      return;
-    }
     if (host.mini.connected() && !can && host.settingsSection == 0) {
       host.body.addView(host.text("Редагування доступне між питаннями", 12, host.MUTED));
       host.gap(host.body, 12);
     }
     LinearLayout overview = host.card();
-    host.heading(overview, "Правила класичної гри", can ? "" : host.mini.connected() || host.localMode ? "Зміни доступні між питаннями." : "Підключіть контролер для змін.");
+    host.heading(overview, "Правила класичної гри", can ? "" : host.mini.connected() || host.localMode ? "Зміни доступні між питаннями." : "Підключіть лампу для змін.");
     if (!host.mini.connected() && !host.localMode) {
-      overview.addView(host.button("Підключити контролер", host.SOFT, host.ACC, new View.OnClickListener() {
+      overview.addView(host.button("Підключити лампу", host.SOFT, host.ACC, new View.OnClickListener() {
         public void onClick(View view) { host.selectPage(0); }
       }));
     }
     if(!can || !host.mini.connected() && !host.localMode)settingsCard(overview);
-    LinearLayout timing = ruleBlock("01", "Класична гра · час", "Правила турніру Bible Arena змінюйте в його пульті.");
+    LinearLayout timing = ruleBlock("01", "Класична гра · час", "Правила турніру Bible Arena змінюються в пульті турніру.");
     host.numberField(timing, "Очікування кнопки, с", "0 — чекати без обмеження", host.dWait, 6, can);
     host.numberField(timing, "Час на відповідь, с", "Від 5 до 300 секунд", host.dSeconds, 0, can);
     timePresets(timing, can);
     host.gap(timing,8);
     timing.addView(host.text("Коли час відповіді вийшов",14,host.INK));
     modeField(timing,new String[]{"Рішення приймає ведучий","Зарахувати неправильну відповідь","Завершити питання без відповіді"},host.localMode?host.dTimeout:0,1,can&&host.localMode);
-    if(!host.localMode)timing.addView(host.text("Автоматичні дії таймера доступні лише в тренуванні на телефоні. На контролері рішення після завершення часу приймає ведучий.",12,host.MUTED));
+    if(!host.localMode)timing.addView(host.text("Автоматичні дії таймера доступні лише в тренуванні на телефоні. На лампі рішення після завершення часу приймає ведучий.",12,host.MUTED));
     settingsCard(timing);
     LinearLayout scoring = ruleBlock("02", "Спроби та бали", "");
     host.numberField(scoring, "Спроб на питання", "0 — без обмежень", host.dAttempts, 1, can);
@@ -437,41 +414,113 @@ final class SettingsScreen {
   }
 
   void deviceView() {
+    // Lamp status first: everything below depends on it.
     LinearLayout summary=host.card();
-    summary.setPadding(host.dp(14),host.dp(10),host.dp(14),host.dp(10));
-    if(!host.mini.connected())host.heading(summary,"Контролер","");
-    if(!host.mini.connected())summary.addView(host.button("Підключити контролер",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){host.selectPage(0);}}));
-    else {TextView version=host.text("Контролер · "+SoftwareUpdateScreen.installedVersion(host.mini.firmwareVersion),14,UiPalette.SUCCESS);host.bold(version);summary.addView(version);}
-    host.body.addView(summary);host.gap(host.body,6);
-    String[] titles={"Безпроводові кнопки","Wi-Fi","Arena · турнір, табло, ПК","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Історія гри","Оновлення ПЗ"};
-    String[] notes={"","","Пульт турніру й класики, другий екран, доступ комп’ютерів","","","","","",""};
-    int[] icons={7,9,9,10,11,12,13,3,14};
-    String[] groups={"Підключення","Світло та звук","Історія та оновлення"};
-    int[] starts={0,3,7,9};
-    for(int g=0;g<groups.length;g++){
-      LinearLayout device=host.card();
-      TextView groupTitle=host.text(groups[g],14,host.MUTED);
-      host.bold(groupTitle);groupTitle.setPadding(host.dp(4),host.dp(4),0,host.dp(6));host.body.addView(groupTitle);
-      device.setPadding(host.dp(14),0,host.dp(14),0);
-      for(int i=starts[g];i<starts[g+1];i++){
-        final int action=i;
-        host.actionRow(device,icons[i],titles[i],notes[i],new View.OnClickListener(){public void onClick(View v){
-          switch(action){case 0:host.wirelessScreen.show();break;case 1:host.wifiScreen.show();break;case 2:host.arenaScreen.show();break;case 3:host.ledOptions(true);break;case 4:host.indicatorOptions();break;case 5:host.soundUi.show();break;case 6:host.artNetScreen.show();break;case 7:host.selectPage(3);break;default:SoftwareUpdateScreen.show(host);}
-        }});
-        if(i==3){host.divider(device);host.actionRow(device,10,"Світильник · WLED","Профіль світла та окреме перемикання режиму",v->host.lampScreen.show());}
-        if(i==0){host.divider(device);host.actionRow(device,7,"Дротові входи світильника","Підтяжка GPIO",v->host.wirelessScreen.showWiredPull());}
-        if(i+1<starts[g+1])host.divider(device);
-      }
-      if(g==groups.length-1){host.divider(device);host.actionRow(device,14,"Діагностика · DEBUG","Журнал гри, системи та контролера",v->showDebug());}
-      host.body.addView(device);host.gap(host.body,8);
+    LinearLayout line=host.row();
+    ProductIcon lamp=new ProductIcon(host,20,host.mini.connected()?host.ACC:host.MUTED);
+    line.addView(lamp,new LinearLayout.LayoutParams(host.dp(40),host.dp(40)));
+    LinearLayout copy=host.col();
+    TextView name=host.text(host.mini.connected()?"Лампа на зв’язку":"Лампу не підключено",17,host.INK);host.bold(name);copy.addView(name);
+    host.gap(copy,3);
+    copy.addView(host.text(host.mini.connected()?"Версія ПЗ "+SoftwareUpdateScreen.installedVersion(host.mini.firmwareVersion):"Підключіться, щоб змінювати кнопки, світло та звук.",13,host.mini.connected()?UiPalette.SUCCESS:host.MUTED));
+    LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.leftMargin=host.dp(14);line.addView(copy,cp);
+    summary.addView(line);
+    host.gap(summary,14);
+    summary.addView(host.mini.connected()
+      ? host.button("Від’єднати або змінити лампу",host.SOFT,host.INK,v->host.miniOptions())
+      : host.button("Підключити лампу",host.ACC,host.ON_ACC,v->{host.selectPage(0);host.startMiniScan();}));
+    host.body.addView(summary);host.gap(host.body,14);
+    if(host.mini.connected()){wifiCard();host.gap(host.body,18);}
+
+    deviceGroup("Гра на великому екрані",new Object[][]{
+      {22,"Пульт на комп’ютері та екран залу","Турнір Bible Arena, класична гра, другий екран",(Runnable)()->host.arenaScreen.show(),true},
+      {17,"Bible Arena · «Покоління 12–18»","Поле категорій як в оригінальній грі",(Runnable)()->host.arenaModernConsole.showOriginal(),true},
+    });
+    deviceGroup("Обладнання",new Object[][]{
+      {7,"Кнопки команд і ведучого","Додати, перевірити заряд, призначити ролі",(Runnable)()->host.wirelessScreen.show(),true},
+      {10,"Світло гри","Ефекти очікування, відповіді, правильно й неправильно",(Runnable)()->host.ledOptions(true),true},
+      {12,"Звуки","Сигнали подій і власні звуки",(Runnable)()->{if(!host.deviceScreen.offlineSheet("Звуки","Тут налаштовуються сигнали подій гри й власні звуки лампи."))host.soundUi.show();},true},
+    });
+    deviceGroup("Оновлення та історія",new Object[][]{
+      {14,"Оновлення","Застосунок, лампа й кнопки",(Runnable)()->SoftwareUpdateScreen.show(host)},
+      {14,"Відкат прошивки","Повернути попередню версію лампи",(Runnable)()->{if(!host.deviceScreen.offlineSheet("Відкат прошивки","Повертає лампу на попередню версію прошивки, з якої вона оновлювалася."))RollbackScreen.show(host);},true},
+      {3,"Історія гри","Журнал подій і рахунку",(Runnable)()->host.selectPage(3)},
+    });
+    // Rarely used, technical settings stay available but out of the everyday path.
+    final boolean open=host.getSharedPreferences("demo",0).getBoolean("advancedOpen",false);
+    TextView toggle=host.textAction(open?"Сховати технічні налаштування":"Технічні налаштування",v->{
+      host.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",!open).apply();host.build();
+    });
+    toggle.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+    host.body.addView(toggle);
+    if(open){
+      deviceGroup(null,new Object[][]{
+        {11,"Індикатори команд","Окремі світлодіоди біля команд",(Runnable)()->host.indicatorOptions(),true},
+        {7,"Дротові входи лампи","Підтяжка GPIO для дротових кнопок",(Runnable)()->{if(!host.deviceScreen.offlineSheet("Дротові входи лампи","Налаштовує підтяжку входів для дротових кнопок."))host.wirelessScreen.showWiredPull();},true},
+        {13,"MagicQ / Art‑Net","Світлові пульти в залі",(Runnable)()->{if(!host.deviceScreen.offlineSheet("MagicQ / Art‑Net","Передає світло гри на світлові пульти MagicQ та інші пристрої через Art‑Net."))host.artNetScreen.show();},true},
+        {18,"Діагностика","Журнал для підтримки",(Runnable)()->showDebug()},
+      });
     }
+  }
+
+  /** Wi‑Fi is optional for a phone-only game but needed for the computer console and the hall screen. */
+  private void wifiCard(){
+    LampNetwork net=host.mini.lampNetwork;
+    boolean linked=host.mini.connected();
+    if(!linked)return;
+    boolean online=linked&&!net.address.isEmpty();
+    boolean saved=linked&&net.known&&net.configured;
+    LinearLayout card=host.card();
+    if(!online&&linked)card.setBackground(host.shape(host.WHITE,24,host.ACC));
+    LinearLayout line=host.row();
+    line.addView(new WifiArt.Glyph(host,online?UiPalette.SUCCESS:linked?host.ACC:host.MUTED),new LinearLayout.LayoutParams(host.dp(34),host.dp(34)));
+    LinearLayout copy=host.col();
+    TextView title=host.text("Wi‑Fi лампи",17,host.INK);host.bold(title);copy.addView(title);
+    host.gap(copy,3);
+    String note=!linked?"Спершу підключіть лампу. Потім її можна під’єднати до Wi‑Fi."
+        :online?"Підключено · "+net.address
+        :!net.known?"Перевіряємо стан мережі…"
+        :saved?"Мережу збережено, але лампа зараз поза нею."
+        :"Не підключено. Бажано під’єднати: так працюють пульт на комп’ютері й екран залу.";
+    TextView state=host.text(note,14,online?UiPalette.SUCCESS:host.MUTED);copy.addView(state);
+    LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.leftMargin=host.dp(14);line.addView(copy,cp);
+    card.addView(line);
+    if(linked){
+      host.gap(card,14);
+      card.addView(online
+        ? host.button("Керувати Wi‑Fi",host.SOFT,host.ACC,v->host.wifiScreen.show())
+        : host.button(saved?"Відновити підключення":"Підключити до Wi‑Fi",host.ACC,host.ON_ACC,v->host.wifiScreen.show()));
+    }
+    card.setClickable(true);card.setFocusable(true);
+    card.setContentDescription("Wi‑Fi лампи. "+note);
+    card.setOnClickListener(v->host.wifiScreen.show());
+    host.body.addView(card);
+  }
+
+  private void deviceGroup(String title,Object[][] rows){
+    if(title!=null){
+      TextView groupTitle=host.text(title,13,host.MUTED);host.bold(groupTitle);groupTitle.setLetterSpacing(.02f);
+      groupTitle.setPadding(host.dp(4),0,0,host.dp(8));host.body.addView(groupTitle);
+    }
+    LinearLayout card=host.card();card.setPadding(host.dp(14),host.dp(4),host.dp(14),host.dp(4));
+    for(int i=0;i<rows.length;i++){
+      final Runnable action=(Runnable)rows[i][3];
+      final String name=(String)rows[i][1];
+      // Sections that change the lamp stay closed until it is connected; the rest always open.
+      final boolean locked=rows[i].length>4&&Boolean.TRUE.equals(rows[i][4])&&!host.mini.connected();
+      host.actionRow(card,(Integer)rows[i][0],name,(String)rows[i][2],
+        v->{if(locked)host.toast("Підключіть лампу, щоб відкрити «"+name+"»");else action.run();});
+      if(locked)card.getChildAt(card.getChildCount()-1).setAlpha(.5f);
+      if(i+1<rows.length)host.divider(card);
+    }
+    host.body.addView(card);host.gap(host.body,18);
   }
 
   void showDebug(){
     android.widget.ScrollView scroll=new android.widget.ScrollView(host);TextView log=host.text(host.mini.diagnostics(),11,host.INK);log.setTypeface(android.graphics.Typeface.MONOSPACE);log.setTextIsSelectable(true);log.setPadding(host.dp(12),host.dp(10),host.dp(12),host.dp(10));scroll.addView(log);
     android.app.AlertDialog d=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Діагностика · DEBUG").setView(scroll).setNegativeButton("Закрити",null).setNeutralButton("Зчитати лампу",null).setPositiveButton("Копіювати",(dialog,w)->{android.content.ClipboardManager c=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);if(c!=null){c.setPrimaryClip(android.content.ClipData.newPlainText("BrainRing debug",host.mini.diagnostics()));host.toast("Діагностику скопійовано");}}).show();
     if(host.mini.diagnosticRequested){d.getButton(-3).setEnabled(false);host.handler.post(new Runnable(){public void run(){if(!d.isShowing())return;if(host.mini.diagnosticRequested){host.handler.postDelayed(this,500);return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(true);}});}
-    d.getButton(-3).setOnClickListener(v->{if(!host.mini.collectDiagnostic()){host.toast("Потрібен підключений контролер з BRD1 та MTU ≥ 247");return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(false);host.handler.post(new Runnable(){public void run(){if(!d.isShowing())return;if(host.mini.diagnosticRequested){host.handler.postDelayed(this,500);return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(true);}});});
+    d.getButton(-3).setOnClickListener(v->{if(!host.mini.collectDiagnostic()){host.toast("Потрібна підключена лампа з BRD1 та MTU ≥ 247");return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(false);host.handler.post(new Runnable(){public void run(){if(!d.isShowing())return;if(host.mini.diagnosticRequested){host.handler.postDelayed(this,500);return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(true);}});});
   }
   boolean validRules() {
     int[] values = { host.dSeconds, host.dAttempts, host.dPoints, host.dWrong, host.dQuestions, host.dTarget, host.dWait, host.dFalsePenalty }, minimum = { 5, 0, 1, 0, 0, 0, 0, 1 }, maximum = { 300, 255, 20, 20, 500, 9999, 120, 20 };

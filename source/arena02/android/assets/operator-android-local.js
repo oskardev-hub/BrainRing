@@ -18,14 +18,15 @@
     if(/^\/arena\/scenarios\/(?:examples\/)?[A-Za-z0-9_.-]+\.(?:json|md)$/.test(path)&&!path.includes('..')&&(!opts.method||opts.method==='GET')&&!opts.body)
       return assetFetch(path,opts);
     const scenario=path.startsWith('/arena/scenarios/api/v1/');
-    if(!scenario&&!path.startsWith('/arena/api/v2/'))throw new Error('Blocked request');
+    const original=path.startsWith('/arena/og/api/');
+    if(!scenario&&!original&&!path.startsWith('/arena/api/v2/'))throw new Error('Blocked request');
     let body=opts.body??'';
     const headers=new Headers(opts.headers);
-    if(scenario){
+    if(scenario||original){
       if(body instanceof Blob)body=await body.arrayBuffer();
       if(typeof body==='string')body=new TextEncoder().encode(body);
       if(body instanceof ArrayBuffer)body=new Uint8Array(body);
-      if(!ArrayBuffer.isView(body)||body.byteLength>8192)throw new Error('Scenario request is too large');
+      if(!ArrayBuffer.isView(body)||body.byteLength>(original?12288:8192))throw new Error('Request is too large');
       body=new Uint8Array(body.buffer,body.byteOffset,body.byteLength);
       let raw='';for(let i=0;i<body.length;i+=4096)raw+=String.fromCharCode(...body.subarray(i,i+4096));
       body=btoa(raw);
@@ -37,11 +38,11 @@
     const finish=()=>{pending.delete(id);clearTimeout(timer);signal?.removeEventListener('abort',cancel);};
     const cancelNative=()=>{try{bridge.cancelRequest?.(id);}catch{}};
     const cancel=()=>{cancelNative();finish();reject(new DOMException('Request aborted','AbortError'));};
-    const timer=setTimeout(()=>{cancelNative();finish();reject(new Error('Lamp timeout'));},scenario?12000:8000);
+    const timer=setTimeout(()=>{cancelNative();finish();reject(new Error('Lamp timeout'));},scenario||original?12000:8000);
     signal?.addEventListener('abort',cancel,{once:true});
     pending.set(id,{resolve,reject,finish});
     try{
-      if(scenario)bridge.requestBytes(id,opts.method||'GET',path,headers.get('X-BR-Token')||'',headers.get('Content-Type')||'application/octet-stream',body);
+      if(scenario||original)bridge.requestBytes(id,opts.method||'GET',path,headers.get('X-BR-Token')||'',headers.get('Content-Type')||'application/octet-stream',body);
       else bridge.request(id,opts.method||'GET',path,headers.get('X-BR-Token')||'',body);
     }
     catch(err){finish();reject(err);}

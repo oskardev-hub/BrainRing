@@ -87,7 +87,7 @@ public class RehearsalScreenTest {
   }
 
   @Test public void realEntryStartsSeparatePlayableGameAndExitRestoresLiveCopy() throws Exception {
-    View entry = ActivitySmokeTest.findText(a.root, "Тренування без контролера"); assertNotNull(entry);
+    View entry = ActivitySmokeTest.findText(a.root, "Потренуватися без лампи"); assertNotNull(entry);
     a.game.scores[0] = 91; a.game.seconds = 47; assertTrue(a.save(true));
     final Game live = a.game; final String saved = a.getSharedPreferences("demo",0).getString("game","");
     entry.performClick(); choose("Нове тренування");

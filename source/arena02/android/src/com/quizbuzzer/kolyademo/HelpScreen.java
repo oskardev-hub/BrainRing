@@ -73,7 +73,7 @@ final class HelpScreen {
   close.setOnClickListener(v->dialog.dismiss());Motion.press(close);bar.addView(close);
   root.addView(bar);
   search=new EditText(host);
-  search.setHint("Пошук: кнопка, Wi‑Fi, заряд, табло…");search.setHintTextColor(0xff8c9188);search.setTextColor(host.INK);search.setTextSize(16);
+  search.setHint("Пошук: кнопка, Wi‑Fi, заряд, екран залу…");search.setHintTextColor(0xff8c9188);search.setTextColor(host.INK);search.setTextSize(16);
   search.setSingleLine(true);search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
   search.setBackground(host.shape(UiPalette.SURFACE,16,UiPalette.LINE));
   search.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));search.setMinHeight(host.dp(50));
@@ -98,37 +98,78 @@ final class HelpScreen {
   dialog.show();render();
  }
  void hideKeyboard(){InputMethodManager m=(InputMethodManager)host.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);if(m!=null)m.hideSoftInputFromWindow(search.getWindowToken(),0);search.clearFocus();}
- void go(Runnable page){stack.push(current);current=page;if(search.length()>0)search.setText("");else render();scroll.scrollTo(0,0);}
+ boolean forward=true;
+ void go(Runnable page){stack.push(current);current=page;forward=true;if(search.length()>0)search.setText("");else render();scroll.scrollTo(0,0);}
  void up(){
   if(search.length()>0){search.setText("");return;}
   if(stack.isEmpty()){dialog.dismiss();return;}
-  current=stack.pop();render();
+  current=stack.pop();forward=false;render();scroll.scrollTo(0,0);
  }
+ private String lastKey="";
  void render(){
   content.removeAllViews();
   String q=search.getText().toString().trim();
   if(q.length()>=2)results(q);else current.run();
-  back.setVisibility(stack.isEmpty()&&q.length()<2?View.INVISIBLE:View.VISIBLE);
+  boolean showBack=!stack.isEmpty()||q.length()>=2;
+  if(back.getVisibility()!=(showBack?View.VISIBLE:View.INVISIBLE)){back.setVisibility(showBack?View.VISIBLE:View.INVISIBLE);if(showBack)Motion.appear(back);}
+  // entrance animation only when the page itself changed, not on every keystroke
+  String key=(q.length()>=2?"search":String.valueOf(System.identityHashCode(current)))+":"+stack.size();
+  if(!key.equals(lastKey)){lastKey=key;enter();}
+ }
+ /** Cards rise and fade in one after another; going back slides them in from the left. */
+ void enter(){
+  if(!Motion.enabled(host))return;
+  float d=host.getResources().getDisplayMetrics().density;
+  float dx=(forward?28:-28)*d;
+  int n=content.getChildCount();
+  for(int i=0;i<n;i++){
+   View v=content.getChildAt(i);
+   v.setAlpha(0f);v.setTranslationY(14*d);v.setTranslationX(dx*.5f);
+   v.animate().alpha(1f).translationY(0f).translationX(0f).setStartDelay(Math.min(i,9)*38L).setDuration(340).setInterpolator(Motion.EASE).start();
+  }
+  title.setAlpha(0f);title.animate().alpha(1f).setDuration(220).start();
  }
 
  // ------------------------------------------------------------------ pages
  void home(){
   title.setText("Довідка");
-  LinearLayout hero=host.card();
-  TextView h=host.text("Усе про Bible Arena",22,host.INK);host.bold(h);hero.addView(h);host.gap(hero,6);
-  hero.addView(host.text(kb.size()+" статей · працює без інтернету · відповідає цій версії застосунку",13,host.MUTED));
-  host.gap(hero,14);
-  TextView ph=host.text("Часто шукають",13,host.ACC);host.bold(ph);hero.addView(ph);host.gap(hero,4);
-  for(String t:KnowledgeBase.POPULAR){final KnowledgeBase.Article a=kb.find(t);if(a!=null)host.actionRow(hero,a.category.icon,a.title,"",v->go(()->article(a)));}
-  content.addView(hero);host.gap(content,14);
-  section("Розділи");
-  LinearLayout list=host.card();
-  for(int i=0;i<kb.categories.size();i++){
-   final KnowledgeBase.Category c=kb.categories.get(i);
-   host.actionRow(list,c.icon,c.title,c.note,v->go(()->category(c)));
-   if(i+1<kb.categories.size())host.divider(list);
+  LinearLayout hero=host.col();hero.setPadding(host.dp(18),host.dp(18),host.dp(18),host.dp(16));
+  hero.setBackground(host.shape(0x26f5c976,24,0x55f5c976));
+  TextView h=host.text("Чим допомогти?",24,host.INK);h.setTypeface(UiType.display(host));hero.addView(h);host.gap(hero,6);
+  hero.addView(host.text("Оберіть тему нижче або скористайтеся пошуком. "+kb.size()+" статей працюють без інтернету й відповідають цій версії.",14,host.MUTED));
+  content.addView(hero);host.gap(content,16);
+  section("Часто шукають");
+  LinearLayout row=null;int n=0;
+  for(String t:KnowledgeBase.POPULAR){
+   final KnowledgeBase.Article a=kb.find(t);if(a==null)continue;
+   if(n%2==0){row=host.row();row.setBaselineAligned(false);content.addView(row);host.gap(content,8);}
+   tile(row,a.category.icon,a.title,"",n%2==0,v->go(()->article(a)));n++;
   }
-  content.addView(list);
+  if(n%2==1)row.addView(new View(host),new LinearLayout.LayoutParams(0,1,1));
+  host.gap(content,10);
+  section("Розділи");
+  for(int i=0;i<kb.categories.size();i+=2){
+   LinearLayout r=host.row();r.setBaselineAligned(false);
+   for(int j=i;j<Math.min(i+2,kb.categories.size());j++){
+    final KnowledgeBase.Category c=kb.categories.get(j);
+    int cnt=c.articles.size();
+    tile(r,c.icon,c.title,cnt+(cnt%10==1&&cnt!=11?" стаття":cnt%10>=2&&cnt%10<=4&&(cnt<10||cnt>20)?" статті":" статей"),j==i,v->go(()->category(c)));
+   }
+   if(kb.categories.size()-i==1)r.addView(new View(host),new LinearLayout.LayoutParams(0,1,1));
+   content.addView(r);host.gap(content,8);
+  }
+ }
+ void tile(LinearLayout row,int icon,String name,String note,boolean first,View.OnClickListener click){
+  LinearLayout t=host.col();t.setPadding(host.dp(14),host.dp(14),host.dp(14),host.dp(14));
+  t.setBackground(host.shape(UiPalette.SURFACE,20,UiPalette.LINE));
+  FrameLayout badge=new FrameLayout(host);badge.setBackground(host.shape(host.SOFT,14,0));
+  badge.addView(new ProductIcon(host,icon,host.ACC),new FrameLayout.LayoutParams(host.dp(22),host.dp(22),Gravity.CENTER));
+  t.addView(badge,new LinearLayout.LayoutParams(host.dp(40),host.dp(40)));host.gap(t,10);
+  TextView tt=host.text(name,15,host.INK);host.bold(tt);tt.setMinLines(2);t.addView(tt);
+  if(!note.isEmpty()){host.gap(t,2);t.addView(host.text(note,12,host.MUTED));}
+  t.setFocusable(true);t.setClickable(true);t.setContentDescription(name);t.setOnClickListener(click);Motion.press(t);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(!first)lp.leftMargin=host.dp(8);
+  row.addView(t,lp);
  }
  void category(KnowledgeBase.Category c){
   title.setText(c.title);
@@ -143,16 +184,23 @@ final class HelpScreen {
  }
  void article(KnowledgeBase.Article a){
   title.setText(a.category.title);
-  TextView h=host.text(a.title,24,host.INK);host.bold(h);h.setLineSpacing(host.dp(2),1f);content.addView(h);host.gap(content,16);
+  TextView chip=host.text(a.category.title.toUpperCase(java.util.Locale.ROOT),11,host.ACC);host.bold(chip);chip.setLetterSpacing(.1f);
+  chip.setPadding(host.dp(10),host.dp(5),host.dp(10),host.dp(5));chip.setBackground(host.shape(host.SOFT,12,0));
+  LinearLayout chipRow=host.row();chipRow.addView(chip,new LinearLayout.LayoutParams(-2,-2));content.addView(chipRow);host.gap(content,10);
+  TextView h=host.text(a.title,a.title.length()>24?22:26,host.INK);h.setTypeface(UiType.display(host));h.setLineSpacing(host.dp(2),1f);content.addView(h);host.gap(content,6);
+  int words=0,steps=0;for(KnowledgeBase.Block b:a.blocks){if(b.kind==KnowledgeBase.LINK)continue;if(b.kind==KnowledgeBase.STEP)steps++;words+=b.text.split("\\s+").length;}
+  content.addView(host.text(steps>0?steps+(steps==1?" крок":steps<5?" кроки":" кроків")+" · ≈ "+Math.max(1,Math.round(words/170f))+" хв":"≈ "+Math.max(1,Math.round(words/170f))+" хв читання",13,host.MUTED));
+  host.gap(content,18);
   int step=0;java.util.ArrayList<KnowledgeBase.Article> links=new java.util.ArrayList<>();
   for(KnowledgeBase.Block b:a.blocks){
    switch(b.kind){
     case KnowledgeBase.BULLET:{LinearLayout r=line("•",host.ACC,b.text);content.addView(r);host.gap(content,8);step=0;break;}
     case KnowledgeBase.STEP:{
      LinearLayout r=host.row();r.setGravity(Gravity.TOP);
-     TextView n=host.text(String.valueOf(++step),13,host.ON_ACC);host.bold(n);n.setGravity(Gravity.CENTER);n.setBackground(host.shape(host.ACC,12,0));
-     LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(host.dp(24),host.dp(24));np.rightMargin=host.dp(12);r.addView(n,np);
-     r.addView(body(b.text),new LinearLayout.LayoutParams(0,-2,1));content.addView(r);host.gap(content,10);break;}
+     r.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));r.setBackground(host.shape(UiPalette.SURFACE,18,UiPalette.LINE));
+     TextView n=host.text(String.valueOf(++step),14,host.ON_ACC);host.bold(n);n.setGravity(Gravity.CENTER);n.setBackground(host.shape(host.ACC,14,0));
+     LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(host.dp(28),host.dp(28));np.rightMargin=host.dp(12);r.addView(n,np);
+     r.addView(body(b.text),new LinearLayout.LayoutParams(0,-2,1));content.addView(r);host.gap(content,8);break;}
     case KnowledgeBase.TIP:content.addView(callout("Порада",host.ACC,0x1ff5c976,0x55f5c976,b.text));host.gap(content,12);step=0;break;
     case KnowledgeBase.WARNING:content.addView(callout("Обережно",UiPalette.DANGER,0x26ff6b74,0x88ff8a93,b.text));host.gap(content,12);step=0;break;
     case KnowledgeBase.LINK:{KnowledgeBase.Article to=kb.find(b.text);if(to!=null)links.add(to);break;}
@@ -202,8 +250,11 @@ final class HelpScreen {
   r.addView(body(text),new LinearLayout.LayoutParams(0,-2,1));return r;
  }
  LinearLayout callout(String label,int color,int fill,int border,String text){
-  LinearLayout box=host.col();box.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));
-  box.setBackground(host.shape(fill,16,border));
+  LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(14),host.dp(12));
+  android.graphics.drawable.LayerDrawable layers=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{host.shape(fill,16,border),host.shape(color,2,0)});
+  layers.setLayerGravity(1,Gravity.START|Gravity.FILL_VERTICAL);layers.setLayerWidth(1,host.dp(3));
+  layers.setLayerInsetLeft(1,host.dp(7));layers.setLayerInsetTop(1,host.dp(12));layers.setLayerInsetBottom(1,host.dp(12));
+  box.setBackground(layers);
   TextView l=host.text(label.toUpperCase(java.util.Locale.ROOT),11,color);host.bold(l);l.setLetterSpacing(.1f);box.addView(l);host.gap(box,6);
   box.addView(body(text));return box;
  }

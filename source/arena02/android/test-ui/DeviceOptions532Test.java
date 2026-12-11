@@ -13,7 +13,7 @@ public class DeviceOptions532Test {
  @After public void finish(){a.mini.ready=false;controller.pause().stop().destroy();}
  static TextView find(View root,String text){if(root instanceof TextView&&((TextView)root).getText().toString().contains(text))return(TextView)root;if(root instanceof ViewGroup)for(int i=0;i<((ViewGroup)root).getChildCount();i++){TextView v=find(((ViewGroup)root).getChildAt(i),text);if(v!=null)return v;}return null;}
  @Test public void lampEntryIsReachableAndSaveDoesNotSwitchMode(){
-  a.page=2;a.settingsSection=1;a.build();TextView entry=find(a.root,"Світильник · WLED");assertNotNull(entry);View action=entry;while(!action.hasOnClickListeners()&&action.getParent() instanceof View)action=(View)action.getParent();assertTrue(action.performClick());
+  a.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",true).commit();a.page=2;a.settingsSection=1;a.build();TextView entry=find(a.root,"Світильник · WLED");assertNotNull(entry);View action=entry;while(!action.hasOnClickListeners()&&action.getParent() instanceof View)action=(View)action.getParent();assertTrue(action.performClick());
   EffectEditor e=a.lampScreen.editor;assertNotNull(e);assertFalse(a.controllerLampMode);e.profile().brightness=61;e.save();
   assertTrue(e.dialog.isShowing());assertNotNull(e.pending);assertEquals(0,a.mini.newLamp[2]);assertNull(a.mini.newRules);assertNull(a.mini.newEffects);assertNull(a.mini.newColors);assertFalse(a.lamp.brightness==61);
  }
@@ -43,7 +43,7 @@ public class DeviceOptions532Test {
   a.mini.lastIndicator=p.clone();DeviceSettingsRequest request=DeviceSettingsRequest.begin(a.mini,null,p,null);assertNotNull(request);
   a.mini.inFlight=p.clone();a.mini.inFlightKind=4;a.mini.lastSent=84;a.mini.awaitingAck=true;
   a.mini.notifyAck(new byte[]{0x45,4,84,0,2});
-  assertEquals(-1,request.poll());assertTrue(request.error.contains("не підтвердив"));
+  assertEquals(-1,request.poll());assertTrue(request.error.contains("не підтвердила"));
  }
  @Test public void realArenaZeroPointAndShortTimerReadbackRemainsDecodable(){
   Game arena=new Game();arena.points=0;arena.seconds=3;

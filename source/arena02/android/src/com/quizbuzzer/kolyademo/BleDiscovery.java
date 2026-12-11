@@ -25,9 +25,9 @@ final class BleDiscovery {
       return name;
     try {
       String cached = d.getName();
-      return cached == null ? "Контролер" : cached;
+      return cached == null ? "Лампа" : cached;
     } catch (SecurityException e) {
-      return "Контролер";
+      return "Лампа";
     }
   }
 
@@ -72,7 +72,7 @@ final class BleDiscovery {
     host.sawNonConnectable = false;
     host.resultsScheduled = false;
     host.scanning = true;
-    host.status("Шукаємо контролер…");
+    host.status("Шукаємо лампу…");
     try {
       host.launchScan(null, 15000);
     } catch (SecurityException e) {
@@ -100,8 +100,9 @@ final class BleDiscovery {
         }
         try {
           host.scanBudget.started(now);
+          host.scanStartedNanos = android.os.SystemClock.elapsedRealtimeNanos();
           host.scanner.startScan(filters, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setReportDelay(0).build(), host.activeScan);
-          host.status(host.reconnectScan ? "Відновлюємо зв’язок · шукаємо контролер…" : "Шукаємо контролер…");
+          host.status(host.reconnectScan ? "Відновлюємо зв’язок · шукаємо лампу…" : "Шукаємо лампу…");
           host.h.postDelayed(host.scanEnd, timeout);
         } catch (SecurityException e) {
           host.disconnect();
@@ -131,6 +132,7 @@ final class BleDiscovery {
                 name = r.getDevice().getName();
               boolean service = record != null && record.getServiceUuids() != null && record.getServiceUuids().contains(new ParcelUuid(host.SERVICE));
               if (host.reconnectScan) {
+                if (r.getTimestampNanos() < host.scanStartedNanos) return;
                 if (host.retryDevice != null && r.getDevice().getAddress().equals(host.retryDevice.getAddress())) {
                   host.record("ADV selected RSSI=" + r.getRssi() + " connectable=" + (android.os.Build.VERSION.SDK_INT < 26 || r.isConnectable()));
                   if (android.os.Build.VERSION.SDK_INT >= 26 && !r.isConnectable()) {
@@ -149,7 +151,7 @@ final class BleDiscovery {
                       if (host.connectionGeneration == generation && host.retryDevice == fresh)
                         host.beginConnect(fresh);
                     }
-                  }, 350);
+                  }, 150);
                 }
                 return;
               }
@@ -160,13 +162,13 @@ final class BleDiscovery {
                 host.record("ADV " + address + " RSSI=" + r.getRssi() + " connectable=" + (android.os.Build.VERSION.SDK_INT < 26 || r.isConnectable()));
               if (android.os.Build.VERSION.SDK_INT >= 26 && !r.isConnectable()) {
                 host.sawNonConnectable = true;
-                host.status("Контролер знайдено, але він поки не приймає підключення");
+                host.status("Лампу знайдено, але вона поки не приймає підключення");
                 return;
               }
               host.found.put(address, r.getDevice());
               if (name != null)
                 host.names.put(address, name);
-              host.status("Знайдено контролерів: " + host.found.size() + " · готуємо список…");
+              host.status("Знайдено ламп: " + host.found.size() + " · готуємо список…");
               if (!host.resultsScheduled) {
                 host.resultsScheduled = true;
                 host.h.postDelayed(host.showResults, 1500);

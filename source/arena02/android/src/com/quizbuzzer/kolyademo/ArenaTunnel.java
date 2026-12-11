@@ -41,7 +41,11 @@ final class ArenaTunnel {
  // Classic lamps expose 91510021 as a READ-only diagnostics page: only a writable
  // characteristic is the Arena tunnel, otherwise polling would hit the link every few seconds.
  static boolean available(MiniBle h){if(!h.ready||h.gatt==null)return false;android.bluetooth.BluetoothGattService s=h.gatt.getService(MiniBle.SERVICE);android.bluetooth.BluetoothGattCharacteristic c=s==null?null:s.getCharacteristic(ID);
-  return c!=null&&(c.getProperties()&(android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE|android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE))!=0;}
+  return writable(c);}
+ static boolean writable(BluetoothGattCharacteristic c){
+  return c!=null && (c.getProperties() & (BluetoothGattCharacteristic.PROPERTY_WRITE |
+      BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE))!=0;
+ }
  static boolean idle(MiniBle h){return h.ota==null&&h.arena==null&&!h.busy&&!h.awaitingAck&&!h.pendingChanges()&&h.soundTransfer==null;}
  /** Queue a request; reply always arrives exactly once (status 0 = transport failure). */
  static void call(MiniBle h,String method,String path,String body,Reply r){

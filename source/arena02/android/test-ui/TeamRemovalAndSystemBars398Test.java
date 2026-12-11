@@ -91,12 +91,12 @@ public class TeamRemovalAndSystemBars398Test {
  @Test public void noOfflineEntryButHardwareControlsStay(){
   MainActivity a=open();
   assertNull(ActivitySmokeTest.findText(a.root,"Спробувати без обладнання"));
-  assertNotNull(ActivitySmokeTest.findText(a.root,"Підключити пристрій"));
+  assertNotNull(ActivitySmokeTest.findText(a.root,"Знайти лампу"));
  }
  @Test public void deletionHasConfirmationAndKeepsClientRosterUntilAck(){
   MainActivity a=open();a.mini.ready=true;a.mini.suiteAvailable=true;a.mini.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_2160005";
   a.game.resize(6);a.game.phase=Game.READING;a.game.names[2]="Remove";a.game.names[3]="Keep";a.game.scores[3]=99;a.page=1;a.build();
-  assertNull(ActivitySmokeTest.findText(a.root,"− Видалити останню команду"));assertNull(ActivitySmokeTest.findText(a.root,"Безпроводові кнопки"));
+  assertNull(ActivitySmokeTest.findText(a.root,"− Видалити останню команду"));assertNull(ActivitySmokeTest.findText(a.root,"Кнопки команд і ведучого"));
   View row=findRow(a.root,"Команда Remove,");assertNotNull(row);
   View trash=measureAndGetTrash(a);lift(row,trash);
   assertTrue(dispatch(trash,DragEvent.ACTION_DRAG_LOCATION,DragViewShadow.localState,true));
@@ -111,9 +111,9 @@ public class TeamRemovalAndSystemBars398Test {
  }
  static View findRow(View v,String prefix){if(v.getContentDescription()!=null&&v.getContentDescription().toString().startsWith(prefix))return v;if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View child=findRow(g.getChildAt(i),prefix);if(child!=null)return child;}}return null;}
  @Test public void exactDeviceMenuOrderAndNoFooter(){
-  MainActivity a=open();a.page=2;a.settingsSection=1;a.build();
+  MainActivity a=open();a.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",true).commit();a.page=2;a.settingsSection=1;a.build();
   java.util.List<String> labels=new java.util.ArrayList<>();collect(a.body,labels);
-  String[] expected={"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Історія гри","Оновлення ПЗ"};
+  String[] expected={"Wi‑Fi лампи","Пульт на комп’ютері та екран залу","Кнопки команд і ведучого","Світло гри","Звуки","Оновлення","Історія гри","Сховати технічні налаштування","Індикатори команд","Світильник · WLED","MagicQ / Art‑Net","Діагностика"};
   int previous=-1;for(String name:expected){int at=labels.indexOf(name);assertTrue(name,at>previous);previous=at;}
   assertFalse(labels.contains("BrainRing "+BuildInfo.VERSION));
  }
