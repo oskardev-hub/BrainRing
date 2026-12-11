@@ -251,7 +251,7 @@ void initializeWireless(){
   else if(roster.entries[i][6]==HOST_ROLE+1)options[i].p[1]=3;
   options[i].p[7]=roster.entries[i][6]?storedPull(roster.entries[i]):1;
   buttonEffects[i].inherit(options[i]);snprintf(key,sizeof(key),"fx%u",i);if(storage)buttonEffects[i].load(radioPrefs,key);
- }inputMode=radioPrefs.getUChar("input",2)==1?1:2;
+ }{const uint8_t saved=radioPrefs.getUChar("input",2);inputMode=saved==1||saved==3?saved:2;}
  indicatorTable=TaskMemory::make<IndicatorTable>();
  if(!indicatorTable)quizLog("RADIO indicator table: allocation failed");
  if(storage&&indicatorTable)for(unsigned slot=0;slot<BUTTON_CAPACITY;slot++)for(unsigned stage=0;stage<StageCount;stage++){
@@ -282,7 +282,7 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
   ok=idle&&WiredPull::valid(p[3]);if(!idle)pullResult=WiredPull::Busy;else if(!ok)pullResult=WiredPull::Invalid;
   if(ok){const uint8_t old=wiredPull;ok=WiredPull::change(wiredPull,p[3],[](uint8_t v){return preferences.putUChar("wiredPull",v)==1&&preferences.getUChar("wiredPull",255)==v;},applyWiredPull);
    if(!ok)pullResult=WiredPull::Failed;
-   if(ok&&old!=wiredPull){inputPulses.fetch_and(~uint32_t(0x1f),std::memory_order_relaxed);if(inputMode==1){modeGate.consume=true;modeGate.releasing=false;}quizLog("WIRED PULL mode=%u",unsigned(wiredPull));}
+   if(ok&&old!=wiredPull){inputPulses.fetch_and(~uint32_t(0x1f),std::memory_order_relaxed);if(inputMode!=2){modeGate.consume=true;modeGate.releasing=false;}quizLog("WIRED PULL mode=%u",unsigned(wiredPull));}
   }break;}
  case 4:{
   ok=idle&&!pairToken&&p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6]&&ButtonOptions::valid(p+4)&&(ButtonOptions::pullMode(p[11])==options[p[3]].pull()||buttonReleases[p[3]]>=ButtonOptions::pullRelease)&&((p[5]<=7&&p[6]<=7&&p[7]<=7)||buttonReleases[p[3]]>=2160028);
@@ -320,7 +320,7 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
  case 5:{ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6]&&batteryMv[p[3]]>=3600&&batteryMv[p[3]]<=4500&&uint32_t(now-batteryAt[p[3]])<30000;if(ok){otaCode[p[3]]=(uint32_t(p[4])<<16)|(uint32_t(p[5])<<8)|p[6];otaUntil[p[3]]=now+30000;otaEpoch[p[3]]=r.epoch;otaSent[p[3]]=now-200;}break;}
  case 8:{uint32_t code=(uint32_t(p[4])<<16)|(uint32_t(p[5])<<8)|p[6];ok=idle&&startSuiteUpdate(code);break;}
  case 6:ok=p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6];break;
- case 7:{ok=idle&&(p[3]==1||p[3]==2);if(ok){ok=storage&&radioPrefs.putUChar("input",p[3])==1&&radioPrefs.getUChar("input",255)==p[3];if(ok)inputMode=p[3];}break;}
+ case 7:{ok=idle&&(p[3]==1||p[3]==2||p[3]==3);if(ok){ok=storage&&radioPrefs.putUChar("input",p[3])==1&&radioPrefs.getUChar("input",255)==p[3];if(ok)inputMode=p[3];}break;}
  case 0:ok=p[3]<BrainRadio::BUTTON_CAPACITY;break;
  case 1:{ok=idle&&(p[4]<core.teamCount||p[4]==HOST_ROLE)&&(p[3]<BrainRadio::BUTTON_CAPACITY||p[3]==255);int slot=p[3]==255?roster.freeSlot():p[3];ok=ok&&slot>=0;if(ok){pairSlot=slot;pairRole=p[4];pairEpoch=r.epoch;pairAt=now;pairToken=esp_random()|1;pairState=1;}break;}
  case 2:pairToken=0;pairState=5;break;
@@ -493,7 +493,7 @@ size_t buttonDiagnosticPage(uint8_t*out,uint32_t epoch,uint32_t now,bool idle){
 }
 bool radioInputsMuted(){return radioMuted;}
 uint8_t inputSourceMode(){return inputMode;}
-bool wiredInputs(){return inputMode==1;}
+bool wiredInputs(){return inputMode==1||inputMode==3;}  // 1 wired only, 2 wireless only, 3 both at once
 void recordIndicatorPress(uint8_t team,bool early,uint16_t question,uint32_t now){
  if(team<ControllerCore::TEAMS){auto& press=indicatorPresses[team];press.at=now;press.question=question;press.cue=early?Early:Accepted;}
 }

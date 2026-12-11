@@ -140,7 +140,7 @@ final class WirelessScreen {
       if(index<128)updateLabel(index);
       updateEmpty();
       String text=state==1?"Натисніть фізичну кнопку → "+roleName(role)+". Очікування до 30 секунд.":state==2?"Кнопку прив’язано. Роль збережено на лампі.":state==3?"Час прив’язки минув. Спробуйте ще раз.":state==4?"Помилка збереження. Прив’язку не підтверджено.":state==5?"Прив’язку скасовано.":state==6?"Кнопку відв’язано.":"Додайте кнопку та виберіть її роль.";
-      host.put(pairing,text+"\nВходи: "+new String[]{"Авто","Проводові","Безпроводові"}[Math.min(2,((p[16]&255)>>4)&3)]);
+      host.put(pairing,text+"\nВходи: "+new String[]{"Безпроводові","Проводові","Безпроводові","Проводові й безпроводові"}[((p[16]&255)>>4)&3]);
       cancelPair.setVisibility(state==1?View.VISIBLE:View.GONE);
       if(readProgress!=null)readProgress.busy(awaiting>=0||state==1);
     }
@@ -452,7 +452,7 @@ final class WirelessScreen {
     pairing=host.text("Отримуємо список…",14,host.MUTED);status.addView(pairing);
     readProgress=new ExpressiveProgress(host,"Читання налаштувань кнопки");status.addView(readProgress,new LinearLayout.LayoutParams(-1,host.dp(28)));readProgress.busy(false);
     refreshButton=host.button("Оновити",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){nextListRequest=0;requestRoster();}});
-    inputsButton=host.button("Режим входів",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){final Selection selected=new Selection(-1);new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Входи лампи").setItems(new String[]{"Тільки проводові","Тільки безпроводові"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){if(selected.current())send(7,which+1,0);}}).show();}});
+    inputsButton=host.button("Режим входів",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){final Selection selected=new Selection(-1);new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Входи лампи").setItems(new String[]{"Тільки проводові","Тільки безпроводові","Проводові й безпроводові разом"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){if(selected.current())send(7,which+1,0);}}).show();}});
     cancelPair=host.textAction("Скасувати прив’язку",new View.OnClickListener(){public void onClick(View v){send(2,0,0);}});addAction(status,cancelPair);cancelPair.setVisibility(View.GONE);
     host.gap(content,8);countLabel=host.text("Ваші кнопки",17,host.INK);host.bold(countLabel);content.addView(countLabel);host.gap(content,6);
     empty=host.text("Ще немає кнопок. Натисніть «Додати кнопку», оберіть роль і натисніть фізичну кнопку.",14,host.MUTED);empty.setPadding(host.dp(16),host.dp(16),host.dp(16),host.dp(16));empty.setBackground(host.shape(0xff262d28,16,host.LINE));content.addView(empty);
