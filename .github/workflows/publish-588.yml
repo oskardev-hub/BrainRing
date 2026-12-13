@@ -17,31 +17,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir files verify
-          cd files
-          cat > SHA256SUMS.txt <<'SUMS'
-          16ed50966007d6883e02bf03aa18a9f706049bdc749a21ea9e931a51f352255b  BrainRing_0.5.9_588.apk
-          41684838aeff132161dcf0a3ab43a4d30c130ef057bfaed84ef343bd764bcd1b  BrainRing_2160063.brota
-          a557fb354c4f7b0d7df85c4eb2ec62cd1c18b5194b83aaa02385320148eb0756  button-app.bin
-          e9bc8bdf999ee199e27c21cc0c0dac66013dbade5986cde544ea6eeb580b205b  button-full.bin
-          cc7f438951a7691204aaa90faf4b9a27d35bb5a2b667a7a1047668a97019e7a0  lamp-app.bin
-          c35a01e6477623513bf834900f044fea157bdc2b70657c94c70f817efdc3fdd6  lamp-full.bin
-          SUMS
-          curl -fsSL --retry 3 https://brainring-ota.oskarpp.pp.ua/bootstrap/BrainRing_0.5.9_Android588.apk -o BrainRing_0.5.9_588.apk
-          for file in lamp-{app,full}.bin button-{app,full}.bin BrainRing_2160063.brota; do
-            curl -fsSL --retry 3 "https://brainring.oskarpp.pp.ua/downloads/588/$file" -o "$file"
-          done
+          tag=$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)
+          test "$tag" = v0.4.0-537
+          gh release download "$tag" -p BrainRing_0.5.9_588.apk -p SHA256SUMS.txt
+          mv BrainRing_0.5.9_588.apk BrainRing.apk
+          echo '16ed50966007d6883e02bf03aa18a9f706049bdc749a21ea9e931a51f352255b  BrainRing.apk' | sha256sum -c -
+          sed -i 's/BrainRing_0.5.9_588.apk/BrainRing.apk/' SHA256SUMS.txt
+          gh release upload "$tag" BrainRing.apk SHA256SUMS.txt --clobber
+          mkdir verify && cd verify
+          gh release download "$tag"
           sha256sum -c SHA256SUMS.txt
-          gh api repos/$GH_REPO/releases/latest > ../before.json
-          tag=$(jq -er '.tag_name' ../before.json)
-          jq -r '.assets[].name' ../before.json
-          gh release upload "$tag" ./* --clobber
-          cd ../verify
-          for file in ../files/*; do gh release download "$tag" -p "$(basename "$file")"; done
-          cmp SHA256SUMS.txt ../files/SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt
-          gh release edit "$tag" --title 'BrainRing 0.5.9 (588) · 2160063' --notes 'Android 0.5.9 (588). Прошивка лампы и кнопок 2160063. Для обновления по воздуху используйте приложение или подписанный пакет BrainRing_2160063.brota. BIN предназначены для USB. Пройдены программные проверки, на реальных устройствах выпуск ещё не проверен. https://brainring.oskarpp.pp.ua/' --latest
-          jq -r '.assets[] | select(.name|test("^(BrainRing[-_]Android[-_]|BrainRing_[0-9]|Lamp[-_]|Button[-_]|BrainRing-(Lamp|Button)|BrainRing[-_]Firmware).*\\.(apk|bin|brota|zip)$";"i")) | [.id,.name] | @tsv' ../before.json | while read -r id name; do
-            if [[ ! -e "$name" ]]; then gh api -X DELETE "repos/$GH_REPO/releases/assets/$id"; fi
-          done
+          cmp BrainRing.apk BrainRing_0.5.9_588.apk
+          gh release delete-asset "$tag" BrainRing_0.5.9_588.apk -y
           gh release view "$tag" --json url,name,assets --jq '{url,name,files:[.assets[].name]}'
