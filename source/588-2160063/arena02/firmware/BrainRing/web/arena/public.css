@@ -284,3 +284,43 @@ body.fs #place,body.placed #place{display:none}
  .team-hero{flex-direction:column;gap:16px}.team-title{text-align:center}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ---- auction: every team's bid, then the verdict */
+.bids{display:flex;flex-wrap:wrap;justify-content:center;gap:1.4vh 1.4vw;max-width:90vw}
+.bid{display:flex;align-items:center;gap:1.2vw;padding:1.4vh 1.8vw;border-radius:1.8vh;background:var(--glass);border:1px solid color-mix(in srgb,var(--c) 60%,transparent);box-shadow:inset 0 .4vh 0 var(--c),0 1.4vh 3vh #0007;animation:rise .6s both}
+.bid b{font:800 2.8vh/1 var(--display)}.bid span{font:900 4.2vh/1 var(--display);color:var(--gold2);font-variant-numeric:tabular-nums}
+.bid em{font:900 3.6vh/1 var(--display);font-style:normal}
+.bid.ok{border-color:#3ddc84;box-shadow:inset 0 .4vh 0 var(--c),0 0 4vh #3ddc8455}.bid.ok em{color:#7cf0a8}
+.bid.no{filter:saturate(.25) brightness(.7)}.bid.no em{color:#ff8fa0}
+
+/* ==== BrainRing show theme: neon crimson + living gold (docs/design/DESIGN-TOKENS.md).
+   Motion uses transform/opacity/background-position only, so weak laptops keep 60 fps. */
+:root{--bg:#07030a;--red:#ff1f4b;--red2:#c8102e;--red-deep:#3a0612;--neon:0 0 .6vh #ff6b86,0 0 2vh #ff1f4b,0 0 5vh #ff1f4b88;
+ --gold-flow:linear-gradient(100deg,#b8741a 0%,#ffd36b 18%,#fff6d6 28%,#ffb627 40%,#b8741a 55%,#ffd36b 72%,#fff6d6 82%,#ffb627 100%);--line:#ff1f4b33}
+#stage{background:radial-gradient(140vw 90vh at 50% -18%,#6a0e28 0%,#3a0718 34%,#18040d 66%,#07030a 100%)}
+#stage::before,#stage::after{content:"";position:absolute;width:90vmax;height:90vmax;border-radius:50%;filter:blur(8vh);opacity:.9;will-change:transform}
+#stage::before{left:-35vmax;top:-30vmax;background:radial-gradient(closest-side,#ff1f4b80,#ff1f4b22 60%,transparent);animation:aurora-a 18s ease-in-out infinite alternate}
+#stage::after{right:-35vmax;bottom:-40vmax;background:radial-gradient(closest-side,#e0123c88,#7a0a3a44 60%,transparent);animation:aurora-b 23s ease-in-out infinite alternate}
+@keyframes aurora-a{to{transform:translate(28vw,18vh) scale(1.15)}}
+@keyframes aurora-b{to{transform:translate(-30vw,-14vh) scale(1.2)}}
+.st-beam{background:linear-gradient(180deg,#ff6b8640,#ff1f4b14 45%,transparent 80%)}
+.st-floor{background-image:linear-gradient(#ff1f4b30 1px,transparent 1px),linear-gradient(90deg,#ff1f4b30 1px,transparent 1px)}
+/* living gold: the title shines all the time */
+.brand span,.splash-title,.logo b,.logo b em,h1{background:var(--gold-flow);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:gold-flow 6s linear infinite}
+.brand span{text-shadow:none;filter:drop-shadow(0 0 1.2vh #ffb62788)}
+.splash-title{filter:drop-shadow(0 .5vh 0 #0009) drop-shadow(0 0 3vh #ffb62799) drop-shadow(0 0 8vh #ff1f4b66)}
+h1{text-shadow:none;filter:drop-shadow(0 .4vh 0 #0008) drop-shadow(0 0 3vh #ffb62755)}
+.team-title h1,.floor b{animation:none}
+.team-title h1{background:none;color:var(--ink)}
+@keyframes gold-flow{to{background-position:-250% 0}}
+/* neon frames */
+.brand i,.logo i{border-top-color:var(--red);border-right-color:var(--gold);box-shadow:var(--neon)}
+.eyebrow{color:var(--gold2)}.eyebrow i{background:linear-gradient(90deg,transparent,var(--red));box-shadow:0 0 1vh var(--red);height:2px}
+.eyebrow i:last-child{background:linear-gradient(90deg,var(--red),transparent)}
+.where b,.cat{border-color:#ff1f4b99!important;box-shadow:0 0 1.6vh #ff1f4b55,inset 0 0 1.2vh #ff1f4b22}
+.q-row{border:1px solid #ff1f4b88;box-shadow:0 0 0 1px #ff1f4b22,0 0 3vh #ff1f4b44,inset 0 0 4vh #ff1f4b14,0 3vh 8vh #0008}
+.q-row::before,.q-row::after{background:linear-gradient(90deg,transparent,#ff6b86,transparent);box-shadow:0 0 1.2vh #ff1f4b}
+.team{border-color:#ff1f4b30}
+.board{background:linear-gradient(180deg,#1a0510cc,#0b0308cc);border-color:#ff1f4b66;box-shadow:0 0 4vh #ff1f4b33,0 3vh 10vh #000a,inset 0 1px 0 #ffffff14}
+.board .col{background:linear-gradient(180deg,#3a0714,#1d040b);border-color:#ff1f4baa;color:var(--gold2);text-shadow:0 0 1.6vh #ffb62788;box-shadow:0 0 1.6vh #ff1f4b44,inset 0 1px 0 #ffffff1c}
+.board .cell{background:linear-gradient(180deg,#a3112f 0%,#7d0b23 46%,#650819 54%,#40040f 100%);border-color:#ff6b86aa;box-shadow:inset 0 .35vh 0 #ffffff33,inset 0 -.8vh 1.6vh #0007,0 0 2vh #ff1f4b40,0 1vh 2.4vh #000b}
+@media (prefers-reduced-motion:reduce){#stage::before,#stage::after,.brand span,.splash-title,.logo b,h1{animation:none}}

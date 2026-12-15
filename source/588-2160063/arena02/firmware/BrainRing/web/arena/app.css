@@ -398,3 +398,15 @@ button.tiny{min-height:22px;padding:0 6px;font-size:.8em}
 .clue-list{display:grid;gap:6px}.clue-list .row{align-items:flex-end}
 .media-list{display:grid;gap:8px}
 .errors,.warnings{margin:8px 0 0;padding-left:20px;line-height:1.5}
+
+/* ==== Unified BrainRing theme (docs/design/DESIGN-TOKENS.md): same crimson + gold as the hall screen,
+   calmer for a working pult: neon only on the brand, primary actions and the live state. */
+:root{--bg:#0b0609;--bg2:#120a0e;--panel:#171015;--panel2:#1f151b;--panel3:#2a1d24;--line:#33232b;--line2:#4a3039;
+ --accent:#ffb627;--accent2:#e8961a;--accent-soft:#3a2a12;--red:#ff1f4b;--red2:#c8102e;
+ --gold-flow:linear-gradient(100deg,#b8741a 0%,#ffd36b 18%,#fff6d6 28%,#ffb627 40%,#b8741a 55%,#ffd36b 72%,#fff6d6 82%,#ffb627 100%)}
+body{background:radial-gradient(1100px 520px at 80% -260px,#5a0c22aa 0,transparent 70%),radial-gradient(900px 500px at -10% 110%,#3a071855 0,transparent 70%),var(--bg)}
+.brand b,.brand-word b,.access-logo b{background:var(--gold-flow);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:gold-flow 6s linear infinite}
+@keyframes gold-flow{to{background-position:-250% 0}}
+.brand i,.access-logo i{border-top-color:var(--red);border-right-color:var(--accent);box-shadow:0 0 6px #ff6b86,0 0 16px #ff1f4b88}
+button.primary,label.button.primary{background:linear-gradient(120deg,#ffd36b,#ffb627 55%,#e8961a);box-shadow:0 0 0 1px #ffb62755,0 0 18px #ffb62733}
+@media (prefers-reduced-motion:reduce){.brand b,.brand-word b,.access-logo b{animation:none}}

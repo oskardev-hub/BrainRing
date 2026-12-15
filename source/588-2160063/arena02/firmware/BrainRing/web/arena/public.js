@@ -184,7 +184,7 @@
     // Re-rendering identical media would restart videos: keep the DOM when nothing visible changed.
     const t = c ? (c.total ? { left: c.left, total: c.total, running: c.phase === 'open' || c.phase === 'answer' } : null) : s.consult || s.timer;
     const consult = s.consult && { ...s.consult, left: undefined };
-    const key = JSON.stringify([s.boot, s.session, s.title, s.subtitle, s.logo, s.stage, s.scenario, s.mode, s.view, s.phase, s.question, s.teams, s.cells, s.ranking, s.block, s.team, consult, s.technical, s.used, s.bid, s.buzzer, t && t.total, t && t.running, c && [c.phase, c.q, c.team, c.screen, c.scores]]);
+    const key = JSON.stringify([s.boot, s.session, s.title, s.subtitle, s.logo, s.stage, s.scenario, s.mode, s.view, s.phase, s.question, s.teams, s.cells, s.ranking, s.block, s.team, s.bids, consult, s.technical, s.used, s.bid, s.buzzer, t && t.total, t && t.running, c && [c.phase, c.q, c.team, c.screen, c.scores]]);
     if (key === lastKey) { refreshTimer(t); return; }
     if (s.view !== 'question' || !s.question) freeMedia();
     freeScene();
@@ -308,6 +308,8 @@
   function extras(s) {
     const q = s.question || {};
     return [q.values ? h('div', { class: 'sub' }, q.values.filter(v => teamName(s, v.team) !== null).map(v => `${teamName(s, v.team)}: ${v.value}`).join('   ')) : null,
+      Array.isArray(s.bids) && s.bids.length ? h('div', { class: 'bids' }, s.bids.filter(b => teamName(s, b.team) !== null).map(b => h('div', { class: 'bid' + (b.ok === true ? ' ok' : b.ok === false ? ' no' : ''), style: { '--c': s.teams[b.team].color } },
+        h('b', {}, teamName(s, b.team)), h('span', {}, String(b.value)), b.ok === undefined ? null : h('em', {}, b.ok ? '✓' : '✗')))) : null,
       s.bid && teamName(s, s.bid.team) !== null ? h('div', { class: 'sub' }, `Ставка ${teamName(s, s.bid.team)}: ${s.bid.value}`) : null,
       s.phase === 'writing' ? h('div', { class: 'sub' }, 'Пишемо відповіді') : s.phase === 'bidding' ? h('div', { class: 'sub' }, 'Ставки') : null,
       s.consult && teamName(s, s.consult.team) !== null ? h('div', { class: 'used' }, `Допомога наставника: ${teamName(s, s.consult.team)}`) : null,

@@ -26,11 +26,12 @@ const variants = [];
 const v1 = JSON.parse(JSON.stringify(source));
 v1.subtitle = '  Фінал сезону '; v1.logo = 'img/logo.png'; v1.intro = 'v/intro.mp4';
 v1.teams = [{ name: 'Дуже довга назва команди, яка точно перевищує сорок символів', color: '#12ab34', img: 't1.jpg', video: 't1.mp4',
-  members: ['Іван', { name: 'Марія', img: 'm.jpg' }, { name: '' }], pastor: 'Отець Петро', pastorImg: 'p.jpg' }, { name: '', color: 'red' }];
+  members: ['Іван', { name: 'Марія', img: 'm.jpg', captain: true }, { name: '' }], pastor: '👨‍🏫 Пастор-наставник: Отець Петро', pastorImg: 'p.jpg' }, { name: '', color: 'red' }];
 v1.prizes = ['p1.jpg', { title: 'Кубок', img: 'p2.jpg' }, { title: 'Грамота' }];
 v1.cards = [{ n: 2, title: 'Варта', desc: 'опис', icon: '🛡' }, { n: 7, title: 'нема' }, { n: 3 }];
 v1.cats[0].qs[0].pts = '250'; v1.cats[0].qs[1].pts = 'abc'; v1.cats[0].qs[2].img = 'q.png'; v1.cats[0].mystery = true; v1.cats[1].hidePts = true;
 v1.cats[2].written = false; v1.cats[3].written = true; v1.cats[3].qs[0].a = '12,5'; v1.cats[3].qs[1].a = 'текст';
+v1.cats[1].qs[0].q = 'Хто <b>сказав</b>:<br>«Я є&nbsp;дорога» &amp; <ul><li>раз</li></ul>'; v1.rules = { profile: 'tournament' };
 variants.push(v1);
 const v2 = JSON.parse(JSON.stringify(source));
 v2.cats = v2.cats.slice(0, 3).concat([{ name: 'Аукціон 2', auction: true, qs: [{ q: 'x', a: 'y', img: 'a.png' }] }], v2.cats.slice(3));
