@@ -51,9 +51,24 @@ final class RemoteConsole {
 
   // ---- session with the lamp
   private Dialog dialog;
-  private volatile String target = "";
-  private volatile String token = "";
-  private volatile int code = -1;
+  /**
+   * Everything that belongs to one lamp address: the access token, the pairing
+   * code and the sign-in progress. A new address gets a new Link, and work that
+   * finishes in the background for an older Link is dropped (it can never write
+   * a token, a state or an access message into the new connection).
+   */
+  private static final class Link {
+    final String address;
+    volatile String token;
+    volatile int code;
+    /** What stops the phone from entering, in plain words; empty when signed in or still trying. */
+    volatile String access = "";
+    /** Comparison code of this phone's own waiting request (0 = none). */
+    volatile int selfCode;
+    volatile long signInAt;
+    Link(String address, String token, int code) { this.address = address; this.token = token; this.code = code; }
+  }
+  private volatile Link lamp = new Link("", "", -1);
   private JSONObject state;
   private long lastOk, stateAt;
   private boolean polling, busy;
@@ -170,10 +185,11 @@ final class RemoteConsole {
   void networkChanged() {
     if (looking && host.foreground) { connectionReady(); return; }
     LampNetwork lan = network();
-    if (dialog != null && lan != null && lan.known && !lan.address.isEmpty() && !lan.address.equals(target) && !LampHotspot.ADDRESS.equals(target)) {
-      // The lamp moved to another address on the router: follow it.
-      target = lan.address; token = ""; code = lan.code; access = ""; selfCode = 0;
-      host.getSharedPreferences(PREF, 0).edit().putString("ip", target).apply();
+    if (dialog != null && lan != null && lan.known && !lan.address.isEmpty() && !lan.address.equals(lamp.address) && !LampHotspot.ADDRESS.equals(lamp.address)) {
+      // The lamp moved to another address on the router: follow it with a clean
+      // connection. The old picture must not look fresh on the new address.
+      connectTo(lan.address, lan.code);
+      render();
     }
   }
 
@@ -226,10 +242,14 @@ final class RemoteConsole {
         .setMessage("Мережа «" + ssid + "». Якщо Android запитає дозвіл, натисніть «Підключити».")
         .setNegativeButton("Скасувати", null).create();
     connectDialog = wait;
-    wait.setOnDismissListener(x -> { if (connectDialog == wait) connectDialog = null; });
+    final boolean[] answered = {false};
+    // «Скасувати» before Android answers: withdraw the network request too, so a late
+    // answer can neither keep the lamp network nor open the remote nobody waits for.
+    wait.setOnDismissListener(x -> { if (connectDialog == wait) connectDialog = null; if (!answered[0]) LampWifiJoin.cancel(host); });
     wait.show();
     LampWifiJoin.join(host, ssid, password, (joined, problem) -> {
       if (connectDialog != wait) return;
+      answered[0] = true;
       wait.dismiss();
       if (host.destroyed) return;
       if (joined) open(LampHotspot.ADDRESS, lampCode); else manualHotspot(ssid, password, lampCode);
@@ -253,10 +273,7 @@ final class RemoteConsole {
 
   private void open(String address, int lampCode) {
     if (host.destroyed || dialog != null || !ArenaOperatorLan.privateAddress(address)) return;
-    target = address; code = lampCode; access = ""; selfCode = 0; signInAt = 0; state = null; stateSig = ""; lastOk = 0; question = null; questionKey = ""; problem = "";
-    // Access survives the app being closed by Android: reuse the last token for this lamp address.
-    token = host.getSharedPreferences(PREF, 0).getString("token:" + address, "");
-    host.getSharedPreferences(PREF, 0).edit().putString("ip", address).apply();
+    connectTo(address, lampCode);
     Dialog d = new Dialog(host, android.R.style.Theme_Material_NoActionBar);
     dialog = d;
     if (d.getWindow() != null) {
@@ -265,11 +282,25 @@ final class RemoteConsole {
       d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(host.BG));
     }
     d.setContentView(buildScreen(), new ViewGroup.LayoutParams(-1, -1));
-    d.setOnDismissListener(x -> { if (dialog != d) return; dialog = null; host.handler.removeCallbacks(pollTick); host.handler.removeCallbacks(clock); target = ""; });
+    d.setOnDismissListener(x -> {
+      if (dialog != d) return;
+      dialog = null; host.handler.removeCallbacks(pollTick); host.handler.removeCallbacks(clock);
+      closeConfirm(null); lamp = new Link("", "", -1);
+    });
     d.show();
     openedAt = SystemClock.elapsedRealtime();
     render();
     host.handler.post(pollTick);
+  }
+
+  /** One reset for a new lamp address: new Link, no state, no question, no pending confirmation. */
+  private void connectTo(String address, int lampCode) {
+    // Access survives the app being closed by Android: reuse the last token for this lamp address.
+    lamp = new Link(address, host.getSharedPreferences(PREF, 0).getString("token:" + address, ""), lampCode);
+    state = null; stateSig = ""; lastOk = 0; stateAt = 0; question = null; questionKey = ""; problem = "";
+    openedAt = SystemClock.elapsedRealtime();
+    closeConfirm(null);
+    host.getSharedPreferences(PREF, 0).edit().putString("ip", address).apply();
   }
 
   private View buildScreen() {
@@ -384,21 +415,21 @@ final class RemoteConsole {
   }
 
   private void poll() {
-    if (polling || target.isEmpty()) return;
+    final Link l = lamp;
+    if (polling || l.address.isEmpty()) return;
     polling = true;
-    final String address = target;
     final int rev = state == null ? -1 : state.optInt("rev", -1);
     final long boot = state == null ? 0 : state.optLong("boot", 0);
     try {
       io.execute(() -> {
         JSONObject next = null; int status = 0; String why = "";
         try {
-          ensureSignedIn(address);
-          if (!token.isEmpty()) {
-            ArenaOperatorLan.Reply r = call(address, "GET", "state" + (rev >= 0 ? "?rev=" + rev + "&boot=" + boot : ""), null);
+          ensureSignedIn(l);
+          if (!l.token.isEmpty()) {
+            ArenaOperatorLan.Reply r = call(l, "GET", "state" + (rev >= 0 ? "?rev=" + rev + "&boot=" + boot : ""), null);
             status = r.status;
-            if (r.status == 200) { next = new JSONObject(new String(r.body, StandardCharsets.UTF_8)); access = ""; selfCode = 0; }
-            if (r.status == 401) token = "";
+            if (r.status == 200) { next = new JSONObject(new String(r.body, StandardCharsets.UTF_8)); l.access = ""; l.selfCode = 0; }
+            if (r.status == 401) l.token = "";
           }
         } catch (java.net.SocketTimeoutException e) { why = "лампа не відповідає";
         } catch (java.net.ConnectException e) { why = "лампа відхилила з’єднання";
@@ -408,7 +439,7 @@ final class RemoteConsole {
         final JSONObject result = next; final int code = status; final String reason = why;
         host.runOnUiThread(() -> {
           polling = false;
-          if (dialog == null || !address.equals(target)) return;
+          if (dialog == null || l != lamp) return;
           if (result == null && !reason.isEmpty()) problem = reason;
           if (result != null) {
             problem = "";
@@ -418,19 +449,16 @@ final class RemoteConsole {
             // otherwise the screen rebuilt every 0.7 s (CPU, battery, TalkBack, UI tests never idle).
             if (!sig.equals(stateSig)) { state = result; stateAt = lastOk; stateSig = sig; }
             fetchQuestion();
-          } else if (code == 401) token = "";
-          if (result == null && reason.isEmpty() && selfCode != 0) approveOwnRequest();
+            checkConfirm();
+          } else if (code == 401) l.token = "";
+          if (result == null && reason.isEmpty() && l.selfCode != 0) approveOwnRequest();
           renderIfChanged();
         });
       });
     } catch (java.util.concurrent.RejectedExecutionException e) { polling = false; }
   }
 
-  /** What stops the phone from entering, in plain words; empty when signed in or still trying. */
-  private volatile String access = "";
-  /** Comparison code of this phone's own waiting request (0 = none). */
-  private volatile int selfCode;
-  private long signInAt, ownAskedAt;
+  private long ownAskedAt;
   private int ownAskedCode;
 
   /** This phone's lasting secret for the lamp's approval list (never leaves the phone except to the lamp). */
@@ -452,32 +480,32 @@ final class RemoteConsole {
    * lamp restart), otherwise file a request and let the Bluetooth owner approve
    * it. The 4-digit code form exists only in the CI simulator.
    */
-  private void ensureSignedIn(String address) throws IOException {
-    if (!token.isEmpty()) return;
+  private void ensureSignedIn(Link l) throws IOException {
+    if (!l.token.isEmpty()) return;
     long now = SystemClock.elapsedRealtime();
-    if (now - signInAt < 1400) return;
-    signInAt = now;
-    if (code >= 1000 && code <= 9999) {
-      ArenaOperatorLan.Reply r = pair(address, "code=" + code);
-      if (r.status != 200) code = -1; else keepToken(address, r);
-      if (!token.isEmpty()) return;
+    if (now - l.signInAt < 1400) return;
+    l.signInAt = now;
+    if (l.code >= 1000 && l.code <= 9999) {
+      ArenaOperatorLan.Reply r = pair(l.address, "code=" + l.code);
+      if (r.status != 200) l.code = -1; else keepToken(l, r);
+      if (!l.token.isEmpty()) return;
     }
     String secret = proof();
-    ArenaOperatorLan.Reply r = pair(address, "mode=claim&proof=" + secret);
-    if (keepToken(address, r)) return;
+    ArenaOperatorLan.Reply r = pair(l.address, "mode=claim&proof=" + secret);
+    if (keepToken(l, r)) return;
     String res = field(r, "res");
     if (!"waiting".equals(res) && !"denied".equals(res)) {
-      r = pair(address, "mode=request&proof=" + secret);
-      if (keepToken(address, r)) return;
+      r = pair(l.address, "mode=request&proof=" + secret);
+      if (keepToken(l, r)) return;
       res = field(r, "res");
     }
     if ("waiting".equals(res)) {
       int c = 0; try { c = Integer.parseInt(field(r, "code")); } catch (NumberFormatException ignored) {}
-      selfCode = c >= 1000 && c <= 9999 ? c : 0;
-      access = "waiting";
+      l.selfCode = c >= 1000 && c <= 9999 ? c : 0;
+      l.access = "waiting";
     } else {
-      selfCode = 0;
-      access = "denied".equals(res) ? "Доступ для цього телефона відхилено. Через 3 хвилини пульт попросить дозвіл знову."
+      l.selfCode = 0;
+      l.access = "denied".equals(res) ? "Доступ для цього телефона відхилено. Через 3 хвилини пульт попросить дозвіл знову."
           : r.status == 429 ? "У лампи вже 4 дозволені пристрої. Відкличте старий у «Пристрої → Комп’ютер і екран залу»."
           : r.status == 503 ? "" : "Лампа не дала доступ. Пробуємо ще раз…";
     }
@@ -492,19 +520,21 @@ final class RemoteConsole {
     catch (org.json.JSONException e) { return ""; }
   }
 
-  private boolean keepToken(String address, ArenaOperatorLan.Reply r) {
+  private boolean keepToken(Link l, ArenaOperatorLan.Reply r) {
     if (r.status != 200) return false;
     String t = field(r, "token");
-    if (t.matches("[0-9a-f]{32}")) token = t;
-    else if (r.cookie != null && r.cookie.matches("[0-9a-f]{32}") && code >= 1000) token = r.cookie;
-    if (token.isEmpty()) return false;
-    access = ""; selfCode = 0;
-    host.getSharedPreferences(PREF, 0).edit().putString("token:" + address, token).apply();
+    if (t.matches("[0-9a-f]{32}")) l.token = t;
+    else if (r.cookie != null && r.cookie.matches("[0-9a-f]{32}") && l.code >= 1000) l.token = r.cookie;
+    if (l.token.isEmpty()) return false;
+    l.access = ""; l.selfCode = 0;
+    host.getSharedPreferences(PREF, 0).edit().putString("token:" + l.address, l.token).apply();
     return true;
   }
 
   /** Our own request waits on the lamp: approve it over Bluetooth when this phone is the owner. */
   private void approveOwnRequest() {
+    final Link l = lamp;
+    int selfCode = l.selfCode;
     boolean linked = host.mini != null && host.mini.connected();
     if (linked) {
       long now = SystemClock.elapsedRealtime();
@@ -512,15 +542,15 @@ final class RemoteConsole {
         ownAskedCode = selfCode; ownAskedAt = now;
         host.arenaScreen.approveOwn(selfCode);
       }
-      access = "Дозволяємо пульт через Bluetooth…";
+      l.access = "Дозволяємо пульт через Bluetooth…";
     } else {
-      access = "Підключіть лампу по Bluetooth на головному екрані BrainRing, і пульт увійде сам. "
+      l.access = "Підключіть лампу по Bluetooth на головному екрані BrainRing, і пульт увійде сам. "
           + "Або на телефоні, що підключений до лампи, натисніть «Дозволити» для коду " + selfCode + ".";
     }
   }
 
-  private ArenaOperatorLan.Reply call(String address, String method, String path, byte[] body) throws IOException {
-    return ArenaOperatorLan.callScenario(address, false, method, API + path, token,
+  private ArenaOperatorLan.Reply call(Link l, String method, String path, byte[] body) throws IOException {
+    return ArenaOperatorLan.callScenario(l.address, false, method, API + path, l.token,
         body == null ? "application/octet-stream" : "application/json", body == null ? new byte[0] : body, "");
   }
 
@@ -531,45 +561,60 @@ final class RemoteConsole {
     if (q < 0) { question = null; questionKey = key; return; }
     if (key.equals(questionKey)) return;
     questionKey = key; question = null;
-    final String address = target;
+    final Link l = lamp;
     final String path = "question?q=" + q + "&session=" + a.optLong("session") + "&boot=" + state.optLong("boot");
     try {
       io.execute(() -> {
         JSONObject data = null;
         try {
-          ArenaOperatorLan.Reply r = call(address, "GET", path, null);
+          ArenaOperatorLan.Reply r = call(l, "GET", path, null);
           if (r.status == 200) data = new JSONObject(new String(r.body, StandardCharsets.UTF_8)).optJSONObject("data");
         } catch (IOException | org.json.JSONException ignored) {}
         final JSONObject result = data;
-        host.runOnUiThread(() -> { if (key.equals(questionKey) && dialog != null) { question = result; if (result == null) questionKey = ""; render(); } });
+        host.runOnUiThread(() -> { if (l == lamp && key.equals(questionKey) && dialog != null) { question = result; if (result == null) questionKey = ""; render(); } });
       });
     } catch (java.util.concurrent.RejectedExecutionException e) { questionKey = ""; }
   }
 
   // ---- commands
-  private void command(String op, JSONObject args, String doneText) {
+  /** The scope of what the screen shows right now (null while a fresh state is awaited). */
+  private RemoteScope scopeNow() { return RemoteScope.of(lamp.address, state); }
+
+  /** An immediate action decided on the current screen. */
+  private void command(String op, JSONObject args, String doneText) { command(scopeNow(), op, args, doneText); }
+
+  /**
+   * Sends one command in the scope the host decided on. If the game, the lamp
+   * boot, the address or the revision moved on since, nothing is sent: a late
+   * confirmation must never act on a newer game (the lamp would refuse it too).
+   */
+  private void command(RemoteScope decided, String op, JSONObject args, String doneText) {
     if (busy || dialog == null) return;
     if (state == null || SystemClock.elapsedRealtime() - lastOk >= 3500) { host.toast("Немає свіжого стану лампи. Зачекайте відновлення зв’язку."); return; }
+    RemoteScope now = scopeNow();
+    if (decided == null || now == null) { host.toast("Оновлюємо стан гри. Повторіть дію за секунду."); return; }
+    if (!decided.same(now)) { host.toast(explain("stale")); return; }
+    final Link l = lamp;
+    if (!decided.address.equals(l.address)) { host.toast(explain("stale")); return; }
     JSONObject body;
     try {
       body = args == null ? new JSONObject() : new JSONObject(args.toString());
-      JSONObject a = arena();
-      body.put("cid", cid).put("n", ++n).put("op", op).put("boot", state.optLong("boot"))
-          .put("session", a == null ? 0 : a.optLong("session")).put("expectedRev", state.optLong("rev"));
+      decided.stamp(body.put("cid", cid).put("n", ++n).put("op", op));
     } catch (org.json.JSONException e) { return; }
     busy = true; render();
-    final String address = target; final byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+    final byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
     try {
       io.execute(() -> {
         JSONObject reply = null;
         try {
-          ArenaOperatorLan.Reply r = call(address, "POST", "cmd", bytes);
+          ArenaOperatorLan.Reply r = call(l, "POST", "cmd", bytes);
           reply = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
           if (r.status == 503 && "busy".equals(reply.optString("err"))) reply.put("err", "busy");
         } catch (IOException | org.json.JSONException e) { reply = null; }
         final JSONObject result = reply;
         host.runOnUiThread(() -> {
           busy = false;
+          if (l != lamp) { render(); return; } // the phone moved to another lamp address meanwhile
           if (result == null) host.toast("Не вдалося підтвердити дію. Подивіться на стан гри перед повтором.");
           else if (!result.optBoolean("ok", false)) host.toast(explain(result.optString("err", "")));
           else if (doneText != null) host.toast(doneText);
@@ -608,14 +653,45 @@ final class RemoteConsole {
     JSONObject a = arena(); if (a == null) return;
     String kind = primaryKind(a);
     if ("finish".equals(kind)) {
-      new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Завершити гру?")
-          .setMessage("Підсумки побачать глядачі, гра збережеться в історії.")
-          .setPositiveButton("Завершити", (d, w) -> command("session.finish", null, null))
-          .setNegativeButton("Скасувати", null).show();
+      final RemoteScope decided = scopeNow();
+      if (decided == null) return;
+      boolean rehearsal = a.optBoolean("rehearsal");
+      confirm(decided, new ProductDialog.Builder(host, R.style.ProductDialog).setTitle(rehearsal ? "Завершити репетицію?" : "Завершити гру?")
+          .setMessage(RemoteScope.finishMessage(rehearsal))
+          .setPositiveButton("Завершити", (d, w) -> command(decided, "session.finish", null, null))
+          .setNegativeButton("Скасувати", null));
     } else if ("board".equals(kind)) {
       try { command("block", new JSONObject().put("block", a.optInt("block")), null); } catch (org.json.JSONException ignored) {}
     } else if ("resume".equals(kind)) command("session.resume", null, null);
     else if ("next".equals(kind)) command("next", null, null);
+  }
+
+  // ---- confirmations bound to the game they were opened for
+  private AlertDialog confirmDialog;
+  private RemoteScope confirmScope;
+
+  private void confirm(RemoteScope decided, AlertDialog.Builder builder) {
+    if (decided == null || dialog == null) return;
+    closeConfirm(null);
+    AlertDialog d = builder.create();
+    confirmDialog = d; confirmScope = decided;
+    d.setOnDismissListener(x -> { if (confirmDialog == d) { confirmDialog = null; confirmScope = null; } });
+    d.show();
+  }
+
+  /** Closes an open confirmation whose game, lamp boot, address or revision has moved on. */
+  private void checkConfirm() {
+    if (confirmDialog == null) return;
+    RemoteScope now = scopeNow();
+    if (now == null) return; // a full state follows within a poll; judge it then
+    if (!confirmScope.same(now)) closeConfirm("Стан гри змінився, тому підтвердження скасовано. Перевірте пульт і повторіть дію.");
+  }
+
+  private void closeConfirm(String why) {
+    AlertDialog d = confirmDialog; confirmDialog = null; confirmScope = null;
+    if (d == null) return;
+    d.dismiss();
+    if (why != null) host.toast(why);
   }
 
   /** Mirrors the laptop console's main button so both screens always agree. */
@@ -674,7 +750,7 @@ final class RemoteConsole {
     long now = SystemClock.elapsedRealtime();
     boolean fresh = state != null && now - lastOk < 3500;
     boolean trouble = !(state != null && now - lastOk < 3500 || (lastOk == 0 ? now - openedAt : now - lastOk) < 8000);
-    String key = System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" + busy + ":" + fresh + ":" + trouble + ":" + problem + ":" + access + ":" + (lastOk == 0);
+    String key = System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" + busy + ":" + fresh + ":" + trouble + ":" + problem + ":" + lamp.access + ":" + (lastOk == 0);
     if (key.equals(shown)) return;
     render();
   }
@@ -684,19 +760,20 @@ final class RemoteConsole {
     {
       long n0 = SystemClock.elapsedRealtime();
       shown = System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" + busy + ":" + (state != null && n0 - lastOk < 3500) + ":"
-          + !(state != null && n0 - lastOk < 3500 || (lastOk == 0 ? n0 - openedAt : n0 - lastOk) < 8000) + ":" + problem + ":" + access + ":" + (lastOk == 0);
+          + !(state != null && n0 - lastOk < 3500 || (lastOk == 0 ? n0 - openedAt : n0 - lastOk) < 8000) + ":" + problem + ":" + lamp.access + ":" + (lastOk == 0);
     }
     if (dialog == null || link == null) return;
     long now = SystemClock.elapsedRealtime();
     boolean fresh = state != null && now - lastOk < 3500;
-    link.setText(fresh ? "● Лампа на зв’язку" + (LampHotspot.ADDRESS.equals(target) ? " · мережа лампи" : " · Wi‑Fi") :
+    link.setText(fresh ? "● Лампа на зв’язку" + (LampHotspot.ADDRESS.equals(lamp.address) ? " · мережа лампи" : " · Wi‑Fi") :
         lastOk == 0 ? "Підключаємося до лампи…" : "● Зв’язок втрачено · відновлюємо…");
     link.setTextColor(fresh ? UiPalette.SUCCESS : lastOk == 0 ? host.MUTED : host.ACC);
     JSONObject a = arena();
     host.handler.removeCallbacks(clock);
     if (state == null) {
+      String access = lamp.access;
       boolean said = !access.isEmpty() && !"waiting".equals(access);
-      boolean asking = said && selfCode != 0 && (host.mini == null || !host.mini.connected());
+      boolean asking = said && lamp.selfCode != 0 && (host.mini == null || !host.mini.connected());
       setPhase(asking ? "Потрібен дозвіл" : "Підключаємося…", "", said ? "Лампа знайдена в мережі" : "Чекаємо стан гри від лампи", host.SOFT, host.INK);
       meta.setText(""); questionText.setText(said ? access : "Телефон і лампа мають бути в одній мережі Wi‑Fi.");
       answerRow.setVisibility(View.GONE); verdictRow.setVisibility(View.GONE); primary.setVisibility(View.GONE);
@@ -788,8 +865,8 @@ final class RemoteConsole {
   /** After 8 s without the lamp say so, with the reason and one action; never fail silently. */
   private void renderTrouble(long now) {
     long since = lastOk == 0 ? now - openedAt : now - lastOk;
-    if (state != null && now - lastOk < 3500 || since < 8000 || (state == null && !access.isEmpty())) { hideNotice(); return; }
-    String where = LampHotspot.ADDRESS.equals(target) ? "мережі лампи" : "тій самій мережі Wi‑Fi, що й лампа";
+    if (state != null && now - lastOk < 3500 || since < 8000 || (state == null && !lamp.access.isEmpty())) { hideNotice(); return; }
+    String where = LampHotspot.ADDRESS.equals(lamp.address) ? "мережі лампи" : "тій самій мережі Wi‑Fi, що й лампа";
     showNotice("Немає зв’язку з лампою" + (problem.isEmpty() ? "" : ": " + problem) + ". Телефон має бути в " + where + ". Торкніться, щоб спробувати ще раз.");
   }
 
@@ -857,11 +934,13 @@ final class RemoteConsole {
     int step = Math.max(1, Math.abs(a.optInt("price", 1)));
     String[] items = step == 1 ? new String[]{"+1 бал", "−1 бал"} : new String[]{"+" + step + " " + points(step), "−" + step + " " + points(step), "+1 бал", "−1 бал"};
     int[] deltas = step == 1 ? new int[]{1, -1} : new int[]{step, -step, 1, -1};
-    new ProductDialog.Builder(host, R.style.ProductDialog).setTitle(name)
+    final RemoteScope decided = scopeNow();
+    final int q = a.optInt("q", -1);
+    confirm(decided, new ProductDialog.Builder(host, R.style.ProductDialog).setTitle(name)
         .setItems(items, (d, w) -> {
-          try { command("score.adjust", new JSONObject().put("team", team).put("delta", deltas[w]).put("q", a.optInt("q", -1)), "Рахунок змінено"); }
+          try { command(decided, "score.adjust", new JSONObject().put("team", team).put("delta", deltas[w]).put("q", q), "Рахунок змінено"); }
           catch (org.json.JSONException ignored) {}
-        }).setNegativeButton("Закрити", null).show();
+        }).setNegativeButton("Закрити", null));
   }
 
   private void renderBoard(JSONObject a, JSONObject block) {
@@ -900,19 +979,22 @@ final class RemoteConsole {
   private void moreActions() {
     JSONObject a = arena();
     boolean running = a != null && "arena".equals(state == null ? "" : state.optString("mode")) && "running".equals(a.optString("state"));
+    final RemoteScope decided = scopeNow();
     java.util.List<String> labels = new java.util.ArrayList<>(); java.util.List<Runnable> actions = new java.util.ArrayList<>();
     if (running) {
-      labels.add("Скасувати останню дію"); actions.add(() -> command("undo", null, "Останню дію скасовано"));
-      if (a.optBoolean("paused")) { labels.add("Продовжити гру"); actions.add(() -> command("session.resume", null, null)); }
-      else { labels.add("Пауза"); actions.add(() -> command("session.pause", null, null)); }
+      labels.add("Скасувати останню дію"); actions.add(() -> command(decided, "undo", null, "Останню дію скасовано"));
+      if (a.optBoolean("paused")) { labels.add("Продовжити гру"); actions.add(() -> command(decided, "session.resume", null, null)); }
+      else { labels.add("Пауза"); actions.add(() -> command(decided, "session.pause", null, null)); }
       if (a.optInt("q", -1) >= 0 && !"resolved".equals(a.optString("phase"))) {
-        labels.add("Закрити питання"); actions.add(() -> { try { command("question.close", new JSONObject().put("q", a.optInt("q")), null); } catch (org.json.JSONException ignored) {} });
+        labels.add("Закрити питання"); actions.add(() -> { try { command(decided, "question.close", new JSONObject().put("q", a.optInt("q")), null); } catch (org.json.JSONException ignored) {} });
       }
     }
     labels.add("Змінити адресу лампи"); actions.add(() -> { if (dialog != null) dialog.dismiss(); addressPrompt(); });
-    new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Дії")
+    AlertDialog.Builder menu = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Дії")
         .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
-        .setNegativeButton("Закрити", null).show();
+        .setNegativeButton("Закрити", null);
+    // Game actions belong to the game shown when the menu opened; without one only the address item is there.
+    if (running && decided != null) confirm(decided, menu); else menu.show();
   }
 
   /** «Ще раз»: forget the address and find the lamp again (it may have moved). */
@@ -939,6 +1021,7 @@ final class RemoteConsole {
   }
 
   void destroy() {
+    closeConfirm(null);
     looking = false; host.handler.removeCallbacks(lookup); host.handler.removeCallbacks(pollTick); host.handler.removeCallbacks(clock);
     if (connectDialog != null) connectDialog.dismiss();
     if (dialog != null) dialog.dismiss();

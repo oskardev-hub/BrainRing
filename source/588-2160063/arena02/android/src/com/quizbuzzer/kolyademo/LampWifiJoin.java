@@ -72,6 +72,9 @@ final class LampWifiJoin {
     }
   }
 
+  /** The person gave up waiting: drop the pending request (and a network that arrived meanwhile). */
+  static void cancel(Context context) { leave(context); }
+
   static void leave(Context context) {
     ConnectivityManager.NetworkCallback cb = callback;
     callback = null; network = null; joinedSsid = "";
