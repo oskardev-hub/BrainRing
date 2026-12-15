@@ -121,7 +121,7 @@ int main(int argc,char **argv) {
  using namespace BrainRingRuntime;
  const auto *asset=Arena::findAsset("/arena/og/pack.txt");
  assert(asset&&!asset->data&&!content(*asset).bytes);
- const auto *js=Arena::findAsset("/arena/og/app.js");
+ const auto *js=Arena::findAsset("/arena/scenarios/console.js");
  const auto *hall=Arena::findAsset("/arena/og/hall/");
  assert(js&&hall&&js->data&&hall->data);
  assert(content(*js).bytes==js->data&&content(*hall).bytes==hall->data);

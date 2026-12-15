@@ -10,7 +10,10 @@ reboots. Invariants checked for every physical tap:
   * the lamp never keeps a button "held" after it was released;
   * with moderate loss almost every tap is delivered, and a tap that is lost is
     lost cleanly (the next tap works);
-  * after a lamp reboot the button rejoins by itself and presses work again.
+  * after a lamp reboot the button rejoins by itself and presses work again;
+  * the console's "on air" mark does not blink on an ordinary lossy link.
+It also prints press->lamp arrival delay (p50/p95/max), the fairness error
+between two teams is at most the difference of their delays.
 
 This is still a model: no real RF, timing jitter of the SDK or flash.
 """
@@ -49,8 +52,12 @@ sender = swap(sender,
 sender = swap(sender, ' replies.push_back({tick+uint32_t(ackDelay),p,lampChannel});',
               ' ++downSent;if(roll()<lossDown){++downLost;return;}\n'
               ' replies.push_back({tick+uint32_t(ackDelay)+spread(),p,lampChannel});')
-sender = swap(sender, 'unsigned receiverPresses();', 'void receiverReboot(uint32_t);uint32_t receiverBootId();unsigned receiverPresses();')
+sender = swap(sender, 'unsigned receiverPresses();', 'void receiverReboot(uint32_t);uint32_t receiverBootId();uint32_t receiverLastDownAt();int receiverShownLinked(uint32_t);void receiverPressAge(bool);unsigned receiverPresses();')
 
+receiver_text = swap(receiver_text,
+                     ' for(int i=0;i<n;i++){if(edges[i].id==0){if(edges[i].down)++accepted;else ++ups;}}',
+                     ' for(int i=0;i<n;i++){if(edges[i].id==0){if(edges[i].down){++accepted;lastDownAt=edges[i].at;}else ++ups;}}')
+receiver_text = swap(receiver_text, 'unsigned accepted=0,ups=0,cancels=0;', 'unsigned accepted=0,ups=0,cancels=0;uint32_t lastDownAt=0;')
 receiver_text += r'''
 // A lamp power cycle: volatile radio sessions are gone, roster stays in NVS.
 void receiverReboot(uint32_t now){
@@ -59,31 +66,40 @@ void receiverReboot(uint32_t now){
  ready=false;lastInit=now-1000;receiverTick(now);
 }
 uint32_t receiverBootId(){return bootId;}
+uint32_t receiverLastDownAt(){return lastDownAt;}
+void receiverPressAge(bool on){pressAgeEnabled=on;}
+// What the operator console shows for slot 0: 1 on air, 0 not, -1 unknown.
+int receiverShownLinked(uint32_t now){ButtonHealth h[4];unsigned n=buttonHealth(h,4,now);return n?int(h[0].linked):-1;}
 '''
 
 main = r'''
-struct Stats{unsigned taps=0,delivered=0,lost=0,duplicates=0,stuck=0,rejoinMs=0;};
-void runFor(unsigned ms){uint32_t until=tick+ms;while(tick<until&&!sleeping)loop();}
+#include <algorithm>
+struct Stats{unsigned taps=0,delivered=0,lost=0,duplicates=0,stuck=0,rejoinMs=0,flips=0;std::vector<unsigned> latency;};
+int shownBefore=-1;unsigned shownFlips=0;uint32_t nextLook=0;
+void lookAtConsole(){if(int32_t(tick-nextLook)<0)return;nextLook=tick+100;int v=receiverShownLinked(tick);if(v>=0&&shownBefore>=0&&v!=shownBefore)++shownFlips;if(v>=0)shownBefore=v;}
+void runFor(unsigned ms){uint32_t until=tick+ms;while(tick<until&&!sleeping){loop();lookAtConsole();}}
 bool waitJoined(unsigned limit){uint32_t start=tick;while(!(joined&&receiverBootKnown&&receiverBoot==receiverBootId())&&uint32_t(tick-start)<limit&&!sleeping)loop();return joined&&receiverBoot==receiverBootId();}
 // One human tap: 40..120 ms down, then a pause long enough for a person.
 int tapOnce(Stats&s){
  auto before=receiverPresses();
- levels[10]=0;runFor(40+roll()%80);levels[10]=1;runFor(350+roll()%250);
+ const uint32_t pressedAt=tick;levels[10]=0;runFor(40+roll()%80);levels[10]=1;runFor(350+roll()%250);
  int got=int(receiverPresses()-before);++s.taps;
- if(got==1)++s.delivered;else if(got==0)++s.lost;else ++s.duplicates;
+ if(got==1){++s.delivered;s.latency.push_back(receiverLastDownAt()-pressedAt);}else if(got==0)++s.lost;else ++s.duplicates;
  if(receiverDown())++s.stuck;
  return got;
 }
 void report(const char*name,const Stats&s){
- printf("  %-34s taps=%u delivered=%u lost=%u duplicates=%u stuck=%u up=%lu/%lu down=%lu/%lu\n",name,s.taps,s.delivered,s.lost,s.duplicates,s.stuck,upLost,upSent,downLost,downSent);
+ auto l=s.latency;std::sort(l.begin(),l.end());auto at=[&](unsigned q){return l.empty()?0u:l[std::min<size_t>(l.size()-1,l.size()*q/100)];};
+ printf("  %-34s taps=%u delivered=%u lost=%u duplicates=%u stuck=%u console-blinks=%u press->lamp ms p50=%u p95=%u max=%u up=%lu/%lu down=%lu/%lu\n",name,s.taps,s.delivered,s.lost,s.duplicates,s.stuck,s.flips,at(50),at(95),l.empty()?0u:l.back(),upLost,upSent,downLost,downSent);
  upSent=upLost=downSent=downLost=0;
 }
 Stats scenario(const char*name,unsigned up,unsigned down,unsigned jit,unsigned taps){
- lossUp=up;lossDown=down;jitter=jit;Stats s;
+ lossUp=up;lossDown=down;jitter=jit;Stats s;shownFlips=0;
  for(unsigned i=0;i<taps;i++){if(!joined)assert(waitJoined(6000));tapOnce(s);}
- lossUp=lossDown=jitter=0;runFor(800);
+ s.flips=shownFlips;lossUp=lossDown=jitter=0;runFor(800);
  report(name,s);
  assert(s.duplicates==0);
+ if(up<=15&&down<=15)assert(s.flips==0); // console must not blink on an ordinary link
  assert(s.stuck==0);
  assert(!receiverDown());
  // A lost tap must never poison the next one on a clean link.
@@ -106,6 +122,18 @@ int main(int argc,char**argv){
  assert(uplink.delivered*100>=uplink.taps*80);
  auto storm=scenario("40% loss both ways, 15 ms jitter",40,40,15,80);
  (void)storm; // only the safety invariants are promised here
+ // Lamp-gated press age: contact time survives radio retries. Debounce is
+ // 2 ms on every button, so the compensated delay must be flat at about 2 ms.
+ receiverPressAge(true);runFor(300);
+ for(unsigned loss:{0u,15u,40u}){
+  lossUp=lossDown=loss;jitter=loss?8:0;Stats s;
+  for(int i=0;i<60;i++){if(!joined)assert(waitJoined(6000));tapOnce(s);}
+  lossUp=lossDown=jitter=0;runFor(500);
+  char name[48];snprintf(name,sizeof name,"press age on, %u%% loss",loss);report(name,s);
+  assert(s.duplicates==0&&s.stuck==0&&!s.latency.empty());
+  for(unsigned v:s.latency)assert(v>=1&&v<=3);
+ }
+ receiverPressAge(false);runFor(300);
  // Lamp reboots mid-game: the button must notice and rejoin by itself.
  for(int round=0;round<5;round++){
   receiverReboot(tick);uint32_t start=tick;

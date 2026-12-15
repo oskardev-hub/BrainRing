@@ -280,6 +280,7 @@ final class BleTransactions {
 
   private void rejectWifi(int op,int reason){
     host.record("ESP Wi-Fi request rejected · op="+op+" · reason="+reason);
+    if(op==LampHotspot.OP_READ)host.hotspot.unsupported=true;
     host.awaitingAck=false;
     host.ackDeadline=0;
     host.h.removeCallbacks(host.writeRetry);

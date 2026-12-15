@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish this build as the latest GitHub release (owner-approved runs only)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -102,6 +107,11 @@ jobs:
       - run: bash scripts/setup.sh
       - name: Build APK (test-only key, marked LOCAL_KEY)
         run: BR_BUILD="web android" BR_THROWAWAY_KEY=1 BR_DIST=dist bash scripts/build-all.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-android
+          path: dist
+          retention-days: 14
       - name: Test dependencies from Maven Central
         run: |
           deps="$RUNNER_TEMP/android-test-deps"; mkdir -p "$deps"
@@ -117,11 +127,6 @@ jobs:
         with:
           name: reports-android
           path: reports
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        with:
-          name: part-android
-          path: dist
           retention-days: 14
 
   firmware:
@@ -155,6 +160,7 @@ jobs:
   bundle:
     name: One download with everything
     needs: [checks, android, firmware]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.firmware.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -178,3 +184,27 @@ jobs:
           name: BrainRing-build-${{ github.sha }}
           path: dist
           retention-days: 30
+
+  release:
+    name: Latest release (manual, owner-approved)
+    needs: [bundle]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BrainRing-build-${{ github.sha }}
+          path: dist
+      - name: Create the release (APK unsigned here; the owner's key is never in CI)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          rm -f ./*_LOCAL_KEY_*.apk
+          code=$(ls ./*_UNSIGNED_*.apk | sed -E 's/.*_([0-9]+)_UNSIGNED_.*/\1/')
+          tag="build-${code}-$(echo "$GITHUB_SHA" | cut -c1-8)"
+          gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "BrainRing ${code} (тестова збірка)" --latest \
+            --notes "Перевірено лише автотестами та в симуляторі, не на справжньому обладнанні."

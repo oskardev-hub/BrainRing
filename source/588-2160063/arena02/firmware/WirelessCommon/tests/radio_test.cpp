@@ -36,5 +36,14 @@ int main() {
   assert(newer(0,UINT32_MAX) && !newer(UINT32_MAX,0));
   s.seen=UINT32_MAX-100; s.down=true;
   assert(!s.expire(200)); assert(s.expire(400));
+  { // Press-age contract: lamp-gated, 1..255 ms, 0 = not reported.
+    Packet b=make(BEACON,9,1,0,false,6,true);b.color=WAKE_BEACON_MAGIC;markRoundBeacon(b,7);
+    assert(!beaconPressAge(b));b.id=BEACON_PRESS_AGE;seal(b);Packet d;assert(decode((const uint8_t*)&b,sizeof b,d)&&beaconPressAge(d));
+    assert(pressAgeByte(0)==1&&pressAgeByte(17)==17&&pressAgeByte(300)==255);
+    Packet s2=make(STATE,5,3,0,true,6,true);markRoundState(s2,b);assert(pressAge(s2)==0);
+    s2.brightness=pressAgeByte(12);seal(s2);assert(pressAge(s2)==12&&roundStateMatches(s2,9,7,true));
+    Packet plain=make(STATE,5,4,0,true,6,true);plain.brightness=40;assert(pressAge(plain)==0);
+  }
+  puts("PASS radio press age: beacon flag, 1..255 clamp, only round-state DOWN, round match unaffected");
   puts("PASS radio: CRC, bounds, binding, reboot, retries, ordering, release lease, wraparound");
 }

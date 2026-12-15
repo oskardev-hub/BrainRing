@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 const {spawn}=require('node:child_process'),{once}=require('node:events'),{chromium}=require('playwright');
 (async()=>{
  const [bin,fw]=process.argv.slice(2).map(p=>path.resolve(p)),dir=fs.mkdtempSync(path.join(os.tmpdir(),'br-legacy-'));
- const base='http://127.0.0.1:18997',sim=spawn(bin,['18997',fw+'/web/operator',fw+'/web/arena',dir,fw+'/web/original']);
+ const base='http://127.0.0.1:18997',sim=spawn(bin,['18997',fw+'/web/operator',fw+'/web/arena',dir]);
  let browser;
  try{
   const [first]=await once(sim.stdout,'data'),code=/code (\d+)/.exec(String(first))[1];

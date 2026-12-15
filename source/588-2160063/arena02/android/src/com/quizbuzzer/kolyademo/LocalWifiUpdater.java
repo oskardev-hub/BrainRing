@@ -513,7 +513,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   network=new Thread(new Runnable(){public void run(){
    try{
     InetAddress addr=InetAddress.getByAddress(ip);if(!addr.isSiteLocalAddress()||addr.isLoopbackAddress())throw new IOException("Некоректна локальна адреса");
-    Socket s=new Socket();socket=s;if(closed){s.close();return;}
+    Socket s=ArenaOperatorLan.socket(addr);socket=s;if(closed){s.close();return;}
     s.setSendBufferSize(TCP_BUFFER);debug("tcp_connect_start requestedBuffer="+TCP_BUFFER);s.connect(new InetSocketAddress(addr,48743),10000);s.setTcpNoDelay(true);debug("tcp_connected sendBuffer="+s.getSendBufferSize()+" receiveBuffer="+s.getReceiveBufferSize());
     OutputStream out=s.getOutputStream();out.write(token);out.flush();
     // Wait for actual flash readiness once. TCP receive-window backpressure

@@ -12,6 +12,7 @@
 #include "FeedbackCadence.h"
 #include "../../../WirelessCommon/ButtonRoster.h"
 #include "../../../WirelessCommon/BatteryLevel.h"
+#include "../../../WirelessCommon/LinkDisplay.h"
 #include "../../../WirelessCommon/ButtonEffects.h"
 #include "../../../WirelessCommon/GameIndicator.h"
 #include "../../../WirelessCommon/QuizFeedback.h"
@@ -69,9 +70,12 @@ bool anyHostDown(){for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(roster.entri
 uint16_t batteryMv[BrainRadio::BUTTON_CAPACITY]={};
 uint32_t batteryAt[BrainRadio::BUTTON_CAPACITY]={};
 uint8_t powerFlags[BrainRadio::BUTTON_CAPACITY]={};
+// Display-only state for the console/phone; never used to admit a press.
+LinkPresence linkShown[BrainRadio::BUTTON_CAPACITY];
+BatteryDisplay batteryShown[BrainRadio::BUTTON_CAPACITY];
 uint32_t buttonReleases[BrainRadio::BUTTON_CAPACITY]={};
 uint32_t buttonVersionAt[BrainRadio::BUTTON_CAPACITY]={};
-void clearBattery(unsigned slot){buttonReleases[slot]=0;buttonVersionAt[slot]=0;releaseRequired[slot]=false;batteryMv[slot]=0;batteryAt[slot]=0;powerFlags[slot]=0;configConfirmed[slot]=false;effectCapable[slot]=false;}
+void clearBattery(unsigned slot){linkShown[slot]=LinkPresence();batteryShown[slot]=BatteryDisplay();buttonReleases[slot]=0;buttonVersionAt[slot]=0;releaseRequired[slot]=false;batteryMv[slot]=0;batteryAt[slot]=0;powerFlags[slot]=0;configConfirmed[slot]=false;effectCapable[slot]=false;}
 void recordBattery(unsigned slot,const Packet&p,uint32_t now){
   if(wakeState(p)||roundState(p))return; // these two words carry wake context, not telemetry
  const uint32_t reported=BrainRadio::buttonVersion(p);if(reported){buttonReleases[slot]=reported;buttonVersionAt[slot]=now;}
@@ -81,6 +85,17 @@ void recordBattery(unsigned slot,const Packet&p,uint32_t now){
  // Invalid fresh ADC data must not leave an earlier reading looking current.
  batteryMv[slot]=(mv>=2000&&mv<=5000)?mv:0;batteryAt[slot]=now;
 }
+bool shownLinked(unsigned i,uint32_t now){
+ const auto &entry=roster.entries[i];
+ return linkShown[i].update(entry[6]&&!(powerFlags[i]&1)&&sessions[i].bound,now-sessions[i].seen);
+}
+uint16_t shownBattery(unsigned i,uint32_t now){
+ const bool fresh=roster.entries[i][6]&&batteryMv[i]&&uint32_t(now-batteryAt[i])<900000;
+ return batteryShown[i].update(fresh?batteryMv[i]:0);
+}
+// Off until the game core arbitrates by contact time (see RadioProtocol.h).
+// When on, beacons ask buttons for press age and team edges carry contact time.
+bool pressAgeEnabled=false;
 uint8_t lastClaimMac[6]={};uint32_t lastClaimToken=0,lastClaimBoot=0,lastClaimSeq=0;uint8_t lastClaimRole=255;
 const uint8_t broadcast[6]={255,255,255,255,255,255};
 uint8_t channel(){uint8_t c=6;wifi_second_chan_t s;esp_wifi_get_channel(&c,&s);return c;}
@@ -117,7 +132,7 @@ void sendWakeContext(const uint8_t*m){
  const uint32_t generation=core.generation;const uint8_t phase=core.live.phase;const uint16_t round=core.inputRound;
  xSemaphoreGive(lock);
  Packet p=make(BEACON,bootId,generation,0,false,channel(),game&&(!memcmp(m,broadcast,6)||managedGameplayAllowed(m)));
- p.token=pairToken;p.flags=pairRole;p.phase=phase;p.color=WAKE_BEACON_MAGIC;markRoundBeacon(p,round);send(m,p);
+ p.token=pairToken;p.flags=pairRole;p.phase=phase;p.color=WAKE_BEACON_MAGIC;if(pressAgeEnabled)p.id=BEACON_PRESS_AGE;markRoundBeacon(p,round);send(m,p);
 }
 // Pull mode is associated with the physical MAC, not a reused team slot.
 void pullKey(char* key,const uint8_t* mac){snprintf(key,14,"p%02x%02x%02x%02x%02x%02x",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);}
@@ -204,9 +219,9 @@ void status(uint8_t index,uint32_t now){
  if(index<BrainRadio::BUTTON_CAPACITY){
   const auto &entry=roster.entries[index];
   const uint32_t age=now-batteryAt[index];
-  const bool linked=entry[6]&&!(powerFlags[index]&1)&&sessions[index].bound&&uint32_t(now-sessions[index].seen)<1000;
+  const bool linked=shownLinked(index,now);
   const bool batteryFresh=entry[6]&&batteryMv[index]&&age<900000;
-  const uint16_t mv=batteryFresh?batteryMv[index]:0;
+  const uint16_t mv=batteryFresh?shownBattery(index,now):0;
   p[6]=entry[6]?entry[6]-1:255;
   p[7]=linked;
   memcpy(p+8,entry,6);
@@ -438,7 +453,7 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
   if(changed==2)quizDiag(BrDiag::RadioEdge,r.p.boot,r.p.sequence,role,r.p.down,edge);
   if(changed==2&&r.p.down)quizLog("RADIO DOWN slot=%d role=%u edge=%u input=%u pairing=%u updating=%u release=%u admitted=%u",slot,unsigned(role),unsigned(edge),unsigned(inputMode),unsigned(pairToken!=0),unsigned(updating),unsigned(releaseRequired[slot]),unsigned(managedGameplayAllowed(r.mac)));
   if(edge&&role<ControllerCore::TEAMS&&hostCount<64)
-   hostEdges[hostCount++]={role,bool(r.p.down),r.at};
+   hostEdges[hostCount++]={role,bool(r.p.down),r.at-(pressAgeEnabled?pressAge(r.p):0)};
   if(uint32_t(now-lastOptions[slot])>=1000){lastOptions[slot]=now;sendOptions(slot);}
   if(role==HOST_ROLE&&edge){const bool after=anyHostDown();if(beforeHost!=after&&hostCount<64)hostEdges[hostCount++]={HOST_ROLE,after,r.at};}
   if(edge&&r.p.down){
@@ -507,12 +522,12 @@ unsigned buttonHealth(ButtonHealth*out,unsigned capacity,uint32_t now){
  unsigned n=0;
  for(unsigned i=0;i<ButtonRoster::CAPACITY&&i<BrainRadio::BUTTON_CAPACITY&&n<capacity;i++){
   const auto &entry=roster.entries[i];if(!entry[6])continue;
-  // Same rules as the phone's status frame: linked = heard within the last second.
-  const bool linked=!(powerFlags[i]&1)&&sessions[i].bound&&uint32_t(now-sessions[i].seen)<1000;
+  // Same smoothed rules as the phone's status frame (LinkDisplay.h).
+  const bool linked=shownLinked(i,now);
   const uint32_t sleepWindow=(uint32_t(options[i].p[8])+10u)*1000u;
   const bool sleeping=!linked&&(powerFlags[i]&1)&&sessions[i].bound&&uint32_t(now-sessions[i].seen)<sleepWindow;
-  const bool fresh=batteryMv[i]&&uint32_t(now-batteryAt[i])<900000;
-  out[n++]={uint8_t(entry[6]-1),linked,sleeping,int8_t(fresh?BrainRadio::batteryPercent(batteryMv[i]):-1)};
+  const uint16_t mv=shownBattery(i,now);
+  out[n++]={uint8_t(entry[6]-1),linked,sleeping,int8_t(mv?BrainRadio::batteryPercent(mv):-1)};
  }
  return n;
 }

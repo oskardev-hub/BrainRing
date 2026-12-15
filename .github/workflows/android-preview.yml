@@ -1,0 +1,86 @@
+name: Android preview (build + emulator screenshots)
+# Owned by the Android workstream (D). Builds the app with a throwaway key
+# (never the production key), runs it on an Android emulator and prints
+# downscaled screenshots into the job log between BRSHOT markers, so the
+# development container (which cannot download artifacts) can review them.
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'source/588-2160063/arena02/android/**'
+      - '.github/workflows/android-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-preview-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  APP: source/588-2160063/arena02/android
+  FW: source/588-2160063/arena02/firmware/BrainRing
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Web build dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$FW"
+          python3 -m pip install --quiet zopfli==0.4.0 pillow
+      - name: Android SDK packages
+        run: |
+          SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKM" --list 2>/dev/null | grep -E '^ *platforms;android-3[5-9]' || true
+          PLATFORM=$("$SDKM" --list 2>/dev/null | awk -F'|' '/^ *platforms;android-37/{gsub(/ /,"",$1);print $1}' | sort -uV | head -1)
+          [ -n "$PLATFORM" ] || PLATFORM="platforms;android-36"
+          echo "Installing $PLATFORM"
+          yes | "$SDKM" --install "$PLATFORM" "build-tools;35.0.0" > /dev/null
+          ls "$ANDROID_SDK_ROOT/platforms"
+      - name: Build APK (throwaway key)
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -alias ci -storepass cipass1 -keypass cipass1 \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=BrainRing CI preview" > /dev/null
+          # The 588 snapshot resolves docs/arena via source/docs (fixed properly by workstream A).
+          [ -e source/docs ] || ln -s ../docs source/docs
+          cd "$APP"
+          BR_BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0" BR_SIGNING_KEYSTORE="$RUNNER_TEMP/ci.jks" \
+          BR_SIGNING_ALIAS=ci BR_SIGNING_STOREPASS=cipass1 ./build-arena-apk.sh
+          cp build/BrainRing_Android_*_LOCAL_KEY.apk "$RUNNER_TEMP/app.apk"
+          # Second build for the screenshot tour only: BuildInfo.TOUR enables preview intents.
+          sed -i 's/static final boolean TOUR = false;/static final boolean TOUR = true;/' src/com/quizbuzzer/kolyademo/BuildInfo.java
+          BR_BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0" BR_SIGNING_KEYSTORE="$RUNNER_TEMP/ci.jks" \
+          BR_SIGNING_ALIAS=ci BR_SIGNING_STOREPASS=cipass1 ./build-arena-apk.sh
+          cp build/BrainRing_Android_*_LOCAL_KEY.apk "$RUNNER_TEMP/tour.apk"
+          git checkout -- src/com/quizbuzzer/kolyademo/BuildInfo.java
+          ls -la "$RUNNER_TEMP"/*.apk
+      - name: Lamp simulator (for the console screens)
+        run: |
+          sudo apt-get install -y -qq libssl-dev > /dev/null
+          cd "$FW/tools/lamp-sim"
+          g++ -O1 -std=c++17 -I../../src/runtime -I../../src -I../../src/arena lamp_sim.cpp -o "$RUNNER_TEMP/lamp-sim" -lcrypto
+          mkdir -p "$RUNNER_TEMP/simstore"
+          cd "$GITHUB_WORKSPACE/$FW"
+          sudo nohup "$RUNNER_TEMP/lamp-sim" 80 web/operator web/arena "$RUNNER_TEMP/simstore" web/original > "$RUNNER_TEMP/sim.log" 2>&1 &
+          sleep 2; curl -s http://127.0.0.1/sim/board
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Emulator tour and screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 "$APP/tools/ui_tour.py" "$RUNNER_TEMP/tour.apk" "$APP/tools/ui_tour.json"

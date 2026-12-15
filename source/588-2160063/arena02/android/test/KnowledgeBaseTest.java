@@ -27,7 +27,7 @@ public final class KnowledgeBaseTest {
   check(first(kb,"Wi-Fi").startsWith("Wi‑Fi")||first(kb,"Wi-Fi").startsWith("Пульт"),"Wi-Fi hyphen: "+first(kb,"Wi-Fi"));
   check(first(kb,"фальстарт").equals("Фальстарт"),"false start: "+first(kb,"фальстарт"));
   check(first(kb,"акумулятор").equals("Безпека акумуляторів"),"battery safety: "+first(kb,"акумулятор"));
-  check(first(kb,"hdmi").equals("Другий екран з телефона"),"hdmi: "+first(kb,"hdmi"));
+  check(first(kb,"проектор").equals("Гра на ноутбуці"),"projector: "+first(kb,"проектор"));
   check(first(kb,"кнопки").length()>0,"plural form finds articles");
   check(kb.search("абвгдежзик").isEmpty(),"nonsense finds nothing");
   check(kb.search("к").isEmpty(),"one letter does not search");

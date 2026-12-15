@@ -33,6 +33,17 @@ final class QuizGameScreen {
   }
 
   void trainingOptions() { rehearsal.show(); }
+
+  /** One wording for the link state on every tab: what is happening, never protocol details. */
+  static String connectionBadge(MainActivity host) {
+    if (host.localMode) return "Тренування · без лампи";
+    if (host.mini.connected()) return "● Лампа на зв’язку";
+    if (host.mini.active()) {
+      String label = DeviceScreen.connectionLabel(host.mini.label(), true);
+      return "● " + (label.isEmpty() ? "Підключаємося до лампи…" : label);
+    }
+    return "● Лампу не підключено · торкніться, щоб знайти";
+  }
   boolean result(int request, int result, Intent data) { return rehearsal.result(request, result, data); }
   void destroy() { rehearsal.destroy(); }
 
@@ -45,6 +56,7 @@ final class QuizGameScreen {
 
   void roundView() {
     returnHint=returnButton=null;secondaryRow=null;
+    if(BuildInfo.TOUR&&GameHub.tourPreview){host.gameHub.render();return;}
     if (!host.mini.connected() && !host.localMode) {
       host.connectionView();
       return;
@@ -61,11 +73,13 @@ final class QuizGameScreen {
       panel.addView(returnButton);
       refreshReturnToQuiz();host.body.addView(panel);return;
     }
+    if(host.gameHub.showing()){host.gameHub.render();return;}
     host.dashboardReady = true;
     if(!host.localMode && host.mini.connected()){
-      TextView arena=host.button(host.arenaModernConsole.remembered()?"Bible Arena · Повернутися до пульта":"Bible Arena · Відкрити пульт",host.SOFT,host.ACC,v->host.arenaModernConsole.showOriginal());
-      arena.setContentDescription("Bible Arena. Відкрити ігри та пульт ведучого");
-      arena.setMinHeight(host.dp(48));host.body.addView(arena);host.gap(host.body,10);
+      TextView change=host.textAction("Лише кнопки · змінити гру",v->host.gameHub.backToChooser());
+      change.setGravity(android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.START);
+      change.setContentDescription("Зараз гра лише з кнопками. Змінити гру");
+      host.body.addView(change);host.gap(host.body,6);
     }
     TextView localExit=null;
     if (host.localMode) {
@@ -516,9 +530,8 @@ final class QuizGameScreen {
         }
       }
     }
-    String connection = host.localMode ? "Тренування · без лампи" : host.mini.connected() ? "Лампу підключено" : host.mini.active() ? "Підключення…" : "Лампу не підключено";
-    host.put(host.headerBadge, connection);
-    host.headerBadge.setTextColor(host.mini.connected() ? UiPalette.SUCCESS : host.MUTED);
+    host.put(host.headerBadge, connectionBadge(host));
+    host.headerBadge.setTextColor(host.localMode ? host.MUTED : host.mini.connected() ? UiPalette.SUCCESS : host.mini.active() ? host.ACC : host.MUTED);
     host.headerBadge.setVisibility(View.VISIBLE);
     if (host.page != 0 || !host.dashboardReady) return;
     GameScreen screen = GameScreen.from(host.game);
@@ -534,7 +547,6 @@ final class QuizGameScreen {
     host.motionPhase=p;host.motionWinner=w;host.motionRound=host.game.round;
     host.shownWinner = w;
     host.shownRound = host.game.round;
-    host.put(host.headerBadge, host.localMode ? "Тренування" : host.mini.connected() ? "Лампа на зв’язку" : "Без підключення");
     host.put(host.questionTitle, "Питання " + host.game.round);
     if (host.brandTitle != null) host.put(host.brandTitle, "Питання " + host.game.round);
     host.put(host.questionLimit, host.game.maxQuestions > 0 ? "з " + host.game.maxQuestions : "без ліміту");
