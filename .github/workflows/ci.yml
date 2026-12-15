@@ -12,6 +12,10 @@ on:
         description: "Publish this build as the latest GitHub release (owner-approved runs only)"
         type: boolean
         default: false
+      release_name:
+        description: "Optional release number for the tag/title (e.g. 594 when only the lamp firmware changed); default = APK versionCode"
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -237,12 +241,17 @@ jobs:
       - name: Create the release (APK unsigned here; the owner's key is never in CI)
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NAME: ${{ inputs.release_name }}
         run: |
           cd dist
           rm -f ./*_LOCAL_KEY_*.apk
           # Checksums of exactly what is published (CHECKS.txt included, the test-key APK not).
           sha256sum -- $(ls | grep -vx SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt
           code=$(ls ./*_UNSIGNED_*.apk | sed -E 's/.*_([0-9]+)_UNSIGNED_.*/\1/')
+          if [ -n "$RELEASE_NAME" ]; then
+            [[ "$RELEASE_NAME" =~ ^[0-9]{3,5}$ ]] || { echo "release_name must be a number"; exit 1; }
+            code="$RELEASE_NAME"
+          fi
           tag="build-${code}-$(echo "$GITHUB_SHA" | cut -c1-8)"
           gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "BrainRing ${code} (тестова збірка)" --latest \
