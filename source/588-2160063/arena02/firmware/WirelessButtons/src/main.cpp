@@ -42,6 +42,8 @@ if(!Serial.isPlugged())return;int avail=Serial.availableForWrite();if(avail<=0)r
 #include "OtaGesture.h"
 #include "LedPowerSwitch.h"
 BrainRadio::OtaGesture otaGesture;
+#include "RebindGesture.h"
+BrainRadio::RebindGesture rebind;uint32_t rebindFlashAt=0;
 #include "ButtonOptions.h"
 #include "QuizFeedback.h"
 #include "GameIndicator.h"
@@ -276,6 +278,13 @@ void updateLed(uint32_t now){
  uint8_t effectBrightness=normalEffectBrightness;
  if(chargeOnly){
    for(auto& color:pixels)color=0;
+ }else if(rebindFlashAt&&uint32_t(now-rebindFlashAt)<1200){
+   // Three white blinks: the old lamp is forgotten, press once to join the new one.
+   effectFrame=true;const bool on=((now-rebindFlashAt)/200)%2==0;
+   for(auto& color:pixels)color=on?0xffffff:0;
+ }else if(const unsigned filled=rebind.progress(now,buttonLedCount)){
+   // White fill while the move-to-new-lamp hold is counting.
+   effectFrame=true;for(unsigned i=0;i<buttonLedCount;i++)pixels[i]=i<filled?0xffffff:0;
  }else if(!assignedLink()&&batteryIndicator.render(now,batteryTelemetry.value(),batteryPixels)){
    for(unsigned i=0;i<buttonLedCount;i++)pixels[i]=batteryPixels[i<4?i:3];
  }else{
@@ -432,7 +441,12 @@ void releaseBinding(uint32_t now){
 void noteMaintenance(const Packet& p,uint32_t now){maintenanceUntil=(!p.quiz&&(p.flags&128)&&p.id<=HOST_ROLE)?now+2000:0;}
 void process(const Rx &r,uint32_t now){
   if(r.epoch!=radioLane.rxEpoch.load()||int32_t(now-r.at)>200)return;
+  if(binding.valid&&!memcmp(r.mac,binding.mac,6))rebind.ownLampSeen(now);
   if(found&&memcmp(receiver,r.mac,6)){
+    // Remember a different lamp that is pairing right now: the only case in
+    // which a person may move this saved button to it (RebindGesture).
+    if(r.p.type==BEACON&&r.p.token&&r.p.flags<=HOST_ROLE&&binding.valid&&binding.id<=HOST_ROLE&&memcmp(r.mac,binding.mac,6))
+      rebind.foreignPairingSeen(now);
     // Only an unassigned button with no live pairing window may choose a new
     // controller. A saved TEAM/HOST binding never follows a different lamp.
     if(r.p.type!=BEACON||assignedLink()||(binding.valid&&binding.id<=HOST_ROLE)||
@@ -927,6 +941,12 @@ void loop(){
     if(hostAction){ledAction=true;ledActionAt=now;ledDirty=true;}
     if(joined&&!wakePress.pending(now))queueEdge(contact.downForRadio(),now);
   }
+  if(rebind.poll(now,contact.stable(),binding.valid&&binding.id<=HOST_ROLE,joined)){
+    bd(BrDiag::Link,bootId,seq,2,0,0);
+    Serial.println("REBIND saved lamp silent, another lamp pairing: binding released");
+    releaseBinding(now);rebind.clearForeign();otaGesture.reset(true);
+    rebindFlashAt=now|1;ledDirty=true;powerPolicy.touch();
+  }
   if(otaGesture.poll(now,contact.stable(),joined)){
     sampleBattery();
     if(criticalBattery){sleepBattery();return;}
@@ -947,6 +967,7 @@ void loop(){
   const bool keepAwake=ButtonOta::active||otaBootHold(now)||otaGesture.pending()||pairing||bootVerifying||indicatorPlaying||
       chargeIndicator.visible()||chargeIndicator.settling(now)||
       (quizFeedbackLight.falseStartActive(now)||(quizFeedbackLight.cue&&quizFeedbackLight.cue!=32&&uint32_t(now-quizFeedbackLight.cueAt)<900));
+  powerPolicy.boundIdleMs=ButtonPower::idleFromOption(options.p[9]);
   const bool idle=powerPolicy.sleep(now,assignedLink(),keepAwake,Serial.isPlugged(),
       contact.busy(),delivery.count()||(delivery.pending.active&&delivery.pending.edge),binding.valid&&binding.id<=HOST_ROLE,ecoLow);
   // Finish showing charge if needed without restarting the standby timer.

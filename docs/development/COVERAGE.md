@@ -11,7 +11,7 @@
 | --- | --- | --- | --- | --- |
 | Лампа: ядро игры (`firmware/BrainRing/src`) | 76 C++ + 15 Python | 15.12: 76/76 C++ проходят | `tools/lamp-sim` собирается, скриншоты сняты | Не проверялось |
 | Веб: пульт, зал, «Покоління», сценарии (`web/`) | ~40 сценариев Chromium в `tools/lamp-sim` | 13.12 (по журналу): 7 проверок «Покоління» устарели | Есть | Не проверялось |
-| Кнопки и радио (`WirelessButtons`, `WirelessCommon`) | **0** (39 тестов остались только в старом дереве) | — | Нет | Не проверялось |
+| Кнопки и радио (`WirelessButtons`, `WirelessCommon`) | 17 C++ + 8 Python, `WirelessCommon/tests/run_all.py` | 15.12: 24/24 проходят | Модель «настоящая кнопка `main.cpp` + настоящий приёмник лампы»: потери, задержки, перезапуск лампы, перенос на новую лампу | Не проверялось; сборка PlatformIO в облаке недоступна |
 | Android (`android/`) | **0** (66 модельных + 82 UI остались только в старом дереве) | Сборка в облаке невозможна (нет SDK) | `checks/LanCheck.java` | Не проверялось |
 | CI (`.github/workflows`) | Проверяет старое дерево `source/arena02` | Красный с 13.12 | — | — |
 
@@ -141,5 +141,5 @@
 | `runtime/WifiConfig.h` | 25 | 2 |
 | `runtime/WifiReason.h` | 42 | 2 |
 | `runtime/WiredPull.h` | 15 | 1 |
-| `runtime/WirelessOptionsTransaction.h` | 71 | 0 |
-| `runtime/WirelessRuntime.cpp` | 534 | 0 |
+| `runtime/WirelessOptionsTransaction.h` | 71 | 1 (`wireless_options_runtime_test.py`) |
+| `runtime/WirelessRuntime.cpp` | 534 | 5 (`WirelessCommon/tests`: приёмник, полный радиоканал, стресс, перенос кнопки, настройки) |
