@@ -1,0 +1,180 @@
+name: Checks and build
+# Tests and builds the maintained tree named in source/CURRENT.
+# Nothing here publishes a release, signs with the production key, flashes or sends OTA.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  checks:
+    name: Host checks (lamp, web, radio, OTA)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get install -y -qq g++ libssl-dev
+      - run: bash scripts/setup.sh
+      - run: python3 scripts/check.py lamp web radio shared
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-host
+          path: reports/checks
+          retention-days: 14
+
+  browser:
+    name: Browser scenarios (lamp simulator + Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get install -y -qq g++ libssl-dev
+      - run: bash scripts/setup.sh
+      - name: Install pinned Playwright and Chromium
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix scripts/browser
+          npx --prefix scripts/browser playwright install --with-deps chromium
+          echo "NODE_PATH=$GITHUB_WORKSPACE/scripts/browser/node_modules" >> "$GITHUB_ENV"
+      - run: python3 scripts/check.py browser
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-browser
+          path: reports/checks
+          retention-days: 14
+
+  android:
+    name: Android APK + tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Android SDK platform 37 and build tools
+        run: |
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          list="$("$manager" --list 2>/dev/null || true)"
+          platform=$(grep -oE 'platforms;android-37[.0-9]*' <<<"$list" | sort -uV | tail -1)
+          tools=$(grep -oE 'build-tools;3[5-7]\.[0-9]+\.[0-9]+' <<<"$list" | sort -uV | tail -1)
+          echo "Installing $platform $tools"
+          yes | "$manager" --install "$platform" "$tools" > /dev/null
+          echo "BR_COMPILE_API=$(ls -d "$sdk"/platforms/android-37*/android.jar | sort -V | tail -1)" >> "$GITHUB_ENV"
+          echo "BR_BUILD_TOOLS=$sdk/build-tools/${tools#build-tools;}" >> "$GITHUB_ENV"
+      - run: bash scripts/setup.sh
+      - name: Build APK (test-only key, marked LOCAL_KEY)
+        run: BR_BUILD="web android" BR_THROWAWAY_KEY=1 BR_DIST=dist bash scripts/build-all.sh
+      - name: Test dependencies from Maven Central
+        run: |
+          deps="$RUNNER_TEMP/android-test-deps"; mkdir -p "$deps"
+          mvn -q -B -f "$(cat source/CURRENT)/android/test-tools/pom.xml" dependency:copy-dependencies -DoutputDirectory="$deps"
+          curl -sSfL -o "$deps/json.jar" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          echo "BR_TEST_DEPS=$deps" >> "$GITHUB_ENV"
+      - name: JVM model tests (Bluetooth state machine, protocol, storage)
+        run: bash "$(cat source/CURRENT)/android/run-jvm-model-tests.sh"
+      - name: Robolectric UI tests (default selection, SDK 35; judged per method)
+        run: python3 scripts/check.py android-ui --output reports/android-ui
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-android
+          path: reports
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-android
+          path: dist
+          retention-days: 14
+
+  firmware:
+    name: Lamp and button firmware (PlatformIO)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('source/CURRENT', 'source/**/platformio*.ini') }}
+      - run: bash scripts/setup.sh
+      - run: python3 -m pip install -q platformio
+      - name: Build lamp and button images
+        run: BR_BUILD="web lamp buttons" BR_DIST=dist bash scripts/build-all.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-firmware
+          path: dist
+          retention-days: 14
+
+  bundle:
+    name: One download with everything
+    needs: [checks, android, firmware]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: parts
+      - name: Merge parts, source archive and checksums
+        run: |
+          mkdir dist
+          cp parts/part-firmware/*.bin parts/part-android/*.apk dist/
+          cp parts/part-firmware/BUILD-INFO.txt dist/BUILD-INFO.txt
+          cp scripts/dist-README.txt dist/README.txt
+          cp tools/release/sign-apk.sh dist/
+          git archive --format=zip -o "dist/BrainRing-source-$(git rev-parse --short=10 HEAD).zip" HEAD
+          cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BrainRing-build-${{ github.sha }}
+          path: dist
+          retention-days: 30

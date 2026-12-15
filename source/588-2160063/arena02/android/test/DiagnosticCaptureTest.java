@@ -1,0 +1,6 @@
+package com.quizbuzzer.kolyademo;
+import java.nio.*;
+public class DiagnosticCaptureTest {
+ static byte[] page(int first,int next,int stop,int flags,int tag,int seq){int count=seq<0?0:1;ByteBuffer b=ByteBuffer.allocate(28+count*30).order(ByteOrder.LITTLE_ENDIAN);b.putInt(0x31505242).putInt(33).putInt(first).putInt(next).putInt(stop).put((byte)flags).put((byte)count).putShort((short)0).putInt(tag);if(count==1)b.put((byte)'B').putInt(44).putInt(55).putInt(66).putInt(seq).put((byte)6).putInt(2).putInt(1).putInt(-1);return b.array();}
+ public static void main(String[] args){DiagnosticCapture c=new DiagnosticCapture(123);if(c.accept(page(0,1,2,1,122,1)))throw new AssertionError("stale tag");if(!c.accept(page(0,1,2,1,123,1))||c.done())throw new AssertionError();if(c.accept(page(0,2,2,2,123,2)))throw new AssertionError("stale cursor");if(!c.accept(page(1,2,2,2,123,2))||!c.done()||!c.report().contains("BRD1 B 44 55 66 2 6 2 1 -1"))throw new AssertionError();c=new DiagnosticCapture();if(!c.accept(page(0,2,2,7,0,1))||!c.report().contains("PARTIAL"))throw new AssertionError();c=new DiagnosticCapture();if(c.accept(page(0,0,0,10,0,-1)))throw new AssertionError();System.out.println("PASS diagnostic page tag, bounds, continuation, overwrite and busy rejection");}
+}

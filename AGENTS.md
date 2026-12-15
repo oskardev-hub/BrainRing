@@ -1,7 +1,7 @@
 # BrainRing development policy
 
 - Use main only. Preserve controller ownership, protocol compatibility, signed-update verification and the existing source paths.
-- Record evidence and limitations in docs/development/V2-MIGRATION.md. Do not equate a successful build with physical testing.
+- Record evidence and limitations in docs/development/DEV-JOURNAL.md (short entries, newest first) and update docs/development/COVERAGE.md. V2-MIGRATION.md is historical. Do not equate a successful build with physical testing.
 - Keep source in source/, documentation in docs/, checks in scripts/, tests in tests/, release tooling in tools/.
 - Do not commit private keys, credentials, build caches, private logs, backup archives or generated distributables. Store installable files in GitHub Releases, not the source tree.
 - Publish new versioned releases with short artifact names and SHA256SUMS.txt; verify exact checksums. Mark the newest approved distribution Latest without claiming physical testing. Preserve prior releases/tags for recovery.

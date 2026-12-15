@@ -12,7 +12,7 @@ import runpy
 import subprocess
 
 REPO = Path(__file__).resolve().parents[1]
-FIRMWARE = REPO / "source/arena02/firmware"
+FIRMWARE = REPO / (REPO / "source/CURRENT").read_text().strip() / "firmware"
 FIXTURE = REPO / "tests/native-ui"
 
 

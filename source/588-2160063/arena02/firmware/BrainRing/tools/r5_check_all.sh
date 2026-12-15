@@ -6,7 +6,7 @@
 # Optional: ANDROID_SDK_ROOT for the Android LAN allowlist check.
 set -u
 cd "$(dirname "$0")/.."
-FW=$PWD; ROOT=$(realpath ../../../..); TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+FW=$PWD; ROOT=$(realpath ../../../../..); TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 pass=0; fail=0
 ok(){ echo "PASS $*"; pass=$((pass+1)); }
 bad(){ echo "FAIL $*"; fail=$((fail+1)); }
