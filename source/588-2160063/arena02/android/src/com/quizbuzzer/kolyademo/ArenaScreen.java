@@ -26,6 +26,9 @@ final class ArenaScreen {
  private int legacyCode=-1;
  private boolean quiet;
  private long pendingRevoke;
+ /** Comparison code of the remote console's own request on this phone: approved without a question. */
+ private int ownCode;
+ private long ownUntil;
 
  ArenaScreen(MainActivity host){this.host=host;}
 
@@ -42,6 +45,7 @@ final class ArenaScreen {
    if(send(BrowserAccessFrame.read(BrowserAccessFrame.RESULT)))nextAt=now+550;
    return;
   }
+  if(ownCode!=0){if(now>=ownUntil)ownCode=0;else tapRequested=true;}
   if(pendingRevoke!=0){
    long id=pendingRevoke;pendingRevoke=0;quiet=true;decide(BrowserAccessFrame.REVOKE,id);
    if(action==0)quiet=false;
@@ -85,7 +89,14 @@ final class ArenaScreen {
   if(host.mini==null||!host.mini.linkEstablished())return;
   approvedFlow=true;
   if(frame.index==BrowserAccessFrame.SUMMARY){
-   pending=frame.id==0?null:frame;renderPending();
+   pending=frame.id==0?null:frame;
+   if(pending!=null&&ownCode!=0&&pending.comparison==ownCode&&action==0){
+    // The phone's own remote asked a moment ago (codes are unique among waiting requests).
+    ownCode=0;quiet=true;decide(BrowserAccessFrame.APPROVE,pending.id);
+    if(action!=0){pending=null;renderPending();return;}
+    quiet=false;
+   }
+   renderPending();
    if(shownId!=0&&(pending==null||shownId!=pending.id))closeRequest();
    if(pending!=null&&host.foreground&&action==0&&
        (snoozedId!=pending.id||SystemClock.elapsedRealtime()>=snoozedUntil))ask(pending);
@@ -132,7 +143,7 @@ final class ArenaScreen {
  void commandRejected(int op){
   if(op==10&&action!=0){
    action=0;snoozedId=actionId;snoozedUntil=SystemClock.elapsedRealtime()+4000;
-   host.toast("Лампа зараз зайнята. Повторіть дію.");
+   if(quiet)quiet=false;else host.toast("Лампа зараз зайнята. Повторіть дію.");
   }
   nextAt=SystemClock.elapsedRealtime()+1500;
  }
@@ -144,6 +155,11 @@ final class ArenaScreen {
  void openPending(){
   tapRequested=true;snoozedId=0;nextAt=0;
   if(host.foreground){if(!open())show();tick();}
+ }
+ /** The remote console on this phone filed a request with this code: approve it when it shows up. */
+ void approveOwn(int comparison){
+  if(comparison<1000||comparison>9999)return;
+  ownCode=comparison;ownUntil=SystemClock.elapsedRealtime()+60000;tapRequested=true;nextAt=0;
  }
  void pollAccessSoon(){tapRequested=true;nextAt=0;}
  void revokeQuietly(long id){pendingRevoke=id;nextAt=0;}

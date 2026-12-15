@@ -32,9 +32,11 @@ import org.json.JSONObject;
  * game API over Wi‑Fi. Every command carries the state revision it was made
  * from, so a stale phone can never score twice (the lamp refuses it).
  *
- * Finding the lamp: its address and access code come over Bluetooth (router
- * Wi‑Fi), or the phone joins the lamp's own network. The phone signs in by
- * itself with that code; no login screen.
+ * Finding the lamp: its address comes over Bluetooth (router Wi‑Fi), or the
+ * phone joins the lamp's own network. Access uses the lamp's browser-approval
+ * flow (BrowserAccess.h): the phone asks with its own secret, and when it is
+ * also the lamp's Bluetooth owner it approves its own request (matched by the
+ * comparison code) without asking the host. No code to type.
  */
 final class RemoteConsole {
   private static final String PREF = "arena-local";
@@ -170,7 +172,7 @@ final class RemoteConsole {
     LampNetwork lan = network();
     if (dialog != null && lan != null && lan.known && !lan.address.isEmpty() && !lan.address.equals(target) && !LampHotspot.ADDRESS.equals(target)) {
       // The lamp moved to another address on the router: follow it.
-      target = lan.address; token = ""; code = lan.code;
+      target = lan.address; token = ""; code = lan.code; access = ""; selfCode = 0;
       host.getSharedPreferences(PREF, 0).edit().putString("ip", target).apply();
     }
   }
@@ -251,7 +253,7 @@ final class RemoteConsole {
 
   private void open(String address, int lampCode) {
     if (host.destroyed || dialog != null || !ArenaOperatorLan.privateAddress(address)) return;
-    target = address; code = lampCode; state = null; stateSig = ""; lastOk = 0; question = null; questionKey = ""; problem = "";
+    target = address; code = lampCode; access = ""; selfCode = 0; signInAt = 0; state = null; stateSig = ""; lastOk = 0; question = null; questionKey = ""; problem = "";
     // Access survives the app being closed by Android: reuse the last token for this lamp address.
     token = host.getSharedPreferences(PREF, 0).getString("token:" + address, "");
     host.getSharedPreferences(PREF, 0).edit().putString("ip", address).apply();
@@ -392,10 +394,12 @@ final class RemoteConsole {
         JSONObject next = null; int status = 0; String why = "";
         try {
           ensureSignedIn(address);
-          ArenaOperatorLan.Reply r = call(address, "GET", "state" + (rev >= 0 ? "?rev=" + rev + "&boot=" + boot : ""), null);
-          status = r.status;
-          if (r.status == 200) next = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
-          if (r.status == 401) token = "";
+          if (!token.isEmpty()) {
+            ArenaOperatorLan.Reply r = call(address, "GET", "state" + (rev >= 0 ? "?rev=" + rev + "&boot=" + boot : ""), null);
+            status = r.status;
+            if (r.status == 200) { next = new JSONObject(new String(r.body, StandardCharsets.UTF_8)); access = ""; selfCode = 0; }
+            if (r.status == 401) token = "";
+          }
         } catch (java.net.SocketTimeoutException e) { why = "лампа не відповідає";
         } catch (java.net.ConnectException e) { why = "лампа відхилила з’єднання";
         } catch (java.net.NoRouteToHostException e) { why = "телефон не бачить мережу лампи";
@@ -415,26 +419,104 @@ final class RemoteConsole {
             if (!sig.equals(stateSig)) { state = result; stateAt = lastOk; stateSig = sig; }
             fetchQuestion();
           } else if (code == 401) token = "";
-          if (code == 401 && !askingCode && (this.code < 1000)) {
-            askCode();
-          }
+          if (result == null && reason.isEmpty() && selfCode != 0) approveOwnRequest();
           renderIfChanged();
         });
       });
     } catch (java.util.concurrent.RejectedExecutionException e) { polling = false; }
   }
 
-  /** Signs in with the code the lamp gave the Bluetooth owner. Runs on the io thread. */
+  /** What stops the phone from entering, in plain words; empty when signed in or still trying. */
+  private volatile String access = "";
+  /** Comparison code of this phone's own waiting request (0 = none). */
+  private volatile int selfCode;
+  private long signInAt, ownAskedAt;
+  private int ownAskedCode;
+
+  /** This phone's lasting secret for the lamp's approval list (never leaves the phone except to the lamp). */
+  private String proof() {
+    android.content.SharedPreferences prefs = host.getSharedPreferences(PREF, 0);
+    String v = prefs.getString("proof", "");
+    if (!v.matches("[0-9a-f]{32}")) {
+      byte[] b = new byte[16]; new java.security.SecureRandom().nextBytes(b);
+      StringBuilder hex = new StringBuilder();
+      for (byte x : b) hex.append(String.format(java.util.Locale.ROOT, "%02x", x & 255));
+      v = hex.toString(); prefs.edit().putString("proof", v).commit();
+    }
+    return v;
+  }
+
+  /**
+   * Gets a LAN token. Runs on the io thread. Real lamps (588+) only know the
+   * approval flow: claim with our secret (works once approved, also after a
+   * lamp restart), otherwise file a request and let the Bluetooth owner approve
+   * it. The 4-digit code form exists only in the CI simulator.
+   */
   private void ensureSignedIn(String address) throws IOException {
-    if (!token.isEmpty() || code < 1000 || code > 9999) return;
-    ArenaOperatorLan.Reply r = ArenaOperatorLan.call(address, false, "POST", ArenaOperatorLan.API + "pair", "", "code=" + code, "");
-    if (r.status != 200) { code = -1; return; } // wrong or expired code: ask the host instead of retrying
-    try {
-      String t = new JSONObject(new String(r.body, StandardCharsets.UTF_8)).optString("token", "");
-      if (t.matches("[0-9a-f]{32}")) token = t;
-    } catch (org.json.JSONException ignored) {}
-    if (token.isEmpty() && r.cookie != null && r.cookie.matches("[0-9a-f]{32}")) token = r.cookie;
-    if (!token.isEmpty()) host.getSharedPreferences(PREF, 0).edit().putString("token:" + address, token).apply();
+    if (!token.isEmpty()) return;
+    long now = SystemClock.elapsedRealtime();
+    if (now - signInAt < 1400) return;
+    signInAt = now;
+    if (code >= 1000 && code <= 9999) {
+      ArenaOperatorLan.Reply r = pair(address, "code=" + code);
+      if (r.status != 200) code = -1; else keepToken(address, r);
+      if (!token.isEmpty()) return;
+    }
+    String secret = proof();
+    ArenaOperatorLan.Reply r = pair(address, "mode=claim&proof=" + secret);
+    if (keepToken(address, r)) return;
+    String res = field(r, "res");
+    if (!"waiting".equals(res) && !"denied".equals(res)) {
+      r = pair(address, "mode=request&proof=" + secret);
+      if (keepToken(address, r)) return;
+      res = field(r, "res");
+    }
+    if ("waiting".equals(res)) {
+      int c = 0; try { c = Integer.parseInt(field(r, "code")); } catch (NumberFormatException ignored) {}
+      selfCode = c >= 1000 && c <= 9999 ? c : 0;
+      access = "waiting";
+    } else {
+      selfCode = 0;
+      access = "denied".equals(res) ? "Доступ для цього телефона відхилено. Через 3 хвилини пульт попросить дозвіл знову."
+          : r.status == 429 ? "У лампи вже 4 дозволені пристрої. Відкличте старий у «Пристрої → Комп’ютер і екран залу»."
+          : r.status == 503 ? "" : "Лампа не дала доступ. Пробуємо ще раз…";
+    }
+  }
+
+  private ArenaOperatorLan.Reply pair(String address, String body) throws IOException {
+    return ArenaOperatorLan.call(address, false, "POST", ArenaOperatorLan.API + "pair", "", body, "");
+  }
+
+  private static String field(ArenaOperatorLan.Reply r, String name) {
+    try { return new JSONObject(new String(r.body, StandardCharsets.UTF_8)).optString(name, ""); }
+    catch (org.json.JSONException e) { return ""; }
+  }
+
+  private boolean keepToken(String address, ArenaOperatorLan.Reply r) {
+    if (r.status != 200) return false;
+    String t = field(r, "token");
+    if (t.matches("[0-9a-f]{32}")) token = t;
+    else if (r.cookie != null && r.cookie.matches("[0-9a-f]{32}") && code >= 1000) token = r.cookie;
+    if (token.isEmpty()) return false;
+    access = ""; selfCode = 0;
+    host.getSharedPreferences(PREF, 0).edit().putString("token:" + address, token).apply();
+    return true;
+  }
+
+  /** Our own request waits on the lamp: approve it over Bluetooth when this phone is the owner. */
+  private void approveOwnRequest() {
+    boolean linked = host.mini != null && host.mini.connected();
+    if (linked) {
+      long now = SystemClock.elapsedRealtime();
+      if (ownAskedCode != selfCode || now - ownAskedAt > 8000) {
+        ownAskedCode = selfCode; ownAskedAt = now;
+        host.arenaScreen.approveOwn(selfCode);
+      }
+      access = "Дозволяємо пульт через Bluetooth…";
+    } else {
+      access = "Підключіть лампу по Bluetooth на головному екрані BrainRing, і пульт увійде сам. "
+          + "Або на телефоні, що підключений до лампи, натисніть «Дозволити» для коду " + selfCode + ".";
+    }
   }
 
   private ArenaOperatorLan.Reply call(String address, String method, String path, byte[] body) throws IOException {
@@ -592,7 +674,7 @@ final class RemoteConsole {
     long now = SystemClock.elapsedRealtime();
     boolean fresh = state != null && now - lastOk < 3500;
     boolean trouble = !(state != null && now - lastOk < 3500 || (lastOk == 0 ? now - openedAt : now - lastOk) < 8000);
-    String key = System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" + busy + ":" + fresh + ":" + trouble + ":" + problem + ":" + (lastOk == 0);
+    String key = System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" + busy + ":" + fresh + ":" + trouble + ":" + problem + ":" + access + ":" + (lastOk == 0);
     if (key.equals(shown)) return;
     render();
   }
@@ -602,7 +684,7 @@ final class RemoteConsole {
     {
       long n0 = SystemClock.elapsedRealtime();
       shown = System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" + busy + ":" + (state != null && n0 - lastOk < 3500) + ":"
-          + !(state != null && n0 - lastOk < 3500 || (lastOk == 0 ? n0 - openedAt : n0 - lastOk) < 8000) + ":" + problem + ":" + (lastOk == 0);
+          + !(state != null && n0 - lastOk < 3500 || (lastOk == 0 ? n0 - openedAt : n0 - lastOk) < 8000) + ":" + problem + ":" + access + ":" + (lastOk == 0);
     }
     if (dialog == null || link == null) return;
     long now = SystemClock.elapsedRealtime();
@@ -613,8 +695,10 @@ final class RemoteConsole {
     JSONObject a = arena();
     host.handler.removeCallbacks(clock);
     if (state == null) {
-      setPhase("Підключаємося…", "", "Чекаємо стан гри від лампи", host.SOFT, host.INK);
-      meta.setText(""); questionText.setText("Телефон і лампа мають бути в одній мережі Wi‑Fi.");
+      boolean said = !access.isEmpty() && !"waiting".equals(access);
+      boolean asking = said && selfCode != 0 && (host.mini == null || !host.mini.connected());
+      setPhase(asking ? "Потрібен дозвіл" : "Підключаємося…", "", said ? "Лампа знайдена в мережі" : "Чекаємо стан гри від лампи", host.SOFT, host.INK);
+      meta.setText(""); questionText.setText(said ? access : "Телефон і лампа мають бути в одній мережі Wi‑Fi.");
       answerRow.setVisibility(View.GONE); verdictRow.setVisibility(View.GONE); primary.setVisibility(View.GONE);
       secondaryRow.removeAllViews(); scores.removeAllViews(); picker.removeAllViews();
       return;
@@ -704,7 +788,7 @@ final class RemoteConsole {
   /** After 8 s without the lamp say so, with the reason and one action; never fail silently. */
   private void renderTrouble(long now) {
     long since = lastOk == 0 ? now - openedAt : now - lastOk;
-    if (state != null && now - lastOk < 3500 || since < 8000) { hideNotice(); return; }
+    if (state != null && now - lastOk < 3500 || since < 8000 || (state == null && !access.isEmpty())) { hideNotice(); return; }
     String where = LampHotspot.ADDRESS.equals(target) ? "мережі лампи" : "тій самій мережі Wi‑Fi, що й лампа";
     showNotice("Немає зв’язку з лампою" + (problem.isEmpty() ? "" : ": " + problem) + ". Телефон має бути в " + where + ". Торкніться, щоб спробувати ще раз.");
   }
@@ -829,28 +913,6 @@ final class RemoteConsole {
     new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Дії")
         .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
         .setNegativeButton("Закрити", null).show();
-  }
-
-  private boolean askingCode;
-  /** Without Bluetooth the phone does not know the lamp's code: ask for it once. */
-  private void askCode() {
-    if (dialog == null || host.destroyed) return;
-    askingCode = true;
-    EditText field = new EditText(host);
-    field.setSingleLine(true); field.setInputType(InputType.TYPE_CLASS_NUMBER);
-    field.setHint("4 цифри");
-    LinearLayout box = host.col(); box.setPadding(host.dp(16), host.dp(8), host.dp(16), 0); box.addView(field);
-    AlertDialog d = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Код лампи")
-        .setMessage("Підключіть лампу по Bluetooth, і телефон увійде сам. Або введіть код із розділу «Пристрої → Комп’ютер і екран залу».")
-        .setView(box).setNegativeButton("Закрити пульт", (x, w) -> { if (dialog != null) dialog.dismiss(); })
-        .setPositiveButton("Увійти", null).create();
-    d.setOnDismissListener(x -> askingCode = false);
-    d.show();
-    d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-      String value = field.getText().toString().trim();
-      if (!value.matches("[0-9]{4}")) { field.setError("Введіть 4 цифри"); return; }
-      code = Integer.parseInt(value); token = ""; d.dismiss();
-    });
   }
 
   /** «Ще раз»: forget the address and find the lamp again (it may have moved). */

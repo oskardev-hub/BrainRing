@@ -7,6 +7,12 @@ function requestIdentity() {
   if (window.crypto && crypto.getRandomValues) return Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(16).padStart(8, '0')).join('');
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
 }
+function accessProof() {
+  const bytes = new Uint8Array(16);
+  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
 const BR = {
   // Fresh per document, including duplicated tabs whose sessionStorage is
   // cloned by browsers. Unknown network outcomes are never replayed.
@@ -148,7 +154,8 @@ const Access = {
   },
   async request() {
     let proof = this.proof();
-    if (!proof) { proof = requestIdentity() + requestIdentity(); this.setProof(proof); }
+    // The lamp accepts exactly 32 lowercase hex digits (16 bytes, OperatorApi::TokenBytes); anything else is 400.
+    if (!/^[0-9a-f]{32}$/.test(proof)) { proof = accessProof(); this.setProof(proof); }
     let r;
     try { r = await this.call({ mode: 'request', proof }); } catch (e) { return { mode: 'request', message: 'Немає зв’язку з лампою. Перевірте Wi‑Fi і спробуйте ще раз.' }; }
     if (r.res === 'waiting') return { mode: 'waiting', code: r.code };
