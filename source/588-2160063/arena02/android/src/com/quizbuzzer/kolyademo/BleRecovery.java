@@ -276,7 +276,7 @@ final class BleRecovery {
     host.audioAvailable = false;
     host.radioRestoreDevice = null;
     host.connectionGeneration++;
-    host.lampNetwork.reset();
+    host.lampNetwork.reset();host.hotspot.reset();
     host.resetQuizReturn();
     host.listener.sessionReset();
     host.readGate.cancel();

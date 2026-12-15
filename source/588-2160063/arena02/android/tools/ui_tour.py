@@ -9,6 +9,8 @@ Each tour step is one of:
   {"back": true} / {"wait": ms} / {"launch": true} / {"shell": "adb shell args"}
   {"intent": {"key": "value"}}          relaunch with --es extras ($SIM = simulated lamp)
   {"text": "typed text"}                 type into the focused field
+  {"sim": ["load", "game.json"]} / {"sim": ["cmd", "op", {args}]} / {"sim": ["press", team]}
+                                        act on the lamp simulator like the laptop or a button
 A missing element is reported and the tour continues, so one broken step does
 not hide the other screens. Screens are downscaled to 540 px wide PNG and
 printed base64 in 6000-char lines: BRSHOT <name> <index>/<count> <data>.
@@ -38,6 +40,50 @@ def sim_code():
     except Exception as e:
         print('no lamp simulator:', e, flush=True)
         return -1
+
+class Sim:
+    """Drives the lamp simulator like a laptop console would (pair, upload, commands)."""
+    base = 'http://127.0.0.1'
+    token = None
+    n = 0
+
+    @classmethod
+    def req(cls, method, path, body=None, ctype='application/json'):
+        import urllib.request
+        headers = {'X-BrainRing': '1', 'Content-Type': ctype}
+        if cls.token:
+            headers['X-BR-Token'] = cls.token
+        r = urllib.request.Request(cls.base + path, data=body, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(r, timeout=5) as resp:
+                return resp.status, resp.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+    @classmethod
+    def login(cls):
+        if not cls.token:
+            st, body = cls.req('POST', '/arena/api/v2/pair', f'code={sim_code()}'.encode(), 'application/x-www-form-urlencoded')
+            cls.token = json.loads(body)['token']
+
+    @classmethod
+    def run(cls, action):
+        import secrets
+        cls.login()
+        api = '/arena/scenarios/api/v1/'
+        if action[0] == 'load':
+            text = open(action[1], 'rb').read()
+            sid = json.loads(text)['id']
+            print('upload', cls.req('PUT', api + f'scenario?id={sid}&upload={secrets.token_hex(12)}&offset=0&final=1&base=0', text, 'application/octet-stream'), flush=True)
+            action = ['cmd', 'session.start', {'scenario': sid, 'rehearsal': False, 'replace': True, 'epoch': int(time.time())}]
+        if action[0] == 'press':
+            print('press', cls.req('POST', '/sim/press', f'team={action[1]}'.encode(), 'application/x-www-form-urlencoded'), flush=True)
+            return
+        state = json.loads(cls.req('GET', api + 'state')[1])
+        cls.n += 1
+        body = dict(cid='tour', n=cls.n, op=action[1], boot=state['boot'], session=(state.get('arena') or {}).get('session', 0), expectedRev=state['rev'])
+        body.update(action[2] if len(action) > 2 else {})
+        print('cmd', action[1], cls.req('POST', api + 'cmd', json.dumps(body).encode())[1][:120], flush=True)
 
 def launch(extras=None):
     adb('shell', 'am', 'force-stop', PKG)
@@ -136,6 +182,12 @@ def main():
             else:
                 adb('shell', 'input', 'tap', str(hit[0]), str(hit[1])); time.sleep(1.5)
         elif 'shot' in step: shot(step['shot'])
+        elif 'sim' in step:
+            try:
+                Sim.run(step['sim'])
+            except Exception as e:
+                print('SIM-FAIL', step['sim'], e, flush=True)
+            time.sleep(2.5)
     log = adb('logcat', '-d', '-v', 'brief', 'AndroidRuntime:E', 'BrainRing:*', '*:S').decode(errors='replace')
     print('LOGCAT-BEGIN\n' + log[-20000:] + '\nLOGCAT-END', flush=True)
     if 'FATAL EXCEPTION' in log:

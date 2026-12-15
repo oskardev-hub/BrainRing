@@ -32,9 +32,8 @@ p.write_text(s)
 print(root.attrib['package'], code, name)
 PY
 )
-# The Arena console and public screen are bundled from the firmware's web sources
-# (one code base for lamp and app) plus the in-app knowledge base.
-python3 "$(realpath ../firmware/BrainRing/tools/arena_web_build.py)" --export "$OUT/assets"
+# Assets: fonts, offline help, USB owner page and the lamp web pack (no embedded consoles).
+mkdir -p "$OUT/assets"
 [[ -d assets ]] && cp -r assets/. "$OUT/assets/"
 python3 export-operator-assets.py "$OUT/assets"
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"

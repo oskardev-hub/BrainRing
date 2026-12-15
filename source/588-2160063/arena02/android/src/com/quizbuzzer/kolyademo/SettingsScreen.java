@@ -433,8 +433,8 @@ final class SettingsScreen {
     if(host.mini.connected()){wifiCard();host.gap(host.body,18);}
 
     deviceGroup("Гра з питаннями",new Object[][]{
-      {17,"Пульт гри","Відкрити файл гри, створити нову, провести гру",(Runnable)()->host.arenaModernConsole.show(),true},
-      {22,"Комп’ютер і екран залу","Пульт у браузері, табло на проекторі, дозволи",(Runnable)()->host.arenaScreen.show(),true},
+      {22,"Гра на ноутбуці","Адреса пульта й екрана залу, мережа, дозволи",(Runnable)()->host.arenaScreen.show(),true},
+      {17,"Пульт ведучого на телефоні","Питання, відповідь, «Вірно / Невірно», бали",(Runnable)()->host.remote.show(),true},
     });
     deviceGroup("Світло й звук",new Object[][]{
       {10,"Світло гри","Ефекти очікування, відповіді, правильно й неправильно",(Runnable)()->host.ledOptions(true),true},

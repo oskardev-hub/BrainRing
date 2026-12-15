@@ -52,7 +52,7 @@ final class ArenaOperatorLan {
  static Reply call(String ip,boolean audience,String method,String path,String token,String body,String cookie)throws IOException {
   if(!privateAddress(ip)||!allowed(audience,method,path,token,body)||!cookie.matches("([0-9a-f]{32})?"))throw new IOException("invalid operator request");
   byte[] bytes=body.getBytes(StandardCharsets.US_ASCII);
-  try(Socket socket=new Socket()){
+  try(Socket socket=LampWifiJoin.socketFactory(ip).createSocket()){
    socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(3500);
    OutputStream out=socket.getOutputStream();
    String head=method+" "+path+" HTTP/1.1\r\nHost: "+ip+"\r\nX-BrainRing: 1\r\nConnection: close\r\n";
@@ -77,7 +77,7 @@ final class ArenaOperatorLan {
  }
  static Reply callScenario(String ip,boolean audience,String method,String path,String token,String contentType,byte[] bytes,String cookie)throws IOException{
   if(!privateAddress(ip)||!scenarioAllowed(audience,method,path,token,contentType,bytes)||cookie==null||!cookie.matches("([0-9a-f]{32})?"))throw new IOException("invalid scenario request");
-  try(Socket socket=new Socket()){
+  try(Socket socket=LampWifiJoin.socketFactory(ip).createSocket()){
    socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(5000);
    String head=method+" "+path+" HTTP/1.1\r\nHost: "+ip+"\r\nX-BrainRing: 1\r\nConnection: close\r\n";
    if(!audience&&!token.isEmpty())head+="X-BR-Token: "+token+"\r\n";
@@ -110,7 +110,7 @@ final class ArenaOperatorLan {
  }
  static Reply callOriginal(String ip,boolean audience,String method,String path,String contentType,byte[] bytes,String cookie)throws IOException{
   if(!privateAddress(ip)||!originalAllowed(audience,method,path,contentType,bytes)||cookie==null||!cookie.matches("([0-9a-f]{32})?"))throw new IOException("invalid Original Show request");
-  try(Socket socket=new Socket()){
+  try(Socket socket=LampWifiJoin.socketFactory(ip).createSocket()){
    socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(3500);
    String head=method+" "+path+" HTTP/1.1\r\nHost: "+ip+"\r\nX-BrainRing: 1\r\nConnection: close\r\n";
    if(!audience&&!cookie.isEmpty())head+="Cookie: br_web_http="+cookie+"\r\n";
@@ -129,7 +129,7 @@ final class ArenaOperatorLan {
  private static Reply callWebPack(String ip,String cookie,byte[] pack)throws IOException{
   if(!privateAddress(ip))throw new IOException("invalid lamp address");
   boolean upload=pack!=null;
-  try(Socket socket=new Socket()){
+  try(Socket socket=LampWifiJoin.socketFactory(ip).createSocket()){
    socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(upload?12000:3500);
    String head=(upload?"POST":"GET")+" "+WEB_PACK+"?v=2&p=3 HTTP/1.1\r\nHost: "+ip+
        "\r\nX-BrainRing: 1\r\nConnection: close\r\n";

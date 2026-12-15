@@ -7,9 +7,9 @@ import android.widget.TextView;
 
 /**
  * The «Гра» tab with a connected lamp starts from one plain choice: a game with
- * questions (the user's own game file or a new one in the editor, run by the
- * lamp's game engine) or a quick buttons-only game. Nothing is built into the
- * app: the question game always comes from the user's file or editor.
+ * questions, which runs on the laptop (the user's own game file or editor, the
+ * lamp's game engine judges) with this phone as the host's remote, or a quick
+ * buttons-only game run from the phone. Nothing is built into the app.
  *
  * The choice is remembered, so after the first game the host lands straight in
  * the mode they used last. «Змінити гру» on the buttons screen returns here.
@@ -49,25 +49,26 @@ final class GameHub {
     host.gap(body, 14);
 
     LampNetwork net = host.mini == null ? null : host.mini.lampNetwork;
-    boolean wifiReady = net != null && !net.address.isEmpty();
+    LampHotspot spot = host.mini == null ? null : host.mini.hotspot;
+    boolean wifiReady = net != null && !net.address.isEmpty() || spot != null && spot.joinable();
     LinearLayout questions = choice(17, "Гра з питаннями",
-        "Відкрийте свій файл гри або створіть нову в редакторі. Питання, медіа, бали й екран залу.",
+        "Гра йде на ноутбуці: там ви відкриваєте свій файл гри або створюєте нову, а друге вікно перетягуєте на проектор. Телефон — пульт ведучого: питання з відповіддю, «Вірно / Невірно», таймер і бали.",
         true);
     if (!wifiReady) {
       host.gap(questions, 12);
       TextView need = host.text(net != null && net.known && net.configured
-          ? "Лампа зараз поза мережею Wi‑Fi. Пульт гри відкриється, коли зв’язок відновиться."
-          : "Для гри з питаннями підключіть лампу до Wi‑Fi. Це потрібно зробити один раз.", 13, host.MUTED);
+          ? "Лампа зараз поза мережею Wi‑Fi. Пульт запрацює, коли зв’язок відновиться."
+          : "Ноутбук, телефон і лампа мають бути в одній мережі Wi‑Fi: роутера зали або власної мережі лампи. Це налаштовується один раз.", 13, host.MUTED);
       questions.addView(need);
     }
     host.gap(questions, 14);
-    TextView open = host.button(wifiReady ? "Відкрити пульт гри" : "Підключити лампу до Wi‑Fi",
-        host.ACC, host.ON_ACC, v -> {
-          if (wifiReady) host.arenaModernConsole.show();
-          else host.wifiScreen.show();
-        });
+    TextView open = host.button("Відкрити пульт", host.ACC, host.ON_ACC, v -> host.remote.show());
     open.setMinHeight(host.dp(52));
     questions.addView(open);
+    host.gap(questions, 4);
+    TextView laptop = host.textAction("Як відкрити гру на ноутбуці", v -> host.arenaScreen.show());
+    laptop.setGravity(Gravity.CENTER);
+    questions.addView(laptop);
     body.addView(questions);
     host.gap(body, 12);
 

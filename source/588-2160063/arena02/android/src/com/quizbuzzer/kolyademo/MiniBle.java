@@ -42,6 +42,7 @@ public final class MiniBle {
 
   final Listener listener;
   final LampNetwork lampNetwork=new LampNetwork();
+  final LampHotspot hotspot=new LampHotspot();
 
   final Handler h = new Handler(Looper.getMainLooper());
 
@@ -94,7 +95,10 @@ public final class MiniBle {
       if (!ready && active()) {
         record("APP recovery deadline reached; return to idle");
         disconnect();
-        status("Не вдалося відновити зв’язок. Перевірте, чи лампа увімкнена, і спробуйте знову");
+        // The app keeps looking for a remembered lamp on its own (SessionRepository), so
+        // say that instead of asking the host to do something.
+        status(mayRestore(reconnectAddress())?"Лампа поки не відповідає · продовжуємо шукати. Перевірте, чи вона увімкнена"
+            :"Не вдалося відновити зв’язок. Перевірте, чи лампа увімкнена, і спробуйте знову");
       }
     }
   };
@@ -614,7 +618,18 @@ public final class MiniBle {
     flush(); return true;
   }
   void observeLampWifi(byte[] status){
-    if(lampNetwork.update(status,android.os.SystemClock.elapsedRealtime()))listener.lampNetworkChanged();
+    long now=android.os.SystemClock.elapsedRealtime();
+    if(LampHotspot.response(status)){if(hotspot.update(status,now))listener.lampNetworkChanged();return;}
+    if(lampNetwork.update(status,now))listener.lampNetworkChanged();
+  }
+  /** Reads the lamp's own network name, password and mode (newer lamps only). */
+  public boolean readHotspot() {
+    if(!ready || !foregroundAllowed || busy || pendingChanges() || hotspot.unsupported) return false;
+    return wifiCommands(LampHotspot.readAll());
+  }
+  public boolean setHotspotMode(int mode) {
+    if(!ready || hotspot.unsupported || mode<LampHotspot.OFF || mode>LampHotspot.ON) return false;
+    return wifiCommands(new byte[][]{LampHotspot.setMode(mode),WifiSettings.packet(LampHotspot.OP_READ,0,0),WifiSettings.packet(LampHotspot.OP_READ,1,0),WifiSettings.packet(LampHotspot.OP_READ,2,0)});
   }
   void observeLampWifi(org.json.JSONObject metadata){
     if(lampNetwork.update(metadata,android.os.SystemClock.elapsedRealtime()))listener.lampNetworkChanged();

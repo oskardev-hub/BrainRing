@@ -20,6 +20,7 @@ final class ArenaScreen {
  private TextView status,addressLabel;
  private BrowserAccessFrame pending;
  private int nextRead,action;
+ private long hotspotReadAt;
  private long actionId,actionUntil,nextAt,shownId,snoozedId,snoozedUntil,lastNetworkStatus;
  private boolean approvedFlow,https,tapRequested;
  private int legacyCode=-1;
@@ -46,6 +47,12 @@ final class ArenaScreen {
    long id=pendingRevoke;pendingRevoke=0;quiet=true;decide(BrowserAccessFrame.REVOKE,id);
    if(action==0)quiet=false;
    return;
+  }
+  // Learn once per connection whether the lamp has its own Wi‑Fi network (newer lamps).
+  LampHotspot spot=host.mini.hotspot;
+  if(!spot.unsupported&&(!spot.known||now-spot.observedAt>60000)&&now>=hotspotReadAt){
+   hotspotReadAt=now+15000;
+   if(host.mini.readHotspot()){nextAt=now+900;return;}
   }
   if(!open()&&!tapRequested){
    return;
@@ -208,7 +215,15 @@ final class ArenaScreen {
   if(open())return;
   if(!host.mini.connected()){host.toast("Підключіть лампу, щоб відкрити цей розділ");return;}
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(4),host.dp(16),host.dp(12));
-  box.addView(section("На комп’ютері"));
+  LampHotspot spot=host.mini.hotspot;
+  if(spot.known&&spot.up&&!spot.ssid.isEmpty()){
+   // The laptop joins the lamp's own network like any Wi‑Fi: show name and password.
+   box.addView(section("Мережа лампи"));
+   TextView wifi=host.text("Мережа: "+spot.ssid+"\nПароль: "+spot.password,16,host.INK);wifi.setTextIsSelectable(true);
+   box.addView(wifi);host.gap(box,4);
+   box.addView(host.text("Підключіть ноутбук до цієї мережі, потім відкрийте адресу нижче.",13,host.MUTED));host.gap(box,6);
+  }
+  box.addView(section("На ноутбуці"));
   status=host.text("",14,host.ACC);box.addView(status);host.gap(box,8);
   box.addView(host.text("Основна адреса",12,host.MUTED));
   addressLabel=host.text("",18,host.INK);addressLabel.setTypeface(UiType.medium());addressLabel.setTextIsSelectable(true);box.addView(addressLabel);host.gap(box,8);
@@ -217,11 +232,11 @@ final class ArenaScreen {
   box.addView(host.button("Копіювати адресу екрана залу",host.SOFT,host.ACC,v->copy(nameUrl()+"/public")));
   box.addView(host.text("1. Відкрийте адресу в Chrome на комп’ютері. Телефон, лампа й комп’ютер мають бути в одній Wi‑Fi мережі.\n"+
       "2. Натисніть «Запросити доступ» і підтвердьте код тут, на телефоні.\n"+
-      "3. У грі натисніть «Екран залу» — табло відкриється на проекторі.",13,host.MUTED));host.gap(box,14);
+      "3. Натисніть «Екран залу» й перетягніть це вікно на проектор.",13,host.MUTED));host.gap(box,14);
   box.addView(section("На цьому телефоні"));
-  box.addView(host.button("Відкрити гру на телефоні",host.SOFT,host.INK,v->{
+  box.addView(host.button("Відкрити пульт ведучого",host.SOFT,host.INK,v->{
    if(dialog!=null)dialog.dismiss();
-   host.arenaModernConsole.show();
+   host.remote.show();
   }));
   host.gap(box,14);
   box.addView(section("Доступ браузерів"));
@@ -232,7 +247,7 @@ final class ArenaScreen {
   box.addView(host.textAction("Сповіщати про нові запити",v->requestNotifications()));
   box.addView(host.text("Доступ діє для цього профілю браузера й тієї самої адреси. Після відкликання або очищення даних браузера знадобиться нове підтвердження.",12,host.MUTED));
   ProductScrollView scroll=new ProductScrollView(host);scroll.addView(box);
-  AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Пульт і екран залу")
+  AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Гра на ноутбуці")
       .setView(scroll).setPositiveButton("Готово",null).create();
   dialog=window;
   window.setOnDismissListener(d->{if(dialog==window){dialog=null;pendingBox=devicesBox=ipBox=null;status=addressLabel=null;}});
