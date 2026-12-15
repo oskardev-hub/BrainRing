@@ -1,0 +1,7 @@
+# JVM model programs that fail on the 588 code today (restored from the pre-588 tree on 15.12.2026).
+# Format: TestName | reason. They still run; run-jvm-model-tests.sh reports them as XFAIL,
+# and fails if one starts passing (remove its line then). Owner: Android thread (D).
+BleResources428Test     | handshake/retry expectations predate 588 (MTU before CCCD, PIN access gate)
+MiniBlePixelCompatTest  | "first retry requires fresh advertisement API23": 588 changed the retry order
+MiniBlePixelTest        | "CCCD refusal does not start reads": 588 handshake order changed
+MiniBleRecoveryTest     | "slow recovery reconnects after ESP power loss": in 588 MiniBle stops recovering ~85 s after the lamp disappears (pre-588 kept trying); check whether SessionRepository covers this

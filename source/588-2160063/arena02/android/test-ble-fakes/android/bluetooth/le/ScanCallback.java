@@ -1,0 +1,1 @@
+package android.bluetooth.le;import java.util.List;public class ScanCallback{public void onScanResult(int t,ScanResult r){}public void onBatchScanResults(List<ScanResult> r){}public void onScanFailed(int e){}}

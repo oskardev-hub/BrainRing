@@ -19,7 +19,10 @@ from web_minify import minify
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FW = os.path.dirname(HERE)
-REPO = os.path.abspath(os.path.join(FW, "..", "..", "..", ".."))
+# Repository root = nearest parent holding docs/arena (the tree may sit at any depth under source/).
+REPO = os.path.abspath(FW)
+while not os.path.isdir(os.path.join(REPO, "docs", "arena")) and os.path.dirname(REPO) != REPO:
+    REPO = os.path.dirname(REPO)
 WEB = os.path.join(FW, "web", "arena")
 DOCS = os.path.join(REPO, "docs", "arena")
 OUT = os.path.join(FW, "src", "arena", "ArenaAssets.h")

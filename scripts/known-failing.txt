@@ -1,0 +1,40 @@
+# Checks that fail on the maintained tree today, with the thread that owns the fix.
+# Format: group/check | owner | reason
+# They still run. A failure here does not break CI; a pass does (remove the line then).
+# Never add a line to make a new regression green: fix it or ask the owner first.
+
+browser/original_smoke           | E web | «Покоління» browser test predates the shipped 588 web/original/app.js
+browser/original_r5_e2e          | E web | «Покоління» browser test predates the shipped 588 web/original/app.js
+browser/original_scoring_e2e     | E web | expects battery text "🔋 90%", 588 shows "Заряд 90%"
+browser/original_mobile_e2e      | E web | «Покоління» browser test predates the shipped 588 web/original/app.js
+browser/original_editor_features | E web | waits for .gcard that 588 renders differently
+browser/original_zip_e2e         | E web | waits for text «Завантажте гру» changed in 588
+browser/original_screens         | E web | waits for .gcard that 588 renders differently
+
+# Robolectric UI tests restored from the pre-588 tree (default selection, SDK 35). They check
+# texts and layouts that 588 changed («Контролер» → «Лампа», new Wi-Fi texts, new navigation).
+# Owner D: the Android rework replaces these screens and rewrites or deletes the tests.
+android-ui/ActivitySmokeTest.friendlyConnectionAndRetryControls                             | D android | UI changed in 588; test predates it
+android-ui/ActivitySmokeTest.questionLimitOnDashboard                                       | D android | UI changed in 588; test predates it
+android-ui/ActivitySmokeTest.simplifiedNavigationAndSkip                                    | D android | UI changed in 588; test predates it
+android-ui/AuditLayoutTest.colorAndIndicatorDraftsStayOpenWhenDisconnected                  | D android | UI changed in 588; test predates it
+android-ui/AuditLayoutTest.failedReadTimesOutAndDismissCancelsLateReply                     | D android | UI changed in 588; test predates it
+android-ui/AuditLayoutTest.oneHorizontalGridAppliesToAllPages                               | D android | UI changed in 588; test predates it
+android-ui/EffectEditorTest.lampUsesSameEditorAndSearchFiltersActualCatalog                 | D android | UI changed in 588; test predates it
+android-ui/InteractionPolishTest.busyConnectionCannotRestartOrEnterRehearsal                | D android | UI changed in 588; test predates it
+android-ui/InteractionPolishTest.guidanceIsOptionalAndExpandsOnDemand                       | D android | UI changed in 588; test predates it
+android-ui/NavigationMotionTest.beforeStartDoesNotRequireManualConnectionSequence           | D android | UI changed in 588; test predates it
+android-ui/NavigationMotionTest.headerScrollsWithTransparentFullHeightContent               | D android | UI changed in 588; test predates it
+android-ui/RedesignAcceptanceTest.helpSectionsExpandWithoutAStackOfParagraphCards           | D android | UI changed in 588; test predates it
+android-ui/RedesignAcceptanceTest.offlineButtonManagerDoesNotPretendTheListIsLoaded         | D android | UI changed in 588; test predates it
+android-ui/ReworkSessionTest.devicePageDoesNotConstructHiddenRuleEditors                    | D android | UI changed in 588; test predates it
+android-ui/ReworkSessionTest.offlineRehearsalHasARealEntryAndAnExit                         | D android | UI changed in 588; test predates it
+android-ui/ScreenRefinementNarrowTest.bottomConnectionActionRemainsReachableAtLargeFont     | D android | UI changed in 588; test predates it
+android-ui/ScreenRefinementNarrowTest.offlineRulesHaveAnActionAndCannotChangeDraft          | D android | UI changed in 588; test predates it
+android-ui/ScreenRefinementNarrowTest.searchCanBeCancelledWithoutStartingALocalMatch        | D android | UI changed in 588; test predates it
+android-ui/ScreenRefinementTest.offlineRulesHaveAnActionAndCannotChangeDraft                | D android | UI changed in 588; test predates it
+android-ui/ScreenRefinementTest.searchCanBeCancelledWithoutStartingALocalMatch              | D android | UI changed in 588; test predates it
+android-ui/WifiScreenTest.disabledRouterStatusDoesNotRepeatOldScanError                     | D android | UI changed in 588; test predates it
+android-ui/WifiScreenTest.hydrateStatusAndCloseErasesPassword                               | D android | UI changed in 588; test predates it
+android-ui/WifiScreenTest.savePacketsAndRetryAfterReject                                    | D android | UI changed in 588; test predates it
+android-ui/WifiScreenTest.utf8ScanSelectionAndNestedDialogCleanup                           | D android | UI changed in 588; test predates it

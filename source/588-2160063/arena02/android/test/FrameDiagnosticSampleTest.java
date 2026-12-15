@@ -1,0 +1,2 @@
+package com.quizbuzzer.kolyademo;
+public class FrameDiagnosticSampleTest{public static void main(String[]args){FrameDiagnosticSample s=new FrameDiagnosticSample();if(s.record(0,10000000,0)!=null||s.record(2500,40000000,2)!=null)throw new AssertionError();FrameDiagnosticSample.Report r=s.record(5000,17000000,1);if(r.frames!=3||r.slow!=2||r.maxMs!=40||r.elapsedMs!=5000||r.dropped!=3||s.record(5001,8000000,0)!=null)throw new AssertionError();System.out.println("PASS frame metrics aggregation and reset");}}
