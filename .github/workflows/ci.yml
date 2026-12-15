@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish this build as the latest GitHub release (owner-approved runs only)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -178,3 +183,27 @@ jobs:
           name: BrainRing-build-${{ github.sha }}
           path: dist
           retention-days: 30
+
+  release:
+    name: Latest release (manual, owner-approved)
+    needs: [bundle, browser]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BrainRing-build-${{ github.sha }}
+          path: dist
+      - name: Create the release (APK unsigned here; the owner's key is never in CI)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          rm -f ./*_LOCAL_KEY_*.apk
+          code=$(ls ./*_UNSIGNED_*.apk | sed -E 's/.*_([0-9]+)_UNSIGNED_.*/\1/')
+          tag="build-${code}-$(echo "$GITHUB_SHA" | cut -c1-8)"
+          gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "BrainRing ${code} (тестова збірка)" --latest \
+            --notes "Перевірено лише автотестами та в симуляторі, не на справжньому обладнанні."
