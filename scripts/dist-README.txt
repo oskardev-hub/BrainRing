@@ -3,6 +3,8 @@ BrainRing: тестовая сборка из GitHub (CI)
 Что внутри
 - BrainRing_lamp_*_USB_ONLY_APP_0x10000.bin    прошивка лампы (ESP32-S3)
 - BrainRing_button_*_USB_ONLY_APP_0x10000.bin  прошивка кнопки (ESP32-S3)
+- *_USB_ONLY_FULL_0x0.bin                       полная прошивка с адреса 0x0 (чистая установка,
+                                                сбрасывает часть настроек; если APP не помог)
 - BrainRing_Android_*.apk                      приложение (LOCAL_KEY и UNSIGNED)
 - sign-apk.sh                                  подпись официальным ключом на вашем сервере
 - BrainRing-source-*.zip                       исходники ровно этой сборки
