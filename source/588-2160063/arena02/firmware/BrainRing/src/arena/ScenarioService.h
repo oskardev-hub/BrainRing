@@ -185,8 +185,11 @@ struct Service {
       // Cheap poll for slow links (BLE tunnel): `?rev=N[&boot=B]` answers a
       // tiny body while this boot's revision is unchanged. Timers are sent as
       // left/total, so clients count down locally between revisions.
+      // Lenient by design: the shipped 588 consoles send rev=-1 on their
+      // first poll. Anything that is not a plain number means "no rev".
       uint32_t knownRev=0,knownBoot=boot;
-      if(!queryNumber(r.query,"rev",knownRev,true)||!queryNumber(r.query,"boot",knownBoot,true))return error("bad_arg");
+      if(!queryNumber(r.query,"rev",knownRev,true))knownRev=0;
+      if(!queryNumber(r.query,"boot",knownBoot,true))knownBoot=0;
       if(knownRev&&knownRev==game->rev&&knownBoot==boot){Response out;out.length=size_t(snprintf(out.fallback,sizeof(out.fallback),
         "{\"same\":true,\"rev\":%lu,\"boot\":%lu}",static_cast<unsigned long>(game->rev),static_cast<unsigned long>(boot)));return out;}
       Document d(192*1024);

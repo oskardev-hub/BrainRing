@@ -87,11 +87,15 @@ int main(int argc,char **argv){
   h.ok("{\"op\":\"view\",\"view\":\"intro\"}");
   {auto pub=h.get("public");assert(!strcmp(pub.json["view"],"intro")&&!strcmp(pub.json["stage"]["intro"]["src"],"intro.mp4"));}
   h.refused("{\"op\":\"view\",\"view\":\"team\",\"team\":9}","bad_arg");
+  // Moving on in the game ends the scene by itself.
+  h.ok("{\"op\":\"next\"}");assert(h.g().block==1&&h.g().view==AutoView);
+  h.ok("{\"op\":\"view\",\"view\":\"dice\"}");h.pick(0);assert(h.g().view==AutoView);h.ok("{\"op\":\"unselect\"}");
+  h.ok("{\"op\":\"view\",\"view\":\"scores\"}");h.pick(0);assert(h.g().view==ScoresView);h.ok("{\"op\":\"unselect\"}"); // ordinary views stay
   h.ok("{\"op\":\"view\",\"view\":\"auto\"}");
   // Page 2 and the auction stay closed until enough questions are played.
   h.refused("{\"op\":\"select\",\"q\":20}","locked");h.refused("{\"op\":\"block\",\"block\":2}","locked");
   {auto st=h.get("state");auto blocks=st.json["arena"]["header"]["blocks"];assert(blocks[2]["locked"]==true&&blocks[3]["hidden"]==true&&blocks[1]["locked"]==false);}
-  h.ok("{\"op\":\"next\"}");assert(h.g().block==1&&h.g().q==-1);
+  assert(h.g().block==1&&h.g().q==-1);
   h.buzz(0,0);h.buzz(1,0);h.buzz(2,1);h.buzz(3,1);
   assert(h.score(0)==300&&h.score(1)==700);
   // Shop: 300 points for a card, once per card.
@@ -143,7 +147,9 @@ int main(int argc,char **argv){
   // Cheap poll: unchanged revision answers a tiny body.
   {auto st=h.get("state");const uint32_t rev=st.json["rev"];auto same=h.get("state","rev="+std::to_string(rev));
    assert(same.json["same"]==true&&same.text.size()<64);auto pubSame=h.get("public","rev="+std::to_string(rev)+"&boot=700");assert(pubSame.json["same"]==true);
-   assert(h.get("state","rev="+std::to_string(rev)+"&boot=699").json["same"].isNull());}
+   assert(h.get("state","rev="+std::to_string(rev)+"&boot=699").json["same"].isNull());
+   // 588 consoles poll with rev=-1 first: a full state, never bad_arg.
+   for(const char *q:{"rev=-1","rev=abc","rev=","rev=1&boot=-1"}){auto old=h.get("public",q);assert(old.status==200&&old.json["same"].isNull()&&old.json["rev"]==rev);}}
   // Finish, then reveal the places from last to first.
   h.ok("{\"op\":\"session.finish\"}");
   h.ok("{\"op\":\"final.next\"}");h.ok("{\"op\":\"final.next\"}");
