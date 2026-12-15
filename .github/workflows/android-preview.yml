@@ -47,6 +47,8 @@ jobs:
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -alias ci -storepass cipass1 -keypass cipass1 \
             -keyalg RSA -keysize 2048 -validity 30 -dname "CN=BrainRing CI preview" > /dev/null
+          # The 588 snapshot resolves docs/arena via source/docs (fixed properly by workstream A).
+          [ -e source/docs ] || ln -s ../docs source/docs
           cd "$APP"
           BR_BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0" BR_SIGNING_KEYSTORE="$RUNNER_TEMP/ci.jks" \
           BR_SIGNING_ALIAS=ci BR_SIGNING_STOREPASS=cipass1 ./build-arena-apk.sh
