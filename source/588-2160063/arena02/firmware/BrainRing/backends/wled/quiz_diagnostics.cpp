@@ -59,7 +59,7 @@ void quizDiag(uint8_t code,uint32_t epoch,uint32_t seq,int32_t a,int32_t b,int32
 size_t quizDiagPage(uint8_t*out,uint32_t epoch,uint32_t now,bool idle){
  if(!idle||!historyStorage||!logLock||xSemaphoreTake(logLock,0)!=pdTRUE){BrDiag::header(out,diagBoot,0,0,0,BrDiag::PageBusy|BrDiag::PageEnd,0);return BrDiag::Header;}
  uint32_t oldest=written>LOG_LINES?written-LOG_LINES:0;
- size_t n=BrDiag::page(out,exportCursor,epoch,now,diagBoot,written,oldest,[](uint32_t i,char&role,uint32_t&id,BrDiag::Event&e){const char*p=strstr((*historyStorage)[i%LOG_LINES],"BRD1 ");if(!p)return false;unsigned long boot,ms,epoch,seq;unsigned code;long a,b,c;if(sscanf(p,"BRD1 %c %lu %lu %lu %lu %u %ld %ld %ld",&role,&boot,&ms,&epoch,&seq,&code,&a,&b,&c)!=9||role!='L'||!boot||code<1||code>15)return false;id=uint32_t(boot);e={uint32_t(ms),uint32_t(epoch),uint32_t(seq),uint8_t(code),int32_t(a),int32_t(b),int32_t(c)};return true;});
+ size_t n=BrDiag::page(out,exportCursor,epoch,now,diagBoot,written,oldest,[](uint32_t i,char&role,uint32_t&id,BrDiag::Event&e){const char*p=strstr((*historyStorage)[i%LOG_LINES],"BRD1 ");if(!p)return false;uint32_t boot;if(!BrDiag::parse(p,role,boot,e)||role!='L'||!boot||e.code<1||e.code>15)return false;id=boot;return true;});
  xSemaphoreGive(logLock);return n;
 }
 // Drain only available serial space; an unplugged USB cable cannot stall the quiz.
