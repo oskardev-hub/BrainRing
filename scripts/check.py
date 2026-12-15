@@ -8,6 +8,8 @@ Groups (default: everything that needs no Android SDK and no browser):
   shared   signed OTA, checkpoint migrations, native radio bridge (tests/ in the repo root)
   browser  lamp simulator + Chromium end-to-end scenarios (needs Playwright)
   android  Android JVM model tests (needs an APK build: android/build/arena/gen/R.java)
+  android-ui  Robolectric UI tests, default selection, SDK 35 (needs the APK build and
+           BR_TEST_DEPS); judged per test method against known-failing.txt
 
 Known failures live in scripts/known-failing.txt. They still run: a failure there is
 reported as XFAIL and does not break the gate; if one starts passing the gate fails
@@ -30,7 +32,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from brtree import ROOT, TREE, FW, COMMON, BUTTONS, ANDROID  # noqa: E402
 
-GROUPS = ('lamp', 'web', 'radio', 'shared', 'browser', 'android')
+GROUPS = ('lamp', 'web', 'radio', 'shared', 'browser', 'android', 'android-ui')
 DEFAULT = ('lamp', 'web', 'radio', 'shared')
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -122,6 +124,9 @@ if 'browser' in groups:
 if 'android' in groups:
     checks.append(('android', 'android-jvm-model', 'cmd', ['bash', str(ANDROID / 'run-jvm-model-tests.sh')], False))
 
+if 'android-ui' in groups:
+    checks.append(('android-ui', 'robolectric', 'junit', [sys.executable, str(ANDROID / 'run-ui-checks.py'), '--sdks', '35'], False))
+
 if args.list:
     for group, name, *_ in checks:
         print(group, name)
@@ -144,6 +149,30 @@ def prepare_browser():
 port = [18900]
 
 
+def junit_results(group, log, start):
+    """One result per failed JUnit method, plus one for the methods that passed."""
+    import re
+    seconds = round(time.monotonic() - start, 1)
+    total = re.search(r'Tests run: (\d+),\s+Failures: (\d+)', log) or re.search(r'OK \((\d+) tests?\)', log)
+    if not total:
+        return [{'group': group, 'test': 'robolectric', 'passed': False, 'seconds': seconds, 'log': log}]
+    failed = sorted(set('%s.%s' % (m[2], m[1]) for m in re.finditer(
+        r'^\d+\) (\w+)\(com\.quizbuzzer\.kolyademo\.(\w+)\)', log, re.M)))
+    ran = int(total[1])
+    results = [{'group': group, 'test': name, 'passed': False, 'seconds': 0, 'log': log} for name in failed]
+    # Known failures that no longer fail show up as passes (XPASS) when their class ran.
+    manifest = ANDROID / 'build/ui-checks-manifest.json'
+    classes = set(json.loads(manifest.read_text())['classes']) if manifest.is_file() else set()
+    for key in known:
+        g, _, name = key.partition('/')
+        if g == group and name not in failed and name.split('.')[0] in classes:
+            results.append({'group': group, 'test': name, 'passed': True, 'seconds': 0, 'log': ''})
+    results.append({'group': group, 'test': 'robolectric (%d of %d methods)' % (ran - len(failed), ran),
+                    'passed': True, 'seconds': seconds, 'log': log})
+    return results
+
+
+
 def run(check):
     group, name, kind, payload, serial = check
     start = time.monotonic()
@@ -162,6 +191,9 @@ def run(check):
                 raise RuntimeError('compilation failed')
             command = [str(binary)] + ([str(ROOT)] if name == 'scenario_package_store_test' else [])
             cwd = FW
+        elif kind == 'junit':
+            command, cwd = payload, ANDROID
+            env.setdefault('BR_RESOURCE_APK', str(ANDROID / 'build/arena/base.apk'))
         else:
             command, cwd = payload, FW
         if serial:
@@ -177,6 +209,8 @@ def run(check):
         passed = False
         log += '\n' + str(error)
     (out / (group + '.' + name + '.log')).write_text(log, encoding='utf-8')
+    if kind == 'junit':
+        return junit_results(group, log, start)
     return {'group': group, 'test': name, 'passed': passed, 'seconds': round(time.monotonic() - start, 1), 'log': log}
 
 
@@ -192,7 +226,8 @@ serial = [c for c in checks if c[4]]
 with ThreadPoolExecutor(max_workers=max(1, min(args.jobs, 8))) as pool:
     futures = [pool.submit(run, c) for c in parallel]
     for future in as_completed(futures):
-        results.append(future.result())
+        result = future.result()
+        results.extend(result if isinstance(result, list) else [result])
 for c in serial:
     result = run(c)
     if not result['passed']:

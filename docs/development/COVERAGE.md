@@ -3,7 +3,8 @@
 Обновляется каждым тредом при изменении модуля или добавлении проверки. Дерево: `source/588-2160063/arena02` (действующий выпуск 588/2160063).
 Статус проверки на железе отмечается отдельно: программный тест не заменяет испытание.
 
-Последнее обновление: 15.12.2026, аудит (`docs/development/AUDIT-2026-12-15.md`).
+Последнее обновление: 15.12.2026, аудит (`docs/development/AUDIT-2026-12-15.md`), CI и сборка (направление A).
+Запуск всех проверок: `python3 scripts/check.py all` (см. `scripts/README.md`); известные отказы — `scripts/known-failing.txt`.
 
 ## Сводка по компонентам
 
@@ -11,9 +12,9 @@
 | --- | --- | --- | --- | --- |
 | Лампа: ядро игры (`firmware/BrainRing/src`) | 77 C++ + 16 Python | 15.12 (единый движок): 77/77 C++, 14/15 Python (web_asset_pack требует `npm ci`) | `tools/lamp-sim` собирается, скриншоты сняты | Не проверялось |
 | Веб: пульт, зал, «Покоління», сценарии (`web/`) | ~40 сценариев Chromium в `tools/lamp-sim` | 13.12 (по журналу): 7 проверок «Покоління» устарели | Есть | Не проверялось |
-| Кнопки и радио (`WirelessButtons`, `WirelessCommon`) | **0** (39 тестов остались только в старом дереве) | — | Нет | Не проверялось |
-| Android (`android/`) | **0** (66 модельных + 82 UI остались только в старом дереве) | Сборка в облаке невозможна (нет SDK) | `checks/LanCheck.java` | Не проверялось |
-| CI (`.github/workflows`) | Проверяет старое дерево `source/arena02` | Красный с 13.12 | — | — |
+| Кнопки и радио (`WirelessButtons`, `WirelessCommon`) | 17 C++ + 8 Python, `WirelessCommon/tests/run_all.py` | 15.12: 24/24 проходят | Модель «настоящая кнопка `main.cpp` + настоящий приёмник лампы»: потери, задержки, перезапуск лампы, перенос на новую лампу | Не проверялось; сборка PlatformIO в облаке недоступна |
+| Android (`android/`) | 65 файлов JVM-тестов (`test/`) + 82 UI Robolectric (`test-ui/`), возвращены 15.12 | 15.12: JVM 56 проходят, 4 известных отказа (`test/KNOWN-FAILING.txt`); APK и UI — только в CI на GitHub | `checks/LanCheck.java` | Не проверялось |
+| CI (`.github/workflows/ci.yml`) | Дерево из `source/CURRENT` (588): `scripts/check.py` все группы, APK, PlatformIO лампа и кнопка | 15.12: см. PR #7 | — | — |
 
 ## Модули прошивки лампы
 
@@ -141,5 +142,5 @@
 | `runtime/WifiConfig.h` | 25 | 2 |
 | `runtime/WifiReason.h` | 42 | 2 |
 | `runtime/WiredPull.h` | 15 | 1 |
-| `runtime/WirelessOptionsTransaction.h` | 71 | 0 |
-| `runtime/WirelessRuntime.cpp` | 534 | 0 |
+| `runtime/WirelessOptionsTransaction.h` | 71 | 1 (`wireless_options_runtime_test.py`) |
+| `runtime/WirelessRuntime.cpp` | 534 | 5 (`WirelessCommon/tests`: приёмник, полный радиоканал, стресс, перенос кнопки, настройки) |
