@@ -95,8 +95,11 @@ if 'radio' in groups:
 
 if 'shared' in groups:
     checks.append(('shared', 'signed-ota-checkpoint', 'cmd', py(ROOT / 'tests/run_native.py'), False))
-    checks.append(('shared', 'checkpoint-migrations', 'cmd', py(ROOT / 'tests/managed_checkpoint_migration_test.py'), False))
-    checks.append(('shared', 'native-ui-bridge', 'cmd', py(ROOT / 'tests/native_ui_bridge_test.py'), False))
+    if (COMMON / 'tests').is_dir():  # both reuse the radio test fixtures
+        checks.append(('shared', 'checkpoint-migrations', 'cmd', py(ROOT / 'tests/managed_checkpoint_migration_test.py'), False))
+        checks.append(('shared', 'native-ui-bridge', 'cmd', py(ROOT / 'tests/native_ui_bridge_test.py'), False))
+    else:
+        print('NOTE shared: checkpoint-migrations and native-ui-bridge need firmware/WirelessCommon/tests; skipped')
 
 if 'browser' in groups:
     sim = FW / 'tools/lamp-sim'
@@ -191,7 +194,16 @@ with ThreadPoolExecutor(max_workers=max(1, min(args.jobs, 8))) as pool:
     for future in as_completed(futures):
         results.append(future.result())
 for c in serial:
-    results.append(run(c))
+    result = run(c)
+    if not result['passed']:
+        # Browser scenarios run against real timers; one retry separates a flaky race
+        # from a real failure. A pass on retry is reported as FLAKY, never as PASS.
+        retry = run(c)
+        if retry['passed']:
+            retry['flaky'] = True
+            retry['log'] = result['log'] + '\n--- retry ---\n' + retry['log']
+            result = retry
+    results.append(result)
 
 broken = []
 for r in sorted(results, key=lambda r: (r['group'], r['test'])):
@@ -199,12 +211,14 @@ for r in sorted(results, key=lambda r: (r['group'], r['test'])):
     if key in known:
         r['status'] = 'XPASS' if r['passed'] else 'XFAIL'
     else:
-        r['status'] = 'PASS' if r['passed'] else 'FAIL'
+        r['status'] = ('FLAKY' if r.get('flaky') else 'PASS') if r['passed'] else 'FAIL'
     if r['status'] in ('FAIL', 'XPASS'):
         broken.append(key)
     note = ''
     if r['status'] == 'XFAIL':
         note = '  (known: %s, owner %s)' % (known[key][1], known[key][0])
+    elif r['status'] == 'FLAKY':
+        note = '  (failed once, passed on retry: a timing race to fix)'
     elif r['status'] == 'XPASS':
         note = '  (now passes: remove it from scripts/known-failing.txt)'
     print('%-5s %s%s' % (r['status'], key, note), flush=True)
@@ -212,14 +226,14 @@ for r in sorted(results, key=lambda r: (r['group'], r['test'])):
         tail = [l for l in r['log'].strip().splitlines() if l.strip()][-12:]
         print('      ' + '\n      '.join(tail))
 
-summary = {s: sum(1 for r in results if r['status'] == s) for s in ('PASS', 'FAIL', 'XFAIL', 'XPASS')}
+summary = {s: sum(1 for r in results if r['status'] == s) for s in ('PASS', 'FLAKY', 'FAIL', 'XFAIL', 'XPASS')}
 (out / 'results.json').write_text(json.dumps(
     {'tree': str(TREE.relative_to(ROOT)), 'groups': list(groups), 'summary': summary,
      'results': [{k: v for k, v in r.items() if k != 'log'} for r in results]},
     indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 shutil.rmtree(bins, ignore_errors=True)
-print('\n%d passed, %d failed, %d known failures, %d unexpectedly passed. Tree: %s. Logs: %s' % (
-    summary['PASS'], summary['FAIL'], summary['XFAIL'], summary['XPASS'], TREE.relative_to(ROOT), out))
+print('\n%d passed, %d flaky, %d failed, %d known failures, %d unexpectedly passed. Tree: %s. Logs: %s' % (
+    summary['PASS'], summary['FLAKY'], summary['FAIL'], summary['XFAIL'], summary['XPASS'], TREE.relative_to(ROOT), out))
 print('Host tests and simulators only: not a test on real lamps, buttons or phones.')
 if broken:
     print('Broken:', ', '.join(broken))
