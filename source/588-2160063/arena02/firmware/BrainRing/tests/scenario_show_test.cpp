@@ -75,7 +75,7 @@ struct Harness {
 int main(int argc,char **argv){
   const std::string pkg=readPackage(argc>1?argv[1]:nullptr);
   {Package p;if(!p.load(pkg.data(),pkg.size())){fprintf(stderr,"package: %s\n",p.error.c_str());return 1;}
-   assert(p.count==37&&p.blocks==4&&p.abilityCount==5);}
+   assert(p.count==40&&p.blocks==4&&p.abilityCount==5); /* 2 boards x 20 incl. 4 auction questions, as in the original */}
   Harness h(pkg);
   h.ok("{\"op\":\"session.start\",\"scenario\":\"bible-arena\",\"epoch\":1,\"rehearsal\":false}");
   assert(h.core.teamCount==4&&h.g().block==0);

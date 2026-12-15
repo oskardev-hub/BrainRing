@@ -1,0 +1,1 @@
+package android.bluetooth;import java.util.*;public class BluetoothGattService{public UUID id;public Map<UUID,BluetoothGattCharacteristic> fields=new HashMap<>();public BluetoothGattService(UUID id){this.id=id;}public BluetoothGattCharacteristic getCharacteristic(UUID id){return fields.get(id);}public void add(BluetoothGattCharacteristic c){fields.put(c.getUuid(),c);}}

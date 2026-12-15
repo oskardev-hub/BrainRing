@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# One reproducible build of everything that goes onto devices, from the maintained tree
+# (source/CURRENT):
+#   lamp firmware   ESP32-S3 APP image (flash at 0x10000)
+#   button firmware ESP32-S3 APP image (flash at 0x10000)
+#   Android APK
+# Output: dist/ with the files, SHA256SUMS.txt and BUILD-INFO.txt. Nothing is published,
+# flashed or uploaded.
+#
+# Needs: scripts/setup.sh done once, PlatformIO Core (pio), JDK 17+, Android SDK
+# (ANDROID_SDK_ROOT with build-tools and platform android-37).
+#
+# Signing: the production key is never in the repository. Pass your keystore with
+# BR_SIGNING_KEYSTORE / BR_SIGNING_ALIAS / BR_SIGNING_STOREPASS(_FILE). Without it,
+# BR_THROWAWAY_KEY=1 signs with a fresh one-off key: the APK is then marked LOCAL_KEY,
+# installs only on a phone without the official app and can never update it.
+# Firmware images are development builds: USB-only, never OTA (see AGENTS.md).
+#
+# Parts: BR_BUILD="web lamp buttons android" (default: all four).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TREE="$ROOT/$(cat "$ROOT/source/CURRENT")"
+FW="$TREE/firmware/BrainRing"
+DIST="${BR_DIST:-$ROOT/dist}"
+PARTS=" ${BR_BUILD:-web lamp buttons android} "
+LAMP_ENV="${BR_LAMP_ENV:-brainring_s3}"
+BUTTON_ENV="${BR_BUTTON_ENV:-button_4led_s3}"
+REV="$(git -C "$ROOT" rev-parse --short=10 HEAD 2>/dev/null || echo unknown)"
+[[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]] || REV="$REV-dirty"
+mkdir -p "$DIST"
+has(){ [[ $PARTS == *" $1 "* ]]; }
+
+if has web; then
+  echo "== web pages (embedded in the lamp and in the APK)"
+  python3 "$FW/tools/operator_web_build.py"
+  python3 "$FW/tools/arena_web_build.py"
+  # A second run must produce identical bytes: the build is deterministic.
+  python3 "$FW/tools/operator_web_build.py" --check
+  python3 "$FW/tools/arena_web_build.py" --check
+fi
+
+if has lamp; then
+  echo "== lamp firmware ($LAMP_ENV)"
+  ( cd "$FW" && pio run -e "$LAMP_ENV" )
+  cp "$FW/.pio/build/$LAMP_ENV/firmware.bin" "$DIST/BrainRing_lamp_${REV}_USB_ONLY_APP_0x10000.bin"
+fi
+
+if has buttons; then
+  echo "== button firmware ($BUTTON_ENV)"
+  ( cd "$TREE/firmware/WirelessButtons" && pio run -e "$BUTTON_ENV" )
+  cp "$TREE/firmware/WirelessButtons/.pio/build/$BUTTON_ENV/firmware.bin" \
+     "$DIST/BrainRing_button_${REV}_USB_ONLY_APP_0x10000.bin"
+fi
+
+if has android; then
+  echo "== Android APK"
+  : "${ANDROID_SDK_ROOT:?Set ANDROID_SDK_ROOT}"
+  if [[ -z "${BR_SIGNING_KEYSTORE:-}" ]]; then
+    [[ "${BR_THROWAWAY_KEY:-0}" == 1 ]] || { echo "Set BR_SIGNING_KEYSTORE (or BR_THROWAWAY_KEY=1 for a test-only key)" >&2; exit 2; }
+    KEYDIR="$(mktemp -d)"; trap 'rm -rf "$KEYDIR"' EXIT
+    export BR_SIGNING_KEYSTORE="$KEYDIR/throwaway.jks" BR_SIGNING_ALIAS=throwaway BR_SIGNING_STOREPASS_FILE="$KEYDIR/pass"
+    head -c 24 /dev/urandom | base64 > "$BR_SIGNING_STOREPASS_FILE"
+    keytool -genkeypair -keystore "$BR_SIGNING_KEYSTORE" -alias throwaway -keyalg EC -groupname secp256r1 \
+      -validity 30 -dname "CN=BrainRing test build, O=NOT FOR RELEASE" \
+      -storepass:file "$BR_SIGNING_STOREPASS_FILE" -keypass:file "$BR_SIGNING_STOREPASS_FILE" >/dev/null 2>&1
+  fi
+  ( cd "$TREE/android" && rm -f build/BrainRing_Android_*.apk && bash build-arena-apk.sh )
+  for apk in "$TREE"/android/build/BrainRing_Android_*.apk; do
+    base="$(basename "$apk" .apk)"; cp "$apk" "$DIST/${base}_${REV}.apk"
+  done
+fi
+
+{
+  echo "BrainRing build $REV ($(date -u +%Y-%m-%dT%H:%MZ))"
+  echo "tree: $(cat "$ROOT/source/CURRENT")"
+  grep -o 'versionCode="[0-9]*"\|versionName="[^"]*"' "$TREE/android/AndroidManifest.xml" | tr '\n' ' '; echo
+  echo "lamp env: $LAMP_ENV, button env: $BUTTON_ENV"
+  echo "Firmware images are development builds: flash over USB only, never as OTA."
+  echo "A *_LOCAL_KEY.apk is signed with a test key: it cannot update the official app."
+  echo "Built and host-tested only. Not tested on real lamps, buttons or phones."
+} > "$DIST/BUILD-INFO.txt"
+( cd "$DIST" && rm -f SHA256SUMS.txt && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt )
