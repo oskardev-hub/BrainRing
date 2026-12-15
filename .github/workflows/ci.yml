@@ -148,13 +148,13 @@ jobs:
           path: ~/.platformio
           key: pio-${{ hashFiles('source/CURRENT', 'source/**/platformio*.ini') }}
       - run: bash scripts/setup.sh
-      - run: python3 -m pip install -q platformio
+      - run: python3 -m pip install -q platformio esptool==4.8.1
       - name: Build lamp and button images
         run: BR_BUILD="web lamp buttons" BR_DIST=dist bash scripts/build-all.sh
-      - name: Print the lamp image into the log (the dev container cannot download artifacts)
+      - name: Print the firmware images into the log (the dev container cannot download artifacts)
         run: |
-          f=$(ls dist/BrainRing_lamp_*.bin | head -1); sha256sum "$f"
-          base64 -w 76 "$f" | sed 's/^/BRFW /'
+          cd dist && sha256sum -- *.bin
+          for f in *.bin; do base64 -w 76 "$f" | sed "s/^/BRFW $f /"; done
       - uses: actions/upload-artifact@v4
         with:
           name: part-firmware

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # One reproducible build of everything that goes onto devices, from the maintained tree
 # (source/CURRENT):
-#   lamp firmware   ESP32-S3 APP image (flash at 0x10000)
-#   button firmware ESP32-S3 APP image (flash at 0x10000)
+#   lamp firmware   ESP32-S3 APP image (flash at 0x10000, keeps settings)
+#                   and FULL image (flash at 0x0: clean install, also boots a lamp that
+#                   was running the second OTA slot; resets NVS settings)
+#   button firmware the same two images
 #   Android APK
 # Output: dist/ with the files, SHA256SUMS.txt and BUILD-INFO.txt. Nothing is published,
 # flashed or uploaded.
@@ -39,10 +41,20 @@ if has web; then
   python3 "$FW/tools/arena_web_build.py" --check
 fi
 
+# Full image for 0x0: bootloader, partition table, boot_app0 (selects app0) and the app.
+# Flash header settings are kept exactly as PlatformIO built them.
+full_image(){
+  local build="$1" out="$2" boot0
+  boot0="$(ls "$HOME"/.platformio/packages/framework-arduinoespressif32*/tools/partitions/boot_app0.bin | head -1)"
+  python3 -m esptool --chip esp32s3 merge_bin -o "$out" --flash_mode keep --flash_freq keep --flash_size keep \
+    0x0 "$build/bootloader.bin" 0x8000 "$build/partitions.bin" 0xe000 "$boot0" 0x10000 "$build/firmware.bin"
+}
+
 if has lamp; then
   echo "== lamp firmware ($LAMP_ENV)"
   ( cd "$FW" && pio run -e "$LAMP_ENV" )
   cp "$FW/.pio/build/$LAMP_ENV/firmware.bin" "$DIST/BrainRing_lamp_${REV}_USB_ONLY_APP_0x10000.bin"
+  full_image "$FW/.pio/build/$LAMP_ENV" "$DIST/BrainRing_lamp_${REV}_USB_ONLY_FULL_0x0.bin"
 fi
 
 if has buttons; then
@@ -50,6 +62,7 @@ if has buttons; then
   ( cd "$TREE/firmware/WirelessButtons" && pio run -e "$BUTTON_ENV" )
   cp "$TREE/firmware/WirelessButtons/.pio/build/$BUTTON_ENV/firmware.bin" \
      "$DIST/BrainRing_button_${REV}_USB_ONLY_APP_0x10000.bin"
+  full_image "$TREE/firmware/WirelessButtons/.pio/build/$BUTTON_ENV" "$DIST/BrainRing_button_${REV}_USB_ONLY_FULL_0x0.bin"
 fi
 
 if has android; then
