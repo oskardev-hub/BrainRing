@@ -7,5 +7,5 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FW="$ROOT/$(cat "$ROOT/source/CURRENT")/firmware/BrainRing"
 # Pinned minifier/zopfli: the embedded pages must be byte-identical on every machine.
 npm ci --ignore-scripts --no-audit --no-fund --prefix "$FW"
-python3 -m pip install --disable-pip-version-check -q -r "$FW/tools/requirements-web.txt" cryptography
+python3 -m pip install --disable-pip-version-check -q -r "$FW/tools/requirements-web.txt" cryptography pyyaml
 echo "Ready: python3 scripts/check.py"

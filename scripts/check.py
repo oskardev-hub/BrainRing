@@ -97,6 +97,7 @@ if 'radio' in groups:
 
 if 'shared' in groups:
     checks.append(('shared', 'signed-ota-checkpoint', 'cmd', py(ROOT / 'tests/run_native.py'), False))
+    checks.append(('shared', 'release-gate', 'cmd', py(ROOT / 'tests/release_gate_test.py'), False))
     if (COMMON / 'tests').is_dir():  # both reuse the radio test fixtures
         checks.append(('shared', 'checkpoint-migrations', 'cmd', py(ROOT / 'tests/managed_checkpoint_migration_test.py'), False))
         checks.append(('shared', 'native-ui-bridge', 'cmd', py(ROOT / 'tests/native_ui_bridge_test.py'), False))
