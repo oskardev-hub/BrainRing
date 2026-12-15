@@ -207,12 +207,13 @@
     return h('div', { class: 'top' }, h('div', { class: 'brand' }, h('i'), h('span', {}, title)), where ? h('div', { class: 'where' }, where) : h('span'));
   }
   function center(cls, ...kids) { return h('div', { class: 'center enter' + (cls ? ' ' + cls : '') }, ...kids); }
-  function call(text, quiet) { return h('div', { class: 'call' + (quiet ? ' quiet' : '') }, h('i'), h('i'), h('i'), h('b', {}, text)); }
+  function eyebrow(text) { return h('div', { class: 'eyebrow' }, h('i'), h('span', {}, text), h('i')); }
+  function call(text, quiet) { return h('div', { class: 'call' + (quiet ? ' quiet' : '') }, h('div', { class: 'orb' }, h('i'), h('i'), h('i'), h('span', { class: 'core' })), h('b', {}, text)); }
   function floorCard(team, label) { return h('div', { class: 'floor', style: { '--c': team.color } }, h('small', {}, label || 'Відповідає'), h('b', {}, team.name)); }
   function classicView(s, c) {
     const fresh = c.phase === 'reading' && c.q <= 1 && s.teams.every(t => !t.score);
     if (!c.live || c.screen === 'splash' || fresh) return [h('div', { class: 'center enter' }, logo(), h('div', { class: 'sub' }, fresh && c.live ? 'Скоро почнемо' : ''))];
-    if (c.screen === 'scores') return [top(s, h('b', {}, 'Рахунок')), center('', h('h1', {}, 'Рахунок')), scores(s)];
+    if (c.screen === 'scores') return [top(s, h('b', {}, 'Рахунок')), center('', ...heading('Турнірна таблиця', 'Рахунок')), scores(s)];
     const team = c.team >= 0 ? s.teams[c.team] : null;
     const where = h('b', {}, `Питання ${c.q}`);
     const timerView = c.total ? timer({ left: c.left, total: c.total, running: true }) : null;
@@ -238,7 +239,7 @@
       case 'final': return finalScene(s);
       case 'prize': return prizeScene(s);
       case 'pause': return [head, center('', h('div', { class: 'pause' }, s.technical ? 'Технічна пауза' : 'Пауза'), h('div', { class: 'sub' }, s.technical ? 'Зараз продовжимо' : '')), scores(s)];
-      case 'scores': return [head, center('', h('h1', {}, 'Рахунок')), scores(s)];
+      case 'scores': return [head, center('', ...heading('Турнірна таблиця', 'Рахунок')), scores(s)];
       case 'results': return results(s, s.ranking || []);
       case 'board': return [head, board(s, block), scores(s)];
       case 'intro': if (s.block === 0 && !block.text && !block.title) return [splash(s)];
@@ -253,7 +254,7 @@
     const colors = rank.slice(0, 3).map(t => t.color).concat(['#ffb224', '#ffd58a', '#f6f2ea']);
     for (let i = 0; i < 90; i++) confetti.append(h('i', { style: { left: (Math.random() * 100) + 'vw', background: colors[i % colors.length], animationDuration: (3.5 + Math.random() * 3.5) + 's', animationDelay: (1.4 + Math.random() * 3) + 's', '--dx': ((Math.random() - .5) * 30) + 'vw', '--r': (Math.random() * 900) + 'deg' } }));
     return [top(s, h('b', {}, 'Підсумки')), center('',
-      h('h1', {}, rank.length ? 'Переможці' : 'Підсумки'),
+      ...heading('Підсумки гри', rank.length ? 'Переможці' : 'Підсумки'),
       h('div', { class: 'podium' }, podium.map((t, n) => t ? h('div', { class: 'step ' + ['second', 'first', 'third'][n], style: { '--c': t.color } },
         n === 1 ? h('div', { class: 'crown' }, '👑') : null, h('div', { class: 'name' }, t.name), h('div', { class: 'score' }, String(t.score)),
         h('div', { class: 'block' }, String([2, 1, 3][n]))) : h('div', { class: 'step' }))),
@@ -313,6 +314,8 @@
       s.used && s.used.length ? h('div', { class: 'used' }, s.used.filter(u => teamName(s, u.team) !== null).map(u => `${teamName(s, u.team)}: ${abilityTitle(s, u.ability)}`).join(' · ')) : null].filter(Boolean);
   }
   function logo() { return h('div', { class: 'logo' }, h('i'), h('b', {}, 'Brain', h('em', {}, 'Ring'))); }
+  // Head of a scene: a big title with a gold eyebrow above it.
+  function heading(kicker, title) { return [kicker ? eyebrow(kicker) : null, h('h1', {}, title)]; }
   // ---- show scenes (team presentation, intro video, dice, final, prizes)
   let sceneUrls = [];
   function freeScene() { for (const u of sceneUrls) URL.revokeObjectURL(u); sceneUrls = []; }
@@ -335,7 +338,7 @@
     const custom = s.logo && !isQuick(s);
     return h('div', { class: 'center enter splash' }, custom ? pic(s.logo, 'brand-logo', logo()) : logo(),
       s.title && !isQuick(s) ? h('h1', { class: 'splash-title' }, s.title) : null,
-      s.subtitle && !isQuick(s) ? h('div', { class: 'sub' }, s.subtitle) : null);
+      s.subtitle && !isQuick(s) ? eyebrow(s.subtitle) : null);
   }
   function person(p, cls, caption) {
     return h('div', { class: 'person ' + (cls || '') }, pic(p.photo, 'face', h('span', { class: 'initials' }, initials(p.name))), caption ? h('small', {}, caption) : null, p.name ? h('b', {}, p.name) : null);
@@ -376,15 +379,15 @@
     const top1 = rows.length && hiddenCount === 0 ? rows.filter(r => r.place === 1) : [];
     const confetti = top1.length ? confettiLayer(top1.map(r => s.teams[r.team].color)) : null;
     return [top(s, h('b', {}, f.title || 'Фінал')), center('final-scene',
-      h('h1', {}, f.title || 'Переможці'),
+      eyebrow('Фінал'), h('h1', {}, f.title || 'Переможці'),
       h('div', { class: 'final-list' },
         hiddenCount ? Array.from({ length: Math.min(hiddenCount, 3) }, (_, i) => h('div', { class: 'final-row hidden' }, h('span', { class: 'place' }, '?'), h('b', {}, '· · ·'))).reverse() : null,
-        rows.map((r, i) => { const t = s.teams[r.team]; return h('div', { class: 'final-row' + (r.place === 1 ? ' first' : '') + (i === 0 ? ' fresh' : ''), style: { '--c': t.color } },
+        rows.map((r, i) => { const t = s.teams[r.team]; return h('div', { class: 'final-row p' + Math.min(r.place, 4) + (r.place === 1 ? ' first' : '') + (i === 0 ? ' fresh' : ''), style: { '--c': t.color } },
           h('span', { class: 'place' }, String(r.place)), h('b', {}, t.name), r.prize ? h('em', {}, r.prize) : h('span'), h('span', { class: 'pts' }, String(r.score))); }))), confetti];
   }
   function prizeScene(s) {
     const list = (s.stage && s.stage.prizes) || [];
-    return [top(s, h('b', {}, 'Призи')), center('prize-scene', h('h1', {}, list.length === 1 ? `${list[0].place} місце` : 'Призи'),
+    return [top(s, h('b', {}, 'Призи')), center('prize-scene', ...heading('Нагородження', list.length === 1 ? `${list[0].place} місце` : 'Призи'),
       h('div', { class: 'prizes' + (list.length === 1 ? ' one' : '') }, list.map(p => h('div', { class: 'prize' },
         pic(p.image, 'prize-img', h('span', { class: 'initials' }, '🏆')), h('small', {}, `${p.place} місце`), p.title ? h('b', {}, p.title) : null))))];
   }
