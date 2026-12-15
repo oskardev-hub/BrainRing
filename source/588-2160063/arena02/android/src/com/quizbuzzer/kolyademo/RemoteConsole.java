@@ -251,7 +251,7 @@ final class RemoteConsole {
 
   private void open(String address, int lampCode) {
     if (host.destroyed || dialog != null || !ArenaOperatorLan.privateAddress(address)) return;
-    target = address; code = lampCode; state = null; lastOk = 0; question = null; questionKey = ""; problem = "";
+    target = address; code = lampCode; state = null; stateSig = ""; lastOk = 0; question = null; questionKey = ""; problem = "";
     // Access survives the app being closed by Android: reuse the last token for this lamp address.
     token = host.getSharedPreferences(PREF, 0).getString("token:" + address, "");
     host.getSharedPreferences(PREF, 0).edit().putString("ip", address).apply();
@@ -362,6 +362,25 @@ final class RemoteConsole {
     host.handler.postDelayed(this, 700);
   }};
 
+  private String stateSig = "";
+  /** The state without running countdowns ("left"): the clock extrapolates those locally from stateAt. */
+  static String signature(Object v) {
+    StringBuilder b = new StringBuilder(); sign(v, b); return b.toString();
+  }
+  private static void sign(Object v, StringBuilder b) {
+    if (v instanceof JSONObject) {
+      JSONObject o = (JSONObject) v; java.util.TreeSet<String> keys = new java.util.TreeSet<>();
+      for (java.util.Iterator<String> it = o.keys(); it.hasNext();) keys.add(it.next());
+      b.append('{');
+      for (String k : keys) { if ("left".equals(k)) continue; b.append(k).append(':'); sign(o.opt(k), b); b.append(','); }
+      b.append('}');
+    } else if (v instanceof JSONArray) {
+      JSONArray a = (JSONArray) v; b.append('[');
+      for (int i = 0; i < a.length(); i++) { sign(a.opt(i), b); b.append(','); }
+      b.append(']');
+    } else b.append(v);
+  }
+
   private void poll() {
     if (polling || target.isEmpty()) return;
     polling = true;
@@ -390,7 +409,10 @@ final class RemoteConsole {
           if (result != null) {
             problem = "";
             lastOk = SystemClock.elapsedRealtime();
-            if (!result.optBoolean("same", false)) { state = result; stateAt = lastOk; }
+            String sig = result.optBoolean("same", false) ? stateSig : signature(result);
+            // 588 lamps answer the full state on every poll; only a real change may redraw,
+            // otherwise the screen rebuilt every 0.7 s (CPU, battery, TalkBack, UI tests never idle).
+            if (!sig.equals(stateSig)) { state = result; stateAt = lastOk; stateSig = sig; }
             fetchQuestion();
           } else if (code == 401) token = "";
           if (code == 401 && !askingCode && (this.code < 1000)) {
@@ -469,6 +491,7 @@ final class RemoteConsole {
           if (result == null) host.toast("Не вдалося підтвердити дію. Подивіться на стан гри перед повтором.");
           else if (!result.optBoolean("ok", false)) host.toast(explain(result.optString("err", "")));
           else if (doneText != null) host.toast(doneText);
+          stateSig = ""; // take the next poll whole, whatever it says
           if (state != null) try { state.put("rev", -1); } catch (org.json.JSONException ignored) {}
           host.handler.removeCallbacks(pollTick); host.handler.post(pollTick);
           render();
