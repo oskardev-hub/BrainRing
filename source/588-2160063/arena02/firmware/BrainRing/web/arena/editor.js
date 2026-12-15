@@ -1,13 +1,31 @@
-// Bible Arena scenario editor. Edits the package object in place, so any
-// field the editor does not know (future versions, AI tools, "ext") is kept.
+// BrainRing game editor. Edits the package object in place, so any field the
+// editor does not show (future versions, AI tools, "ext") is kept as is.
+// People see rounds, questions, teams and cards; ids are made automatically.
 'use strict';
-const RULE_UA = {
-  buzzer: 'Кнопки приймають відповіді', falseStart: 'Фальстарт', falseStartPenalty: 'Штраф за фальстарт', captureSeconds: 'Час на натискання, с',
-  answerSeconds: 'Час на відповідь, с', writeSeconds: 'Час на запис, с', attempts: 'Спроб (0 — без ліміту)', circles: 'Кіл відповідей', queue: 'Черга натискань',
-  wrong: 'За невірну: none | price | число', correct: 'За вірну: price | число', cascadeResetAttempts: 'Каскад: нова підказка повертає спроби',
-  cascadeRestartTimer: 'Каскад: нова підказка перезапускає час', numericTie: 'Число: рівні відстані', chooser: 'Хто обирає питання на табло',
-  reveal: 'Показ тексту на екрані', wrongEndsQuestion: 'Невірна відповідь завершує питання'
+const TYPE_INFO = {
+  buzzer: ['Хто перший', 'Тиснуть кнопки, відповідає найшвидший'],
+  cascade: ['Підказки', 'Підказки відкриваються по одній, ціна падає'],
+  written: ['Письмово', 'Усі пишуть відповідь, ведучий оцінює'],
+  numeric: ['Число', 'Перемагає найближче число'],
+  auction: ['Аукціон', 'Команди роблять ставки'],
+  manual: ['Ведучий оцінює', 'Без кнопок, бали ставить ведучий'],
+  info: ['Заставка', 'Текст або картинка без балів']
 };
+const ROUND_KIND = { sequence: 'Питання по черзі', board: 'Поле з темами й цінами', info: 'Заставка' };
+const CARD_EFFECTS = [['block', 'Блокує суперників'], ['multiplier', 'Множить бали'], ['extraAttempt', 'Друга спроба'], ['shield', 'Без штрафу'], ['extraTime', 'Додатковий час'], ['consult', 'Допомога наставника'], ['bonus', 'Бонус балів'], ['manual', 'Ведучий вирішує сам']];
+// Friendly rule controls: [key, label, kind, options]
+const RULE_FIELDS = [
+  ['captureSeconds', 'Час на натискання, с', 'int', null, '0 — без обмеження'],
+  ['answerSeconds', 'Час на відповідь, с', 'int'],
+  ['falseStart', 'Натиснули до сигналу', 'enum', [['ignore', 'Нічого не стається'], ['block', 'Команда пропускає питання'], ['penalty', 'Штраф'], ['block+penalty', 'Пропуск і штраф']]],
+  ['falseStartPenalty', 'Штраф за фальстарт, балів', 'int'],
+  ['wrong', 'За неправильну відповідь', 'enumint', [['none', 'Нічого'], ['price', 'Мінус ціна питання']], 'або число балів'],
+  ['attempts', 'Скільки команд можуть спробувати', 'int', null, '0 — усі по черзі'],
+  ['chooser', 'Хто обирає питання на полі', 'enum', [['host', 'Ведучий'], ['lastCorrect', 'Хто правильно відповів'], ['rotate', 'Команди по черзі']]],
+  ['writeSeconds', 'Час на письмову відповідь, с', 'int'],
+  ['buzzer', 'Кнопки', 'bool', [[true, 'Приймають відповіді'], [false, 'Вимкнені']]],
+  ['reveal', 'Коли зал бачить текст', 'enum', [['onSelect', 'Одразу'], ['onOpen', 'Коли відкриті кнопки'], ['manual', 'Коли покаже ведучий']]]
+];
 const Editor = {
   pkg: null, sel: { kind: 'pkg' }, baseRev: null, remoteId: null, file: null, dirty: false, check: { errors: [], warnings: [] }, timer: null,
   revision: 0, saving: false, draftFailed: false,
@@ -16,22 +34,26 @@ const Editor = {
       let draft = null; try { draft = localStorage.getItem('br.scenarios.draft'); } catch (e) { this.draftFailed = true; }
       if (draft) { try {
         const d = JSON.parse(draft);
-        // Incomplete values are legitimate drafts, malformed container shapes
-        // are not: never let an old/corrupt draft break the whole editor.
         if (!this.editableShape(d.pkg)) throw Error('draft');
         this.pkg = d.pkg; this.baseRev = d.baseRev; this.remoteId = d.remoteId; this.dirty = true;
-      } catch (e) { this.draftFailed = true; toast('Не вдалося відкрити збережену чернетку. Імпортуйте резервний JSON.', 5000, 'bad'); } }
+      } catch (e) { this.draftFailed = true; toast('Не вдалося відкрити збережену чернетку.', 5000, 'bad'); } }
     }
-    if (!this.pkg) this.pkg = BRPack.newPackage('new-game', 'Нова гра');
+    if (!this.pkg) this.pkg = BRPack.newPackage(this.freshId(), 'Нова гра');
     this.render();
   },
-  editableShape(p) {
-    try { this.checkFormShape(p); return Array.isArray(p.blocks); } catch (e) { return false; }
+  editableShape(p) { try { this.checkFormShape(p); return Array.isArray(p.blocks); } catch (e) { return false; } },
+  // A short unique id for a new game (the lamp library is keyed by it).
+  freshId() {
+    const taken = new Set(((typeof App !== 'undefined' && App.library && App.library.scenarios) || []).map(g => g.id));
+    let id; do { id = 'gra-' + Math.random().toString(36).slice(2, 8); } while (taken.has(id));
+    return id;
   },
-  async load(pkg, baseRev, file, remoteId) {
+  // force: open a package with errors so they can be fixed here.
+  async load(pkg, baseRev, file, remoteId, force) {
+    if (!this.editableShape(pkg)) { await notify('Файл не відкривається в редакторі', 'Структура гри пошкоджена: немає списку раундів.'); return false; }
     const v = BRPack.validate(pkg);
-    if (v.errors.length) { await notify('Сценарій не пройшов перевірку', v.errors.slice(0, 20).join('\n')); return false; }
-    if (this.dirty && this.pkg && !await ask('Замінити вміст редактора?', 'У редакторі є незбережені зміни. Вони буде втрачені.', 'Замінити', { danger: true })) return false;
+    if (v.errors.length && !force) { await notify('У грі є помилки', v.errors.slice(0, 12).join('\n')); return false; }
+    if (this.dirty && this.pkg && this.pkg !== pkg && !await ask('Відкрити іншу гру?', 'У редакторі є незбережені зміни. Вони будуть втрачені.', 'Відкрити', { danger: true })) return false;
     clearTimeout(this.timer); this.revision++;
     this.pkg = pkg; this.baseRev = baseRev; this.file = file; this.remoteId = remoteId || null; this.sel = { kind: 'pkg' }; this.dirty = !!file;
     this.persistDraft(); this.revalidate(); this.render(); return true;
@@ -39,17 +61,13 @@ const Editor = {
   async openRemote(id, rev) {
     try {
       const text = await BR.download(`scenario?id=${encodeURIComponent(id)}`, BRPack.LIMITS.packageBytes);
-      if (await this.load(BRPack.fromJsonl(text), rev, null, id)) showTab('editor');
-    } catch (e) { notify('Не вдалося завантажити', e.message); }
+      if (await this.load(BRPack.fromJsonl(text), rev, null, id, true)) showTab('editor');
+    } catch (e) { notify('Не вдалося відкрити гру', e.message); }
   },
-  changed() {
+  changed(tree) {
     this.dirty = true; this.revision++;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.revalidate();
-      this.persistDraft();
-      this.renderStatus(); this.renderTree();
-    }, 300);
+    this.timer = setTimeout(() => { this.revalidate(); this.persistDraft(); this.renderStatus(); if (tree !== false) this.renderTree(); }, 300);
   },
   persistDraft() {
     try {
@@ -59,111 +77,130 @@ const Editor = {
     } catch (e) { this.draftFailed = true; }
   },
   revalidate() { this.check = BRPack.validate(this.pkg); },
+  go(sel) { this.sel = sel; this.renderTree(); this.renderForm(); const f = document.getElementById('edForm'); if (f && f.getBoundingClientRect().top < 0) f.scrollIntoView({ block: 'start' }); },
   // ---------------------------------------------------------------- layout
   render() {
     const root = document.getElementById('tab-editor');
     this.revalidate();
+    const title = el('input', { class: 'ed-title', value: this.pkg.title || '', placeholder: 'Назва гри', 'aria-label': 'Назва гри', maxlength: 120 });
+    title.addEventListener('input', () => { this.pkg.title = title.value; this.changed(false); });
     root.replaceChildren(
-      el('div', { class: 'panel row' },
-        el('b', { class: 'grow' }, this.pkg.title || this.pkg.id, this.remoteId ? el('span', { class: 'muted' }, ` · на лампі, версія ${this.baseRev}`) : el('span', { class: 'muted' }, ' · чернетка')),
-        el('span', { id: 'edStatus' }),
-        el('button', { class: 'primary', id: 'edSave', disabled: this.saving, onclick: () => this.save() }, this.saving ? 'Зберігаємо…' : 'Зберегти на лампу'),
-        el('button', { onclick: () => saveText(`${this.pkg.id}.json`, JSON.stringify(this.pkg, null, 2)) }, 'Експорт JSON'),
-        el('button', { onclick: () => saveText(`${this.pkg.id}.jsonl`, BRPack.toJsonl(this.pkg), 'application/x-ndjson') }, 'Експорт JSONL'),
-        el('button', { onclick: () => this.load(BRPack.newPackage('new-game', 'Нова гра'), null, 'Нова гра') }, 'Новий')),
+      el('div', { class: 'panel ed-head' }, title, el('span', { id: 'edStatus' }),
+        el('button', { class: 'primary', id: 'edSave', onclick: () => this.save() }, 'Зберегти на лампу'),
+        el('button', { onclick: () => this.exportFile(), title: 'Файл .brainring з усіма картинками — для флешки, іншого ноутбука чи колег' }, 'Зберегти файл гри'),
+        el('button', { class: 'ghost', onclick: () => this.closeEditor() }, 'Закрити')),
       el('div', { id: 'edChecks' }),
-      el('div', { class: 'editor' }, el('div', { class: 'panel tree', id: 'edTree' }), el('div', { class: 'panel', id: 'edForm' })));
+      el('div', { class: 'editor' }, el('nav', { class: 'panel tree', id: 'edTree', 'aria-label': 'Частини гри' }), el('div', { class: 'panel ed-form', id: 'edForm' })));
     this.renderStatus(); this.renderTree(); this.renderForm();
+  },
+  async closeEditor() {
+    if (this.dirty && !await ask('Закрити без збереження?', 'Зміни залишаться чернеткою на цьому комп\'ютері, але не потраплять на лампу.', 'Закрити')) return;
+    showTab('game');
+  },
+  async exportFile() {
+    this.revalidate();
+    if (this.check.errors.length && !await ask('У грі є помилки', 'Файл збережеться, але лампа не прийме гру, доки помилки не виправлено.', 'Зберегти файл')) return;
+    return saveGameFile(this.pkg);
   },
   renderStatus() {
     const s = document.getElementById('edStatus'); if (!s) return;
     const { errors, warnings } = this.check;
-    s.className = 'pill ' + (errors.length ? 'bad' : warnings.length ? 'warn' : 'ok');
-    s.textContent = (errors.length ? `помилок: ${errors.length}` : warnings.length ? `попереджень: ${warnings.length}` : 'перевірено') + (this.dirty ? ' · є зміни' : '');
+    s.className = 'pill ' + (errors.length ? 'bad' : this.dirty ? 'warn' : 'ok');
+    s.textContent = errors.length ? `${plural(errors.length, 'помилка', 'помилки', 'помилок')}` : this.dirty ? 'Є незбережені зміни' : 'Збережено';
     const save = document.getElementById('edSave'); if (save) { save.disabled = this.saving; save.textContent = this.saving ? 'Зберігаємо…' : 'Зберегти на лампу'; }
     const c = document.getElementById('edChecks');
-    c.replaceChildren(errors.length || warnings.length ? el('details', { class: 'panel' }, el('summary', {}, 'Результат перевірки'),
-      errors.length ? el('div', { class: 'errors' }, errors.join('\n')) : null, warnings.length ? el('div', { class: 'warnings' }, warnings.join('\n')) : null) : '',
-      this.draftFailed ? el('p', { class: 'banner warn' }, 'Браузер не зберіг чернетку. Експортуйте JSON перед закриттям сторінки.') : '');
+    c.replaceChildren(errors.length ? el('details', { class: 'panel banner bad' }, el('summary', {}, `Що виправити (${errors.length})`), el('ul', { class: 'errors' }, errors.slice(0, 30).map(e => el('li', {}, e)))) : '',
+      warnings.length && !errors.length ? el('details', { class: 'panel' }, el('summary', { class: 'muted' }, `Підказки (${warnings.length})`), el('ul', { class: 'warnings' }, warnings.slice(0, 30).map(e => el('li', {}, e)))) : '',
+      this.draftFailed ? el('p', { class: 'banner warn' }, 'Браузер не зберіг чернетку. Збережіть файл гри перед закриттям сторінки.') : '');
   },
   renderTree() {
     const t = document.getElementById('edTree'); if (!t) return;
-    const p = this.pkg, sel = this.sel;
-    const node = (label, s, cls) => el('button', { class: (cls || '') + (JSON.stringify(s) === JSON.stringify(sel) ? ' sel' : ''), onclick: () => { this.sel = s; this.renderTree(); this.renderForm(); } }, label);
-    t.replaceChildren(node('Загальне і правила', { kind: 'pkg' }), node(`Карти й допомоги (${(p.abilities || []).length})`, { kind: 'abilities' }));
+    const p = this.pkg, sel = this.sel, same = s => JSON.stringify(s) === JSON.stringify(sel);
+    const node = (label, s, cls, count) => el('button', { class: (cls || '') + (same(s) ? ' sel' : ''), onclick: () => this.go(s) }, label, count !== undefined ? el('span', { class: 'count' }, String(count)) : null);
+    t.replaceChildren(node('Гра й команди', { kind: 'pkg' }), node('Правила', { kind: 'rules' }), node('Карти', { kind: 'abilities' }, '', (p.abilities || []).length), node('Фінал і призи', { kind: 'final' }),
+      el('div', { class: 'tree-head' }, 'Раунди'));
     (p.blocks || []).forEach((b, bi) => {
-      t.append(node(`${bi + 1}. ${b.title || b.id} · ${{ board: 'табло', info: 'інфо', sequence: 'послідовно' }[b.kind || 'sequence']}`, { kind: 'block', b: bi }));
-      (b.questions || []).forEach((q, qi) => t.append(node(`${b.kind === 'board' ? `[${(b.columns || [])[q.col] || q.col}/${(b.rows || [])[q.row] !== undefined ? b.rows[q.row] : q.row}] ` : ''}${q.title || (q.text || '').slice(0, 40) || q.id}`, { kind: 'q', b: bi, q: qi }, 'q')));
-      if ((b.kind || 'sequence') !== 'info') t.append(el('button', { class: 'q small ghost', onclick: () => this.addQuestion(bi) }, '+ питання'));
+      const n = (b.questions || []).length, kind = b.kind || 'sequence';
+      t.append(node(el('span', {}, el('span', { class: 'num' }, `${bi + 1}`), b.title || `Раунд ${bi + 1}`), { kind: 'block', b: bi }, 'round', kind === 'info' ? undefined : n));
+      if (kind === 'sequence' && (sel.b === bi)) (b.questions || []).forEach((q, qi) => t.append(node(el('span', {}, el('span', { class: 'num' }, `${qi + 1}.`), this.preview(q)), { kind: 'q', b: bi, q: qi }, 'q')));
     });
-    t.append(el('p'), el('button', { onclick: () => this.addBlock() }, '+ блок'));
+    t.append(el('button', { class: 'q add', onclick: () => this.addBlock() }, '+ Раунд'));
   },
+  preview(q) { return q.title || (q.text || '').replace(/\s+/g, ' ').slice(0, 48) || (q.clues && q.clues[0] && q.clues[0].text) || 'Без тексту'; },
   renderForm() {
     const f = document.getElementById('edForm'); if (!f) return;
-    const s = this.sel;
+    const s = this.sel, b = s.b !== undefined ? this.pkg.blocks[s.b] : null;
     if (s.kind === 'pkg') f.replaceChildren(this.pkgForm());
+    else if (s.kind === 'rules') f.replaceChildren(el('h2', {}, 'Правила гри'), el('p', { class: 'muted' }, 'Діють для всієї гри. Окремий раунд чи питання може мати свої — у їхніх налаштуваннях.'), this.rulesForm(this.pkg, true));
     else if (s.kind === 'abilities') f.replaceChildren(this.abilitiesForm());
-    else if (s.kind === 'block' && this.pkg.blocks[s.b]) f.replaceChildren(this.blockForm(s.b));
-    else if (s.kind === 'q' && this.pkg.blocks[s.b] && this.pkg.blocks[s.b].questions[s.q]) f.replaceChildren(this.questionForm(s.b, s.q));
-    else f.replaceChildren();
+    else if (s.kind === 'final') f.replaceChildren(this.finalForm());
+    else if (s.kind === 'block' && b) f.replaceChildren(this.blockForm(s.b));
+    else if (s.kind === 'q' && b && b.questions && b.questions[s.q]) f.replaceChildren(this.questionForm(s.b, s.q));
+    else { this.sel = { kind: 'pkg' }; f.replaceChildren(this.pkgForm()); }
   },
   // ---------------------------------------------------------------- field helpers
   text(obj, key, label, opts) {
     opts = opts || {};
-    const input = opts.area ? el('textarea', { rows: opts.rows || 3 }) : el('input', { type: opts.type || 'text' });
+    const input = opts.area ? el('textarea', { rows: opts.rows || 3 }) : el('input', { type: opts.type || 'text', inputmode: opts.type === 'number' ? 'numeric' : null });
+    if (opts.placeholder) input.placeholder = opts.placeholder;
     input.setAttribute('aria-label', label);
-    input.value = obj[key] !== undefined ? obj[key] : '';
+    input.value = obj[key] !== undefined && obj[key] !== null ? obj[key] : '';
     input.addEventListener('input', () => {
       let v = input.value;
-      if (opts.type === 'number') v = v === '' ? undefined : Number(v);
-      if (v === '' || v === undefined) delete obj[key]; else obj[key] = v;
+      if (opts.type === 'number') v = v.trim() === '' ? undefined : Number(v.replace(',', '.'));
+      if (v === '' || v === undefined || (typeof v === 'number' && !isFinite(v))) delete obj[key]; else obj[key] = v;
       if (opts.after) opts.after();
-      this.changed();
+      this.changed(opts.tree);
     });
-    return el('label', {}, label, input);
+    return el('label', { class: opts.cls || null }, label, input, opts.hint ? el('small', { class: 'muted' }, opts.hint) : null);
   },
-  select(obj, key, label, options, def) {
-    const s = el('select', { 'aria-label': label }, options.map(([v, t], i) => el('option', { value: String(i), selected: (obj[key] === undefined ? def : obj[key]) === v }, t)));
+  choice(obj, key, label, options, def, after) {
+    const cur = obj[key] === undefined ? def : obj[key];
+    const s = el('select', { 'aria-label': label }, options.map(([v, t], i) => el('option', { value: String(i), selected: cur === v }, t)));
     s.addEventListener('change', () => {
       const value = options[s.selectedIndex][0];
-      if (value === def && !['type', 'kind', 'col', 'row'].includes(key)) delete obj[key]; else obj[key] = value;
-      this.changed(); this.renderTree(); this.renderForm();
+      if (value === def && def !== undefined) delete obj[key]; else obj[key] = value;
+      this.changed(); if (after) after();
     });
     return el('label', {}, label, s);
   },
-  rulesForm(owner, label) {
+  toggle(obj, key, label) {
+    const c = el('input', { type: 'checkbox', checked: !!obj[key] });
+    c.addEventListener('change', () => { if (c.checked) obj[key] = true; else delete obj[key]; this.changed(); });
+    return el('label', { class: 'inline check-line' }, c, label);
+  },
+  // Rules as plain controls. inherit=false (game level) shows the lamp defaults as "звичайно".
+  rulesForm(owner, top) {
     const rules = owner.rules || {};
     const box = el('div', { class: 'grid2' });
-    for (const [k, spec] of Object.entries(BRPack.RULES)) {
+    const set = (k, v) => { owner.rules = owner.rules || {}; if (v === undefined) delete owner.rules[k]; else owner.rules[k] = v; if (!Object.keys(owner.rules).length) delete owner.rules; this.changed(false); };
+    for (const [k, label, kind, options, hint] of RULE_FIELDS) {
+      const empty = top ? 'Як зазвичай' : 'Як у грі';
       let input;
-      if (spec[0] === 'bool') {
-        input = el('select', {}, el('option', { value: '' }, 'успадкувати'), el('option', { value: 'true', selected: rules[k] === true }, 'так'), el('option', { value: 'false', selected: rules[k] === false }, 'ні'));
-      } else if (spec[0] === 'enum') {
-        input = el('select', {}, el('option', { value: '' }, 'успадкувати'), spec[1].map(v => el('option', { value: v, selected: rules[k] === v }, v)));
-      } else input = el('input', { value: rules[k] !== undefined ? rules[k] : '', placeholder: 'успадкувати' });
-      input.addEventListener('change', () => {
-        const v = input.value;
-        owner.rules = owner.rules || {};
-        if (v === '') delete owner.rules[k];
-        else if (spec[0] === 'bool') owner.rules[k] = v === 'true';
-        else if (spec[0] === 'int') owner.rules[k] = Number(v);
-        else if (spec[0] === 'enumint') owner.rules[k] = /^-?\d+$/.test(v) ? Number(v) : v;
-        else owner.rules[k] = v;
-        if (!Object.keys(owner.rules).length) delete owner.rules;
-        this.changed();
-      });
-      box.append(el('label', {}, RULE_UA[k] || k, input));
+      if (kind === 'int') {
+        input = el('input', { type: 'number', min: 0, value: rules[k] !== undefined ? rules[k] : '', placeholder: empty });
+        input.addEventListener('change', () => set(k, input.value === '' ? undefined : Math.max(0, Math.round(Number(input.value)) || 0)));
+      } else if (kind === 'enumint') {
+        const amounts = [...new Set([50, 100, 200, 300].concat(Number.isInteger(rules[k]) ? [rules[k]] : []))].sort((x, y) => x - y);
+        const opts = options.concat(amounts.map(n => [n, `Мінус ${n} балів`]));
+        input = el('select', {}, el('option', { value: '' }, empty), opts.map(([v, t], i) => el('option', { value: String(i), selected: rules[k] === v }, t)));
+        input.addEventListener('change', () => set(k, input.value === '' ? undefined : opts[Number(input.value)][0]));
+      } else {
+        input = el('select', {}, el('option', { value: '' }, empty), options.map(([v, t], i) => el('option', { value: String(i), selected: rules[k] === v }, t)));
+        input.addEventListener('change', () => set(k, input.value === '' ? undefined : options[Number(input.value)][0]));
+      }
+      box.append(el('label', {}, label, input, hint ? el('small', { class: 'muted' }, hint) : null));
     }
-    return el('details', { open: !!owner.rules }, el('summary', {}, label), box);
+    return box;
   },
-  rawJson(obj, apply) {
-    const area = el('textarea', { rows: 12, spellcheck: 'false' });
+  advanced(obj, apply, extra) {
+    const area = el('textarea', { rows: 10, spellcheck: 'false', class: 'mono' });
     area.value = JSON.stringify(obj, null, 2);
-    return el('details', {}, el('summary', {}, 'JSON (усі поля, зокрема невідомі редактору)'), area,
-      el('button', { onclick: () => { try {
+    return el('details', { class: 'advanced' }, el('summary', {}, 'Для досвідчених'), extra || null, area,
+      el('button', { class: 'small', onclick: () => { try {
         const value = JSON.parse(area.value);
-        this.checkFormShape(value); apply(value); this.changed(); this.renderTree(); this.renderForm();
-      } catch (e) { notify('Помилка JSON', e.message); } } }, 'Застосувати JSON'));
+        this.checkFormShape(value); apply(value); this.changed(); this.renderForm();
+      } catch (e) { notify('Помилка в тексті JSON', e.message); } } }, 'Застосувати'));
   },
   replaceFields(obj, value) {
     for (const k of Object.keys(obj)) delete obj[k];
@@ -171,190 +208,308 @@ const Editor = {
   },
   checkFormShape(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Потрібен JSON-об’єкт, не список або порожнє значення.');
-    for (const key of ['blocks', 'questions', 'abilities', 'teams', 'media', 'clues']) if (value[key] !== undefined) {
+    // A block card's "questions" is a count, a round's is a list.
+    for (const key of ['blocks', 'questions', 'abilities', 'teams', 'media', 'clues', 'members']) if (value[key] !== undefined && !(key === 'questions' && typeof value[key] === 'number')) {
       if (!Array.isArray(value[key])) throw Error(key + ': потрібен список');
       value[key].forEach(v => { if (key !== 'teams' || typeof v !== 'string') this.checkFormShape(v); });
     }
     for (const key of ['columns', 'rows', 'awards', 'types']) if (value[key] !== undefined && !Array.isArray(value[key])) throw Error(key + ': потрібен список');
-    for (const key of ['rules', 'auction']) if (value[key] !== undefined && (!value[key] || typeof value[key] !== 'object' || Array.isArray(value[key]))) throw Error(key + ': потрібен об’єкт');
+    for (const key of ['rules', 'auction', 'final']) if (value[key] !== undefined && (!value[key] || typeof value[key] !== 'object' || Array.isArray(value[key]))) throw Error(key + ': потрібен об’єкт');
+  },
+  // One picture (logo, team photo, prize): shows it, lets the host replace it.
+  picture(obj, key, label) {
+    const box = el('div', { class: 'pic-field' });
+    const draw = () => {
+      const m = obj[key];
+      const thumb = el('div', { class: 'thumb' }, '🖼');
+      if (m) Media.url(m).then(u => { if (u) thumb.replaceChildren(el('img', { src: u, alt: '' })); else thumb.title = 'Файлу немає на цьому комп\'ютері'; }).catch(() => {});
+      box.replaceChildren(thumb, el('div', { class: 'grow' }, el('b', {}, label), el('div', { class: 'muted small-text' }, m ? (m.src || '').split('/').pop() || 'файл' : 'Не вибрано')),
+        this.mediaPicker(f => this.storeMedia(f).then(ref => { if (ref) { delete ref.show; obj[key] = ref; this.changed(false); draw(); } }), 'image/*', m ? 'Замінити' : 'Вибрати'),
+        m ? el('button', { class: 'small ghost', onclick: () => { delete obj[key]; this.changed(false); draw(); } }, 'Прибрати') : null);
+    };
+    draw();
+    return box;
+  },
+  mediaPicker(onFile, accept, label) {
+    const input = el('input', { type: 'file', accept, class: 'hidden-file' });
+    input.addEventListener('change', () => { const f = input.files[0]; input.value = ''; if (f) onFile(f); });
+    return el('label', { class: 'button small' }, label, input);
+  },
+  // Keeps the file on this device (by SHA-256); big photos are made lighter
+  // first so the hall screen and the lamp relay stay fast.
+  async storeMedia(file) {
+    if (!/^(image|audio|video)\//.test(file.type) || !file.size || file.size > 512 * 1024 * 1024) { notify('Файл не підходить', 'Підходять картинки, звук і відео до 512 МБ.'); return null; }
+    try {
+      if (file.type.startsWith('image/') && file.type !== 'image/gif' && file.type !== 'image/svg+xml') file = await shrinkImage(file);
+      const hash = await Media.put(file);
+      if (BR.channel) BR.channel.postMessage({ media: Date.now() });
+      const type = file.type.startsWith('image') ? 'image' : file.type.startsWith('audio') ? 'audio' : 'video';
+      return { type, src: 'media/' + file.name, sha256: hash };
+    } catch (e) { notify('Не вдалося зберегти файл', 'Перевірте вільне місце на диску. Файл не додано.'); return null; }
   },
   // ---------------------------------------------------------------- forms
   pkgForm() {
     const p = this.pkg;
-    return el('div', {}, el('h2', {}, 'Загальне'),
-      el('div', { class: 'grid2' }, this.text(p, 'title', 'Назва гри'), this.text(p, 'id', 'Ідентифікатор (латиниця, до 15 символів)'), this.text(p, 'language', 'Мова'), this.text(p, 'author', 'Автор')),
-      this.text(p, 'description', 'Опис', { area: true }),
+    return el('div', {}, el('h2', {}, 'Гра'),
+      el('div', { class: 'grid2' }, this.text(p, 'title', 'Назва гри', { tree: false }), this.text(p, 'subtitle', 'Підзаголовок на заставці', { placeholder: 'напр. Фінал сезону' })),
+      this.text(p, 'description', 'Опис для ведучого', { area: true, rows: 2 }),
+      this.picture(p, 'logo', 'Логотип на заставці'),
       this.teamsForm(),
-      el('p', { class: 'muted' }, 'Правила нижче діють для всієї гри; блок або питання можуть їх перевизначити.'),
-      this.rulesForm(p, 'Правила гри'),
-      this.rawJson(Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'blocks')), v => { const blocks = p.blocks; this.replaceFields(p, v); p.blocks = blocks; }));
+      this.advanced(Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'blocks')), v => { const blocks = p.blocks; this.replaceFields(p, v); p.blocks = blocks; },
+        this.text(p, 'id', 'Службова назва на лампі', { hint: 'Латиниця, до 15 символів. Інша назва — інша гра на лампі.' })));
   },
   teamsForm() {
     const p = this.pkg, teams = p.teams || [];
-    const palette = ['#008cff', '#ffb000', '#34c980', '#ec6590', '#9776e8', '#26c6da'];
-    const list = el('div');
-    const edit = (i, key, value) => {
-      if (typeof p.teams[i] === 'string') p.teams[i] = { name: p.teams[i] };
-      p.teams[i][key] = value; this.changed();
-    };
+    const list = el('div', { class: 'team-edit-list' });
     teams.forEach((team, i) => {
-      const name = typeof team === 'string' ? team : team.name;
-      const input = el('input', { value: name, maxlength: 80, 'aria-label': `Назва команди ${i + 1}` });
-      input.addEventListener('input', () => edit(i, 'name', input.value));
-      const color = el('input', { type: 'color', value: team.color || palette[i % palette.length], 'aria-label': `Колір команди ${i + 1}` });
-      color.addEventListener('input', () => edit(i, 'color', color.value));
-      list.append(el('div', { class: 'row' }, el('span', {}, `${i + 1}.`), el('label', { class: 'grow' }, 'Назва', input), el('label', {}, 'Колір', color),
-        el('button', { class: 'small bad', 'aria-label': `Видалити команду ${i + 1}`, onclick: () => { p.teams.splice(i, 1); if (!p.teams.length) delete p.teams; this.changed(); this.renderForm(); } }, 'Видалити')));
+      if (typeof team === 'string') teams[i] = team = { name: team };
+      const color = el('input', { type: 'color', value: team.color || TEAM_PALETTE[i % TEAM_PALETTE.length], 'aria-label': `Колір команди ${i + 1}` });
+      color.addEventListener('input', () => { team.color = color.value; this.changed(false); });
+      const more = el('details', { class: 'team-more' }, el('summary', {}, 'Представлення: фото, склад, наставник'),
+        this.picture(team, 'photo', 'Фото команди'),
+        el('div', { class: 'grid2' }, this.text(team, 'captain', 'Капітан'), this.mentorField(team)),
+        this.membersField(team));
+      list.append(el('div', { class: 'team-edit', style: { '--c': team.color || TEAM_PALETTE[i % TEAM_PALETTE.length] } },
+        el('div', { class: 'row' }, color, el('div', { class: 'grow' }, this.text(team, 'name', `Команда ${i + 1}`, { tree: false })),
+          el('button', { class: 'small ghost', 'aria-label': `Видалити команду ${i + 1}`, onclick: () => { teams.splice(i, 1); if (!teams.length) delete p.teams; this.changed(false); this.renderForm(); } }, '×')),
+        more));
     });
-    const current = typeof App !== 'undefined' && App.state && App.state.teams;
-    return el('details', { class: 'panel', open: !!teams.length }, el('summary', {}, `Команди (${teams.length || 'з лампи'})`),
-      el('p', { class: 'muted' }, 'До 32 команд. Назва — до 40 символів і 96 байтів UTF-8. Без власного списку гра використає поточні команди лампи. Склад застосовується при старті сценарію.'), list,
-      el('div', { class: 'row' },
-        el('button', { disabled: teams.length >= 32, onclick: () => { (p.teams ||= []).push({ name: `Команда ${teams.length + 1}`, color: palette[teams.length % palette.length] }); this.changed(); this.renderForm(); } }, '+ команда'),
-        current && current.length ? el('button', { onclick: async () => {
-          const snapshot = current.map(t => ({ name: t.name, color: t.color }));
-          if (teams.length && !await ask('Замінити список команд?', 'Назви й кольори буде скопійовано з поточних налаштувань лампи. Рахунок не переноситься.', 'Замінити')) return;
-          if (this.pkg !== p) return;
-          p.teams = snapshot; this.changed(); this.renderForm();
-        } }, 'Скопіювати команди з лампи') : null));
+    return el('div', { class: 'section' }, el('h3', {}, 'Команди'),
+      el('p', { class: 'muted' }, teams.length ? 'Ці команди гратимуть, коли ви запустите гру (їх можна змінити й перед стартом).' : 'Команд у грі немає — гратимуть ті, що вказані на головному екрані перед стартом.'),
+      list, el('button', { class: 'small', disabled: teams.length >= 32, onclick: () => { (p.teams ||= []).push({ name: `Команда ${teams.length + 1}`, color: TEAM_PALETTE[teams.length % TEAM_PALETTE.length] }); this.changed(false); this.renderForm(); } }, '+ Команда'));
+  },
+  mentorField(team) {
+    const input = el('input', { value: (team.mentor && team.mentor.name) || '', 'aria-label': 'Наставник' });
+    input.addEventListener('input', () => {
+      const name = input.value.trim();
+      if (name) { team.mentor = team.mentor || {}; team.mentor.name = name; } else if (team.mentor) { delete team.mentor.name; if (!team.mentor.photo) delete team.mentor; }
+      this.changed(false);
+    });
+    return el('label', {}, 'Наставник', input);
+  },
+  membersField(team) {
+    const area = el('textarea', { rows: 3, placeholder: 'Кожен учасник з нового рядка' });
+    area.value = (team.members || []).map(m => m.name || '').join('\n');
+    area.addEventListener('input', () => {
+      const names = area.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 16);
+      const old = team.members || [];
+      team.members = names.map((name, i) => Object.assign({}, old[i] || {}, { name }));
+      if (!team.members.length) delete team.members;
+      this.changed(false);
+    });
+    return el('label', {}, 'Учасники', area);
   },
   abilitiesForm() {
     const p = this.pkg; p.abilities = p.abilities || [];
-    const list = el('div');
-    p.abilities.forEach((a, i) => list.append(el('div', { class: 'panel' },
-      el('div', { class: 'grid2' }, this.text(a, 'id', 'id'), this.text(a, 'title', 'Назва'),
-        this.select(a, 'effect', 'Ефект', BRPack.EFFECTS.map(e => [e, { manual: 'ручний (лише облік)', multiplier: 'множник балів', shield: 'щит від штрафу', extraAttempt: 'додаткова спроба', extraTime: 'додатковий час', consult: 'допомога наставника (час)', bonus: 'бонус балів' }[e]]), 'manual'),
-        this.text(a, 'value', 'Значення (множник, секунди, бали)', { type: 'number' }), this.text(a, 'cost', 'Ціна в балах', { type: 'number' }),
-        this.text(a, 'limit', 'Ліміт на команду (0 — без)', { type: 'number' }), this.text(a, 'grant', 'Видається на старті', { type: 'number' }),
-        this.select(a, 'public', 'Видно на екрані', [[true, 'так'], [false, 'ні']], true)),
-      el('button', { class: 'bad small', onclick: () => { p.abilities.splice(i, 1); this.changed(); this.renderForm(); } }, 'Видалити'))));
-    return el('div', {}, el('h2', {}, 'Карти, бонуси й допомоги'),
-      el('p', { class: 'muted' }, 'Ефекти виконує лампа. «Ручний» ефект лише фіксується в журналі — його наслідки ведучий вносить сам.'), list,
-      el('button', { onclick: () => { p.abilities.push({ id: 'card' + (p.abilities.length + 1), title: 'Нова карта', effect: 'manual' }); this.changed(); this.renderForm(); } }, '+ карта'));
+    const list = el('div', { class: 'cards-list' });
+    p.abilities.forEach((a, i) => {
+      const eff = a.effect || 'manual';
+      const fields = [this.text(a, 'title', 'Назва карти'), this.choice(a, 'effect', 'Що робить', CARD_EFFECTS, undefined, () => { if (a.effect !== 'block') { delete a.target; delete a.questions; } this.renderForm(); })];
+      if (eff === 'block') fields.push(this.choice(a, 'target', 'Кого блокує', [['others', 'Усіх суперників'], ['chosen', 'Одну обрану команду']], 'others'), this.text(a, 'questions', 'На скільки питань', { type: 'number', placeholder: '1' }));
+      if (['multiplier', 'extraTime', 'consult', 'bonus'].includes(eff)) fields.push(this.text(a, 'value', { multiplier: 'У скільки разів', extraTime: 'Скільки секунд', consult: 'Скільки секунд', bonus: 'Скільки балів' }[eff], { type: 'number' }));
+      fields.push(this.text(a, 'cost', 'Ціна в балах', { type: 'number', placeholder: 'безкоштовно' }), this.text(a, 'grant', 'Кожна команда має на старті', { type: 'number', placeholder: '0' }), this.text(a, 'limit', 'Найбільше на команду', { type: 'number', placeholder: 'без обмеження' }));
+      list.append(el('div', { class: 'card-item editor-card' }, el('div', { class: 'grid2 grow' }, fields), this.text(a, 'description', 'Опис для ведучого', { area: true, rows: 2, cls: 'wide' }),
+        el('button', { class: 'small ghost', onclick: () => { p.abilities.splice(i, 1); this.changed(); this.renderForm(); } }, 'Видалити карту')));
+    });
+    return el('div', {}, el('h2', {}, 'Карти'), el('p', { class: 'muted' }, 'Карти команди купують за бали або отримують на старті. Лампа сама рахує їхню дію.'), list,
+      el('button', { class: 'small', disabled: p.abilities.length >= 12, onclick: () => { p.abilities.push({ id: this.uniqueAbility(), title: 'Нова карта', effect: 'block' }); this.changed(); this.renderForm(); } }, '+ Карта'));
+  },
+  uniqueAbility() { const used = new Set(this.pkg.abilities.map(a => a.id)); let i = 1; while (used.has('card' + i)) i++; return 'card' + i; },
+  finalForm() {
+    const p = this.pkg, f = p.final || {}, prizes = f.prizes || [];
+    const commit = () => { if (!f.title && !prizes.length) delete p.final; else { p.final = f; if (prizes.length) f.prizes = prizes; else delete f.prizes; } };
+    const list = el('div', { class: 'cards-list' });
+    prizes.forEach((prize, i) => list.append(el('div', { class: 'card-item' }, el('b', { class: 'place-badge' }, `${prize.place} місце`),
+      el('div', { class: 'grow' }, this.text(prize, 'title', 'Приз', { after: commit })), this.picture(prize, 'image', 'Фото призу'),
+      el('button', { class: 'small ghost', onclick: () => { prizes.splice(i, 1); prizes.forEach((x, n) => { x.place = n + 1; }); commit(); this.changed(); this.renderForm(); } }, '×'))));
+    return el('div', {}, el('h2', {}, 'Фінал і призи'), el('p', { class: 'muted' }, 'Наприкінці гри ведучий відкриває місця по одному, від останнього до першого, і показує призи.'),
+      this.text(f, 'title', 'Заголовок фіналу', { placeholder: 'Переможці', after: commit }), list,
+      el('button', { class: 'small', disabled: prizes.length >= 32, onclick: () => { prizes.push({ place: prizes.length + 1, title: '' }); commit(); this.changed(); this.renderForm(); } }, '+ Приз'));
   },
   blockForm(bi) {
-    const b = this.pkg.blocks[bi];
-    const kind = b.kind || 'sequence';
-    const box = el('div', {}, el('h2', {}, `Блок ${bi + 1}`),
-      el('div', { class: 'grid2' }, this.text(b, 'title', 'Назва'), this.text(b, 'id', 'id'),
-        this.select(b, 'kind', 'Тип', [['sequence', 'Питання по черзі'], ['board', 'Табло (категорії × ціни)'], ['info', 'Інформаційний екран']], 'sequence')),
-      this.text(b, 'text', 'Текст на екрані (для інформаційного блоку)', { area: true }));
-    if (kind === 'board') {
-      const cols = el('input', { value: (b.columns || []).join(' | ') }), rows = el('input', { value: (b.rows || []).join(', ') });
-      cols.addEventListener('change', () => { b.columns = cols.value.split('|').map(x => x.trim()).filter(Boolean); this.changed(); });
-      rows.addEventListener('change', () => { b.rows = rows.value.split(/[,;\s]+/).filter(Boolean).map(Number); this.changed(); });
-      box.append(el('div', { class: 'grid2' }, el('label', {}, 'Категорії (через |)', cols), el('label', {}, 'Ціни рядків (через кому)', rows)),
-        el('button', { onclick: () => this.fillBoard(bi) }, 'Створити порожні клітинки для всіх категорій і цін'));
-    }
-    box.append(this.rulesForm(b, 'Правила блоку'),
-      el('div', { class: 'row' },
-        el('button', { disabled: bi === 0, onclick: () => this.moveBlock(bi, -1) }, '↑'), el('button', { disabled: bi === this.pkg.blocks.length - 1, onclick: () => this.moveBlock(bi, 1) }, '↓'),
-        el('button', { class: 'bad', onclick: async () => { if (await ask('Видалити блок?', 'Блок буде видалено разом з усіма питаннями.', 'Видалити', { danger: true })) { this.pkg.blocks.splice(bi, 1); this.sel = { kind: 'pkg' }; this.changed(); this.renderTree(); this.renderForm(); } } }, 'Видалити блок')),
-      this.rawJson(Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'questions')), v => { const qs = b.questions; this.replaceFields(b, v); if (qs) b.questions = qs; }));
+    const b = this.pkg.blocks[bi], kind = b.kind || 'sequence';
+    const box = el('div', {}, el('div', { class: 'row' }, el('h2', { class: 'grow' }, b.title || `Раунд ${bi + 1}`),
+      el('button', { class: 'small ghost', disabled: bi === 0, onclick: () => this.moveBlock(bi, -1), 'aria-label': 'Раунд вище' }, '↑'),
+      el('button', { class: 'small ghost', disabled: bi === this.pkg.blocks.length - 1, onclick: () => this.moveBlock(bi, 1), 'aria-label': 'Раунд нижче' }, '↓')),
+      el('div', { class: 'grid2' }, this.text(b, 'title', 'Назва раунду'), this.choice(b, 'kind', 'Вигляд', Object.entries(ROUND_KIND), 'sequence', () => {
+        if (b.kind === 'board') { b.columns = b.columns || ['Тема 1', 'Тема 2', 'Тема 3']; b.rows = b.rows || [100, 200, 300]; for (const q of b.questions || []) delete q.price; this.placeOnBoard(b); }
+        if (b.kind === 'info') { if ((b.questions || []).length) { notify('Спершу приберіть питання', 'Заставка не може містити питань.'); b.kind = 'sequence'; } else delete b.questions; }
+        this.renderTree(); this.renderForm();
+      })));
+    if (kind === 'info') box.append(this.text(b, 'text', 'Текст на екрані', { area: true }));
+    if (kind === 'board') box.append(this.boardEditor(bi));
+    if (kind === 'sequence') box.append(this.sequenceList(bi));
+    box.append(el('details', { class: 'advanced' }, el('summary', {}, 'Налаштування раунду'),
+      el('div', { class: 'grid2' }, this.text(b, 'requires', 'Відкривається після зіграних питань', { type: 'number', placeholder: 'одразу' }), this.toggle(b, 'hidden', 'Назву видно лише після відкриття')),
+      el('h3', {}, 'Свої правила раунду'), this.rulesForm(b, false),
+      this.advanced(Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'questions')), v => { const qs = b.questions; this.replaceFields(b, v); if (qs) b.questions = qs; })),
+      el('button', { class: 'warn small', onclick: async () => { if (await ask('Видалити раунд?', `Раунд «${b.title || bi + 1}» буде видалено разом з питаннями (${(b.questions || []).length}).`, 'Видалити', { danger: true })) { this.pkg.blocks.splice(bi, 1); if (!this.pkg.blocks.length) this.pkg.blocks.push({ id: 'b1', title: 'Раунд 1', kind: 'sequence', questions: [] }); this.changed(); this.go({ kind: 'pkg' }); } } }, 'Видалити раунд'));
     return box;
   },
+  sequenceList(bi) {
+    const b = this.pkg.blocks[bi], qs = b.questions || [];
+    return el('div', { class: 'section' }, el('h3', {}, `Питання (${qs.length})`),
+      el('div', { class: 'q-list' }, qs.map((q, qi) => el('button', { class: 'q-row', onclick: () => this.go({ kind: 'q', b: bi, q: qi }) },
+        el('span', { class: 'num' }, String(qi + 1)), el('span', { class: 'grow' }, this.preview(q)), el('span', { class: 'pill' }, TYPE_INFO[q.type || 'buzzer'][0]), el('span', { class: 'muted' }, q.price !== undefined ? String(q.price) : '')))),
+      el('button', { class: 'primary small', onclick: () => this.addQuestion(bi) }, '+ Питання'));
+  },
+  boardEditor(bi) {
+    const b = this.pkg.blocks[bi]; b.questions = b.questions || [];
+    const cols = b.columns || [], rows = b.rows || [];
+    const grid = el('div', { class: 'board ed-board', style: { gridTemplateColumns: `repeat(${cols.length || 1}, minmax(0, 1fr)) 60px` } });
+    cols.forEach((c, ci) => {
+      const input = el('input', { class: 'col-input', value: c, 'aria-label': `Тема ${ci + 1}` });
+      input.addEventListener('input', () => { b.columns[ci] = input.value; this.changed(false); });
+      grid.append(el('div', { class: 'col' }, input, cols.length > 1 ? el('button', { class: 'tiny ghost', title: 'Прибрати тему', onclick: () => this.removeColumn(bi, ci) }, '×') : null));
+    });
+    grid.append(el('button', { class: 'ghost add-col', title: 'Додати тему', disabled: cols.length >= 12, onclick: () => { b.columns.push(`Тема ${cols.length + 1}`); this.changed(); this.renderForm(); } }, '+'));
+    const at = {}; b.questions.forEach((q, qi) => { at[q.col + ',' + q.row] = qi; });
+    rows.forEach((price, ri) => {
+      cols.forEach((c, ci) => {
+        const qi = at[ci + ',' + ri], q = qi !== undefined ? b.questions[qi] : null;
+        grid.append(el('button', { class: 'cell ed-cell' + (q && (q.text || q.clues) ? ' filled' : q ? '' : ' empty'), title: q ? this.preview(q) : 'Порожня клітинка', onclick: () => {
+          if (q) return this.go({ kind: 'q', b: bi, q: qi });
+          b.questions.push({ id: this.uniqueId('q'), col: ci, row: ri, type: 'buzzer' }); this.changed(); this.go({ kind: 'q', b: bi, q: b.questions.length - 1 });
+        } }, el('b', {}, q && q.label ? q.label : String(q && q.price !== undefined ? q.price : price)), el('small', {}, q ? this.preview(q) : '+')));
+      });
+      const priceInput = el('input', { type: 'number', value: price, class: 'row-input', 'aria-label': `Ціна рядка ${ri + 1}` });
+      priceInput.addEventListener('change', () => { b.rows[ri] = Math.round(Number(priceInput.value)) || 0; this.changed(); this.renderForm(); });
+      grid.append(el('div', { class: 'row-tools' }, priceInput, rows.length > 1 ? el('button', { class: 'tiny ghost', title: 'Прибрати рядок', onclick: () => this.removeRow(bi, ri) }, '×') : null));
+    });
+    return el('div', { class: 'section' }, el('h3', {}, 'Поле'), el('p', { class: 'muted' }, 'Назви тем і ціни можна правити прямо тут. Натисніть клітинку, щоб написати питання.'), grid,
+      el('button', { class: 'small', disabled: rows.length >= 16, onclick: () => { b.rows.push((rows[rows.length - 1] || 0) + (rows.length > 1 ? rows[1] - rows[0] : 100)); this.changed(); this.renderForm(); } }, '+ Рядок цін'));
+  },
+  removeColumn(bi, ci) {
+    const b = this.pkg.blocks[bi];
+    const used = b.questions.filter(q => q.col === ci && (q.text || q.answer || q.clues));
+    const go = () => { b.columns.splice(ci, 1); b.questions = b.questions.filter(q => q.col !== ci); b.questions.forEach(q => { if (q.col > ci) q.col--; }); this.changed(); this.renderForm(); };
+    if (!used.length) return go();
+    ask('Прибрати тему?', `Разом з темою зникнуть питання (${used.length}).`, 'Прибрати', { danger: true }).then(ok => { if (ok) go(); });
+  },
+  removeRow(bi, ri) {
+    const b = this.pkg.blocks[bi];
+    const used = b.questions.filter(q => q.row === ri && (q.text || q.answer || q.clues));
+    const go = () => { b.rows.splice(ri, 1); b.questions = b.questions.filter(q => q.row !== ri); b.questions.forEach(q => { if (q.row > ri) q.row--; }); this.changed(); this.renderForm(); };
+    if (!used.length) return go();
+    ask('Прибрати рядок?', `Разом з рядком зникнуть питання (${used.length}).`, 'Прибрати', { danger: true }).then(ok => { if (ok) go(); });
+  },
+  placeOnBoard(b) {
+    const used = new Set();
+    for (const q of b.questions || []) {
+      if (Number.isInteger(q.col) && Number.isInteger(q.row) && q.col < b.columns.length && q.row < b.rows.length && !used.has(q.col + ',' + q.row)) { used.add(q.col + ',' + q.row); continue; }
+      const free = this.freeCell(b, used); if (!free) break;
+      q.col = free[0]; q.row = free[1]; used.add(free.join(','));
+    }
+  },
   questionForm(bi, qi) {
-    const b = this.pkg.blocks[bi], q = b.questions[qi];
-    const type = q.type || 'buzzer';
-    const box = el('div', {}, el('h2', {}, `Питання ${qi + 1} · блок ${bi + 1}`),
-      el('div', { class: 'grid2' }, this.text(q, 'id', 'id'), this.select(q, 'type', 'Тип', BRPack.TYPES.map(t => [t, QTYPE_UA[t]]), 'buzzer'),
-        this.text(q, 'title', 'Заголовок (видно на екрані)'), this.text(q, 'category', 'Категорія'),
-        b.kind === 'board' ? this.select(q, 'col', 'Категорія табло', (b.columns || []).map((c, i) => [i, c]), 0) : this.text(q, 'price', 'Ціна (бали)', { type: 'number' }),
-        b.kind === 'board' ? this.select(q, 'row', 'Рядок (ціна)', (b.rows || []).map((r, i) => [i, String(r)]), 0) : null,
-        b.kind === 'board' ? this.text(q, 'price', 'Ціна (порожньо — ціна рядка)', { type: 'number' }) : null),
-      this.text(q, 'text', 'Текст питання', { area: true, rows: 4 }), this.text(q, 'answer', 'Відповідь (бачить лише ведучий до показу)', { area: true, rows: 2 }),
-      this.text(q, 'notes', 'Нотатки ведучого (ніколи не показуються)', { area: true, rows: 2 }), this.text(q, 'props', 'Реквізит', {}));
+    const b = this.pkg.blocks[bi], q = b.questions[qi], type = q.type || 'buzzer', board = b.kind === 'board';
+    const where = board ? `${(b.columns || [])[q.col] || 'Тема'} · ${(b.rows || [])[q.row]}` : `Питання ${qi + 1} з ${b.questions.length}`;
+    const nav = el('div', { class: 'row q-nav' },
+      el('button', { class: 'small ghost', onclick: () => this.go({ kind: 'block', b: bi }) }, '← ' + (b.title || `Раунд ${bi + 1}`)), el('span', { class: 'grow muted' }, where),
+      board ? null : el('button', { class: 'small ghost', disabled: qi === 0, onclick: () => this.go({ kind: 'q', b: bi, q: qi - 1 }) }, 'Попереднє'),
+      board ? null : el('button', { class: 'small ghost', onclick: () => qi + 1 < b.questions.length ? this.go({ kind: 'q', b: bi, q: qi + 1 }) : this.addQuestion(bi) }, qi + 1 < b.questions.length ? 'Наступне' : '+ Ще питання'));
+    const types = el('div', { class: 'type-pick', role: 'radiogroup', 'aria-label': 'Вид питання' }, Object.entries(TYPE_INFO).filter(([t]) => !(board && t === 'info')).map(([t, [name, hint]]) =>
+      el('button', { class: t === type ? 'on' : '', role: 'radio', 'aria-checked': String(t === type), onclick: () => { if (t === 'buzzer') delete q.type; else q.type = t; this.changed(); this.renderForm(); } }, el('b', {}, name), el('small', {}, hint))));
+    const box = el('div', {}, nav, el('h3', {}, 'Вид питання'), types,
+      type === 'cascade' ? null : this.text(q, 'text', type === 'info' ? 'Текст на екрані' : 'Питання', { area: true, rows: 4, after: () => this.renderTreeSoon() }),
+      type === 'info' ? null : this.text(q, 'answer', 'Правильна відповідь', { area: true, rows: 2, hint: 'Зал побачить її, лише коли ви натиснете «Показати відповідь».' }),
+      ['info', 'auction', 'manual'].includes(type) || board ? (board ? this.text(q, 'price', 'Ціна', { type: 'number', placeholder: String((b.rows || [])[q.row]) }) : null) : this.text(q, 'price', 'Скільки балів', { type: 'number', placeholder: '0' }));
     if (type === 'cascade') {
       q.clues = q.clues || [{ text: '', price: 300 }, { text: '', price: 200 }, { text: '', price: 100 }];
-      const list = el('div');
-      q.clues.forEach((c, i) => list.append(el('div', { class: 'row' }, el('span', {}, `${i + 1}.`), el('div', { class: 'grow' }, this.text(c, 'text', 'Підказка')), this.text(c, 'price', 'Ціна', { type: 'number' }),
-        el('button', { class: 'small bad', onclick: () => { q.clues.splice(i, 1); this.changed(); this.renderForm(); } }, '×'))));
-      box.append(el('h3', {}, 'Підказки (від найдорожчої)'), list, el('button', { disabled: q.clues.length >= 8, onclick: () => { q.clues.push({ text: '', price: 0 }); this.changed(); this.renderForm(); } }, '+ підказка'));
+      const list = el('div', { class: 'clue-list' });
+      q.clues.forEach((c, i) => list.append(el('div', { class: 'row' }, el('span', { class: 'num' }, `${i + 1}.`), el('div', { class: 'grow' }, this.text(c, 'text', 'Підказка', { after: () => this.renderTreeSoon() })), this.text(c, 'price', 'Бали', { type: 'number' }),
+        el('button', { class: 'small ghost', disabled: q.clues.length <= 2, onclick: () => { q.clues.splice(i, 1); this.changed(); this.renderForm(); } }, '×'))));
+      box.append(el('h3', {}, 'Підказки — від найважчої'), list, el('button', { class: 'small', disabled: q.clues.length >= 8, onclick: () => { q.clues.push({ text: '' }); this.changed(); this.renderForm(); } }, '+ Підказка'));
     }
     if (type === 'numeric') {
       const aw = el('input', { value: (q.awards || []).join(', '), placeholder: 'напр. 300, 200, 100' });
-      aw.addEventListener('change', () => { q.awards = aw.value.split(/[,;\s]+/).filter(Boolean).map(Number); if (!q.awards.length) delete q.awards; this.changed(); });
-      box.append(el('div', { class: 'grid2' }, this.text(q, 'target', 'Правильне число', { type: 'number' }), el('label', {}, 'Бали за місця (1-ше, 2-ге, …)', aw)));
+      aw.addEventListener('change', () => { q.awards = aw.value.split(/[,;\s]+/).filter(Boolean).map(Number).filter(Number.isInteger).slice(0, 4); if (!q.awards.length) delete q.awards; this.changed(); });
+      box.append(el('div', { class: 'grid2' }, this.text(q, 'target', 'Правильне число', { type: 'number' }), el('label', {}, 'Бали за 1-ше, 2-ге… місце', aw, el('small', { class: 'muted' }, 'Порожньо — лише найближча команда отримує ціну питання'))));
     }
     if (type === 'auction') {
       q.auction = q.auction || {};
       box.append(el('div', { class: 'grid2' },
-        this.select(q.auction, 'stake', 'Ставка', [['points', 'балами'], ['count', 'кількістю відповідей']], 'points'),
-        this.select(q.auction, 'win', 'Виграш', [['bid', 'ставка'], ['price', 'ціна питання'], ['price+bid', 'ціна + ставка']], 'bid'),
-        this.text(q.auction, 'min', 'Мін. ставка', { type: 'number' }), this.text(q.auction, 'max', 'Макс. ставка', { type: 'number' }), this.text(q.auction, 'lose', 'Втрата при невдачі (count)', { type: 'number' })));
+        this.choice(q.auction, 'win', 'Переможець отримує', [['bid', 'Свою ставку'], ['price', 'Ціну питання'], ['price+bid', 'Ціну й ставку']], 'bid'),
+        this.text(q.auction, 'step', 'Крок ставки', { type: 'number', placeholder: '1' }),
+        this.text(q.auction, 'min', 'Найменша ставка', { type: 'number' }), this.text(q.auction, 'max', 'Найбільша ставка', { type: 'number', placeholder: 'усі бали' })));
     }
-    box.append(this.mediaForm(q), this.rulesForm(q, 'Правила саме цього питання'),
+    box.append(this.mediaForm(q),
+      this.text(q, 'notes', 'Нотатка для ведучого', { area: true, rows: 2, hint: 'Бачите лише ви, на екран залу не потрапляє.' }),
+      el('details', { class: 'advanced' }, el('summary', {}, 'Ще налаштування'),
+        el('div', { class: 'grid2' }, this.text(q, 'title', 'Заголовок над питанням'), board ? this.text(q, 'label', 'Підпис клітинки замість ціни', { placeholder: 'напр. ?' }) : null, board ? this.toggle(q, 'hidePrice', 'Не показувати ціну залу') : null),
+        el('h3', {}, 'Свої правила питання'), this.rulesForm(q, false), this.advanced(q, v => this.replaceFields(q, v))),
       el('div', { class: 'row' },
-        el('button', { disabled: qi === 0, onclick: () => this.moveQuestion(bi, qi, -1) }, '↑'), el('button', { disabled: qi === b.questions.length - 1, onclick: () => this.moveQuestion(bi, qi, 1) }, '↓'),
-        el('button', { onclick: () => this.duplicate(bi, qi) }, 'Дублювати'),
-        el('button', { class: 'bad', onclick: () => { b.questions.splice(qi, 1); this.sel = { kind: 'block', b: bi }; this.changed(); this.renderTree(); this.renderForm(); } }, 'Видалити')),
-      this.rawJson(q, v => this.replaceFields(q, v)));
+        board ? null : el('button', { class: 'small ghost', disabled: qi === 0, onclick: () => this.moveQuestion(bi, qi, -1) }, 'Вище'),
+        board ? null : el('button', { class: 'small ghost', disabled: qi === b.questions.length - 1, onclick: () => this.moveQuestion(bi, qi, 1) }, 'Нижче'),
+        board ? null : el('button', { class: 'small ghost', onclick: () => this.duplicate(bi, qi) }, 'Копія'), el('span', { class: 'grow' }),
+        el('button', { class: 'small warn', onclick: () => { b.questions.splice(qi, 1); this.changed(); this.go(board || !b.questions.length ? { kind: 'block', b: bi } : { kind: 'q', b: bi, q: Math.min(qi, b.questions.length - 1) }); } }, board ? 'Очистити клітинку' : 'Видалити питання')));
     return box;
   },
+  renderTreeSoon() { clearTimeout(this.treeTimer); this.treeTimer = setTimeout(() => this.renderTree(), 400); },
   mediaForm(q) {
-    const list = el('div');
+    const list = el('div', { class: 'media-list' });
     (q.media || []).forEach((m, i) => {
-      const row = el('div', { class: 'row' }, el('span', { class: 'pill' }, m.type), el('span', { class: 'grow' }, m.src || (m.sha256 || '').slice(0, 12)),
-        this.select(m, 'show', 'Коли', [['question', 'з питанням'], ['answer', 'з відповіддю'], ['host', 'лише ведучому']], 'question'),
-        el('button', { class: 'small bad', onclick: () => { q.media.splice(i, 1); if (!q.media.length) delete q.media; this.changed(); this.renderForm(); } }, '×'));
-      Media.get(m.sha256).catch(() => null).then(b => { if (!b && m.sha256) row.append(el('span', { class: 'pill warn' }, 'файлу немає на цьому ПК')); });
-      list.append(row);
+      const thumb = el('div', { class: 'thumb' }, { image: '🖼', audio: '🔊', video: '🎬', text: '📄' }[m.type] || '📎');
+      Media.get(m.sha256).catch(() => null).then(blob => {
+        if (!blob && m.sha256) { thumb.after(el('span', { class: 'pill warn' }, 'файлу немає на цьому комп\'ютері')); return; }
+        if (blob && m.type === 'image') thumb.replaceChildren(el('img', { src: URL.createObjectURL(blob), alt: '', onload: e => URL.revokeObjectURL(e.target.src) }));
+      });
+      list.append(el('div', { class: 'media-item' }, thumb, el('span', { class: 'grow' }, (m.src || '').split('/').pop() || 'файл'),
+        this.choice(m, 'show', 'Показати', [['question', 'з питанням'], ['answer', 'з відповіддю'], ['host', 'лише ведучому']], 'question'),
+        el('button', { class: 'small ghost', 'aria-label': 'Прибрати файл', onclick: () => { q.media.splice(i, 1); if (!q.media.length) delete q.media; this.changed(); this.renderForm(); } }, '×')));
     });
-    const file = el('input', { type: 'file', accept: 'image/*,audio/*,video/*' });
-    file.addEventListener('change', async () => {
-      const f = file.files[0]; if (!f) return;
-      if (!/^(image|audio|video)\//.test(f.type) || !f.size || f.size > 512 * 1024 * 1024) { notify('Медіафайл не підтримується', 'Виберіть зображення, аудіо або відео до 512 МБ.'); return; }
-      if ((q.media || []).length >= 16) { notify('Забагато файлів', 'До одного питання можна додати 16 медіафайлів.'); return; }
-      const pkg = this.pkg; file.disabled = true;
-      try {
-        const hash = await Media.put(f);
-        // A file picker/hash may finish after another scenario was opened.
-        if (this.pkg !== pkg || !pkg.blocks.some(b => (b.questions || []).includes(q))) return;
-        const type = f.type.startsWith('image') ? 'image' : f.type.startsWith('audio') ? 'audio' : 'video';
-        q.media = q.media || []; q.media.push({ type, src: 'media/' + f.name, sha256: hash });
-        this.changed(); this.renderForm();
-      } catch (e) { notify('Не вдалося зберегти медіа', 'Перевірте вільне місце й дозвіл на локальне сховище. Файл не додано до сценарію.'); }
-      finally { file.disabled = false; file.value = ''; }
-    });
-    return el('details', { open: !!(q.media && q.media.length) }, el('summary', {}, `Медіа (${(q.media || []).length})`),
-      el('p', { class: 'muted' }, 'Файли зберігаються в браузері цього комп\'ютера (за SHA-256), не на лампі. На інших комп\'ютерах додайте ті самі файли — вони впізнаються за хешем.'), list, file);
+    const add = async files => {
+      for (const f of files) {
+        if ((q.media || []).length >= 16) { notify('Забагато файлів', 'До одного питання — до 16 файлів.'); break; }
+        const pkg = this.pkg, ref = await this.storeMedia(f);
+        if (!ref || this.pkg !== pkg) return;
+        (q.media ||= []).push(ref);
+      }
+      this.changed(); this.renderForm();
+    };
+    const input = el('input', { type: 'file', accept: 'image/*,audio/*,video/*', multiple: true, class: 'hidden-file' });
+    input.addEventListener('change', () => { const files = [...input.files]; input.value = ''; add(files); });
+    const drop = el('label', { class: 'drop' }, el('b', {}, 'Картинка, звук або відео'), el('span', {}, 'Перетягніть файл сюди або натисніть, щоб вибрати'), input);
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); add([...e.dataTransfer.files]); });
+    return el('div', { class: 'section' }, el('h3', {}, 'Медіа'), list, drop,
+      el('p', { class: 'muted small-text' }, 'Файли зберігаються на цьому комп\'ютері й потрапляють у «Файл гри». Лампа зберігає лише текст гри.'));
   },
   // ---------------------------------------------------------------- structure ops
-  uniqueId(prefix) { prefix = BRPack.slug(prefix).slice(0, 10); const used = new Set(); for (const b of this.pkg.blocks) for (const q of b.questions || []) used.add(q.id); let i = 1; while (used.has(prefix + i)) i++; return prefix + i; },
+  uniqueId(prefix) { const used = new Set(); for (const b of this.pkg.blocks) for (const q of b.questions || []) used.add(q.id); let i = 1; while (used.has(prefix + i)) i++; return prefix + i; },
   addBlock() {
     const used = new Set(this.pkg.blocks.map(b => b.id)); let i = this.pkg.blocks.length + 1; while (used.has('b' + i)) i++;
-    this.pkg.blocks.push({ id: 'b' + i, title: `Блок ${i}`, kind: 'sequence', questions: [] });
-    this.sel = { kind: 'block', b: this.pkg.blocks.length - 1 }; this.changed(); this.renderTree(); this.renderForm();
+    if (this.pkg.blocks.length >= 24) { notify('Забагато раундів', 'У грі може бути до 24 раундів.'); return; }
+    this.pkg.blocks.push({ id: 'b' + i, title: `Раунд ${this.pkg.blocks.length + 1}`, kind: 'sequence', questions: [] });
+    this.changed(); this.go({ kind: 'block', b: this.pkg.blocks.length - 1 });
   },
   addQuestion(bi) {
     const b = this.pkg.blocks[bi]; b.questions = b.questions || [];
-    const q = { id: this.uniqueId('q'), type: 'buzzer', text: '', answer: '' };
-    if (b.kind === 'board') { const free = this.freeCell(b); if (!free) { notify('Табло заповнене', 'Усі клітинки табло зайняті. Додайте категорію або рядок цін.'); return; } q.col = free[0]; q.row = free[1]; } else q.price = 1;
-    b.questions.push(q); this.sel = { kind: 'q', b: bi, q: b.questions.length - 1 }; this.changed(); this.renderTree(); this.renderForm();
+    const prev = b.questions[b.questions.length - 1];
+    const q = { id: this.uniqueId('q') };
+    if (prev && prev.type) q.type = prev.type;
+    if (b.kind === 'board') { const free = this.freeCell(b); if (!free) { notify('Поле заповнене', 'Додайте тему або рядок цін.'); return; } q.col = free[0]; q.row = free[1]; } else q.price = prev && prev.price !== undefined ? prev.price : 1;
+    b.questions.push(q); this.changed(); this.go({ kind: 'q', b: bi, q: b.questions.length - 1 });
+    setTimeout(() => { const t = document.querySelector('#edForm textarea'); if (t) t.focus(); }, 0);
   },
-  freeCell(b) {
-    const used = new Set((b.questions || []).map(q => q.col + ',' + q.row));
-    for (let c = 0; c < (b.columns || []).length; c++) for (let r = 0; r < (b.rows || []).length; r++) if (!used.has(c + ',' + r)) return [c, r];
+  freeCell(b, used) {
+    used = used || new Set((b.questions || []).map(q => q.col + ',' + q.row));
+    for (let r = 0; r < (b.rows || []).length; r++) for (let c = 0; c < (b.columns || []).length; c++) if (!used.has(c + ',' + r)) return [c, r];
     return null;
-  },
-  fillBoard(bi) {
-    const b = this.pkg.blocks[bi]; b.questions = b.questions || [];
-    let cell; while ((cell = this.freeCell(b))) b.questions.push({ id: this.uniqueId(`${b.id}c`), col: cell[0], row: cell[1], type: 'buzzer', text: '', answer: '' });
-    this.changed(); this.renderTree();
   },
   duplicate(bi, qi) {
     const b = this.pkg.blocks[bi], copy = JSON.parse(JSON.stringify(b.questions[qi]));
     copy.id = this.uniqueId('q');
-    if (b.kind === 'board') { const free = this.freeCell(b); if (!free) { notify('Табло заповнене', 'Немає вільної клітинки для копії.'); return; } copy.col = free[0]; copy.row = free[1]; }
-    b.questions.splice(qi + 1, 0, copy); this.sel = { kind: 'q', b: bi, q: qi + 1 }; this.changed(); this.renderTree(); this.renderForm();
+    b.questions.splice(qi + 1, 0, copy); this.changed(); this.go({ kind: 'q', b: bi, q: qi + 1 });
   },
-  moveBlock(bi, d) { const a = this.pkg.blocks; [a[bi], a[bi + d]] = [a[bi + d], a[bi]]; this.sel = { kind: 'block', b: bi + d }; this.changed(); this.renderTree(); this.renderForm(); },
-  moveQuestion(bi, qi, d) { const a = this.pkg.blocks[bi].questions; [a[qi], a[qi + d]] = [a[qi + d], a[qi]]; this.sel = { kind: 'q', b: bi, q: qi + d }; this.changed(); this.renderTree(); this.renderForm(); },
+  moveBlock(bi, d) { const a = this.pkg.blocks; [a[bi], a[bi + d]] = [a[bi + d], a[bi]]; this.changed(); this.go({ kind: 'block', b: bi + d }); },
+  moveQuestion(bi, qi, d) { const a = this.pkg.blocks[bi].questions; [a[qi], a[qi + d]] = [a[qi + d], a[qi]]; this.changed(); this.go({ kind: 'q', b: bi, q: qi + d }); },
   // ---------------------------------------------------------------- save
   async save() {
     if (this.saving) return;
     this.revalidate(); this.renderStatus();
-    if (this.check.errors.length) { notify('Виправте помилки перед збереженням', this.check.errors.slice(0, 15).join('\n')); return; }
+    if (this.check.errors.length) { notify('Спершу виправте помилки', this.check.errors.slice(0, 12).join('\n')); return; }
     const pkg = this.pkg, id = pkg.id, revision = this.revision, text = BRPack.toJsonl(pkg);
     this.saving = true; this.renderStatus();
     try {
@@ -364,24 +519,38 @@ const Editor = {
       if (lib.status !== 200 || !Array.isArray(lib.scenarios)) throw Error(explain(lib));
       const existing = lib.scenarios.find(s => s.id === id);
       let base = this.remoteId === id ? this.baseRev : 0;
-      if (existing && this.remoteId !== id && !await ask('Замінити сценарій на лампі?', `На лампі вже є сценарій «${(existing.meta || {}).title || id}» з таким самим ідентифікатором.`, 'Замінити', { danger: true })) return;
-      if (this.pkg !== pkg || this.revision !== revision) { toast('Сценарій змінено. Натисніть «Зберегти» для поточної версії.'); return; }
+      if (existing && this.remoteId !== id && !await ask('Замінити гру на лампі?', `На лампі вже є «${(existing.meta || {}).title || id}» з тією самою службовою назвою. Замінити її цією?`, 'Замінити', { danger: true })) return;
+      if (this.pkg !== pkg || this.revision !== revision) { toast('Гру змінено. Натисніть «Зберегти» ще раз.'); return; }
       if (existing && (base === null || base === 0)) base = existing.meta.rev;
       let r = await BR.upload(id, text, base);
-      if (r.err === 'conflict' && Number.isInteger(r.rev) && await ask('Сценарій змінено на іншому пристрої', r.rev === 0 ? 'Сценарій видалено з лампи. Створити його з вашої чернетки заново?' : `На лампі вже версія ${r.rev}. Перезаписати її вашою? «Скасувати» збереже вашу чернетку.`, r.rev === 0 ? 'Створити заново' : 'Перезаписати', { danger: true })) {
-        if (this.pkg !== pkg || this.revision !== revision) { toast('Сценарій змінено. Повторіть збереження.'); return; }
+      if (r.err === 'conflict' && Number.isInteger(r.rev) && await ask('Гру змінили на іншому пристрої', r.rev === 0 ? 'Гру видалено з лампи. Зберегти її знову з цього редактора?' : 'На лампі вже новіша версія. Замінити її вашою?', r.rev === 0 ? 'Зберегти знову' : 'Замінити', { danger: true })) {
+        if (this.pkg !== pkg || this.revision !== revision) { toast('Гру змінено. Збережіть ще раз.'); return; }
         r = await BR.upload(id, text, r.rev);
       }
       if (r.ok) {
-        if (this.pkg === pkg && this.pkg.id === id) {
-          this.baseRev = r.rev; this.remoteId = id; this.dirty = this.revision !== revision; this.persistDraft(); this.renderStatus();
-        }
-        toast(`Збережено на лампу: ${r.questions} питань, версія ${r.rev}${this.dirty ? '. Нові правки ще не збережено.' : ''}`);
-      } else await notify('Лампа не прийняла сценарій', `${explain(r)}${r.line ? ` (рядок ${r.line})` : ''}`);
-    } catch (e) { await notify('Не вдалося зберегти сценарій', `${e.message}. Чернетка залишається в редакторі.`); }
+        if (this.pkg === pkg && this.pkg.id === id) { this.baseRev = r.rev; this.remoteId = id; this.dirty = this.revision !== revision; this.persistDraft(); this.renderStatus(); }
+        toast(`Збережено на лампу: ${plural(r.questions, 'питання', 'питання', 'питань')}`);
+        if (typeof loadLibrary === 'function') loadLibrary(true).catch(() => {});
+      } else await notify('Лампа не прийняла гру', `${explain(r)}${r.line ? ` (рядок ${r.line})` : ''}`);
+    } catch (e) { await notify('Не вдалося зберегти', `${e.message}. Чернетка залишається в редакторі.`); }
     finally { this.saving = false; this.renderStatus(); }
   }
 };
+// Photos from phones are 3-10 MB: keep the long side at 1600 px and JPEG
+// under ~250 KB so the hall screen and the lamp's small relay stay quick.
+async function shrinkImage(file) {
+  if (file.size <= 250 * 1024 || typeof createImageBitmap !== 'function') return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas'); canvas.width = Math.round(bmp.width * scale); canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height); bmp.close && bmp.close();
+    let blob = null;
+    for (const quality of [0.85, 0.75, 0.62, 0.5]) { blob = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg', quality)); if (blob && blob.size <= 250 * 1024) break; }
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch (e) { return file; }
+}
 window.Editor = Editor;
 window.addEventListener('pagehide', () => { if (Editor.dirty) Editor.persistDraft(); });
 window.addEventListener('beforeunload', e => { if (Editor.dirty) { Editor.persistDraft(); e.preventDefault(); e.returnValue = ''; } });

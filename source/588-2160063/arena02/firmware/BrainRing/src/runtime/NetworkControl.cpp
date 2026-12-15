@@ -4,6 +4,7 @@
 #include "WifiReason.h"
 #include "SettingsWork.h"
 #include "RadioCoordinator.h"
+#include "LampAccessPoint.h"
 #include <esp_wifi.h>
 #ifdef ARDUINO
 #include "../adapters/ArenaHttps.h"
@@ -17,6 +18,23 @@ static WifiUpload upload;
 static WifiConfig stagedWifi;
 static SettingsWork wifiWork;
 static bool abortUploadAfterSave=false;
+// Own hotspot (LampAccessPoint.h). The loop owns these; BLE reads copies.
+static LampAccessPoint::Policy apPolicy;
+static bool apUp=false;static uint32_t apRetryAt=0;
+static char apSsid[LampAccessPoint::SsidCapacity]={},apPassword[LampAccessPoint::PasswordLength+1]={};
+static bool apMode(){return (WiFi.getMode()&WIFI_MODE_AP)!=0;}
+static void loadApMode(){Preferences nvs;if(nvs.begin("brap",true)){const uint8_t m=nvs.getUChar("mode",LampAccessPoint::Off);apPolicy.mode=m<=LampAccessPoint::On?m:LampAccessPoint::Off;nvs.end();}}
+static bool saveApMode(uint8_t m){Preferences nvs;if(!nvs.begin("brap",false))return false;const bool ok=nvs.putUChar("mode",m)==1&&nvs.getUChar("mode",255)==m;nvs.end();return ok;}
+static void loadApCredentials(){
+ Preferences nvs;
+ if(nvs.begin("brap",false)){
+  String saved=nvs.getString("pw","");
+  if(LampAccessPoint::validPassword(saved.c_str()))memcpy(apPassword,saved.c_str(),LampAccessPoint::PasswordLength+1);
+  else{LampAccessPoint::makePassword(esp_random(),esp_random(),apPassword);nvs.putString("pw",apPassword);}
+  nvs.end();
+ }else LampAccessPoint::makePassword(esp_random(),esp_random(),apPassword);
+ uint8_t mac[6]={};esp_read_mac(mac,ESP_MAC_WIFI_SOFTAP);LampAccessPoint::ssid(mac,apSsid);
+}
 bool wifiSettingsWorkBusy(){return wifiWork.busy();}
 
 struct Seen { char name[33]={}; int8_t rssi=-127;uint8_t secure=0; };
@@ -92,9 +110,9 @@ void initializeWifi(){
  },ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 #endif
  WiFi.persistent(false);WiFi.setAutoReconnect(false);WiFi.mode(WIFI_STA);WiFi.setSleep(true);
- publishRouterConfig();restart=true;
+ loadApMode();publishRouterConfig();restart=true;
 }
-static void station(){WiFi.mode(WIFI_STA);WiFi.setSleep(true);WiFi.setAutoReconnect(false);}
+static void station(){WiFi.mode(apUp?WIFI_AP_STA:WIFI_STA);WiFi.setSleep(true);WiFi.setAutoReconnect(false);}
 static void join(uint32_t now,bool resetAssociation=false){
  station();
  if(resetAssociation)WiFi.disconnect(false,false);
@@ -110,7 +128,7 @@ void processWifiRequest(const AudioRequest &r,uint32_t now){
  xSemaphoreTake(lock,portMAX_DELAY);bool current=blePeer.current(r.epoch),duplicate=core.sequenceValid&&seq==core.lastSequence,ordered=!core.sequenceValid||int16_t(seq-core.lastSequence)>=0;bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;xSemaphoreGive(lock);
  if(!current||wifiSettingsWorkBusy())return;bool ok=p[0]==0x66&&p[1]==4&&!sum&&ordered;uint8_t kind=0,index=0,part=0;
  if(managedLocalWifi()||managedButtonWifi()||!radioCoordinator().normalTraffic())ok=false;
- if(ok&&(!duplicate||p[2]==0||p[2]==6||p[2]==7||p[2]==9))switch(p[2]){
+ if(ok&&(!duplicate||p[2]==0||p[2]==6||p[2]==7||p[2]==9||p[2]==11))switch(p[2]){
  case 0:break;
  case 1:ok=idle&&p[3]<=1&&upload.begin(p[3],p[4],p[5],r.epoch,now);break;
  case 2:ok=idle&&upload.chunk(p[3],p+5,p[4],r.epoch,now);break;
@@ -123,6 +141,9 @@ void processWifiRequest(const AudioRequest &r,uint32_t now){
  case 6:kind=1;index=p[3];part=p[4];ok=index<count&&part<3;break;
  case 7:kind=2;part=p[3];ok=part<3;break;
  case 8:{WifiConfig next=wifi;next.enabled=p[3]!=0;ok=idle&&!scanning&&p[3]<=1&&stageWifi(next,r,seq,false);if(ok)return;break;}
+ case 11:kind=4;part=p[3];ok=part<3;break; // own hotspot: 0,1 = name, 2 = password
+ case 12:ok=idle&&p[3]<=LampAccessPoint::On&&!scanning&&!upload.active&&saveApMode(p[3]);
+  if(ok){apPolicy.mode=p[3];apPolicy.reset();if(apUp&&p[3]==LampAccessPoint::Off){WiFi.softAPdisconnect(true);apUp=false;station();}}break;
 #ifdef ARDUINO
  case 9:kind=3;index=p[3];ok=index<4||index>=254;break;
  case 10:{const uint32_t id=uint32_t(p[5])|(uint32_t(p[6])<<8)|(uint32_t(p[7])<<16)|(uint32_t(p[8])<<24);
@@ -134,7 +155,7 @@ void processWifiRequest(const AudioRequest &r,uint32_t now){
  if(blePeer.current(r.epoch)){
   if(ok){core.lastSequence=seq;core.sequenceValid=true;pendingSequence=seq;pendingAckEpoch=r.epoch;pendingAck=true;
    // Only read operations have responses. Chunk/save ACKs do not flood notifications.
-   if(p[2]==0||p[2]==6||p[2]==7||p[2]==9){replyPending=true;replyKind=kind;replyIndex=index;replyPart=part;replyEpoch=r.epoch;}}
+   if(p[2]==0||p[2]==6||p[2]==7||p[2]==9||p[2]==11){replyPending=true;replyKind=kind;replyIndex=index;replyPart=part;replyEpoch=r.epoch;}}
   else{rejectedSequence=seq;pendingRejectEpoch=r.epoch;pendingReject=true;}
  }xSemaphoreGive(lock);
 }
@@ -166,8 +187,24 @@ void updateWifi(uint32_t now){
  if(idle&&restart){
   restart=false;if(scanning)esp_wifi_scan_stop();scanning=false;scanLaunching=false;
   joining=false;failures=0;nextJoin=now;WiFi.disconnect(false,false);
+  // New router settings (or recovery after OTA): give the router a fresh chance.
+  if(apUp){WiFi.softAPdisconnect(true);apUp=false;}apPolicy.reset();
   if(configured())join(now);else{WiFi.mode(WIFI_STA);lastError=0;}
   publishRouterConfig();
+ }
+ // Another owner (local OTA offer) may have closed the hotspot.
+ if(apUp&&!apMode())apUp=false;
+ if(apPolicy.wanted(configured(),currentRouterIp.load()!=0,now)&&!apUp&&idle&&!scanning&&int32_t(now-apRetryAt)>=0){
+  if(!apSsid[0])loadApCredentials();
+  // Stay on the current channel: the ESP-NOW buttons listen there.
+  uint8_t channel=0;wifi_second_chan_t second;if(esp_wifi_get_channel(&channel,&second)!=ESP_OK||!channel)channel=LampAccessPoint::Channel;
+  if(currentRouterIp.load()==0&&configured()){WiFi.disconnect(false,false);joining=false;awaitingDhcp=false;}
+  WiFi.mode(WIFI_AP_STA);
+  if(WiFi.softAP(apSsid,apPassword,channel,0,LampAccessPoint::MaxClients)){apUp=true;apPolicy.started=true;
+#ifdef ARDUINO
+   quizLog("WIFI AP %s ch=%u ip=%s",apSsid,channel,WiFi.softAPIP().toString().c_str());
+#endif
+  }else{station();apRetryAt=now+5000;}
  }
  if(idle&&scanning&&!scanPrepared){
   station();if(WiFi.status()!=WL_CONNECTED)WiFi.disconnect(false,false);WiFi.scanDelete();scanPrepared=true;
@@ -230,7 +267,7 @@ void updateWifi(uint32_t now){
 #endif
   }
   if(joining&&associated)awaitingDhcp=true;
-  if(idle&&!joining&&int32_t(now-nextJoin)>=0)join(now,true);
+  if(idle&&!joining&&apPolicy.routerJoinAllowed()&&int32_t(now-nextJoin)>=0)join(now,true);
  }
  bool send=false;xSemaphoreTake(lock,portMAX_DELAY);if(replyPending&&connected&&blePeer.current(replyEpoch)&&!pendingAck&&!pendingReject){send=true;replyPending=false;}if(!connected||!blePeer.current(replyEpoch))replyPending=false;xSemaphoreGive(lock);
  if(send){uint8_t b[20]={0x67,4,replyKind};
@@ -251,6 +288,11 @@ void updateWifi(uint32_t now){
    }
   }
 #endif
+  else if(replyKind==4){
+   // b[4] bit0: hotspot up, bits1-2: mode; b[5]: field length; b[6..17]: up to 12 bytes.
+   const char *field=replyPart<2?apSsid:apPassword;const size_t length=strlen(field),offset=replyPart==1?12:0;
+   b[3]=replyPart;b[4]=uint8_t((apUp?1:0)|(apPolicy.mode<<1));b[5]=uint8_t(length);if(offset<length)memcpy(b+6,field+offset,min(size_t(12),length-offset));
+  }
   else{b[3]=replyPart;b[4]=wifi.ssidLen;size_t offset=replyPart*14;if(offset<wifi.ssidLen)memcpy(b+5,wifi.ssid+offset,min(size_t(14),size_t(wifi.ssidLen)-offset));}
   ControllerCore::checksum(b);
   if(!notifyFrame(b,20,replyEpoch)){xSemaphoreTake(lock,portMAX_DELAY);if(blePeer.current(replyEpoch))replyPending=true;xSemaphoreGive(lock);}
