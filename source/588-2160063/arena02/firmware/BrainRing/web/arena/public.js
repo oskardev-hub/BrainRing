@@ -5,7 +5,6 @@
 (function () {
   const screenEl = document.getElementById('screen');
   let rev = -1, state = null, fetchedAt = 0, timerEl = null, barEl = null, lastOk = 0, lastScores = {}, mediaEntry = null;
-  const native = Native.on;
   const net = document.getElementById('net');
   // Hide the pointer and the button after a few quiet seconds (projector use).
   let idleTimer = null;
@@ -14,7 +13,6 @@
   const channel = BR.channel;
   if (channel) channel.onmessage = event => { if (event.data && event.data.media) { freeMedia(); lastKey = ''; rev = -1; } poll(); };
   const fsButton = document.getElementById('fullscreen');
-  if (native) document.body.classList.add('fs', 'native'); // an external display is already full screen
   const prepareInput = document.getElementById('prepareMedia'), mediaStatus = document.getElementById('mediaStatus');
   prepareInput.addEventListener('change', async () => {
     prepareInput.disabled = true;
@@ -28,7 +26,7 @@
   const updateFullscreen = () => {
     const fillsScreen = window.screen.width > 0 && window.screen.height > 0 &&
       Math.abs(innerWidth - window.screen.width) <= 4 && Math.abs(innerHeight - window.screen.height) <= 4;
-    document.body.classList.toggle('fs', native || !!document.fullscreenElement || fullscreenMode.matches || fillsScreen);
+    document.body.classList.toggle('fs', !!document.fullscreenElement || fullscreenMode.matches || fillsScreen);
   };
   const hintFullscreen = () => { fsButton.textContent = 'На весь екран · натисніть F11 у браузері'; };
   const toggleFullscreen = () => {
@@ -37,6 +35,11 @@
     else hintFullscreen();
   };
   fsButton.addEventListener('click', toggleFullscreen);
+  // First-run help: move the window to the projector, then one click for full screen.
+  try { if (sessionStorage.getItem('br.hall.placed')) document.body.classList.add('placed'); } catch (e) { /* private mode */ }
+  const placed = () => { document.body.classList.add('placed'); try { sessionStorage.setItem('br.hall.placed', '1'); } catch (e) { /* private mode */ } };
+  document.getElementById('placeGo').addEventListener('click', () => { placed(); toggleFullscreen(); });
+  document.getElementById('placeSkip').addEventListener('click', placed);
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
         event.target.closest?.('input,textarea,select,[contenteditable]')) return;
@@ -63,16 +66,21 @@
     if (polling) { pollAgain = true; return; }
     polling = true;
     try {
-      const r = await BR.json('GET', `public?rev=${rev}`);
+      const r = await BR.json('GET', 'public' + (rev >= 0 && state ? `?rev=${rev}&boot=${state.boot}` : ''));
+      if (r.same) r.status = 204;
       if (r.status === 200) {
         if (!Array.isArray(r.teams) || !Number.isInteger(r.rev)) throw Error('bad public state');
-        if (state && state.session && !r.session) { freeMedia(); location.replace('/arena/public'); return; }
+        if (state && state.session && !r.session) { freeMedia(); lastScores = {}; lastKey = ''; }
         if (state && (state.boot !== r.boot || state.session !== r.session)) { freeMedia(); lastScores = {}; lastKey = ''; }
+        if (r.mode !== 'arena') r.classic = await classicState();
         state = r; fetchedAt = performance.now(); stale = false;
         // Do not acknowledge an unrendered snapshot: retry it on the next poll.
         try { render(); } catch (error) { rev = -1; lastKey = ''; throw error; }
         rev = r.rev; lastOk = Date.now();
-      } else if (r.status === 204 && state) { lastOk = Date.now(); stale = false; }
+      } else if (r.status === 204 && state) {
+        lastOk = Date.now(); stale = false;
+        if (state.mode !== 'arena') { const c = await classicState(); if (JSON.stringify(c) !== JSON.stringify(state.classic)) { state.classic = c; fetchedAt = performance.now(); render(); } }
+      }
     } catch (e) { /* keep the last picture: a short Wi-Fi gap must not blank the projector */ }
     finally {
       polling = false; checkNetwork();
@@ -85,16 +93,30 @@
     if (lost && !stale) { stale = true; freeMedia(); lastKey = ''; rev = -1; }
   }
   setInterval(checkNetwork, 250);
+  // A classic game run from the phone: its phase and timer come from the
+  // classic public API, the scores from the engine's projection of the core.
+  async function classicState() {
+    try {
+      const r = await fetch('/arena/api/v2/public', { cache: 'no-store', credentials: 'same-origin' });
+      if (!r.ok) return null;
+      const c = await r.json();
+      return c && c.v === 2 ? { phase: c.phase, q: c.q, left: c.left, total: c.total, team: c.tm ? c.tm - 1 : -1, screen: c.screen, scores: c.scores, live: c.live } : null;
+    } catch (e) { return null; }
+  }
   function scores(s, opts) {
     const floor = opts && opts.floor;
-    return h('div', { class: 'scores' + (s.teams.length > 8 ? ' compact' : '') }, s.teams.filter(t => t.active !== false).map(t => {
+    const shown = s.teams.filter(t => t.active !== false);
+    const best = Math.max(...shown.map(t => t.score));
+    return h('div', { class: 'scores' + (shown.length > 8 ? ' compact' : '') }, shown.map(t => {
       const i = s.teams.indexOf(t);
-      const bump = lastScores[i] !== undefined && lastScores[i] !== t.score;
+      const before = lastScores[i], delta = before !== undefined ? t.score - before : 0;
       lastScores[i] = t.score;
-      return h('div', { class: 'team' + (i === floor ? ' on' : '') + (bump ? ' bump' : ''), style: { '--c': t.color } }, h('b', {}, t.name), h('span', {}, String(t.score)));
+      return h('div', { class: 'team' + (i === floor ? ' on' : '') + (delta ? ' bump' : '') + (best > 0 && t.score === best ? ' lead' : '') + (t.blocked ? ' blocked' : ''), style: { '--c': t.color } },
+        h('b', {}, t.name), h('span', {}, String(t.score)), t.blocked ? h('small', { class: 'lock' }, 'Пропускає питання') : null,
+        delta ? h('em', { class: 'delta' + (delta < 0 ? ' neg' : '') }, (delta > 0 ? '+' : '') + delta) : null);
     }));
   }
-  function timer(t) {
+  function timer(t, small) {
     if (!t || !t.total) { timerEl = barEl = null; return null; }
     timerEl = h('div', { class: 'timer' }, fmt(t.left));
     timerEl.dataset.left = t.left; timerEl.dataset.total = t.total; timerEl.dataset.running = t.running ? '1' : '';
@@ -103,7 +125,7 @@
     svg.setAttribute('viewBox', '0 0 100 100');
     for (const c of ['track', 'arc']) { const e = document.createElementNS(ns, 'circle'); e.setAttribute('cx', 50); e.setAttribute('cy', 50); e.setAttribute('r', 45); e.setAttribute('class', c); svg.append(e); }
     barEl = svg.lastChild; barEl.setAttribute('stroke-dasharray', '282.7'); barEl.setAttribute('stroke-dashoffset', String(282.7 * (1 - t.left / t.total)));
-    return h('div', { class: 'clock' }, svg, timerEl);
+    return h('div', { class: 'clock' + (small ? ' small' : '') }, svg, timerEl);
   }
   function updateTimer() {
     if (stale || !timerEl || !timerEl.parentNode) return;
@@ -158,47 +180,85 @@
   let lastKey = '';
   function render() {
     const s = state;
+    const c = s.mode !== 'arena' ? s.classic : null;
     // Re-rendering identical media would restart videos: keep the DOM when nothing visible changed.
-    const t = s.mode === 'classic' ? s.timer : s.consult || s.timer;
-    // Elapsed time is not a visual scene change. In particular a mentor
-    // countdown must not rebuild the question/media on every snapshot.
+    const t = c ? (c.total ? { left: c.left, total: c.total, running: c.phase === 'open' || c.phase === 'answer' } : null) : s.consult || s.timer;
     const consult = s.consult && { ...s.consult, left: undefined };
-    const key = JSON.stringify([s.boot, s.session, s.title, s.scenario, s.mode, s.view, s.phase, s.question, s.teams, s.cells, s.ranking, s.block, s.team, consult, s.technical, s.used, s.bid, s.buzzer, t && t.total, t && t.running]);
+    const key = JSON.stringify([s.boot, s.session, s.title, s.subtitle, s.logo, s.stage, s.scenario, s.mode, s.view, s.phase, s.question, s.teams, s.cells, s.ranking, s.block, s.team, consult, s.technical, s.used, s.bid, s.buzzer, t && t.total, t && t.running, c && [c.phase, c.q, c.team, c.screen, c.scores]]);
     if (key === lastKey) { refreshTimer(t); return; }
     if (s.view !== 'question' || !s.question) freeMedia();
+    freeScene();
     timerEl = barEl = null;
-    const parts = view(s);
-    screenEl.replaceChildren(...parts);
+    const parts = c ? classicView(s, c) : view(s);
+    const live = (c ? c.phase : s.phase);
+    const floorTeam = (c ? c.phase === 'answer' && c.team : s.phase === 'answer' && s.team);
+    const team = floorTeam !== false && floorTeam >= 0 ? s.teams[floorTeam] : null;
+    document.body.style.setProperty('--live', team ? team.color : '#ffb224');
+    document.body.classList.toggle('live', live === 'open' || live === 'answer');
+    screenEl.replaceChildren(...parts.flat().filter(Boolean));
     document.body.dataset.view = s.view || '';
     document.body.classList.toggle('blank', s.view === 'blank');
     lastKey = key;
     refreshTimer(t);
   }
+  const isQuick = s => s.title === 'Гра на кнопках';
+  function top(s, where) {
+    const title = !s.title || isQuick(s) ? 'BrainRing' : s.title;
+    return h('div', { class: 'top' }, h('div', { class: 'brand' }, h('i'), h('span', {}, title)), where ? h('div', { class: 'where' }, where) : h('span'));
+  }
+  function center(cls, ...kids) { return h('div', { class: 'center enter' + (cls ? ' ' + cls : '') }, ...kids); }
+  function eyebrow(text) { return h('div', { class: 'eyebrow' }, h('i'), h('span', {}, text), h('i')); }
+  function call(text, quiet) { return h('div', { class: 'call' + (quiet ? ' quiet' : '') }, h('div', { class: 'orb' }, h('i'), h('i'), h('i'), h('span', { class: 'core' })), h('b', {}, text)); }
+  function floorCard(team, label) { return h('div', { class: 'floor', style: { '--c': team.color } }, h('small', {}, label || 'Відповідає'), h('b', {}, team.name)); }
+  function classicView(s, c) {
+    const fresh = c.phase === 'reading' && c.q <= 1 && s.teams.every(t => !t.score);
+    if (!c.live || c.screen === 'splash' || fresh) return [h('div', { class: 'center enter' }, logo(), h('div', { class: 'sub' }, fresh && c.live ? 'Скоро почнемо' : ''))];
+    if (c.screen === 'scores') return [top(s, h('b', {}, 'Рахунок')), center('', ...heading('Турнірна таблиця', 'Рахунок')), scores(s)];
+    const team = c.team >= 0 ? s.teams[c.team] : null;
+    const where = h('b', {}, `Питання ${c.q}`);
+    const timerView = c.total ? timer({ left: c.left, total: c.total, running: true }) : null;
+    let main;
+    if (c.phase === 'open') main = center('', call('Тисніть!'), timerView);
+    else if (c.phase === 'answer' && team) main = center('', floorCard(team), timerView ? timer({ left: c.left, total: c.total, running: true }, true) : null);
+    else if (c.phase === 'results') return results(s, s.teams.map((x, i) => i).sort((x, y) => s.teams[y].score - s.teams[x].score));
+    else main = center('', h('h1', {}, c.phase === 'resolved' ? 'Наступне питання' : 'Слухаємо питання'));
+    return [top(s, where), main, scores(s, { floor: c.phase === 'answer' ? c.team : -1 })];
+  }
   function view(s) {
-    if (s.mode === 'lamp') return [h('div', { class: 'center' }, logo())];
-    if (s.mode === 'classic') {
-      const floor = s.team;
-      const label = { reading: 'Слухаємо питання', open: 'Тисніть кнопку!', answer: 'Відповідає', resolved: 'Питання завершено', results: 'Підсумки' }[s.phase] || '';
-      return [h('div', { class: 'title' }, `Питання ${s.question}`),
-        h('div', { class: 'center' }, h('div', { class: 'q' }, label), floor >= 0 && s.teams[floor] ? h('div', { class: 'floor', style: { '--c': s.teams[floor].color } }, s.teams[floor].name) : null, timer(s.timer)),
-        scores(s, { floor })];
-    }
+    if (s.mode === 'lamp') return [h('div', { class: 'center enter' }, logo())];
     const sc = s.scenario || { blocks: [], abilities: [] };
     const block = sc.blocks[s.block] || {};
-    const head = h('div', { class: 'title' }, h('span', {}, s.title || ''), h('b', {}, block.title || ''));
+    const where = [block.title && sc.blocks.length > 1 ? h('span', {}, block.title) : null, s.question && !isQuick(s) ? null : s.question ? h('b', {}, `Питання ${s.question.index + 1}`) : null];
+    const head = top(s, where);
     switch (s.view) {
       case 'blank': return [];
-      case 'logo': return [h('div', { class: 'center' }, logo(), h('div', { class: 'sub' }, s.title || ''))];
-      case 'pause': return [head, h('div', { class: 'center' }, h('div', { class: 'pause' }, s.technical ? 'Технічна пауза' : 'Пауза')), scores(s)];
-      case 'scores': return [head, h('div', { class: 'center' }, h('h1', {}, 'Рахунок')), scores(s)];
-      case 'results': {
-        const rank = (s.ranking || []).map(i => s.teams[i]).filter(Boolean);
-        return [head, h('div', { class: 'center' }, h('h1', {}, 'Підсумки'), h('ol', { class: 'rank' + (rank.length > 8 ? ' many' : '') }, rank.map((t, n) => h('li', { style: { '--c': t.color } }, h('b', {}, `${n + 1}. ${t.name}`), h('span', {}, String(t.score))))))];
-      }
+      case 'logo': return [splash(s)];
+      case 'team': return teamScene(s);
+      case 'intro': return introScene(s);
+      case 'dice': return diceScene(s, head);
+      case 'final': return finalScene(s);
+      case 'prize': return prizeScene(s);
+      case 'pause': return [head, center('', h('div', { class: 'pause' }, s.technical ? 'Технічна пауза' : 'Пауза'), h('div', { class: 'sub' }, s.technical ? 'Зараз продовжимо' : '')), scores(s)];
+      case 'scores': return [head, center('', ...heading('Турнірна таблиця', 'Рахунок')), scores(s)];
+      case 'results': return results(s, s.ranking || []);
       case 'board': return [head, board(s, block), scores(s)];
-      case 'intro': return [head, h('div', { class: 'center' }, h('h1', {}, block.title || s.title || ''), block.text ? h('div', { class: 'q' }, block.text) : null), scores(s)];
+      case 'intro': if (s.block === 0 && !block.text && !block.title) return [splash(s)];
+        return [head, center('', h('h1', {}, block.title || s.title || ''), block.text ? h('div', { class: 'q' }, block.text) : null), scores(s)];
       case 'question': default: return [head, question(s), scores(s, { floor: s.phase === 'answer' ? s.team : -1 })];
     }
+  }
+  function results(s, ranking) {
+    const rank = ranking.map(i => s.teams[i]).filter(Boolean);
+    const podium = [rank[1], rank[0], rank[2]];
+    const confetti = h('div', { class: 'confetti', 'aria-hidden': 'true' });
+    const colors = rank.slice(0, 3).map(t => t.color).concat(['#ffb224', '#ffd58a', '#f6f2ea']);
+    for (let i = 0; i < 90; i++) confetti.append(h('i', { style: { left: (Math.random() * 100) + 'vw', background: colors[i % colors.length], animationDuration: (3.5 + Math.random() * 3.5) + 's', animationDelay: (1.4 + Math.random() * 3) + 's', '--dx': ((Math.random() - .5) * 30) + 'vw', '--r': (Math.random() * 900) + 'deg' } }));
+    return [top(s, h('b', {}, 'Підсумки')), center('',
+      ...heading('Підсумки гри', rank.length ? 'Переможці' : 'Підсумки'),
+      h('div', { class: 'podium' }, podium.map((t, n) => t ? h('div', { class: 'step ' + ['second', 'first', 'third'][n], style: { '--c': t.color } },
+        n === 1 ? h('div', { class: 'crown' }, '👑') : null, h('div', { class: 'name' }, t.name), h('div', { class: 'score' }, String(t.score)),
+        h('div', { class: 'block' }, String([2, 1, 3][n]))) : h('div', { class: 'step' }))),
+      rank.length > 3 ? h('div', { class: 'rest' }, rank.slice(3).map((t, n) => h('span', {}, `${n + 4}. `, h('b', {}, t.name), ` — ${t.score}`))) : null), confetti];
   }
   function board(s, block) {
     const cols = block.columns || [], rows = block.rows || [];
@@ -209,9 +269,7 @@
     const cur = s.question ? s.question.index : -1;
     for (let r = 0; r < rows.length; r++) for (let c = 0; c < cols.length; c++) {
       const cell = at[c + ',' + r];
-      // The controller may supply a safe mystery-cell label. Older lamps
-      // retain their numeric prices; never fetch a private package here.
-      const label = cell && cell[5] === '?' ? '?' : cell && String(cell[3]);
+      const label = cell && (typeof cell[5] === 'string' && cell[5] ? cell[5] : cell[6] === true ? '?' : String(cell[3]));
       g.append(cell ? h('div', { class: 'cell' + (cell[4] ? ' done' : '') + (cell[0] === cur ? ' cur' : '') }, cell[4] ? '' : label) : h('div'));
     }
     return g;
@@ -226,21 +284,119 @@
     const sc = s.scenario || { blocks: [] };
     const block = sc.blocks[s.block] || {};
     const col = q.column !== undefined && block.columns ? block.columns[q.column] : null;
-    return h('div', { class: 'center' },
-      h('div', { class: 'cat' }, [q.title || col, !q.hidePrice && q.price ? `${q.price}` : null].filter(Boolean).join(' · ')),
-      q.text ? h('div', { class: 'q' }, q.text) : null,
+    const label = [q.title || col, !q.hidePrice && q.price && !isQuick(s) ? h('b', {}, String(q.price)) : null].filter(Boolean);
+    const text = q.text || '';
+    const t = s.consult || s.timer;
+    const hasMedia = q.media && q.media.length;
+    const open = s.phase === 'open';
+    // Without a question text the stage itself is the message (button-only play).
+    if (!text && !hasMedia && !q.clues && !q.answer) {
+      return center('', label.length ? h('div', { class: 'cat' }, label) : null,
+        floor ? floorCard(floor) : open ? call(s.buzzer === false ? 'Хто відповідає?' : 'Тисніть!', s.buzzer === false) : h('h1', {}, s.phase === 'resolved' ? 'Наступне питання' : s.phase === 'writing' ? 'Пишемо відповіді' : 'Слухаємо питання'),
+        t && t.total ? timer(t, !!floor) : null, extras(s));
+    }
+    const sizeClass = text.length > 260 ? ' xlong' : text.length > 140 ? ' long' : '';
+    return h('div', { class: 'center enter q-wrap' + (hasMedia ? ' has-media' : '') },
+      label.length ? h('div', { class: 'cat' }, label) : null,
+      text ? h('div', { class: 'q-row' }, h('div', { class: 'q' + sizeClass }, text), t && t.total && !floor ? timer(t, true) : null) : (t && t.total && !floor ? timer(t, true) : null),
       q.clues && q.clues.length ? h('ol', { class: 'clues' }, q.clues.map(c => h('li', {}, c))) : null,
       media(q.media),
-      q.answer ? h('div', { class: 'answer' }, q.answer) : null,
-      q.values ? h('div', { class: 'sub' }, q.values.filter(v => teamName(s, v.team) !== null).map(v => `${teamName(s, v.team)}: ${v.value}`).join('   ')) : null,
-      s.bid && teamName(s, s.bid.team) !== null ? h('div', { class: 'sub' }, `Ставка ${teamName(s, s.bid.team)}: ${s.bid.value}`) : null,
-      floor ? h('div', { class: 'floor', style: { '--c': floor.color } }, floor.name) : null,
-      s.phase === 'open' ? h('div', { class: 'call' }, s.buzzer === false ? 'Очікуємо відповідь команди' : 'Тисніть кнопку!') : s.phase === 'writing' ? h('div', { class: 'sub' }, 'Пишемо відповіді') : s.phase === 'bidding' ? h('div', { class: 'sub' }, 'Ставки') : null,
-      s.consult && teamName(s, s.consult.team) !== null ? h('div', { class: 'used' }, `Допомога наставника: ${teamName(s, s.consult.team)}`) : null,
-      s.used && s.used.length ? h('div', { class: 'used' }, s.used.filter(u => teamName(s, u.team) !== null).map(u => `${teamName(s, u.team)}: ${abilityTitle(s, u.ability)}`).join(' · ')) : null,
-      timer(s.consult || s.timer));
+      q.answer ? h('div', { class: 'answer' }, h('small', {}, 'Відповідь'), q.answer) : null,
+      floor ? h('div', { class: 'row-floor' }, floorCard(floor), t && t.total ? timer(t, true) : null) : open ? h('div', { class: 'mini-floor', style: { '--c': '#ffb224' } }, s.buzzer === false ? 'Хто відповідає?' : 'Тисніть кнопки!') : null,
+      extras(s));
   }
-  function logo() { return h('div', { class: 'logo' }, h('i'), h('b', {}, 'BRAINRING')); }
+  function extras(s) {
+    const q = s.question || {};
+    return [q.values ? h('div', { class: 'sub' }, q.values.filter(v => teamName(s, v.team) !== null).map(v => `${teamName(s, v.team)}: ${v.value}`).join('   ')) : null,
+      s.bid && teamName(s, s.bid.team) !== null ? h('div', { class: 'sub' }, `Ставка ${teamName(s, s.bid.team)}: ${s.bid.value}`) : null,
+      s.phase === 'writing' ? h('div', { class: 'sub' }, 'Пишемо відповіді') : s.phase === 'bidding' ? h('div', { class: 'sub' }, 'Ставки') : null,
+      s.consult && teamName(s, s.consult.team) !== null ? h('div', { class: 'used' }, `Допомога наставника: ${teamName(s, s.consult.team)}`) : null,
+      s.used && s.used.length ? h('div', { class: 'used' }, s.used.filter(u => teamName(s, u.team) !== null).map(u => `${teamName(s, u.team)}: ${abilityTitle(s, u.ability)}`).join(' · ')) : null].filter(Boolean);
+  }
+  function logo() { return h('div', { class: 'logo' }, h('i'), h('b', {}, 'Brain', h('em', {}, 'Ring'))); }
+  // Head of a scene: a big title with a gold eyebrow above it.
+  function heading(kicker, title) { return [kicker ? eyebrow(kicker) : null, h('h1', {}, title)]; }
+  // ---- show scenes (team presentation, intro video, dice, final, prizes)
+  let sceneUrls = [];
+  function freeScene() { for (const u of sceneUrls) URL.revokeObjectURL(u); sceneUrls = []; }
+  // A picture/video from this device's media store; `fallback` shows while missing.
+  function pic(m, cls, fallback) {
+    const box = h('div', { class: 'pic ' + (cls || '') }, fallback || null);
+    const list = (Array.isArray(m) ? m : [m]).filter(Boolean);
+    if (!list.length || stale) return box;
+    (async () => { for (const x of list) { const u = await Media.url(x).catch(() => null); if (u) { m = x; return u; } } return null; })().then(u => {
+      if (!u) return;
+      sceneUrls.push(u);
+      const node = m.type === 'video' ? h('video', { src: u, autoplay: '', playsinline: '', muted: cls === 'bg' ? '' : null, loop: cls === 'bg' ? '' : null }) : h('img', { src: u, alt: m.alt || '' });
+      if (m.type === 'video') node.play && node.play().catch(() => { node.muted = true; node.play().catch(() => {}); });
+      box.replaceChildren(node); box.classList.add('ready');
+    }).catch(() => {});
+    return box;
+  }
+  function initials(name) { return String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => [...w][0]).join('').toUpperCase(); }
+  function splash(s) {
+    const custom = s.logo && !isQuick(s);
+    return h('div', { class: 'center enter splash' }, custom ? pic(s.logo, 'brand-logo', logo()) : logo(),
+      s.title && !isQuick(s) ? h('h1', { class: 'splash-title' }, s.title) : null,
+      s.subtitle && !isQuick(s) ? eyebrow(s.subtitle) : null);
+  }
+  function person(p, cls, caption) {
+    return h('div', { class: 'person ' + (cls || '') }, pic(p.photo, 'face', h('span', { class: 'initials' }, initials(p.name))), caption ? h('small', {}, caption) : null, p.name ? h('b', {}, p.name) : null);
+  }
+  function teamScene(s) {
+    const t = (s.stage && s.stage.team) || {};
+    const members = t.members || [];
+    const media = [t.video, t.photo];
+    return [top(s, h('b', {}, 'Знайомтеся')), h('div', { class: 'team-scene enter', style: { '--c': t.color || '#ffb224' } },
+      h('div', { class: 'team-hero' }, pic(media, 'hero', h('div', { class: 'hero-mark' }, initials(t.name))),
+        h('div', { class: 'team-title' }, h('small', {}, 'Команда'), h('h1', {}, t.name || ''), t.captain ? h('div', { class: 'sub' }, 'Капітан: ', h('b', {}, t.captain)) : null)),
+      members.length || t.mentor ? h('div', { class: 'members' + (members.length > 8 ? ' many' : '') },
+        members.map(m => person(m)), t.mentor ? person(t.mentor, 'mentor', 'Наставник') : null) : null)];
+  }
+  function introScene(s) {
+    const m = s.stage && s.stage.intro;
+    if (!m) return [splash(s)];
+    return [h('div', { class: 'intro-scene' }, pic(m, 'full', splash(s)))];
+  }
+  const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  function die(value, sides, i) {
+    const face = h('div', { class: 'die', style: { animationDelay: (i * 0.12) + 's' } });
+    if (sides === 6 && PIPS[value]) { for (let k = 0; k < 9; k++) face.append(h('i', { class: PIPS[value].includes(k) ? 'pip' : '' })); }
+    else face.append(h('b', {}, String(value)));
+    return face;
+  }
+  function diceScene(s, head) {
+    const d = (s.stage && s.stage.dice) || { values: [], sides: 6 };
+    const values = d.values || [];
+    const sum = values.reduce((a, b) => a + b, 0);
+    return [head, center('dice-scene', h('div', { class: 'dice' }, values.map((v, i) => die(v, d.sides, i))),
+      values.length > 1 ? h('div', { class: 'dice-sum' }, 'Разом: ', h('b', {}, String(sum))) : null), scores(s)];
+  }
+  function finalScene(s) {
+    const f = (s.stage && s.stage.final) || { ranking: [], shown: 0, total: 0 };
+    const rows = (f.ranking || []).filter(r => s.teams[r.team]);
+    const hiddenCount = Math.max(0, (f.total || 0) - (f.shown || 0));
+    const top1 = rows.length && hiddenCount === 0 ? rows.filter(r => r.place === 1) : [];
+    const confetti = top1.length ? confettiLayer(top1.map(r => s.teams[r.team].color)) : null;
+    return [top(s, h('b', {}, f.title || 'Фінал')), center('final-scene',
+      eyebrow('Фінал'), h('h1', {}, f.title || 'Переможці'),
+      h('div', { class: 'final-list' },
+        hiddenCount ? Array.from({ length: Math.min(hiddenCount, 3) }, (_, i) => h('div', { class: 'final-row hidden' }, h('span', { class: 'place' }, '?'), h('b', {}, '· · ·'))).reverse() : null,
+        rows.map((r, i) => { const t = s.teams[r.team]; return h('div', { class: 'final-row p' + Math.min(r.place, 4) + (r.place === 1 ? ' first' : '') + (i === 0 ? ' fresh' : ''), style: { '--c': t.color } },
+          h('span', { class: 'place' }, String(r.place)), h('b', {}, t.name), r.prize ? h('em', {}, r.prize) : h('span'), h('span', { class: 'pts' }, String(r.score))); }))), confetti];
+  }
+  function prizeScene(s) {
+    const list = (s.stage && s.stage.prizes) || [];
+    return [top(s, h('b', {}, 'Призи')), center('prize-scene', ...heading('Нагородження', list.length === 1 ? `${list[0].place} місце` : 'Призи'),
+      h('div', { class: 'prizes' + (list.length === 1 ? ' one' : '') }, list.map(p => h('div', { class: 'prize' },
+        pic(p.image, 'prize-img', h('span', { class: 'initials' }, '🏆')), h('small', {}, `${p.place} місце`), p.title ? h('b', {}, p.title) : null))))];
+  }
+  function confettiLayer(base) {
+    const confetti = h('div', { class: 'confetti', 'aria-hidden': 'true' });
+    const colors = base.concat(['#ffb224', '#ffd58a', '#f6f2ea']);
+    for (let i = 0; i < 90; i++) confetti.append(h('i', { style: { left: (Math.random() * 100) + 'vw', background: colors[i % colors.length], animationDuration: (3.5 + Math.random() * 3.5) + 's', animationDelay: (0.6 + Math.random() * 3) + 's', '--dx': ((Math.random() - .5) * 30) + 'vw', '--r': (Math.random() * 900) + 'deg' } }));
+    return confetti;
+  }
   function abilityTitle(s, id) { const a = ((s.scenario || {}).abilities || []).find(x => x.id === id); return (a && a.title) || id; }
   poll();
 })();

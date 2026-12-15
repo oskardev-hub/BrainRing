@@ -84,13 +84,13 @@ async function publicTest() {
   await api.poll(); assert.equal(api.timer(), paused); assert.equal(paused.textContent, '5');
   env.advance(2000); api.updateTimer(); assert.equal(paused.textContent, '5', 'paused timer stays paused');
   snapshot = { ...snapshot, rev: 5, buzzer: false };
-  await api.poll(); assert.match(screen.textContent, /Очікуємо відповідь команди/);
+  await api.poll(); assert.match(screen.textContent, /Хто відповідає/);
   snapshot = { ...snapshot, rev: 6, question: { ...original.question, values: [{ team: 999, value: 20 }] },
     bid: { team: 999, value: 50 }, used: [{ team: 999, ability: 'a' }], consult: { ...snapshot.consult, team: 999 } };
   await api.poll(); assert.match(screen.textContent, /Question/, 'missing team must not freeze screen');
   snapshot = { ...snapshot, rev: 7, view: 'scores' };
   screen.failOnce = true; await api.poll(); await api.poll();
-  assert.equal(calls.at(-1), 'public?rev=-1', 'failed render must request a full snapshot');
+  assert.equal(calls.at(-1), 'public', 'failed render must request a full snapshot');
   assert.match(screen.textContent, /Рахунок/); assert.equal(api.timer(), null, 'leaving the question clears clock references');
   console.log('PASS public: consultation timer, pause, buzzer label, invalid team refs, retry and scene cleanup');
 }

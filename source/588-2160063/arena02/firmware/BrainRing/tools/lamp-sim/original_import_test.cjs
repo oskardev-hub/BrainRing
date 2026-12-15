@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+// The web importer of an original Bible Arena game (web/arena/original.js) gives
+// exactly the package of the reference converter tools/original_to_package.py,
+// for the committed example and for variants that hit every mapping branch.
+//   node tools/lamp-sim/original_import_test.cjs [REPO_ROOT]
+'use strict';
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
+const here = __dirname, fw = path.join(here, '../..');
+const repo = process.argv[2] || path.resolve(fw, '../../../../..');
+const original = require(path.join(fw, 'web/arena/original.js'));
+const pack = require(path.join(fw, 'web/arena/pack.js'));
+const examples = path.join(repo, 'docs/arena/examples');
+const source = JSON.parse(fs.readFileSync(path.join(examples, 'bible-arena.original.json'), 'utf8'));
+const want = JSON.parse(fs.readFileSync(path.join(examples, 'bible-arena.json'), 'utf8'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'br-orig-'));
+function python(game) {
+  const i = path.join(tmp, 'in.json'), o = path.join(tmp, 'out.json');
+  fs.writeFileSync(i, JSON.stringify(game));
+  cp.execFileSync('python3', ['-I', path.join(fw, 'tools/original_to_package.py'), i, o], { stdio: 'ignore' });
+  return JSON.parse(fs.readFileSync(o, 'utf8'));
+}
+assert.ok(original.isOriginal(source));
+assert.deepStrictEqual(original.convert(source), want, 'web import differs from docs/arena/examples/bible-arena.json');
+assert.deepStrictEqual(pack.validate(want).errors, []);
+const variants = [];
+const v1 = JSON.parse(JSON.stringify(source));
+v1.subtitle = '  Фінал сезону '; v1.logo = 'img/logo.png'; v1.intro = 'v/intro.mp4';
+v1.teams = [{ name: 'Дуже довга назва команди, яка точно перевищує сорок символів', color: '#12ab34', img: 't1.jpg', video: 't1.mp4',
+  members: ['Іван', { name: 'Марія', img: 'm.jpg' }, { name: '' }], pastor: 'Отець Петро', pastorImg: 'p.jpg' }, { name: '', color: 'red' }];
+v1.prizes = ['p1.jpg', { title: 'Кубок', img: 'p2.jpg' }, { title: 'Грамота' }];
+v1.cards = [{ n: 2, title: 'Варта', desc: 'опис', icon: '🛡' }, { n: 7, title: 'нема' }, { n: 3 }];
+v1.cats[0].qs[0].pts = '250'; v1.cats[0].qs[1].pts = 'abc'; v1.cats[0].qs[2].img = 'q.png'; v1.cats[0].mystery = true; v1.cats[1].hidePts = true;
+v1.cats[2].written = false; v1.cats[3].written = true; v1.cats[3].qs[0].a = '12,5'; v1.cats[3].qs[1].a = 'текст';
+variants.push(v1);
+const v2 = JSON.parse(JSON.stringify(source));
+v2.cats = v2.cats.slice(0, 3).concat([{ name: 'Аукціон 2', auction: true, qs: [{ q: 'x', a: 'y', img: 'a.png' }] }], v2.cats.slice(3));
+variants.push(v2);
+variants.push({ title: '', cats: [] });
+for (const [i, v] of variants.entries()) {
+  assert.deepStrictEqual(original.convert(v), python(v), `variant ${i + 1} differs from the Python converter`);
+  assert.deepStrictEqual(pack.validate(original.convert(v)).errors, [], `variant ${i + 1} is not a valid package`);
+}
+const hashed = original.convert(source, 'x', src => src === source.cats[0].qs[0].img ? 'a'.repeat(64) : null);
+assert.strictEqual(hashed.id, 'x');
+assert.ok(original.mediaPaths(v1).includes('p.jpg') && original.mediaPaths(v1).includes('q.png'));
+fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`PASS web import of the original game matches the Python converter (${variants.length + 1} games)`);

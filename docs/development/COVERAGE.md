@@ -11,7 +11,7 @@
 | Компонент | Автотесты в дереве 588 | Последний прогон | Симулятор/e2e | Железо |
 | --- | --- | --- | --- | --- |
 | Лампа: ядро игры (`firmware/BrainRing/src`) | 77 C++ + 16 Python | 15.12 (единый движок): 77/77 C++, 14/15 Python (web_asset_pack требует `npm ci`) | `tools/lamp-sim` собирается, скриншоты сняты | Не проверялось |
-| Веб: пульт, зал, «Покоління», сценарии (`web/`) | ~40 сценариев Chromium в `tools/lamp-sim` | 13.12 (по журналу): 7 проверок «Покоління» устарели | Есть | Не проверялось |
+| Веб: пульт, зал, редактор (`web/arena`); переход со старого `/arena/og` (`web/og`) | Chromium в `tools/lamp-sim`: `web_quick_e2e`, `web_bible_e2e`, `web_editor_e2e`, старый пульт оператора + `original_import_test` | 15.12 (E): `check.py web browser` 17 из 17; `web/original` и его тесты удалены | Есть, скриншоты нового пульта и зала | Не проверялось |
 | Кнопки и радио (`WirelessButtons`, `WirelessCommon`) | 17 C++ + 8 Python, `WirelessCommon/tests/run_all.py` | 15.12: 24/24 проходят | Модель «настоящая кнопка `main.cpp` + настоящий приёмник лампы»: потери, задержки, перезапуск лампы, перенос на новую лампу | Не проверялось; сборка PlatformIO в облаке недоступна |
 | Android (`android/`) | 65 файлов JVM-тестов (`test/`) + 82 UI Robolectric (`test-ui/`), возвращены 15.12 | 15.12: JVM 56 проходят, 4 известных отказа (`test/KNOWN-FAILING.txt`); APK и UI — только в CI на GitHub | `checks/LanCheck.java` | Не проверялось |
 | CI (`.github/workflows/ci.yml`) | Дерево из `source/CURRENT` (588): `scripts/check.py` все группы, APK, PlatformIO лампа и кнопка | 15.12: см. PR #7 | — | — |

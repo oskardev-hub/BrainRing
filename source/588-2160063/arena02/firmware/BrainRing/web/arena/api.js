@@ -1,14 +1,8 @@
-// Bible Arena browser client: API calls, idempotent commands, local media store.
+// BrainRing browser client: API calls, idempotent commands, local media store.
 // The controller is authoritative; this file only sends intents and reads state.
 'use strict';
 const SCENARIO_BASE = '/arena/scenarios';
 const API = SCENARIO_BASE + '/api/v1/';
-// Android's modern host installs the same-origin fetch bridge before this
-// script. The obsolete BRNative/legacy Arena tunnel is deliberately not used.
-const Native = {
-  on: typeof window.BRArenaLocal === 'object' && window.BRArenaLocal !== null,
-  call(name, ...args) { try { return this.on && typeof window.BRArenaLocal[name] === 'function' ? window.BRArenaLocal[name](...args) : undefined; } catch (e) { return undefined; } }
-};
 function requestIdentity() {
   if (window.crypto && crypto.getRandomValues) return Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(16).padStart(8, '0')).join('');
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
@@ -118,6 +112,74 @@ const BR = {
       if (!committed) try { await this.json('POST', `scenario?upload=${upload}&cancel=1`); } catch (e) { /* bounded controller expiry remains the fallback */ }
     }
   }
+};
+// One way into the pult for every lamp version. The lamp decides the flow:
+// current lamps ask the phone to approve this browser (the browser shows a
+// short code to compare), older lamps accept the 4-digit code shown in the
+// Android app. Either way the lamp sets one HttpOnly cookie that the whole
+// app uses; nothing secret is kept in page storage except a pending request.
+const Access = {
+  pendingKey: 'br.access.proof', token: '',
+  async call(fields) {
+    const control = new AbortController(), deadline = setTimeout(() => control.abort(), 4000);
+    try {
+      const r = await fetch('/arena/api/v2/pair', { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: control.signal,
+        headers: { 'X-BrainRing': '1', 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: Object.entries(fields).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&') });
+      let data = {}; try { data = await r.json(); } catch (e) { /* empty or HTML error page */ }
+      if (r.status === 200 && data && typeof data.token === 'string') this.token = data.token;
+      return Object.assign({}, data && typeof data === 'object' ? data : {}, { status: r.status });
+    } finally { clearTimeout(deadline); }
+  },
+  proof() { try { return sessionStorage.getItem(this.pendingKey) || ''; } catch (e) { return ''; } },
+  setProof(value) { try { if (value) sessionStorage.setItem(this.pendingKey, value); else sessionStorage.removeItem(this.pendingKey); } catch (e) { /* private mode */ } },
+  // Returns {done} | {mode:'code'} | {mode:'request', message} | {mode:'waiting', code} | {mode:'offline'}.
+  async resume() {
+    const proof = this.proof();
+    let r;
+    try { r = await this.call(proof ? { mode: 'claim', proof } : { mode: 'session' }); } catch (e) { return { mode: 'offline' }; }
+    if (r.status === 200 && r.token) { this.setProof(''); return { done: true }; }
+    if (r.status === 400 && !r.res && !proof) return { mode: 'code' };
+    if (r.res === 'waiting') return { mode: 'waiting', code: r.code };
+    if (r.res === 'denied' || r.res === 'expired') { this.setProof(''); return { mode: 'request', message: r.res === 'denied' ? 'Доступ відхилено на телефоні.' : 'Час очікування минув. Надішліть запит ще раз.' }; }
+    if (r.status === 400) this.setProof('');
+    if (r.status === 401 || r.status === 400) return { mode: 'request' };
+    return { mode: 'offline' };
+  },
+  async request() {
+    let proof = this.proof();
+    if (!proof) { proof = requestIdentity() + requestIdentity(); this.setProof(proof); }
+    let r;
+    try { r = await this.call({ mode: 'request', proof }); } catch (e) { return { mode: 'request', message: 'Немає зв’язку з лампою. Перевірте Wi‑Fi і спробуйте ще раз.' }; }
+    if (r.res === 'waiting') return { mode: 'waiting', code: r.code };
+    this.setProof('');
+    if (r.status === 429) return { mode: 'request', message: 'Забагато запитів. Спершу дайте відповідь на попередні на телефоні.' };
+    if (r.res === 'denied') return { mode: 'request', message: 'Доступ відхилено на телефоні.' };
+    return { mode: 'request', message: 'Лампа не прийняла запит. Спробуйте ще раз.' };
+  },
+  async code(digits) {
+    let r;
+    try { r = await this.call({ code: digits }); } catch (e) { return { message: 'Немає зв’язку з лампою.' }; }
+    if (r.status === 200 && r.token) return { done: true };
+    return { message: r.status === 429 ? 'Забагато спроб. Зачекайте хвилину.' : 'Код не підходить. Перевірте його в застосунку BrainRing.' };
+  }
+};
+// The classic controller API (button check before a game). It authorizes by
+// a session token, which the lamp issues for this browser's cookie.
+const Classic = {
+  cid: requestIdentity().slice(0, 16), n: 0,
+  async call(method, path, fields) {
+    if (!Access.token) await Access.resume();
+    const send = () => fetch('/arena/api/v2/' + path, { method, credentials: 'same-origin', cache: 'no-store',
+      headers: Object.assign({ 'X-BrainRing': '1' }, Access.token ? { 'X-BR-Token': Access.token } : {}, fields ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+      body: fields ? Object.entries(fields).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&') : undefined });
+    let r = await send();
+    if (r.status === 401) { Access.token = ''; await Access.resume(); r = await send(); }
+    let data = {}; try { data = await r.json(); } catch (e) { /* not JSON */ }
+    return Object.assign({ status: r.status }, data);
+  },
+  state() { return this.call('GET', 'state'); },
+  cmd(op) { return this.call('POST', 'cmd', { cid: this.cid, n: ++this.n, op }); }
 };
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 function el(tag, attrs, ...children) {
@@ -235,7 +297,16 @@ const Media = {
 };
 async function prepareMediaFiles(files, progress) {
   let added = 0; const failed = [];
+  const list = [];
   for (const file of Array.from(files || [])) {
+    if (window.BRZip && /\.(brainring|zip)$/i.test(file.name)) {
+      try {
+        for (const entry of await BRZip.read(file)) if (!entry.dir && /^media\//i.test(entry.name)) list.push({ entry, name: entry.name.split('/').pop() });
+      } catch (e) { failed.push(`${file.name}: ${e.message}`); }
+    } else list.push(file);
+  }
+  for (let file of list) {
+    if (file.entry) { if (progress) progress(`Підготовка: ${file.name}…`); file = new File([await file.entry.blob()], file.name, { type: mimeOf(file.name) }); }
     try {
       if (!file.size || file.size > 512 * 1024 * 1024) throw Error('допустимо до 512 МБ на файл');
       if (!/^(image|audio|video)\//.test(file.type) && file.type !== 'text/plain' && !/\.(txt|mp3|wav|ogg|m4a|mp4|webm|mov|mkv|png|jpe?g|gif|webp|svg)$/i.test(file.name)) throw Error('не медіафайл');
@@ -246,6 +317,10 @@ async function prepareMediaFiles(files, progress) {
   }
   if (BR.channel) BR.channel.postMessage({ media: Date.now() });
   return { added, failed };
+}
+function mimeOf(name) {
+  const ext = (String(name).split('.').pop() || '').toLowerCase();
+  return { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', txt: 'text/plain' }[ext] || 'application/octet-stream';
 }
 // crypto.subtle exists only in secure contexts; plain http://lamp uses the JS fallback.
 async function sha256(buffer) {
@@ -304,10 +379,6 @@ async function hashBlob(blob) {
   return hash.digest();
 }
 async function saveText(name, text, type) {
-  if (window.brAndroidFiles) {
-    try { await window.brAndroidFiles.save(name, type || 'application/json', text); return true; }
-    catch (e) { if (e.name !== 'AbortError') await notify('Не вдалося зберегти файл', e.message); return false; }
-  }
   const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: type || 'application/json' })), download: name });
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   return true;

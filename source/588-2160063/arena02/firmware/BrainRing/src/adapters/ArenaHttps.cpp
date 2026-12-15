@@ -191,10 +191,9 @@ esp_err_t scenarioApi(httpd_req_t *req) {
   }
   if(req->method==HTTP_GET){if(const auto *asset=Arena::findAsset(path.c_str())){
     const auto body=WebAssetPack::content(*asset);
-    const bool setup=!WebAssetPack::ready()&&(path=="/arena/scenarios"||path=="/arena/scenarios/");
     httpd_resp_set_hdr(req,"Content-Security-Policy",ScenarioHttp::Policy);
     httpd_resp_set_hdr(req,"Referrer-Policy","no-referrer");
-    if(!body.bytes||setup)return reply(req,"503 Service Unavailable","text/html; charset=utf-8",WebAssetPack::Unavailable);
+    if(!body.bytes)return reply(req,"503 Service Unavailable","text/html; charset=utf-8",WebAssetPack::Unavailable);
     httpd_resp_set_hdr(req,"Content-Encoding","gzip");
     return reply(req,nullptr,asset->type,reinterpret_cast<const char*>(body.bytes),body.length);
   }}

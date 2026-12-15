@@ -3,14 +3,6 @@
 # They still run. A failure here does not break CI; a pass does (remove the line then).
 # Never add a line to make a new regression green: fix it or ask the owner first.
 
-browser/original_smoke           | E web | «Покоління» browser test predates the shipped 588 web/original/app.js
-browser/original_r5_e2e          | E web | «Покоління» browser test predates the shipped 588 web/original/app.js
-browser/original_scoring_e2e     | E web | expects battery text "🔋 90%", 588 shows "Заряд 90%"
-browser/original_mobile_e2e      | E web | «Покоління» browser test predates the shipped 588 web/original/app.js
-browser/original_editor_features | E web | waits for .gcard that 588 renders differently
-browser/original_zip_e2e         | E web | waits for text «Завантажте гру» changed in 588
-browser/original_screens         | E web | waits for .gcard that 588 renders differently
-
 # Robolectric UI tests restored from the pre-588 tree (default selection, SDK 35). They check
 # texts and layouts that 588 changed («Контролер» → «Лампа», new Wi-Fi texts, new navigation).
 # Owner D: the Android rework replaces these screens and rewrites or deletes the tests.

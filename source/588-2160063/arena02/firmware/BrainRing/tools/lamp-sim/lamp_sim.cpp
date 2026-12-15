@@ -7,7 +7,7 @@
 // Wi-Fi coexistence are NOT simulated.
 //
 //   g++ -std=c++17 -O2 -I../../src/runtime lamp_sim.cpp -lcrypto -o lamp-sim
-//   ./lamp-sim [port] [web-dir] [scenario-web-dir] [store-dir] [original-web-dir]
+//   ./lamp-sim [port] [web-dir] [scenario-web-dir] [store-dir]
 //
 // Extra simulator endpoints (no auth, loopback only):
 //   POST /sim/android      body: hex=<40 hex chars>  BLE command frame from the app
@@ -22,9 +22,6 @@
 //   POST /sim/host         body: long=0|1             the physical host button
 #include "ControllerCore.h"
 #include "OperatorApi.h"
-#include "OriginalShow.h"
-#include "OriginalCopy.h"
-#include "OriginalProjection.h"
 #include "../../src/arena/ScenarioService.h"
 #include <arpa/inet.h>
 #include <chrono>
@@ -46,10 +43,6 @@ static bool androidLinked = true;
 static uint32_t boot = 0;
 static std::string web = "../../web/operator";
 static std::string scenarioWeb;
-static std::string originalWeb;
-static Show::State show;
-static std::string showRoot;
-static std::string showPath(){return showRoot+"/original-show.bin";}
 static std::mt19937 rng{std::random_device{}()};
 static uint32_t random32() { return rng(); }
 static uint32_t now() {
@@ -100,7 +93,7 @@ struct NativeFiles:Scenario::Files {
 static NativeFiles scenarioFiles;
 static std::unique_ptr<Scenario::Service> scenarios;
 static bool digest(const uint8_t *data,size_t n,uint8_t *out){return SHA256(data,n,out)!=nullptr;}
-static bool fixedArenaBusy(void*){return api.arena.stage!=Arena::Off||show.active;}
+static bool fixedArenaBusy(void*){return api.arena.stage!=Arena::Off;}
 static bool saveScenario() {
   if(!scenarios||!scenarios->game)return false;
   scenarios->sync(now());
@@ -118,72 +111,6 @@ static bool restoreScenario(uint32_t t) {
   return scenarios->restore(game,ledger,t);
 }
 
-// R5 transaction log and flash durability model. The lamp writes its record
-// in a worker after the reply; the simulator can delay or fail that write
-// (POST /sim/storage) so the console's "Збережено" indicator can be tested.
-static Show::TxLog txlog;
-static uint32_t durableRev=0,storageDelayMs=0,pendingSaveAt=0;
-static bool storageFail=false,savePending=false,storageError=false;
-static int dropReplies=0; // POST /sim/drop: apply the next N writes but never answer them
-struct SimHall{uint32_t at=0,seq=0,missing=0,edition=0;bool seen=false;} simHall;
-static void writeShowNow(){
-  if(storageFail){storageError=true;return;}
-  static uint8_t rec[Show::RecordSize+sizeof(Show::TxLog)+sizeof core.scores];Show::encode(show,rec);memcpy(rec+Show::RecordSize,&txlog,sizeof txlog);
-  memcpy(rec+Show::RecordSize+sizeof txlog,core.scores,sizeof core.scores);
-  std::ofstream out(showPath()+".tmp",std::ios::binary|std::ios::trunc);out.write((const char*)rec,sizeof rec);out.close();
-  std::error_code ec;std::filesystem::rename(showPath()+".tmp",showPath(),ec);
-  durableRev=show.rev;storageError=false;
-}
-static void saveShow(){
-  if(!storageDelayMs&&!storageFail){writeShowNow();savePending=false;return;}
-  if(!savePending){savePending=true;pendingSaveAt=uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count())+storageDelayMs;}
-}
-static void serviceSave(uint32_t now){
-  if(savePending&&int32_t(now-pendingSaveAt)>=0){savePending=false;writeShowNow();if(storageError){savePending=true;pendingSaveAt=now+1000;}}
-}
-static void restoreShow(){
-  static uint8_t rec[Show::RecordSize+sizeof(Show::TxLog)+sizeof core.scores];std::ifstream in(showPath(),std::ios::binary);if(!in)return;
-  in.read((char*)rec,sizeof rec);const size_t got=size_t(in.gcount());
-  if((got!=Show::RecordSize&&got!=sizeof rec)||!Show::decode(show,rec)){fprintf(stderr,"original show record not restored\n");return;}
-  Show::txClear(txlog);
-  if(got==sizeof rec){memcpy(&txlog,rec+Show::RecordSize,sizeof txlog);if(show.active)memcpy(core.scores,rec+Show::RecordSize+sizeof txlog,sizeof core.scores);}
-  durableRev=show.rev;
-}
-// Takeover copy of the game text (same codec as the lamp; stored synchronously here).
-static std::string copyPath(){return showRoot+"/original-copy.bin";}
-static std::string copyId;static int copyState=0; // 0 none, 2 stored
-static void copyDrop(){std::error_code ec;std::filesystem::remove(copyPath(),ec);copyState=0;copyId.clear();}
-static bool copyLoad(std::string &bytes,Show::Copy::View &view){
-  std::ifstream in(copyPath(),std::ios::binary);if(!in)return false;
-  bytes.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
-  return Show::Copy::decode(reinterpret_cast<const uint8_t*>(bytes.data()),bytes.size(),view);
-}
-static void copyRestore(){
-  std::string bytes;Show::Copy::View view;
-  if(show.active&&copyLoad(bytes,view)){copyState=2;copyId=view.id;}else if(!show.active)copyDrop();
-}
-// Paired buttons as the lamp reports them: role, link (0 lost, 1 linked, 2 asleep), battery %.
-struct SimButton{int role,link,percent;};
-static std::vector<SimButton> simButtons={{0,1,90},{1,1,90},{2,1,90},{3,1,90}};
-static void appendCopy(OperatorApi::Out &o){
-  if(!show.active||o.overflow||!o.len||o.p[o.len-1]!='}')return;
-  --o.len;o.put(',');
-  o.raw("\"btn\":[");bool first=true;
-  for(const auto &b:simButtons){if(b.role>=core.teamCount&&b.role!=32)continue;if(!first)o.put(',');first=false;
-    o.raw("{\"r\":");o.num(b.role);o.raw(",\"l\":");o.num(b.link);o.raw(",\"b\":");o.num(b.percent);o.put('}');}
-  o.raw("],");
-  o.raw("\"copy\":");o.num(copyState);
-  if(copyState==2){o.raw(",\"copyId\":");o.str(copyId.c_str());}
-  o.raw(",\"durable\":");o.boolean(!savePending&&!storageError);
-  o.raw(",\"storageError\":");o.boolean(storageError);
-  o.raw(",\"srev\":");o.unum(durableRev);
-  o.raw(",\"boot\":");o.unum(boot);
-  o.raw(",\"hall\":");
-  if(!simHall.seen)o.raw("null");
-  else{const uint32_t n=uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-    o.raw("{\"age\":");o.unum(n-simHall.at);o.raw(",\"seq\":");o.unum(simHall.seq);o.raw(",\"m\":");o.unum(simHall.missing);o.raw(",\"e\":");o.unum(simHall.edition);o.put('}');}
-  o.put('}');
-}
 struct Request { std::string method, path, query, body, token, cookie, origin, host; bool brHeader = false; };
 static std::string header(const std::string &head, const char *name) {
   std::istringstream in(head); std::string line; const size_t n = strlen(name);
@@ -238,7 +165,7 @@ static void handle(int fd, const Request &r) {
     std::string name=r.path.substr(strlen("/arena/scenarios"));
     if(name.empty()||name=="/")name="/index.html";
     if(name=="/public"||name=="/public/")name="/public.html";
-    static const char *allowed[]={"/index.html","/public.html","/api.js","/pack.js","/console.js","/editor.js","/public.js","/app.css","/public.css","/spec.md","/scenario.schema.json","/examples/quick-quiz.json","/examples/arena-template.json"};
+    static const char *allowed[]={"/index.html","/public.html","/api.js","/pack.js","/zip.js","/original.js","/console.js","/editor.js","/public.js","/app.css","/public.css","/spec.md","/scenario.schema.json","/examples/quick-quiz.json","/examples/arena-template.json","/examples/bible-arena.json"};
     bool found=false;for(const char *candidate:allowed)if(name==candidate)found=true;
     if(!found)return send(fd,404,"text/plain","not found");
     std::ifstream in(scenarioWeb+name,std::ios::binary);if(!in)return send(fd,404,"text/plain","not found");
@@ -246,82 +173,12 @@ static void handle(int fd, const Request &r) {
     const char *type=name.size()>=5&&name.compare(name.size()-5,5,".html")==0?"text/html; charset=utf-8":name.size()>=3&&name.compare(name.size()-3,3,".js")==0?"application/javascript; charset=utf-8":name.size()>=4&&name.compare(name.size()-4,4,".css")==0?"text/css; charset=utf-8":name.size()>=5&&name.compare(name.size()-5,5,".json")==0?"application/json; charset=utf-8":"text/plain; charset=utf-8";
     return send(fd,200,type,content.str(),"",true);
   }
-  if(r.path=="/arena/og"||r.path=="/arena/og/"||r.path=="/arena/og/hall"||r.path=="/arena/og/app.js"||r.path=="/arena/og/app.css"){
-    if(r.method!="GET")return send(fd,404,"text/plain","not found");
-    const std::string name=r.path=="/arena/og/app.js"?"/app.js":r.path=="/arena/og/app.css"?"/app.css":"/index.html";
-    std::ifstream in(originalWeb+name,std::ios::binary);if(!in)return send(fd,404,"text/plain","not found");
-    std::stringstream content;content<<in.rdbuf();
-    const char *type=name=="/app.js"?"application/javascript; charset=utf-8":name=="/app.css"?"text/css; charset=utf-8":"text/html; charset=utf-8";
-    return send(fd,200,type,content.str(),"",true);
+  // The retired «Покоління» mode: same answer as the lamp, so an old console explains itself.
+  if(r.method=="GET"&&(r.path=="/arena/og"||r.path=="/arena/og/"||r.path=="/arena/og/hall")){
+    std::ifstream in(scenarioWeb+"/../og/"+(r.path=="/arena/og/hall"?"hall":"index")+".html",std::ios::binary);if(!in)return send(fd,404,"text/plain","not found");
+    std::stringstream content;content<<in.rdbuf();return send(fd,200,"text/html; charset=utf-8",content.str(),"",true);
   }
-  if(r.path.rfind("/arena/og/api/",0)==0){
-    const std::string route=r.path.substr(strlen("/arena/og/api/"));
-    static char buffer[Show::DocMax+8192];
-    if(r.method=="GET"&&route=="public"){
-      uint32_t seq=0;
-      if(Scenario::queryNumber(r.query.c_str(),"s",seq)){
-        simHall.seen=true;simHall.seq=seq;simHall.missing=0;simHall.edition=0;
-        Scenario::queryNumber(r.query.c_str(),"m",simHall.missing,true);Scenario::queryNumber(r.query.c_str(),"e",simHall.edition,true);
-        simHall.at=uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-      }
-      Scenario::Document source(24576), audience(24576);
-      bool scores = false;
-      std::string document = "{}";
-      if (show.docLen && !deserializeJson(source, static_cast<const char *>(show.doc), show.docLen) && Show::project(source, audience, scores)) {
-        if (!audience.isNull()) { document.clear(); serializeJson(audience, document); }
-      }
-      OperatorApi::Out o(buffer,sizeof buffer);
-      Show::state(o,show,core,t,true,scores,document.c_str());
-      return send(fd,200,"application/json",o.overflow?"{}":buffer);
-    }
-    if(r.method!="GET"&&(!r.brHeader||(!r.origin.empty()&&r.origin!="http://"+r.host)))return send(fd,403,"application/json","{\"res\":\"forbidden\"}");
-    if(!api.access.authorized(r.token.c_str(),t))return send(fd,401,"application/json","{\"res\":\"auth\"}");
-    Show::Res res=Show::Res::Ok;
-    if(route=="game"&&(r.method=="GET"||r.method=="POST")){
-      if(!show.active)return send(fd,409,"application/json","{\"res\":\"off\"}");
-      if(r.method=="GET"){
-        std::string bytes;Show::Copy::View view;
-        if(!copyLoad(bytes,view))return send(fd,404,"application/json","{\"res\":\"none\"}");
-        return send(fd,200,"application/json","{\"res\":\"ok\",\"id\":\""+std::string(view.id)+"\",\"copy\":"+std::string(view.body,view.length)+"}");
-      }
-      char id[Show::Copy::IdSize]={};
-      if(!Scenario::queryText(r.query.c_str(),"id",id,sizeof id)||!Show::Copy::validId(id))return send(fd,400,"application/json","{\"res\":\"invalid\"}");
-      if(r.body.size()>Show::Copy::Max)return send(fd,413,"application/json","{\"res\":\"too_large\"}");
-      std::vector<uint8_t> rec(Show::Copy::Head+r.body.size()+4);Show::Copy::Res why;
-      const size_t n=Show::Copy::encode(rec.data(),rec.size(),id,r.body.data(),r.body.size(),&why);
-      if(!n)return send(fd,400,"application/json",std::string("{\"res\":\"")+Show::Copy::resName(why)+"\"}");
-      std::ofstream out(copyPath()+".tmp",std::ios::binary|std::ios::trunc);out.write((const char*)rec.data(),n);out.close();
-      std::error_code ec;std::filesystem::rename(copyPath()+".tmp",copyPath(),ec);
-      if(ec)return send(fd,503,"application/json","{\"res\":\"storage\"}");
-      copyState=2;copyId=id;return send(fd,200,"application/json","{\"res\":\"ok\"}");
-    }
-    bool dup=false;
-    if(r.method=="POST"&&route=="cmd"){
-      uint32_t txid=0;char probe[16]={};
-      if(Show::arg(r.body.c_str(),"tx",probe,sizeof probe)&&(!Show::u32Arg(r.body.c_str(),"tx",txid)||!txid))res=Show::Res::Invalid;
-      else if(api.arena.stage!=Arena::Off||scenarios->active())res=Show::Res::Off;
-      else if(txid&&show.active&&Show::txFind(txlog,txid))dup=true;
-      else{res=Show::command(show,core,r.body.c_str(),t);if(res==Show::Res::Ok){char op[16]={};Show::arg(r.body.c_str(),"op",op,sizeof op);
-        if(!strcmp(op,"enter")||!strcmp(op,"exit")||!strcmp(op,"reset"))Show::txClear(txlog);
-        if(!strcmp(op,"enter")||!strcmp(op,"exit"))copyDrop();
-        Show::txRemember(txlog,txid,show.rev);saveShow();}}
-    }else if(r.method=="POST"&&route=="tx"){
-      if(!Show::validJson(r.body.data(),r.body.size()))res=Show::Res::Invalid;
-      else{const auto x=Show::transact(show,core,txlog,r.query.c_str(),r.body.data(),r.body.size(),t);res=x.res;dup=x.dup;if(res==Show::Res::Ok&&!dup)saveShow();}
-    }else if(r.method=="POST"&&route=="doc"){
-      uint32_t rev=0,score=0;
-      if(!Scenario::queryNumber(r.query.c_str(),"rev",rev)||
-         !Scenario::queryNumber(r.query.c_str(),"score",score,true)||score>1)res=Show::Res::Invalid;
-      else {
-        res=Show::writeDoc(show,rev,r.body.data(),r.body.size(),score?&core:nullptr,r.query.c_str());
-        if(res==Show::Res::Ok)saveShow();
-      }
-    }else if(!(r.method=="GET"&&route=="state"))return send(fd,404,"application/json","{}");
-    if(r.method=="POST"&&dropReplies>0){--dropReplies;return;} // applied, reply lost (connection closed unanswered)
-    OperatorApi::Out o(buffer,sizeof buffer);
-    o.raw("{\"res\":\"");o.raw(dup?"dup":Show::resName(res));o.raw("\",\"state\":");Show::state(o,show,core,t);appendCopy(o);o.put('}');
-    return send(fd,200,"application/json",o.overflow?"{}":buffer);
-  }
+  if(r.path=="/arena/og"||r.path.rfind("/arena/og/",0)==0)return send(fd,410,"application/json","{\"res\":\"removed\"}");
   if(r.method=="GET"&&r.path=="/arena/android-local.js")return send(fd,200,"application/javascript","// Native transport is injected by Android.\n");
   if (r.method == "GET" && (r.path == "/" || r.path == "/arena" || r.path == "/arena/")) return send(fd, 200, "text/html; charset=utf-8", file("console.html"));
   if (r.method == "GET" && (r.path == "/arena/public" || r.path == "/arena/public/")) return send(fd, 200, "text/html; charset=utf-8", file("public.html"));
@@ -342,7 +199,7 @@ static void handle(int fd, const Request &r) {
     if (r.method == "GET" && r.path == "/arena/api/v2/state") return send(fd, 200, "application/json", stateJson());
     if (r.method == "POST" && r.path == "/arena/api/v2/logout") { api.access.logout(r.token.c_str()); return send(fd, 200, "application/json", "{}"); }
     if (r.method == "POST" && r.path == "/arena/api/v2/cmd") {
-      const Outcome out = request(api, core, r.body.c_str(), !scenarios->active()&&!show.active, t, random32);
+      const Outcome out = request(api, core, r.body.c_str(), !scenarios->active(), t, random32);
       saveScenario();
       const bool ok = out.result == Result::Accepted || out.result == Result::Duplicate;
       return send(fd, 200, "application/json", std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"res\":\"" +
@@ -395,19 +252,6 @@ static void handle(int fd, const Request &r) {
     arenaSync(api, core, t);
     return send(fd, 200, "application/json", "{\"result\":" + std::to_string(result) + "}");
   }
-  if (r.method == "POST" && r.path == "/sim/buttons") {
-    const int role = atoi(field(r.body, "role").c_str());
-    for (auto &b : simButtons) if (b.role == role) {
-      if (!field(r.body, "link").empty()) b.link = atoi(field(r.body, "link").c_str());
-      if (!field(r.body, "percent").empty()) b.percent = atoi(field(r.body, "percent").c_str());
-    }
-    return send(fd, 200, "application/json", "{}");
-  }
-  if (r.method == "POST" && r.path == "/sim/drop") { dropReplies = atoi(field(r.body, "n").c_str()); return send(fd, 200, "application/json", "{}"); }
-  if (r.method == "POST" && r.path == "/sim/storage") {
-    storageDelayMs = uint32_t(atoi(field(r.body, "delay").c_str())); storageFail = field(r.body, "fail") == "1";
-    return send(fd, 200, "application/json", "{}");
-  }
   if (r.method == "POST" && r.path == "/sim/reboot") {
     saveScenario();
     const uint16_t code = api.access.code;
@@ -419,9 +263,6 @@ static void handle(int fd, const Request &r) {
     core.reading(false, t, true); memcpy(core.scores, scores, sizeof scores); // running timers are not restored
     if (!Arena::decode(api.arena, record, core, t)) fprintf(stderr, "arena record not restored\n");
     scenarios->boot=boot;restoreScenario(t);
-    // Only what reached "flash" survives: a pending (delayed) write is lost.
-    if(!savePending&&!storageFail)writeShowNow();
-    savePending=false;restoreShow();copyRestore();simHall=SimHall();
     return send(fd, 200, "application/json", "{}");
   }
   if (r.method == "POST" && r.path == "/sim/setup") {
@@ -490,16 +331,13 @@ int main(int argc, char **argv) {
   const int port = argc > 1 ? atoi(argv[1]) : 8080;
   if (argc > 2) web = argv[2];
   scenarioWeb=argc>3?argv[3]:web+"/scenarios";
-  originalWeb=argc>5?argv[5]:web+"/../original";
   if(argc>4)scenarioFiles.root=argv[4];else{char temporary[]="/tmp/brainring-sim-XXXXXX";const char *path=mkdtemp(temporary);if(!path)return 1;scenarioFiles.root=path;}
   std::filesystem::create_directories(scenarioFiles.root);
-  showRoot=scenarioFiles.root;
   boot = random32() | 1;
   api.access.rotate(random32);
   core.newGame(now(), true);
   scenarios=std::make_unique<Scenario::Service>(scenarioFiles,core,boot);scenarios->hash=digest;scenarios->random=random32;scenarios->busy=fixedArenaBusy;
   restoreScenario(now());
-  restoreShow();copyRestore();
   const int s = socket(AF_INET, SOCK_STREAM, 0); int one = 1;
   setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
   sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(uint16_t(port)); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -516,7 +354,6 @@ int main(int argc, char **argv) {
       if(scenarios->package&&Scenario::tick(*scenarios->game,core,*scenarios->package,now()))saveScenario();
     }else{
       core.tick(now()); // the lamp's loop owns timer transitions
-      serviceSave(uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()));
       OperatorApi::arenaSync(api, core, now());
     }
   }
