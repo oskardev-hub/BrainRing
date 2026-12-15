@@ -107,6 +107,11 @@ jobs:
       - run: bash scripts/setup.sh
       - name: Build APK (test-only key, marked LOCAL_KEY)
         run: BR_BUILD="web android" BR_THROWAWAY_KEY=1 BR_DIST=dist bash scripts/build-all.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-android
+          path: dist
+          retention-days: 14
       - name: Test dependencies from Maven Central
         run: |
           deps="$RUNNER_TEMP/android-test-deps"; mkdir -p "$deps"
@@ -122,11 +127,6 @@ jobs:
         with:
           name: reports-android
           path: reports
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        with:
-          name: part-android
-          path: dist
           retention-days: 14
 
   firmware:
@@ -160,6 +160,7 @@ jobs:
   bundle:
     name: One download with everything
     needs: [checks, android, firmware]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.firmware.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -186,8 +187,8 @@ jobs:
 
   release:
     name: Latest release (manual, owner-approved)
-    needs: [bundle, browser]
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: [bundle]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
