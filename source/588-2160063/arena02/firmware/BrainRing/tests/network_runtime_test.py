@@ -9,6 +9,7 @@ stub=r'''
 #include "SettingsWork.h"
 #include "RadioCoordinator.h"
 #include "WifiReason.h"
+#include "LampAccessPoint.h"
 #include <cassert>
 #include <cstdio>
 #include <map>
@@ -20,6 +21,10 @@ using String=std::string;using std::min;
 #define portMAX_DELAY 0
 #define WIFI_OFF 0
 #define WIFI_STA 1
+#define WIFI_AP_STA 3
+#define WIFI_MODE_AP 2
+#define ESP_MAC_WIFI_SOFTAP 1
+typedef int wifi_second_chan_t;
 #define WL_IDLE_STATUS 0
 #define WL_CONNECTED 3
 #define STA_CONNECTED_BIT 16
@@ -31,9 +36,10 @@ void xSemaphoreTake(int,int){}void xSemaphoreGive(int){}int lock=0;
 int constrain(int n,int low,int high){return std::max(low,std::min(n,high));}
 struct IPAddress{uint8_t bytes[4]={};IPAddress(unsigned n=0){for(int i=0;i<4;++i)bytes[i]=n>>(8*i);}uint8_t operator[](int i)const{return bytes[i];}};
 struct WifiMock{int modeValue=0,statusValue=0,scanResult=-1,joins=0,scanCalls=0,disconnects=0;bool associatedWithoutIp=false;unsigned ip=0x1401a8c0;String savedName,savedPass;
- void persistent(bool){}void setAutoReconnect(bool){}void mode(int m){assert(m==WIFI_STA||m==WIFI_OFF);modeValue=m;}
+ void persistent(bool){}void setAutoReconnect(bool){}void mode(int m){assert(m==WIFI_STA||m==WIFI_OFF||m==WIFI_AP_STA);modeValue=m;}int getMode(){return modeValue;}
+ int apStarts=0,apChannel=0;String apName,apPass;bool apFail=false;bool softAP(const char*n,const char*p,int ch,int,int max){assert(modeValue==WIFI_AP_STA&&max==4);if(apFail)return false;apName=n;apPass=p;apChannel=ch;apStarts++;return true;}void softAPdisconnect(bool){if(modeValue==WIFI_AP_STA)modeValue=WIFI_STA;}
  void setSleep(bool enabled){assert(enabled);}void disconnect(bool,bool){disconnects++;statusValue=0;associatedWithoutIp=false;}
- void begin(const char*s,const char*p){assert(modeValue==WIFI_STA);savedName=s;savedPass=p?p:"";joins++;}
+ void begin(const char*s,const char*p){assert(modeValue==WIFI_STA||modeValue==WIFI_AP_STA);savedName=s;savedPass=p?p:"";joins++;}
  int status(){return statusValue;}
  int getStatusBits(){return statusValue==WL_CONNECTED||associatedWithoutIp ? STA_CONNECTED_BIT : 0;}
  int scanNetworks(bool,bool,bool,int){scanCalls++;return -1;}void scanDelete(){}
@@ -43,9 +49,11 @@ struct WifiMock{int modeValue=0,statusValue=0,scanResult=-1,joins=0,scanCalls=0,
 int scanStops=0;void esp_wifi_scan_stop(){scanStops++;}
 #define WIFI_SECOND_CHAN_NONE 0
 #define ESP_OK 0
-int channelNow=6;bool channelFail=false;int esp_wifi_set_channel(uint8_t n,int){if(channelFail)return -1;channelNow=n;return ESP_OK;}
-struct Preferences{static std::vector<uint8_t> bytes;static bool fail;bool begin(const char*,bool){return true;}size_t getBytes(const char*,uint8_t*p,size_t n){if(n!=bytes.size())return 0;memcpy(p,bytes.data(),n);return n;}size_t putBytes(const char*,const uint8_t*p,size_t n){if(fail)return 0;bytes.assign(p,p+n);return n;}void end(){}};
-std::vector<uint8_t> Preferences::bytes;bool Preferences::fail=false;
+uint32_t esp_random(){static uint32_t x=12345;x=x*1103515245u+12345u;return x;}void esp_read_mac(uint8_t*m,int){const uint8_t v[6]={0x24,0x6f,0x28,0x01,0xab,0xcd};memcpy(m,v,6);}
+int channelNow=6;int esp_wifi_get_channel(uint8_t*c,wifi_second_chan_t*s){*c=channelNow;*s=0;return 0;}
+bool channelFail=false;int esp_wifi_set_channel(uint8_t n,int){if(channelFail)return -1;channelNow=n;return ESP_OK;}
+struct Preferences{static std::vector<uint8_t> bytes;static bool fail;static std::map<std::string,std::string> text;static uint8_t apMode;uint8_t getUChar(const char*,uint8_t d){return apMode==255?d:apMode;}size_t putUChar(const char*,uint8_t v){if(fail)return 0;apMode=v;return 1;}String getString(const char*k,String d){return text.count(k)?text[k]:d;}size_t putString(const char*k,const char*v){text[k]=v;return strlen(v);}bool begin(const char*,bool){return true;}size_t getBytes(const char*,uint8_t*p,size_t n){if(n!=bytes.size())return 0;memcpy(p,bytes.data(),n);return n;}size_t putBytes(const char*,const uint8_t*p,size_t n){if(fail)return 0;bytes.assign(p,p+n);return n;}void end(){}};
+std::vector<uint8_t> Preferences::bytes;bool Preferences::fail=false;std::map<std::string,std::string> Preferences::text;uint8_t Preferences::apMode=255;
 namespace BrainRingRuntime{
 struct AudioRequest{uint8_t packet[20];uint32_t epoch;};
 uint16_t operatorPairingCode(){return 1234;}
@@ -185,6 +193,39 @@ int main(){blePeer.connect(1);initializeWifi();updateWifi(now);assert(WiFi.modeV
  assert(run(request(0))&&tx->last[3]==4&&(tx->last[18]&15)==WifiReason::SignalLost);
  now+=999;updateWifi(now);assert(WiFi.joins==beforeDrop);
  updateWifi(++now);assert(WiFi.joins==beforeDrop+1&&!routerTrafficAllowed());
+ // Own hotspot. Default after an update is off (above: STA only, no hotspot ever started).
+ assert(WiFi.apStarts==0);
+ core.live.phase=0;core.lamp.mode=false;WiFi.statusValue=0;WiFi.ip=0;
+ auto setAp=[&](int mode){auto r=request(12);r.packet[3]=mode;return run(r);};
+ core.live.phase=2;assert(!setAp(LampAccessPoint::Auto));core.live.phase=0; // never during a question
+ assert(!setAp(3));
+ // Auto with a configured router that never appears: wait the grace period, then start once.
+ assert(setAp(LampAccessPoint::Auto)&&Preferences::apMode==LampAccessPoint::Auto);
+ updateWifi(++now);assert(WiFi.apStarts==0);
+ now+=LampAccessPoint::RouterGraceMs;channelNow=9;updateWifi(now);
+ assert(WiFi.apStarts==1&&WiFi.modeValue==WIFI_AP_STA&&WiFi.apName=="BrainRing-ABCD"&&WiFi.apPass.size()==10&&WiFi.apChannel==9);
+ int joinsWithAp=WiFi.joins;for(int i=0;i<50;i++){now+=20000;updateWifi(now);}
+ assert(WiFi.joins==joinsWithAp&&WiFi.apStarts==1&&WiFi.modeValue==WIFI_AP_STA); // no channel-hopping joins
+ // The phone reads the name and password over BLE.
+ auto readAp=[&](int part){auto r=request(11);r.packet[3]=part;assert(run(r));};
+ readAp(0);assert(tx->last[2]==4&&(tx->last[4]&1)&&((tx->last[4]>>1)&3)==LampAccessPoint::Auto&&tx->last[5]==14&&!memcmp(tx->last.data()+6,"BrainRing-AB",12));
+ readAp(1);assert(!memcmp(tx->last.data()+6,"CD",2));
+ readAp(2);assert(tx->last[5]==10&&!memcmp(tx->last.data()+6,WiFi.apPass.data(),10));
+ // The password stays the same; new router settings give the router a fresh chance.
+ String firstPass=WiFi.apPass;
+ credentials("VenueNet","test5678");assert(run(request(3)));updateWifi(++now);
+ assert(WiFi.modeValue==WIFI_STA&&WiFi.savedName=="VenueNet");
+ WiFi.statusValue=WL_CONNECTED;WiFi.ip=0x1401a8c0;updateWifi(++now);now+=60000;updateWifi(now);assert(WiFi.apStarts==1); // router first: no hotspot
+ // Router dropping mid-game does not switch the hall to a hotspot.
+ WiFi.statusValue=0;now+=60000;updateWifi(now);assert(WiFi.apStarts==1);
+ // Mode "on": hotspot next to the router; another owner closing it is repaired between questions.
+ assert(setAp(LampAccessPoint::On));WiFi.statusValue=WL_CONNECTED;updateWifi(++now);assert(WiFi.apStarts==2&&WiFi.apPass==firstPass);
+ WiFi.modeValue=WIFI_STA;core.live.phase=2;updateWifi(++now);assert(WiFi.apStarts==2);core.live.phase=0;updateWifi(++now);assert(WiFi.apStarts==3);
+ // Off closes it.
+ assert(setAp(LampAccessPoint::Off)&&WiFi.modeValue==WIFI_STA);now+=60000;updateWifi(now);assert(WiFi.apStarts==3);
+ // No router at all + auto: immediately.
+ assert(run(request(4)));updateWifi(++now);assert(setAp(LampAccessPoint::Auto));updateWifi(++now);assert(WiFi.apStarts==4&&WiFi.modeValue==WIFI_AP_STA);
+ puts("PASS own hotspot: default off, auto after router grace without channel-hopping joins, BLE name/password read, persistent password, router-first, mode on/off, repair");
  puts("PASS production STA-only runtime: boot STA for ESP-NOW, staged save/readback, duplicate commit, DHCP IP status, reconnect, failed NVS, active-game guards, stale peer, async scan/sort, forget, scan timeout, deferred NVS ACK and radio maintenance during active question");}
 '''
 with tempfile.TemporaryDirectory() as tmp:

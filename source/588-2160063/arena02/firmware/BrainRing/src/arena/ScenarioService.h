@@ -181,7 +181,15 @@ struct Service {
         Response out;strcpy(out.fallback,R"({"mode":"lamp","view":"logo","teams":[]})");
         out.length=strlen(out.fallback);return out;
       }
-      sync(r.now);Document d(192*1024);
+      sync(r.now);
+      // Cheap poll for slow links (BLE tunnel): `?rev=N[&boot=B]` answers a
+      // tiny body while this boot's revision is unchanged. Timers are sent as
+      // left/total, so clients count down locally between revisions.
+      uint32_t knownRev=0,knownBoot=boot;
+      if(!queryNumber(r.query,"rev",knownRev,true)||!queryNumber(r.query,"boot",knownBoot,true))return error("bad_arg");
+      if(knownRev&&knownRev==game->rev&&knownBoot==boot){Response out;out.length=size_t(snprintf(out.fallback,sizeof(out.fallback),
+        "{\"same\":true,\"rev\":%lu,\"boot\":%lu}",static_cast<unsigned long>(game->rev),static_cast<unsigned long>(boot)));return out;}
+      Document d(192*1024);
       bool ok=publicRead?publicState(d,*game,package.get(),core,boot,r.now):privateState(d,*game,package.get(),core,boot,r.now,current(),freeBytes);
       if(!publicRead)d["persist"]["recoveryFailed"]=recoveryFailed;
       if(!ok)return error("memory",503);return response(d);
@@ -286,7 +294,7 @@ inline Response Service::commandRequest(const Request &request) {
       if(!strcmp(op,"select")&&cmd["replay"].as<bool>()){
         if(!integer(cmd["q"],0,nextGame->questions-1)||!journal.net(*nextGame,cmd["q"].as<unsigned>(),previousNet))return error("storage",500);
       }
-      result=command(*nextGame,*nextCore,*package,cmd,request.now,!strcmp(op,"select")?previousNet:nullptr);
+      result=command(*nextGame,*nextCore,*package,cmd,request.now,!strcmp(op,"select")?previousNet:nullptr,random);
     }
     if(result==Accepted&&closing&&oldGame&&!archive(*oldGame,*oldCore,package.get()))return error("storage",500);
   }else{

@@ -9,7 +9,7 @@
 
 | Компонент | Автотесты в дереве 588 | Последний прогон | Симулятор/e2e | Железо |
 | --- | --- | --- | --- | --- |
-| Лампа: ядро игры (`firmware/BrainRing/src`) | 76 C++ + 15 Python | 15.12: 76/76 C++ проходят | `tools/lamp-sim` собирается, скриншоты сняты | Не проверялось |
+| Лампа: ядро игры (`firmware/BrainRing/src`) | 77 C++ + 16 Python | 15.12 (единый движок): 77/77 C++, 14/15 Python (web_asset_pack требует `npm ci`) | `tools/lamp-sim` собирается, скриншоты сняты | Не проверялось |
 | Веб: пульт, зал, «Покоління», сценарии (`web/`) | ~40 сценариев Chromium в `tools/lamp-sim` | 13.12 (по журналу): 7 проверок «Покоління» устарели | Есть | Не проверялось |
 | Кнопки и радио (`WirelessButtons`, `WirelessCommon`) | **0** (39 тестов остались только в старом дереве) | — | Нет | Не проверялось |
 | Android (`android/`) | **0** (66 модельных + 82 UI остались только в старом дереве) | Сборка в облаке невозможна (нет SDK) | `checks/LanCheck.java` | Не проверялось |
@@ -34,13 +34,13 @@
 | `adapters/WebAssetPack.h` | 23 | 1 |
 | `adapters/WledLighting.cpp` | 52 | 0 |
 | `app/Application.h` | 34 | 0 |
-| `arena/ScenarioCheckpoint.h` | 96 | 1 |
-| `arena/ScenarioEngine.h` | 748 | 1 |
+| `arena/ScenarioCheckpoint.h` | 119 | 2 |
+| `arena/ScenarioEngine.h` | 835 | 2 |
 | `arena/ScenarioHostGesture.h` | 64 | 1 |
 | `arena/ScenarioJournal.h` | 127 | 0 |
-| `arena/ScenarioPackage.h` | 319 | 0 |
-| `arena/ScenarioProjection.h` | 241 | 1 |
-| `arena/ScenarioService.h` | 320 | 3 |
+| `arena/ScenarioPackage.h` | 344 | 1 |
+| `arena/ScenarioProjection.h` | 305 | 2 |
+| `arena/ScenarioService.h` | 328 | 4 |
 | `arena/ScenarioStore.h` | 107 | 1 |
 | `main.cpp` | 12 | 0 |
 | `ports/AudioHttp.h` | 7 | 0 |
@@ -77,7 +77,7 @@
 | `runtime/FeedbackCadence.h` | 29 | 1 |
 | `runtime/HostGesture.h` | 143 | 9 |
 | `runtime/InputTimeline.h` | 75 | 3 |
-| `runtime/LampAccessPoint.h` | 3 | 0 |
+| `runtime/LampAccessPoint.h` | 68 | 1 |
 | `runtime/LampPin.h` | 88 | 1 |
 | `runtime/LampState.h` | 70 | 0 |
 | `runtime/LedOutput.cpp` | 38 | 1 |
@@ -91,7 +91,7 @@
 | `runtime/MiniState.h` | 46 | 0 |
 | `runtime/ModeGate.h` | 39 | 1 |
 | `runtime/NativeHardware.h` | 23 | 0 |
-| `runtime/NetworkControl.cpp` | 262 | 1 |
+| `runtime/NetworkControl.cpp` | 304 | 1 |
 | `runtime/OperatorApi.h` | 787 | 8 |
 | `runtime/OperatorWeb.cpp` | 265 | 0 |
 | `runtime/OperatorWeb.h` | 47 | 0 |
