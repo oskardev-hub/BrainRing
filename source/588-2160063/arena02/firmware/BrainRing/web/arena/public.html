@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#06070a">
 <title>BrainRing · Екран залу</title>
-<script src="/arena/android-local.js"></script>
 <link rel="stylesheet" href="/arena/scenarios/public.css">
 </head>
 <body>
 <button id="fullscreen" type="button">На весь екран · F / F11</button>
 <label class="media-setup">Медіа гри на цьому екрані<input id="prepareMedia" type="file" accept=".brainring,.zip,image/*,audio/*,video/*,text/plain,.txt" multiple><span id="mediaStatus" role="status"></span></label>
 <div id="screen"><div class="center"><div class="logo"><i></i><b>Brain<em>Ring</em></b></div><p class="sub">Підключення до лампи…</p></div></div>
+<div id="place" role="dialog" aria-label="Розміщення екрана залу"><div class="place-card"><div class="place-art" aria-hidden="true"><i></i><i></i></div><b>Перетягніть це вікно на проектор</b><p>Візьміться за заголовок вікна й перенесіть його на екран проектора. Потім натисніть кнопку — зал побачить картинку на весь екран.</p><button id="placeGo" type="button">На весь екран</button><button id="placeSkip" type="button" class="ghost">Залишити у вікні</button><small>Вийти з повного екрана: Esc. Повернутися: клавіша F.</small></div></div>
 <div id="net"><i></i><span>Немає зв’язку з лампою — показано останній стан</span></div>
 <script src="/arena/scenarios/api.js"></script>
 <script src="/arena/scenarios/zip.js"></script>

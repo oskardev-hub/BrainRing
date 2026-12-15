@@ -1,14 +1,8 @@
-// Bible Arena browser client: API calls, idempotent commands, local media store.
+// BrainRing browser client: API calls, idempotent commands, local media store.
 // The controller is authoritative; this file only sends intents and reads state.
 'use strict';
 const SCENARIO_BASE = '/arena/scenarios';
 const API = SCENARIO_BASE + '/api/v1/';
-// Android's modern host installs the same-origin fetch bridge before this
-// script. The obsolete BRNative/legacy Arena tunnel is deliberately not used.
-const Native = {
-  on: typeof window.BRArenaLocal === 'object' && window.BRArenaLocal !== null,
-  call(name, ...args) { try { return this.on && typeof window.BRArenaLocal[name] === 'function' ? window.BRArenaLocal[name](...args) : undefined; } catch (e) { return undefined; } }
-};
 function requestIdentity() {
   if (window.crypto && crypto.getRandomValues) return Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(16).padStart(8, '0')).join('');
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
@@ -385,10 +379,6 @@ async function hashBlob(blob) {
   return hash.digest();
 }
 async function saveText(name, text, type) {
-  if (window.brAndroidFiles) {
-    try { await window.brAndroidFiles.save(name, type || 'application/json', text); return true; }
-    catch (e) { if (e.name !== 'AbortError') await notify('Не вдалося зберегти файл', e.message); return false; }
-  }
   const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: type || 'application/json' })), download: name });
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   return true;

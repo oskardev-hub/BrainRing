@@ -19,7 +19,10 @@ from web_minify import minify
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FW = os.path.dirname(HERE)
-REPO = os.path.abspath(os.path.join(FW, "..", "..", "..", ".."))
+# Repository root = nearest parent holding docs/arena (the tree may sit at any depth under source/).
+REPO = os.path.abspath(FW)
+while not os.path.isdir(os.path.join(REPO, "docs", "arena")) and os.path.dirname(REPO) != REPO:
+    REPO = os.path.dirname(REPO)
 WEB = os.path.join(FW, "web", "arena")
 DOCS = os.path.join(REPO, "docs", "arena")
 OUT = os.path.join(FW, "src", "arena", "ArenaAssets.h")
@@ -45,28 +48,16 @@ def entries():
         if name in ("index.html", "public.html") or name.startswith("."):
             continue
         yield BASE + "/" + name, os.path.join(WEB, name), False
-    yield BASE + "/spec.md", os.path.join(DOCS, "SCENARIO_FORMAT.md"), False
-    yield BASE + "/scenario.schema.json", os.path.join(DOCS, "scenario.schema.json"), False
-    ex = os.path.join(DOCS, "examples")
-    for name in sorted(os.listdir(ex)):
-        if name.endswith(".json"):
-            yield BASE + "/examples/" + name, os.path.join(ex, name), False
 
 
-def original_entries():
-    base = "/arena/og"
-    web = os.path.join(FW, "web", "original")
-    for path, name in (("", "index.html"), ("/hall", "index.html"),
-                       ("/app.js", "app.js"), ("/app.css", "app.css")):
-        yield base + path, os.path.join(web, name), False
+
+# Served by the lamp itself: the one web app (pult, hall screen, editor).
+# Format docs and examples stay in docs/arena: the app partition is nearly full.
+firmware_entries = entries
 
 
-# The normal OTA slot stays unchanged. Move these bytes verbatim to a
-# read-only, firmware-digest-pinned LittleFS bundle provisioned by Android.
-# One game only: «Покоління 12–18» is embedded in the firmware so a laptop
-# opens it without any phone provisioning. The scenario console is no longer
-# served by the lamp (the Android app still carries its own copy). The
-# provisioning pack keeps a tiny marker so older apps' sync stays valid.
+# Older Android apps upload a provisioning pack and read back this marker; the
+# pack now carries nothing else, every page is embedded in the firmware.
 PACK_MARKER = "/arena/og/pack.txt"
 def external(path):
     return path == PACK_MARKER
@@ -87,8 +78,8 @@ def build():
     total = 0
     digest = hashlib.sha256()
     buffers = {}
-    marker = os.path.join(FW, "web", "original", "pack.txt")
-    for i, (path, src, cache) in enumerate((*original_entries(), (PACK_MARKER, marker, False))):
+    marker = os.path.join(FW, "web", "pack.txt")
+    for i, (path, src, cache) in enumerate((*firmware_entries(), (PACK_MARKER, marker, False))):
         with open(src, "rb") as f:
             raw = f.read()
         ext = os.path.splitext(src)[1]

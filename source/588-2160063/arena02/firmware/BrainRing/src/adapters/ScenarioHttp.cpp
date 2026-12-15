@@ -52,10 +52,10 @@ void handle(AsyncWebServerRequest *request) {
   }
   if(get){if(const auto *asset=Arena::findAsset(path.c_str())){
     const auto body=WebAssetPack::content(*asset);
-    const bool setup=!WebAssetPack::ready()&&(path=="/arena/scenarios"||path=="/arena/scenarios/");
-    auto *out=body.bytes&&!setup?request->beginResponse_P(200,asset->type,body.bytes,body.length):
+    // The pages are embedded in the firmware; no phone has to provision them.
+    auto *out=body.bytes?request->beginResponse_P(200,asset->type,body.bytes,body.length):
         request->beginResponse(503,"text/html; charset=utf-8",WebAssetPack::Unavailable);
-    if(body.bytes&&!setup)out->addHeader("Content-Encoding","gzip");
+    if(body.bytes)out->addHeader("Content-Encoding","gzip");
     out->addHeader("Cache-Control","no-store");out->addHeader("X-Content-Type-Options","nosniff");
     out->addHeader("Content-Security-Policy",Policy);out->addHeader("Referrer-Policy","no-referrer");request->send(out);return;}}
   const bool original=path.startsWith("/arena/og/api/");

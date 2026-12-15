@@ -5,7 +5,6 @@
 (function () {
   const screenEl = document.getElementById('screen');
   let rev = -1, state = null, fetchedAt = 0, timerEl = null, barEl = null, lastOk = 0, lastScores = {}, mediaEntry = null;
-  const native = Native.on;
   const net = document.getElementById('net');
   // Hide the pointer and the button after a few quiet seconds (projector use).
   let idleTimer = null;
@@ -14,7 +13,6 @@
   const channel = BR.channel;
   if (channel) channel.onmessage = event => { if (event.data && event.data.media) { freeMedia(); lastKey = ''; rev = -1; } poll(); };
   const fsButton = document.getElementById('fullscreen');
-  if (native) document.body.classList.add('fs', 'native'); // an external display is already full screen
   const prepareInput = document.getElementById('prepareMedia'), mediaStatus = document.getElementById('mediaStatus');
   prepareInput.addEventListener('change', async () => {
     prepareInput.disabled = true;
@@ -28,7 +26,7 @@
   const updateFullscreen = () => {
     const fillsScreen = window.screen.width > 0 && window.screen.height > 0 &&
       Math.abs(innerWidth - window.screen.width) <= 4 && Math.abs(innerHeight - window.screen.height) <= 4;
-    document.body.classList.toggle('fs', native || !!document.fullscreenElement || fullscreenMode.matches || fillsScreen);
+    document.body.classList.toggle('fs', !!document.fullscreenElement || fullscreenMode.matches || fillsScreen);
   };
   const hintFullscreen = () => { fsButton.textContent = 'На весь екран · натисніть F11 у браузері'; };
   const toggleFullscreen = () => {
@@ -37,6 +35,11 @@
     else hintFullscreen();
   };
   fsButton.addEventListener('click', toggleFullscreen);
+  // First-run help: move the window to the projector, then one click for full screen.
+  try { if (sessionStorage.getItem('br.hall.placed')) document.body.classList.add('placed'); } catch (e) { /* private mode */ }
+  const placed = () => { document.body.classList.add('placed'); try { sessionStorage.setItem('br.hall.placed', '1'); } catch (e) { /* private mode */ } };
+  document.getElementById('placeGo').addEventListener('click', () => { placed(); toggleFullscreen(); });
+  document.getElementById('placeSkip').addEventListener('click', placed);
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
         event.target.closest?.('input,textarea,select,[contenteditable]')) return;
@@ -192,7 +195,7 @@
     const team = floorTeam !== false && floorTeam >= 0 ? s.teams[floorTeam] : null;
     document.body.style.setProperty('--live', team ? team.color : '#ffb224');
     document.body.classList.toggle('live', live === 'open' || live === 'answer');
-    screenEl.replaceChildren(...parts);
+    screenEl.replaceChildren(...parts.flat().filter(Boolean));
     document.body.dataset.view = s.view || '';
     document.body.classList.toggle('blank', s.view === 'blank');
     lastKey = key;
@@ -377,7 +380,7 @@
       h('div', { class: 'final-list' },
         hiddenCount ? Array.from({ length: Math.min(hiddenCount, 3) }, (_, i) => h('div', { class: 'final-row hidden' }, h('span', { class: 'place' }, '?'), h('b', {}, '· · ·'))).reverse() : null,
         rows.map((r, i) => { const t = s.teams[r.team]; return h('div', { class: 'final-row' + (r.place === 1 ? ' first' : '') + (i === 0 ? ' fresh' : ''), style: { '--c': t.color } },
-          h('span', { class: 'place' }, String(r.place)), h('b', {}, t.name), h('span', { class: 'pts' }, String(r.score)), r.prize ? h('em', {}, r.prize) : null); }))), confetti];
+          h('span', { class: 'place' }, String(r.place)), h('b', {}, t.name), r.prize ? h('em', {}, r.prize) : h('span'), h('span', { class: 'pts' }, String(r.score))); }))), confetti];
   }
   function prizeScene(s) {
     const list = (s.stage && s.stage.prizes) || [];

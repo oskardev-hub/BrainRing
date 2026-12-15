@@ -344,7 +344,56 @@ body:not(.has-dock) #toasts{bottom:24px}
 .show-tools{display:grid;gap:8px}
 .show-tools select{width:100%}
 .final-tools{gap:8px}
-.cards-list{display:grid;gap:8px;margin-top:10px}
+.cards-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:8px;margin-top:10px}
 .card-item{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
 .card-item select{max-width:180px}
 .small-text{font-size:.85em;margin-top:2px}
+.board-live .live-main{display:flex;flex-direction:column;gap:14px;min-width:0}
+.board-live .arena-stage{display:flex}
+.hall-panel .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;width:100%}.hall-panel .seg button{padding:3px 6px}
+/* editor */
+.hidden-file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.editor .tree .tree-head{margin:14px 6px 6px;font-size:.75em;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.editor .tree button{display:flex;gap:8px;align-items:center}
+.editor .tree button>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.editor .tree .count{flex:none;font-size:.8em;color:var(--dim);font-variant-numeric:tabular-nums}
+.ed-form{display:grid;gap:14px}
+.ed-form>div{display:grid;gap:14px}
+.ed-form h2{margin:0}.ed-form h3{margin:8px 0 0;font-size:.8em;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.ed-form label small{display:block;margin-top:4px;font-size:.82em}
+.ed-form .section{display:grid;gap:10px;margin-top:6px}
+.ed-head .ed-title{font-size:1.3em}
+.pic-field{display:flex;align-items:center;gap:12px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg2)}
+.pic-field .thumb,.media-item .thumb{width:64px;height:64px;border-radius:10px;overflow:hidden;background:var(--panel3);display:grid;place-items:center;font-size:22px;flex:none}
+.pic-field .thumb img,.media-item .thumb img{width:100%;height:100%;object-fit:cover}
+.team-edit-list{display:grid;gap:10px}
+.team-edit{border:1px solid var(--line);border-left:4px solid var(--c);border-radius:12px;padding:10px 12px;background:var(--bg2);display:grid;gap:8px}
+.team-edit input[type=color]{width:44px;height:40px;padding:2px;border-radius:10px;flex:none}
+.team-more>summary{font-size:.88em;color:var(--muted);cursor:pointer}
+.team-more[open]{display:grid;gap:10px}
+.q-list{display:grid;gap:6px}
+.q-row{justify-content:flex-start;gap:12px;text-align:left;background:var(--bg2);min-height:46px}
+.q-row .grow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.q-row .num,.clue-list .num{color:var(--dim);min-width:1.6em;font-variant-numeric:tabular-nums}
+.ed-board{gap:6px}
+.ed-board .col{display:flex;align-items:center;gap:4px;padding:4px}
+.ed-board .col-input{flex:1;min-width:0;text-align:center;font-weight:700;text-transform:uppercase;font-size:.82em;color:var(--accent);background:transparent;border-color:transparent}
+.ed-board .col-input:hover,.ed-board .col-input:focus{border-color:var(--line2)}
+.ed-cell{display:flex;flex-direction:column;gap:2px;min-height:74px;padding:8px;overflow:hidden}
+.ed-cell b{font:800 1.3em/1 var(--display)}
+.ed-cell small{font-size:.72em;color:var(--muted);font-weight:450;line-height:1.2;max-height:2.4em;overflow:hidden;width:100%}
+.ed-cell.empty{opacity:.55;border-style:dashed}
+.ed-cell.filled{border-color:#ffb22444}
+.row-tools{display:flex;flex-direction:column;gap:2px;align-items:center;justify-content:center}
+.row-input{width:58px;padding:4px;text-align:center;font-size:.8em}
+.add-col{min-height:0;align-self:stretch}
+button.tiny{min-height:22px;padding:0 6px;font-size:.8em}
+.advanced>summary{cursor:pointer;color:var(--muted);font-size:.92em}
+.advanced[open]{display:grid;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:.85em}
+.editor-card{align-items:flex-start}.editor-card .grid2{flex:1 1 100%}.editor-card .wide{flex:1 1 100%}
+.place-badge{color:var(--accent);min-width:80px}
+.q-nav{padding:2px 0}
+.clue-list{display:grid;gap:6px}.clue-list .row{align-items:flex-end}
+.media-list{display:grid;gap:8px}
+.errors,.warnings{margin:8px 0 0;padding-left:20px;line-height:1.5}

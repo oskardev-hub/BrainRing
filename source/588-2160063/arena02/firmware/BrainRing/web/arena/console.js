@@ -10,7 +10,7 @@ const PHASE_UA = { idle: 'Вибір питання', ready: 'Питання о�
 const CLASSIC_UA = { reading: 'Читання питання', open: 'Прийом натискань', answer: 'Відповідає команда', resolved: 'Питання завершено', results: 'Підсумки' };
 const KIND_UA = { award: 'Нараховано', penalty: 'Штраф', falseStart: 'Фальстарт', adjust: 'Корекція', purchase: 'Купівля карти', ability: 'Карта', grant: 'Видано карту', undo: 'Скасування', void: 'Анулювання', reset: 'Скидання', stake: 'Ставка' };
 const EFFECT_UA = { block: 'блокування суперників', multiplier: 'множник балів', shield: 'захист від штрафу', extraAttempt: 'додаткова спроба', extraTime: 'додатковий час', consult: 'допомога наставника', bonus: 'бонус', manual: 'ручна дія' };
-const App = { state: null, rev: -1, tab: 'game', questionCache: {}, questionErrors: {}, questionPending: new Set(), drafts: new Map(), selections: new Map(), disclosures: new Map(), boardMetadata: null, media: new Map(), library: null, lastOk: 0, pollTimer: null, polling: null, pollAgain: false, hello: null, primary: null, keys: {}, busy: false };
+const App = { state: null, rev: -1, tab: 'game', questionCache: {}, questionErrors: {}, questionPending: new Set(), drafts: new Map(), selections: new Map(), disclosures: new Map(), media: new Map(), library: null, lastOk: 0, pollTimer: null, polling: null, pollAgain: false, hello: null, primary: null, keys: {}, busy: false };
 function scopeOf(s) { return { boot: s && s.boot, session: s && s.arena ? s.arena.session : 0, expectedRev: s && s.rev }; }
 function scopeKey(s) { const x = scopeOf(s); return `${x.boot}:${x.session}`; }
 function actionFor(s) { const context = scopeOf(s); return (op, args, okText) => act(op, args, okText, context); }
@@ -22,7 +22,6 @@ async function boot() {
   }
   if (!hello) { offline(); return; }
   App.hello = hello;
-  document.body.classList.toggle('native', Native.on);
   if (location.hash === '#expired') {
     history.replaceState(null, '', location.pathname);
     setTimeout(() => toast('Посилання з телефону вже використане або застаріле. Відкрийте пульт з телефону ще раз або запросіть доступ.', 7000), 300);
@@ -49,7 +48,7 @@ function offline() {
   box.replaceChildren(el('div', { class: 'center' }, el('div', { class: 'panel access' },
     el('div', { class: 'access-logo', 'aria-hidden': 'true' }, el('i')),
     el('h1', {}, 'Немає зв’язку з лампою'),
-    el('p', {}, Native.on ? 'Перевірте, що лампа увімкнена, а телефон у тій самій мережі Wi‑Fi.' :
+    el('p', {},  
       'Перевірте, що лампа увімкнена, а цей пристрій у тій самій мережі Wi‑Fi. Адреса пульта: brainring.local/arena (або IP лампи, його показує застосунок).'),
     el('p', { class: 'access-status', role: 'status' }, el('span', { class: 'spinner' }), 'Повторюємо з’єднання автоматично…'),
     el('button', { class: 'primary', onclick: () => boot() }, 'Спробувати зараз'))));
@@ -129,7 +128,7 @@ async function poll(now) {
           const visualState = value => JSON.stringify(value, (key, item) => key === 'left' ? undefined : item);
           const unchanged = App.state && visualState(App.state) === visualState(r);
           if (scopeKey(r) !== scopeKey(App.state)) {
-            App.questionCache = {}; App.questionErrors = {}; App.questionPending.clear(); App.drafts.clear(); App.selections.clear(); App.disclosures.clear(); App.boardMetadata = null; clearHostMedia();
+            App.questionCache = {}; App.questionErrors = {}; App.questionPending.clear(); App.drafts.clear(); App.selections.clear(); App.disclosures.clear(); clearHostMedia();
           } else if (r.arena && App.state && App.state.arena && r.arena.q !== App.state.arena.q) {
             let discarded = false;
             for (const key of App.drafts.keys()) if (!key.startsWith('team.')) { App.drafts.delete(key); discarded = true; }
@@ -149,7 +148,7 @@ async function poll(now) {
 function setConn(ok) {
   const c = document.getElementById('conn');
   if (!c) return;
-  const via = Native.on ? ' · Wi‑Fi' : '';
+  const via = '';
   const status = ok ? 'online' : 'offline';
   if (c.dataset.connection === status) return;
   c.dataset.connection = status;
@@ -165,13 +164,6 @@ async function act(op, args, okText, context) {
   const latest = scopeOf(App.state);
   if (context.boot !== latest.boot || context.session !== latest.session || context.expectedRev !== latest.expectedRev) {
     toast(ERR.stale, 3500, 'bad'); return { ok: false, err: 'stale' };
-  }
-  // A show scene (team, intro, dice) stays on the hall screen until the game moves on.
-  const a = App.state.arena;
-  if (['select', 'next', 'block'].includes(op) && a && a.state === 'running' && SCENES.includes(a.view)) {
-    const back = await act('view', { view: 'auto' }, null, context);
-    if (!back.ok) return back;
-    context = scopeOf(App.state);
   }
   App.busy = true; document.body.classList.add('command-pending');
   try {
@@ -525,7 +517,6 @@ async function createGame() {
 }
 // One button that opens any game file: .brainring (zip with media), JSON, JSONL.
 function gameFileButton(label, cls) {
-  if (window.brAndroidFiles && brAndroidFiles.openBinary) return el('button', { class: cls, onclick: () => fileAction(async () => { const f = await brAndroidFiles.openBinary(); await importGameFile(new File([f.data], f.name)); }) }, label);
   const input = el('input', { type: 'file', class: 'visually-hidden', accept: '.brainring,.zip,.json,.jsonl,application/zip,application/json' });
   input.addEventListener('change', () => fileAction(async () => { const f = input.files[0]; input.value = ''; if (f) await importGameFile(f); }));
   return el('label', { class: 'button ' + (cls || '') }, label, input);
@@ -613,7 +604,6 @@ function renderArena(s) {
   const finished = a.state === 'finished';
   const q = a.q;
   const boardMode = block.kind === 'board' && !finished;
-  if (boardMode) loadBoardMetadata(s);
   App.keys.pause = finished ? null : () => act(a.paused ? 'session.resume' : 'session.pause');
   const chips = [el('span', { class: 'pill ' + (a.paused ? 'warn' : 'accent') }, phaseLine(s).text)];
   if (q >= 0) {
@@ -639,14 +629,11 @@ function renderArena(s) {
   else main.append(el('div', { class: 'panel qcard' }, el('div', { class: 'qtext muted' }, 'Натисніть «Далі», щоб перейти до наступного питання.')));
   if (boardMode) {
     if (q >= 0) main.prepend(boardQuestionControls(s));
-    const teams = el('div', { class: 'panel arena-teams' },
-      el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Команди'), stepInput(100)),
-      teamCards(s, { floor: a.phase === 'answer' ? a.player : -1, adjust: (t, d) => act('score.adjust', { team: t, delta: d, q }), step: () => stepValue(100) }));
-    const tools = [gameControls(s, block)];
-    if (a.abilities && a.abilities.length) tools.push(abilitiesPanel(s));
-    tools.push(publicPanel(s), journalPanel(s));
-    return el('div', { class: 'arena-stage ' + (q >= 0 ? 'is-question' : 'is-board') }, head, boardNavigation(s), main, teams,
-      rememberedDetails(`${scopeKey(s)}:tools`, 'panel arena-tools', 'Керування грою', el('div', { class: 'arena-tools-content' }, tools)));
+    const left = el('div', { class: 'live-main arena-stage ' + (q >= 0 ? 'is-question' : 'is-board') }, head, boardNavigation(s), main, gameControls(s, block));
+    const extra = el('div', { class: 'live-extra' });
+    if (a.abilities && a.abilities.length) extra.append(abilitiesPanel(s));
+    extra.append(journalPanel(s));
+    return el('div', { class: 'layout live board-live' }, left, el('div', { class: 'side live-side' }, scorePanel(s, 100), publicPanel(s)), extra);
   }
   return el('div', { class: 'arena-stage ' + (q >= 0 ? 'is-question' : 'is-board') }, head, boardNavigation(s), main);
 }
@@ -657,18 +644,20 @@ function renderSequence(s, block, finished, act) {
   const extra = el('div', { class: 'live-extra' });
   if (a.abilities && a.abilities.length) extra.append(abilitiesPanel(s));
   extra.append(journalPanel(s));
-  const side = el('div', { class: 'side live-side' },
-    el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Рахунок'), stepInput(a.price > 0 ? a.price : 1)),
-      teamCards(s, { floor: a.phase === 'answer' ? a.player : -1, adjust: (t, d) => act('score.adjust', { team: t, delta: d, q }), step: () => stepValue(1) })),
-    publicPanel(s));
+  const side = el('div', { class: 'side live-side' }, scorePanel(s, a.price > 0 ? a.price : 1), publicPanel(s));
   return el('div', { class: 'layout live' }, sequence, side, extra);
+}
+function scorePanel(s, step) {
+  const act = actionFor(s), a = s.arena;
+  return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Рахунок'), stepInput(step)),
+    teamCards(s, { floor: a.phase === 'answer' ? a.player : -1, adjust: (t, d) => act('score.adjust', { team: t, delta: d, q: a.q }), step: () => stepValue(step) }));
 }
 // What is happening now, in words a host reads at a glance.
 function phaseLine(s) {
   const a = s.arena, q = a.q;
   if (a.state === 'finished') return { text: 'Гру завершено' };
   if (a.paused) return { text: a.technical ? 'Технічна пауза' : 'Пауза' };
-  if (q < 0) return { text: 'Готові до наступного питання' };
+  if (q < 0) { const b = a.header.blocks[a.block] || {}; return { text: b.kind === 'info' ? b.title || 'Заставка' : 'Готові до наступного питання' }; }
   const team = s.teams[a.player];
   switch (a.phase) {
     case 'ready': return { text: { written: 'Прочитайте завдання', numeric: 'Прочитайте завдання', auction: 'Аукціон: прочитайте тему', manual: 'Оцініть команди', info: 'Інформація для залу' }[a.type] || 'Читайте питання' };
@@ -705,7 +694,7 @@ function stageCard(s, block, finished) {
       finished ? null : el('button', { class: 'ghost small', onclick: App.keys.pause, title: 'Клавіша P' }, a.paused ? 'Продовжити' : 'Пауза')));
   if (finished) card.append(el('p', { class: 'muted' }, a.rehearsal ? 'Підсумки показано на екрані залу. Репетиція не записується в історію.' : 'Підсумки показано на екрані залу й збережено в історії.'), resultsTable(s));
   else if (q >= 0) { const body = questionPanel(s); body.querySelector('.qmeta')?.remove(); card.append(...body.childNodes); }
-  else if (block.kind === 'info') card.append(el('div', { class: 'qtext' }, block.text || ''));
+  else if (block.kind === 'info' && block.text && block.text !== block.title) card.append(el('div', { class: 'qtext' }, block.text));
   return card;
 }
 // Main actions of the moment: verdict while a team answers, otherwise the next step.
@@ -735,7 +724,7 @@ function dock(s) {
     const boardResolved = block.kind === 'board' && q >= 0 && a.phase === 'resolved';
     const nextQuestion = a.questions.some((row, i) => row[1] === a.block && !a.status[i] && (block.kind === 'board' || q < 0 || i > q));
     const canFinish = !a.paused && lastBlock && !nextQuestion && ['idle', 'resolved'].includes(a.phase);
-    const label = a.paused ? 'Продовжити' : boardResolved ? 'Назад на поле' : canFinish ? 'Завершити гру' : boardGrid ? null : { idle: 'Наступне питання', ready: { buzzer: 'Відкрити кнопки', cascade: 'Відкрити кнопки', written: 'Почати відлік', numeric: 'Почати відлік', auction: 'Почати ставки', info: 'Далі', manual: 'Оцінити команди' }[a.type] || 'Далі', resolved: 'Наступне питання', writing: 'Зупинити час' }[a.phase];
+    const label = a.paused ? 'Продовжити' : boardResolved ? 'Назад на поле' : canFinish ? 'Завершити гру' : boardGrid ? null : block.kind === 'info' && q < 0 ? (a.block === 0 ? 'Почати гру' : 'Далі') : { idle: 'Наступне питання', ready: { buzzer: 'Відкрити кнопки', cascade: 'Відкрити кнопки', written: 'Почати відлік', numeric: 'Почати відлік', auction: 'Почати ставки', info: 'Далі', manual: 'Оцінити команди' }[a.type] || 'Далі', resolved: 'Наступне питання', writing: 'Зупинити час' }[a.phase];
     if (label) {
       App.keys.primary = !a.paused && boardResolved ? () => goToBoard(s, a.block) : canFinish ? async () => { if (await ask('Завершити гру?', a.rehearsal ? 'Показати підсумки репетиції? Вона не записується в історію.' : 'Показати підсумки глядачам і зберегти повний журнал гри?', 'Завершити')) act('session.finish'); } : () => act(a.paused ? 'session.resume' : 'next');
       items.push(el('button', { class: 'primary big', 'data-focus': `${scopeKey(s)}:${q}:primary`, onclick: App.keys.primary }, key(label, 'Пробіл')));
@@ -821,39 +810,10 @@ function resultsTable(s) {
   const rank = s.teams.map((t, i) => ({ t, i })).sort((x, y) => y.t.score - x.t.score);
   return el('table', { style: { marginTop: '14px' } }, rank.map((r, n) => el('tr', {}, el('td', { style: { width: '40px' } }, String(n + 1)), el('td', {}, r.t.name), el('td', { style: { textAlign: 'right', fontWeight: 700 } }, String(r.t.score)))));
 }
-function originalPresentation(question) {
-  const original = question && question.ext && question.ext.original_question;
-  const result = {};
-  if (!original || typeof original !== 'object') return result;
-  if (typeof original.board_cell_label === 'string' || Number.isFinite(original.board_cell_label)) result.label = String(original.board_cell_label).slice(0, 80);
-  if (typeof original.hide_points === 'boolean') result.hidePoints = original.hide_points;
-  return result;
-}
-function questionPresentation(s, index, question) {
+// Board cell caption: the lamp projects an optional label ("?") and hidePrice after the price.
+function questionPresentation(s, index) {
   const row = s.arena.questions[index] || [];
-  const projected = { label: typeof row[5] === 'string' ? row[5] : '', hidePoints: row[6] === true };
-  const fallback = App.boardMetadata && App.boardMetadata.key === scopeKey(s) && App.boardMetadata.cells.get(row[0]);
-  const cached = question || App.questionCache[`${scopeKey(s)}:${index}`];
-  return Object.assign(projected, fallback || {}, originalPresentation(cached));
-}
-function loadBoardMetadata(s) {
-  // New controllers project a small, explicit presentation suffix. Older
-  // controllers keep five-field tuples; read their authorized scenario once,
-  // retaining only display labels. Nothing from this cache goes to the hall.
-  if (s.arena.questions.some(row => row.length > 5)) return;
-  const key = scopeKey(s);
-  if (App.boardMetadata && App.boardMetadata.key === key) return;
-  const metadata = { key, cells: new Map() };
-  App.boardMetadata = metadata;
-  BR.download(`scenario?id=${encodeURIComponent(s.arena.scenario)}`, 96 * 1024).then(text => {
-    const pkg = BRPack.parse(text);
-    if (pkg.id !== s.arena.scenario || !Array.isArray(pkg.blocks)) return;
-    for (const block of pkg.blocks) for (const question of block.questions || []) {
-      const presentation = originalPresentation(question);
-      if (Object.keys(presentation).length) metadata.cells.set(question.id, presentation);
-    }
-    if (App.boardMetadata === metadata && scopeKey(App.state) === key && metadata.cells.size && App.tab === 'game') render();
-  }).catch(() => { /* The controller's normal prices remain a usable fallback. */ });
+  return { label: typeof row[5] === 'string' ? row[5] : '', hidePoints: row[6] === true };
 }
 function boardPanel(s, block) {
   const act = actionFor(s);
@@ -1092,23 +1052,30 @@ async function renderLibrary() {
         } }, 'Видалити'))));
   }
   if (!userGames().length) list.append(el('div', { class: 'empty' }, 'На лампі ще немає ігор. Відкрийте файл гри або створіть нову.'));
-  const example = (name, title) => el('button', { class: 'ghost small', onclick: () => fileAction(async () => {
-    const r = await fetch(`${SCENARIO_BASE}/examples/${name}`); if (!r.ok) throw Error('Приклад недоступний');
-    const pkg = BRPack.parse(await r.text()); if (await Editor.load(pkg, null, name)) showTab('editor');
-  }) }, title);
   const free = (lib.storage || {}).free || 0;
   root.replaceChildren(el('div', { class: 'layout' }, el('div', {},
     el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Ігри на лампі'),
       gameFileButton('Відкрити файл гри', 'primary small'), el('button', { class: 'small', onclick: createGame }, 'Створити нову')), list,
       el('p', { class: 'muted small-text' }, `Вільне місце на лампі: ${Math.round(free / 1024)} КБ (≈ ${Math.max(0, Math.floor(free / 20000))} ігор середнього розміру).`))),
     el('div', { class: 'side' },
-      el('div', { class: 'panel' }, el('h2', {}, 'Приклади'), el('p', { class: 'muted small-text' }, 'Готові приклади відкриваються в редакторі — змініть питання під себе і збережіть.'),
-        el('div', { class: 'row' }, example('quick-quiz.json', 'Швидкий квіз'), example('arena-template.json', 'Велика гра з табло'))),
-      el('div', { class: 'panel' }, el('h2', {}, 'Гра від ШІ або з таблиці'),
-        el('p', { class: 'muted small-text' }, 'Дайте ChatGPT чи іншому помічнику опис формату — він підготує файл гри, який можна відкрити тут.'),
-        el('button', { class: 'small', onclick: () => fileAction(async () => { const r = await fetch(SCENARIO_BASE + '/spec.md'); if (!r.ok) throw Error('Опис недоступний'); return saveText('BrainRing-format-igry.md', await r.text(), 'text/markdown'); }) }, 'Завантажити опис формату')),
+      el('div', { class: 'panel' }, el('h2', {}, 'Гра від ШІ'),
+        el('p', { class: 'muted small-text' }, 'Скопіюйте завдання для ChatGPT чи іншого помічника, допишіть тему — він підготує файл гри, який можна відкрити тут.'),
+        el('button', { class: 'small', onclick: () => fileAction(() => saveText('BrainRing-zavdannia-dlia-SHI.txt', AI_PROMPT, 'text/plain')) }, 'Завантажити завдання')),
       mediaPreparation())));
 }
+// A short brief for an AI assistant; the full format is docs/arena/SCENARIO_FORMAT.md.
+const AI_PROMPT = `Створи гру для BrainRing: один JSON-файл, лише JSON без пояснень.
+Тема: <опишіть тему, вік гравців, кількість питань>.
+Формат:
+{"format":"brainring.arena","version":1,"id":"<латиниця до 15 символів>","title":"Назва","language":"uk",
+ "rules":{"captureSeconds":20,"answerSeconds":30,"falseStart":"block","wrong":"none"},
+ "blocks":[
+  {"id":"r1","title":"Раунд 1","kind":"sequence","questions":[
+    {"id":"q1","type":"buzzer","price":100,"text":"Питання","answer":"Відповідь"}]},
+  {"id":"r2","title":"Поле","kind":"board","columns":["Тема 1","Тема 2"],"rows":[100,200,300],"questions":[
+    {"id":"q2","col":0,"row":0,"type":"buzzer","text":"Питання","answer":"Відповідь"}]}]}
+Види питань (type): buzzer — хто перший натисне; cascade — "clues":[{"text":"..."}] від 2 до 8 підказок; numeric — "target": число; written — письмова відповідь; manual — оцінює ведучий; auction — ставки; info — лише текст.
+На полі (board) кожне питання має "col" і "row" (номери з 0), ціна береться з "rows". Унікальні id, до 300 питань, текст українською.`;
 // Download the lamp's copy, add this device's media files, save one .brainring file.
 async function exportGame(id) {
   const pkg = BRPack.fromJsonl(await BR.download(`scenario?id=${encodeURIComponent(id)}`, 96 * 1024));
@@ -1326,7 +1293,7 @@ function renderSettings(s) {
     el('div', { class: 'side' }, readinessPanel(s, null),
       el('div', { class: 'panel' }, el('h2', {}, 'Цей пристрій'),
         el('p', { class: 'muted small-text' }, 'Пульт запам’ятовує цей браузер. Щоб інший пристрій не міг керувати грою, вийдіть з нього або скасуйте доступ у застосунку на телефоні.'),
-        Native.on ? null : el('button', { class: 'small', onclick: async () => {
+        el('button', { class: 'small', onclick: async () => {
           if (!await ask('Вийти з пульта?', 'Щоб повернутися, знадобиться дозвіл з телефону ведучого.', 'Вийти')) return;
           try { await Classic.call('POST', 'logout', {}); } catch (e) { /* already signed out */ }
           location.reload();
@@ -1345,11 +1312,6 @@ async function saveQuickRules(rules) {
 
 // ------------------------------------------------------------------ public screen & monitors
 async function openPublicScreen() {
-  if (Native.on) {
-    const r = Native.call('showPublic');
-    if (r) toast(r, 6000);
-    return;
-  }
   // Open during the original click, before requesting display permission.
   // Awaiting getScreenDetails first can exhaust transient user activation and
   // make even the manual fallback a blocked popup.
@@ -1369,10 +1331,6 @@ async function openPublicScreen() {
   if (!w.closed) toast('Перетягніть вікно на проектор і натисніть у ньому «На весь екран» (або F11).', 6000);
 }
 function screensHelp() {
-  if (Native.on) return el('div', {},
-    el('p', {}, 'Екран залу показує лише те, що можна бачити гравцям: без відповідей до показу, без ставок до закриття, без нотаток ведучого.'),
-    el('p', { class: 'muted' }, 'З телефона його можна вивести на телевізор чи проектор, підключений кабелем (USB‑C → HDMI) або як бездротовий екран Android. На комп\'ютері відкрийте адресу лампи /arena/scenarios/public.'),
-    el('button', { onclick: openPublicScreen }, 'Вивести на другий екран'));
   const secure = window.isSecureContext, api = 'getScreenDetails' in window;
   return el('div', {},
     el('p', {}, 'Екран залу показує лише те, що можна бачити гравцям: без відповідей до показу, без ставок до закриття, без нотаток ведучого.'),
