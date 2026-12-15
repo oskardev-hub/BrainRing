@@ -15,8 +15,7 @@
 //   GET  /sim/board                                  what the app sees (scoped snapshot)
 //   POST /sim/press        body: team=<1..N>          radio button press
 //   POST /sim/reboot                                  restart: RAM API state is lost, game kept
-//   POST /sim/drop         body: n=<count>             apply the next N writes, never answer them (lost reply)
-//   POST /sim/storage      body: delay=<ms> [fail=1]   delay or fail the flash write after a reply
+//   POST /sim/storage      body: fail=0|1              make every flash write of the game engine fail (full or worn flash)
 //   POST /sim/buttons  role=N [link=0|1|2] [percent=N]   set what the lamp reports for a team button
 //                                                    (the tournament is restored from its saved record)
 //   POST /sim/host         body: long=0|1             the physical host button
@@ -65,6 +64,7 @@ static uint32_t now() {
 // not model flash power loss or radio timing.
 struct NativeFiles:Scenario::Files {
   std::string root;
+  bool failWrites=false; // /sim/storage fail=1
   std::string path(const std::string &p)const {
     if(p.empty()||p[0]!='/'||p.find("..")!=std::string::npos||p.find('/',1)!=std::string::npos)return {};
     return root+p;
@@ -77,12 +77,12 @@ struct NativeFiles:Scenario::Files {
     std::ifstream in(path(p),std::ios::binary);if(!in)return false;in.seekg(offset);in.read(static_cast<char*>(out),bytes);return size_t(in.gcount())==bytes;
   }
   bool write(const std::string &p,const void *data,size_t bytes,bool append=false)override {
-    if(path(p).empty())return false;
+    if(path(p).empty()||failWrites)return false;
     std::ofstream out(path(p),std::ios::binary|(append?std::ios::app:std::ios::trunc));if(!out)return false;
     out.write(static_cast<const char*>(data),bytes);out.flush();const bool good=out.good();out.close();return good&&!out.fail();
   }
   bool replace(const std::string &from,const std::string &to)override {
-    if(path(from).empty()||path(to).empty())return false;std::error_code ec;std::filesystem::rename(path(from),path(to),ec);return !ec;
+    if(path(from).empty()||path(to).empty()||failWrites)return false;std::error_code ec;std::filesystem::rename(path(from),path(to),ec);return !ec;
   }
   bool remove(const std::string &p)override {
     if(path(p).empty())return false;std::error_code ec;return std::filesystem::remove(path(p),ec)&&!ec;
@@ -297,6 +297,11 @@ static void handle(int fd, const Request &r) {
     const int result = core.button(field(r.body, "long") == "1", t);
     arenaSync(api, core, t);
     return send(fd, 200, "application/json", "{\"result\":" + std::to_string(result) + "}");
+  }
+  if (r.method == "POST" && r.path == "/sim/storage") {
+    scenarioFiles.failWrites = field(r.body, "fail") == "1";
+    if (!scenarioFiles.failWrites) saveScenario(); // the next write after the fault
+    return send(fd, 200, "application/json", "{}");
   }
   if (r.path == "/sim/access") {
     if (!browserLogin) return send(fd, 409, "application/json", "{\"err\":\"code login\"}");

@@ -90,6 +90,41 @@ const stats = list => {
       }
       await sleep(40);
     }
+    // The lamp cannot write its flash for one question: the host is told, the game goes on,
+    // and the warning disappears once a save succeeds again.
+    where = 'storage fault';
+    await sim.post('/sim/storage', 'fail=1');
+    for (let guard = 0; guard < 6; guard++) {
+      await idle();
+      if (await pult.evaluate(() => App.state.arena.phase === 'open')) break;
+      await primary.click(); await sleep(60);
+    }
+    await pult.locator('.banner.bad', { hasText: 'не змогла зберегти' }).waitFor({ timeout: 8000 });
+    assert.equal((await (await sim.post('/sim/press', 'team=3')).json()).result, 1);
+    await pult.locator('#dock button.ok').waitFor({ timeout: 8000 });
+    await idle(); await pult.locator('#dock button.ok').click(); expected[2]++;
+    await sim.post('/sim/storage', 'fail=0');
+    await idle(); await primary.click(); // next question: a successful save
+    await pult.locator('.banner.bad', { hasText: 'не змогла зберегти' }).waitFor({ state: 'detached', timeout: 8000 });
+
+    // Laptop and phone judge the same answer at the same moment: one point, never two.
+    where = 'double verdict';
+    for (let guard = 0; guard < 6; guard++) {
+      await idle();
+      if (await pult.evaluate(() => App.state.arena.phase === 'open')) break;
+      await primary.click(); await sleep(60);
+    }
+    const before = await (await sim.post('/sim/press', 'team=2')).json();
+    assert.equal(before.result, 1);
+    await pult.locator('#dock button.ok').waitFor({ timeout: 8000 });
+    await phone.waitForFunction(() => App.state && App.state.arena.phase === 'answer', null, { timeout: 8000 });
+    const both = await Promise.all([pult, phone].map(page => page.evaluate(() => {
+      const a = App.state.arena; return BR.cmd('judge', Object.assign({ q: a.q, team: a.player, ok: true }, scopeOf(App.state)));
+    })));
+    assert.equal(both.filter(r => r.ok).length, 1, 'exactly one of the two verdicts is accepted: ' + JSON.stringify(both));
+    const refused = both.find(r => !r.ok);
+    assert.ok(['stale', 'conflict', 'phase', 'busy'].includes(refused.err) || /stale|conflict/.test(JSON.stringify(refused)), 'the second verdict is refused as out of date: ' + JSON.stringify(refused));
+    expected[1]++;
     await sleep(800);
     const lamp = await pult.evaluate(() => App.state.teams.map(t => t.score));
     assert.deepEqual(lamp.slice(0, 4), expected, 'lamp score equals the confirmed verdicts');
@@ -98,11 +133,11 @@ const stats = list => {
     const phoneScores = await phone.evaluate(() => App.state && App.state.teams.map(t => t.score));
     assert.deepEqual(phoneScores.slice(0, 4), expected, 'phone pult shows the same score');
     const cmds = await pult.evaluate(() => window.__cmd);
-    const failed = cmds.filter(c => !c.ok);
+    const failed = cmds.filter(c => !c.ok && c.op !== 'judge');
     assert.equal(failed.length, 0, 'every pult command accepted: ' + JSON.stringify(failed.slice(0, 5)));
     assert.deepEqual(errors, []);
     const minutes = ((Date.now() - started) / 60000).toFixed(1);
-    console.log(`PASS web_long_run: ${rounds} questions in ${minutes} min, ${cmds.length} commands, ${wrong} wrong answers, ${nobody} without presses, lamp restart mid-question, hall reload; score ${expected.join('/')} matches on lamp, hall and phone`);
+    console.log(`PASS web_long_run: ${rounds} questions in ${minutes} min, ${cmds.length} commands, ${wrong} wrong answers, ${nobody} without presses, lamp restart mid-question, hall reload, failed flash writes, double verdict; score ${expected.join('/')} matches on lamp, hall and phone`);
     console.log('  command round-trip: ' + stats(cmds.map(c => c.ms)));
     console.log('  press -> pult shows team: ' + stats(pressToPult));
     console.log('  press -> hall shows team: ' + stats(pressToHall));
