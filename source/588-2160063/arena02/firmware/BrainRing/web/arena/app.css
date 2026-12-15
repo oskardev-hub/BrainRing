@@ -334,3 +334,17 @@ body:not(.has-dock) #toasts{bottom:24px}
  .code input{width:54px;height:64px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* show, cards and locks */
+.team.blocked{opacity:.62}
+.blocked-note{font-size:.8em;color:#ff9aa3;margin-top:2px}
+.board-page.locked{opacity:.55;cursor:not-allowed}
+.hall-panel h3{margin:16px 0 8px;font-size:.78em;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.hall-panel .hint{font-size:.85em;margin:10px 0 0}
+.hall-panel > .warn{margin-top:16px;width:100%}
+.show-tools{display:grid;gap:8px}
+.show-tools select{width:100%}
+.final-tools{gap:8px}
+.cards-list{display:grid;gap:8px;margin-top:10px}
+.card-item{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.card-item select{max-width:180px}
+.small-text{font-size:.85em;margin-top:2px}

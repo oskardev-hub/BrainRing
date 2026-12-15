@@ -9,7 +9,7 @@ const QTYPE_UA = { buzzer: 'Кнопки', cascade: 'Каскад підказо
 const PHASE_UA = { idle: 'Вибір питання', ready: 'Питання обрано', open: 'Прийом натискань', answer: 'Відповідає команда', writing: 'Пишуть відповіді', entry: 'Внесення відповідей', bidding: 'Ставки', resolved: 'Питання завершено' };
 const CLASSIC_UA = { reading: 'Читання питання', open: 'Прийом натискань', answer: 'Відповідає команда', resolved: 'Питання завершено', results: 'Підсумки' };
 const KIND_UA = { award: 'Нараховано', penalty: 'Штраф', falseStart: 'Фальстарт', adjust: 'Корекція', purchase: 'Купівля карти', ability: 'Карта', grant: 'Видано карту', undo: 'Скасування', void: 'Анулювання', reset: 'Скидання', stake: 'Ставка' };
-const EFFECT_UA = { multiplier: 'множник балів', shield: 'захист від штрафу', extraAttempt: 'додаткова спроба', extraTime: 'додатковий час', consult: 'допомога наставника', bonus: 'бонус', manual: 'ручна дія' };
+const EFFECT_UA = { block: 'блокування суперників', multiplier: 'множник балів', shield: 'захист від штрафу', extraAttempt: 'додаткова спроба', extraTime: 'додатковий час', consult: 'допомога наставника', bonus: 'бонус', manual: 'ручна дія' };
 const App = { state: null, rev: -1, tab: 'game', questionCache: {}, questionErrors: {}, questionPending: new Set(), drafts: new Map(), selections: new Map(), disclosures: new Map(), boardMetadata: null, media: new Map(), library: null, lastOk: 0, pollTimer: null, polling: null, pollAgain: false, hello: null, primary: null, keys: {}, busy: false };
 function scopeOf(s) { return { boot: s && s.boot, session: s && s.arena ? s.arena.session : 0, expectedRev: s && s.rev }; }
 function scopeKey(s) { const x = scopeOf(s); return `${x.boot}:${x.session}`; }
@@ -117,10 +117,12 @@ async function poll(now) {
     do {
       App.pollAgain = false;
       try {
-        const r = await BR.json('GET', `state?rev=${App.rev}`);
+        // Cheap poll: an unchanged revision of this lamp boot answers {same:true}.
+        const known = App.rev >= 0 && App.state ? `?rev=${App.rev}&boot=${App.state.boot}` : '';
+        const r = await BR.json('GET', 'state' + known);
         if (r.status === 401) { App.lastOk = 0; pairing(); return; }
         if (r.status !== 200 && r.status !== 204) throw Error(explain(r));
-        if (r.status === 200) {
+        if (r.status === 200 && !r.same) {
           if (!Array.isArray(r.teams) || !Number.isInteger(r.rev)) throw Error('bad state');
           // Elapsed timer values change on every snapshot. Rebuilding controls
           // for those alone loses keyboard focus and closes open selectors.
@@ -163,6 +165,13 @@ async function act(op, args, okText, context) {
   const latest = scopeOf(App.state);
   if (context.boot !== latest.boot || context.session !== latest.session || context.expectedRev !== latest.expectedRev) {
     toast(ERR.stale, 3500, 'bad'); return { ok: false, err: 'stale' };
+  }
+  // A show scene (team, intro, dice) stays on the hall screen until the game moves on.
+  const a = App.state.arena;
+  if (['select', 'next', 'block'].includes(op) && a && a.state === 'running' && SCENES.includes(a.view)) {
+    const back = await act('view', { view: 'auto' }, null, context);
+    if (!back.ok) return back;
+    context = scopeOf(App.state);
   }
   App.busy = true; document.body.classList.add('command-pending');
   try {
@@ -247,8 +256,10 @@ function teamCards(s, opts) {
   return el('div', { class: 'teams' }, s.teams.map((t, i) => {
     const st = wireless ? buttonState(btn[i]) : null;
     const cardRows = Array.isArray(t.cards) ? t.cards.map(c => [((s.arena.header.abilities || [])[c[0]] || {}).id || String(c[0]), { have: c[1], used: c[2] }]) : Object.entries(t.cards || {});
-    return el('div', { class: 'team' + (i === floor ? ' floor' : '') + (t.active ? '' : ' off'), style: { '--c': t.color } },
+    const blocked = t.blocked ? 'Пропускає це питання' + (t.blockedFor ? ` і ще ${plural(t.blockedFor, 'питання', 'питання', 'питань')}` : '') : t.blockedFor ? `Пропустить ${plural(t.blockedFor, 'наступне питання', 'наступні питання', 'наступних питань').replace(/^1 /, '')}` : '';
+    return el('div', { class: 'team' + (i === floor ? ' floor' : '') + (t.active ? '' : ' off') + (t.blocked ? ' blocked' : ''), style: { '--c': t.color } },
       el('div', {}, el('div', { class: 'name' }, el('span', {}, t.name)),
+        blocked ? el('div', { class: 'blocked-note' }, '🔒 ' + blocked) : null,
         st ? el('div', { class: 'btn-state ' + st.cls }, st.text) : null,
         cardRows.length ? el('div', { class: 'cards' }, cardRows.map(([id, c]) => `${abilityTitle(s, id)}: ${c.have}${c.used ? ` (вик. ${c.used})` : ''}`).join(' · ')) : null),
       el('div', { class: 'score' }, String(t.score)),
@@ -381,6 +392,7 @@ function hostMedia(key, list) {
 // No game is running: choose what to play. Games come from the lamp; the
 // "buttons only" game needs no preparation at all.
 const QUICK_ID = 'knopky';
+const SCENES = ['team', 'intro', 'dice'];
 function quickPackage() {
   const questions = [];
   for (let i = 1; i <= 200; i++) questions.push({ id: 'k' + i, type: 'buzzer', price: 1 });
@@ -459,7 +471,7 @@ function teamsPanel(s) {
     return el('div', { class: 'team-row' }, color, name,
       el('button', { class: 'ghost small', 'aria-label': `Прибрати команду ${i + 1}`, title: 'Прибрати команду', disabled: teams.length <= 1, onclick: () => { teams.splice(i, 1); edited(); render(); } }, '×'));
   });
-  const packageTeams = el('input', { type: 'checkbox', id: 'usePackageTeams', checked: !!App.usePackageTeams, onchange: e => { App.usePackageTeams = e.target.checked; } });
+  const packageTeams = el('input', { type: 'checkbox', id: 'usePackageTeams', checked: App.usePackageTeams !== false, onchange: e => { App.usePackageTeams = e.target.checked; } });
   return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Команди'), el('span', { class: 'pill' }, String(teams.length))),
     el('div', { class: 'team-list' }, rows),
     el('div', { class: 'row', style: { marginTop: '10px' } },
@@ -572,12 +584,18 @@ function boardNavigation(s) {
   const a = s.arena;
   const pages = a.header.blocks.map((block, index) => ({ block, index })).filter(page => page.block.kind === 'board');
   return el('nav', { class: 'board-nav', 'aria-label': 'Ігрові поля' }, pages.map((page, i) => el('button', {
-    class: 'board-page' + (page.index === a.block ? ' active' : ''),
+    class: 'board-page' + (page.index === a.block ? ' active' : '') + (page.block.locked ? ' locked' : ''),
     'aria-current': page.index === a.block ? 'page' : null,
     'data-focus': `${scopeKey(s)}:board-page:${page.index}`,
-    disabled: a.paused || (page.index === a.block && a.q < 0),
+    title: page.block.locked ? lockText(s, page.block) : null,
+    disabled: a.paused || page.block.locked || (page.index === a.block && a.q < 0),
     onclick: () => goToBoard(s, page.index)
-  }, el('span', { class: 'page-number', 'aria-hidden': 'true' }, String(i + 1)), page.block.title || `Поле ${i + 1}`)));
+  }, el('span', { class: 'page-number', 'aria-hidden': 'true' }, page.block.locked ? '🔒' : String(i + 1)), page.block.title || `Поле ${i + 1}`)));
+}
+// "Opens after N played questions" for a locked round.
+function lockText(s, block) {
+  const left = Math.max(0, (block.requires || 0) - (s.arena.played || 0));
+  return left ? `Відкриється після ще ${plural(left, 'питання', 'питань', 'питань')}` : 'Відкриється після поточного питання';
 }
 
 function renderArena(s) {
@@ -748,7 +766,7 @@ function gameControls(s, block) {
     if (block.kind === 'board') { await goToBoard(s, target); if (select.isConnected && App.state.arena) select.value = String(App.state.arena.block); }
     else act('block', { block: target });
   } },
-    h.blocks.map((b, i) => el('option', { value: i, selected: i === a.block }, `${i + 1}. ${b.title || 'Раунд ' + (i + 1)}`)))));
+    h.blocks.map((b, i) => el('option', { value: i, selected: i === a.block, disabled: b.locked && i !== a.block }, `${b.locked ? '🔒 ' : ''}${i + 1}. ${b.title || 'Раунд ' + (i + 1)}${b.locked ? ' — ' + lockText(s, b).toLowerCase() : ''}`)))));
   return row.children.length > 1 ? row : el('span');
 }
 function revealControls(s) {
@@ -764,15 +782,40 @@ function boardQuestionControls(s) {
 }
 function publicPanel(s) {
   const act = actionFor(s);
-  const a = s.arena, finished = a.state === 'finished';
-  const views = ['auto', 'scores', 'board', 'blank', 'logo'];
-  const cur = views.includes(a.view) ? a.view : 'auto';
-  return el('div', { class: 'panel' }, el('h2', {}, 'Що бачить зал'),
-    el('div', { class: 'seg', role: 'group', 'aria-label': 'Що показувати глядачам' }, views.map(v => el('button', { class: v === cur ? 'on' : '', onclick: () => act('view', { view: v }) },
-      { auto: 'Авто', scores: 'Рахунок', board: 'Табло', blank: 'Чорний', logo: 'Логотип' }[v]))),
-    el('p', { class: 'muted', style: { fontSize: '.85em', margin: '10px 0 12px' } }, '«Авто» — екран сам показує, що відбувається в грі.'),
+  const a = s.arena, finished = a.state === 'finished', info = packageInfo(s);
+  const hasBoard = a.header.blocks.some(b => b.kind === 'board');
+  const views = ['auto', 'scores', hasBoard ? 'board' : null, 'logo', 'blank'].filter(Boolean);
+  const cur = views.includes(a.view) ? a.view : null;
+  const names = { auto: 'Гра', scores: 'Рахунок', board: 'Поле', blank: 'Чорний', logo: 'Заставка' };
+  const team = rememberSelect(el('select', { 'aria-label': 'Яку команду представити' }, s.teams.map((t, i) => el('option', { value: i }, t.name))), 'presentTeam');
+  const show = el('div', { class: 'show-tools' },
+    el('div', { class: 'row' }, el('span', { class: 'inline grow' }, team),
+      el('button', { class: a.view === 'team' ? 'on' : '', onclick: () => act('view', { view: 'team', team: Number(team.value) }) }, 'Представити')),
+    el('div', { class: 'row' },
+      el('button', { class: a.view === 'dice' ? 'on' : '', onclick: () => act('dice.roll', { count: 2, sides: 6 }), title: 'Лампа кидає два кубики, зал бачить результат' }, '🎲 Кубики'),
+      info && info.intro ? el('button', { class: a.view === 'intro' ? 'on' : '', onclick: () => act('view', { view: 'intro' }) }, '▶ Інтро') : null,
+      info && info.prizes ? el('button', { class: a.view === 'prize' ? 'on' : '', onclick: () => act('view', { view: 'prize' }) }, '🏆 Призи') : null));
+  const finalRow = el('div', { class: 'row final-tools' },
+    el('button', { class: finished ? 'primary' : '', onclick: () => act('final.next') }, a.view === 'final' ? 'Відкрити наступне місце' : 'Оголосити переможців'),
+    a.view === 'final' ? el('button', { class: 'ghost', onclick: () => act('final.prev') }, 'Сховати місце') : null);
+  return el('div', { class: 'panel hall-panel' }, el('h2', {}, 'Екран залу'),
+    el('div', { class: 'seg', role: 'group', 'aria-label': 'Що показувати глядачам' }, views.map(v => el('button', { class: v === cur ? 'on' : '', onclick: () => act('view', { view: v }) }, names[v]))),
+    el('p', { class: 'muted hint' }, cur === 'auto' ? 'Зал бачить те, що відбувається в грі.' : SCENES.includes(a.view) ? 'Сцена зникне, коли оберете наступне питання.' : 'Натисніть «Гра», щоб зал знову стежив за грою.'),
+    el('h3', {}, 'Шоу'), show, el('h3', {}, 'Фінал'), finalRow,
     finished ? el('button', { class: 'warn', onclick: () => act('session.close') }, 'Закрити гру') :
       el('button', { class: 'warn', onclick: async () => { if (await ask('Завершити гру?', 'Підсумки буде показано глядачам і збережено в історії. Продовжити цю гру потім не вийде.', 'Завершити гру')) act('session.finish'); } }, 'Завершити гру'));
+}
+// Presentation facts of the running game (intro video, prizes) from its file on the lamp.
+function packageInfo(s) {
+  const key = `${scopeKey(s)}:${s.arena.scenario}`;
+  if (App.pkgInfo && App.pkgInfo.key === key) return App.pkgInfo.info;
+  App.pkgInfo = { key, info: null };
+  BR.download(`scenario?id=${encodeURIComponent(s.arena.scenario)}`, 96 * 1024).then(text => {
+    const pkg = BRPack.parse(text);
+    const info = { intro: !!pkg.intro, logo: !!pkg.logo, prizes: !!(pkg.final && Array.isArray(pkg.final.prizes) && pkg.final.prizes.some(p => p.image || p.title)), pkg };
+    if (App.pkgInfo && App.pkgInfo.key === key) { App.pkgInfo.info = info; if (App.tab === 'game' && App.state && App.state.arena) render(); }
+  }).catch(() => { /* the scenes stay available through the plain buttons */ });
+  return null;
 }
 function resultsTable(s) {
   const rank = s.teams.map((t, i) => ({ t, i })).sort((x, y) => y.t.score - x.t.score);
@@ -933,21 +976,38 @@ function bidsPanel(s) {
       if (r.err === 'tie') toast('Однакові ставки: оберіть команду в списку «При нічиї грає» й закрийте ще раз', 5000);
     } }, 'Закрити ставки'), el('label', { class: 'inline' }, 'При нічиї грає', choose)));
 }
+function abilityLine(ab) {
+  if (ab.effect === 'block') return ab.target === 'chosen' ? `Обрана команда пропускає ${plural(ab.questions || 1, 'питання', 'питання', 'питань')}` : `Суперники пропускають ${ab.questions > 1 ? plural(ab.questions, 'питання', 'питання', 'питань') : 'це питання'}`;
+  if (ab.effect === 'multiplier') return `Бали за питання ×${ab.value}`;
+  if (ab.effect === 'consult') return `${ab.value || 30} с порадитися з наставником`;
+  if (ab.effect === 'extraTime') return `+${ab.value} с на відповідь`;
+  if (ab.effect === 'bonus') return `${ab.value > 0 ? '+' : ''}${ab.value} балів`;
+  return EFFECT_UA[ab.effect] || ab.effect;
+}
 function abilitiesPanel(s) {
   const act = actionFor(s);
   const a = s.arena;
-  const team = rememberSelect(el('select', { 'aria-label': 'Команда для карти' }, el('option', { value: -1 }, 'Оберіть команду'), s.teams.map((t, i) => el('option', { value: i }, t.name))), 'abilityTeam');
-  const cardAction = (op, ab, extra) => { const selected = Number(team.value); if (selected < 0) { toast('Оберіть команду для карти.'); return; } act(op, Object.assign({ team: selected, ability: ab.id }, extra || {})); };
-  const list = el('div', { class: 'grid2' });
+  const team = rememberSelect(el('select', { 'aria-label': 'Команда, що грає карту' }, el('option', { value: -1 }, 'Оберіть команду'), s.teams.map((t, i) => el('option', { value: i }, t.name))), 'abilityTeam');
+  const cardAction = (op, ab, extra) => { const selected = Number(team.value); if (selected < 0) { toast('Спершу оберіть команду, що грає карту.'); return; } return act(op, Object.assign({ team: selected, ability: ab.id }, extra || {})); };
+  const list = el('div', { class: 'cards-list' });
   for (const ab of a.abilities) {
-    list.append(el('div', { class: 'list item', style: { display: 'block' } }, el('b', {}, abilityTitle(s, ab.id)),
-      el('div', { class: 'muted', style: { fontSize: '.86em', margin: '2px 0 8px' } }, `${EFFECT_UA[ab.effect] || ab.effect}${ab.value ? ' ' + ab.value : ''}${ab.cost ? ` · ціна ${ab.cost}` : ''}${ab.limit ? ` · ліміт ${ab.limit}` : ''}`),
-      el('div', { class: 'row' },
-        el('button', { class: 'small primary', onclick: () => cardAction('ability.use', ab) }, 'Застосувати'),
-        ab.cost ? el('button', { class: 'small', onclick: () => cardAction('ability.buy', ab) }, 'Купити') : null,
-        el('button', { class: 'small', onclick: () => cardAction('ability.grant', ab, { count: 1 }) }, 'Видати'))));
+    const blockCard = ab.effect === 'block';
+    const target = blockCard && ab.target === 'chosen' ? rememberSelect(el('select', { 'aria-label': 'Кого блокує карта' }, el('option', { value: -1 }, 'Кого блокуємо?'), s.teams.map((t, i) => el('option', { value: i }, t.name))), `abilityTarget.${ab.id}`) : null;
+    const notNow = blockCard && a.phase !== 'ready';
+    const use = () => {
+      if (target && Number(target.value) < 0) { toast('Оберіть команду, яку блокує карта.'); return; }
+      if (target && Number(target.value) === Number(team.value)) { toast('Команда не може заблокувати сама себе.'); return; }
+      cardAction('ability.use', ab, target ? { target: Number(target.value) } : null);
+    };
+    list.append(el('div', { class: 'card-item' },
+      el('div', { class: 'grow' }, el('b', {}, abilityTitle(s, ab.id)),
+        el('div', { class: 'muted small-text' }, abilityLine(ab) + (ab.cost ? ` · ціна ${ab.cost}` : '') + (notNow ? ' · лише до відкриття питання' : ''))),
+      target, el('div', { class: 'row' },
+        el('button', { class: 'small primary', disabled: notNow, onclick: use }, 'Зіграти'),
+        ab.cost ? el('button', { class: 'small', onclick: () => cardAction('ability.buy', ab) }, `Купити`) : null,
+        el('button', { class: 'small ghost', onclick: () => cardAction('ability.grant', ab, { count: 1 }), title: 'Дати карту безкоштовно' }, 'Видати'))));
   }
-  return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Карти та допомоги'), el('label', { class: 'inline' }, 'Команда', team)), list);
+  return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Карти'), el('label', { class: 'inline' }, 'Грає', team)), list);
 }
 function journalPanel(s) {
   const act = actionFor(s);
@@ -1086,7 +1146,7 @@ async function startScenario(id, rehearsal) {
     const teams = homeTeams(s).map(t => ({ name: String(t.name || '').trim(), color: t.color }));
     if (teams.some(t => !t.name)) { toast('Кожна команда має мати назву.', 3500, 'bad'); return; }
     const args = { scenario: id, rehearsal, replace: s.mode === 'arena', epoch: Math.floor(Date.now() / 1000) };
-    if (!App.usePackageTeams || id === QUICK_ID) args.teams = teams;
+    if (App.usePackageTeams === false || App.homeTeamsEdited || id === QUICK_ID) args.teams = teams;
     const r = await act('session.start', args, rehearsal ? 'Репетицію розпочато' : 'Гру розпочато', context);
     if (r.ok) {
       App.homeTeamsEdited = false; showTab('game');
@@ -1099,11 +1159,12 @@ async function startScenario(id, rehearsal) {
 // file go to this device's media store (and from there to the hall screen).
 async function importGameFile(file) {
   if (file.size > 512 * 1024 * 1024) throw Error('Файл більший за 512 МБ.');
-  let text = null, media = [];
+  let text = null, media = [], zip = null, main = null;
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   if (head[0] === 0x50 && head[1] === 0x4b) {
-    const zip = await BRZip.read(file);
-    const main = zip.find(e => /(^|\/)game\.jsonl?$/i.test(e.name)) || zip.find(e => /\.jsonl?$/i.test(e.name) && !/\//.test(e.name));
+    zip = await BRZip.read(file);
+    const depth = e => e.name.split('/').length;
+    main = zip.filter(e => /(^|\/)game\.jsonl?$/i.test(e.name)).sort((a, b) => depth(a) - depth(b))[0] || zip.find(e => /\.jsonl?$/i.test(e.name) && !/\//.test(e.name));
     if (!main) throw Error('У файлі гри немає game.json.');
     text = await (await main.blob()).text();
     media = zip.filter(e => e !== main && !e.dir && /^media\//i.test(e.name));
@@ -1113,6 +1174,12 @@ async function importGameFile(file) {
   }
   let pkg;
   try { pkg = BRPack.parse(text); } catch (e) { throw Error('Файл не схожий на гру BrainRing: ' + e.message); }
+  if (BROriginal.isOriginal(pkg)) {
+    // Misha's original game folder (game.html + game.json + pictures), zipped or just game.json.
+    const hashes = await importOriginalMedia(pkg, zip, main);
+    pkg = BROriginal.convert(pkg, BRPack.slug(pkg.title || 'bible-arena'), src => hashes.get(src) || null);
+    media = [];
+  }
   const v = BRPack.validate(pkg);
   if (v.errors.length) {
     if (await ask('У грі є помилки', `Знайдено помилок: ${v.errors.length}. Перша: ${v.errors[0]}\nВідкрити гру в редакторі, щоб виправити?`, 'Відкрити в редакторі') && await Editor.load(pkg, null, file.name, null, true)) showTab('editor');
@@ -1129,6 +1196,29 @@ async function importGameFile(file) {
   const saved = await saveGameToLamp(pkg);
   if (saved) { toast(`Гру «${pkg.title || pkg.id}» додано на лампу`, 3500); await loadLibrary(true); if (App.tab === 'library') renderLibrary(); else showTab('game'); }
   return saved;
+}
+// Pictures and videos of an original game sit next to its game.json; keep them
+// on this device and return src -> sha256 so every screen finds the same file.
+async function importOriginalMedia(game, zip, main) {
+  const hashes = new Map();
+  if (!zip) return hashes;
+  const base = main.name.includes('/') ? main.name.slice(0, main.name.lastIndexOf('/') + 1) : '';
+  const norm = p => p.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+  const byName = new Map(zip.filter(e => !e.dir).map(e => [norm(e.name), e]));
+  const paths = BROriginal.mediaPaths(game).filter(p => !/^(https?:|data:)/i.test(p));
+  const progress = toastProgress('Медіа гри…');
+  try {
+    let n = 0;
+    for (const src of paths) {
+      progress(`Медіа гри: ${++n} з ${paths.length}`);
+      const entry = byName.get(norm(base + src)) || byName.get(norm(src));
+      if (!entry) continue;
+      const blob = await entry.blob();
+      hashes.set(src, await Media.put(new File([blob], entry.name.split('/').pop(), { type: mimeOf(entry.name) })));
+    }
+  } finally { progress(null); }
+  if (hashes.size && BR.channel) BR.channel.postMessage({ media: Date.now() });
+  return hashes;
 }
 function toastProgress(text) {
   let box = document.getElementById('toasts');

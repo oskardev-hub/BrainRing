@@ -63,7 +63,8 @@
     if (polling) { pollAgain = true; return; }
     polling = true;
     try {
-      const r = await BR.json('GET', `public?rev=${rev}`);
+      const r = await BR.json('GET', 'public' + (rev >= 0 && state ? `?rev=${rev}&boot=${state.boot}` : ''));
+      if (r.same) r.status = 204;
       if (r.status === 200) {
         if (!Array.isArray(r.teams) || !Number.isInteger(r.rev)) throw Error('bad public state');
         if (state && state.session && !r.session) { freeMedia(); lastScores = {}; lastKey = ''; }
@@ -107,8 +108,8 @@
       const i = s.teams.indexOf(t);
       const before = lastScores[i], delta = before !== undefined ? t.score - before : 0;
       lastScores[i] = t.score;
-      return h('div', { class: 'team' + (i === floor ? ' on' : '') + (delta ? ' bump' : '') + (best > 0 && t.score === best ? ' lead' : ''), style: { '--c': t.color } },
-        h('b', {}, t.name), h('span', {}, String(t.score)),
+      return h('div', { class: 'team' + (i === floor ? ' on' : '') + (delta ? ' bump' : '') + (best > 0 && t.score === best ? ' lead' : '') + (t.blocked ? ' blocked' : ''), style: { '--c': t.color } },
+        h('b', {}, t.name), h('span', {}, String(t.score)), t.blocked ? h('small', { class: 'lock' }, 'Пропускає питання') : null,
         delta ? h('em', { class: 'delta' + (delta < 0 ? ' neg' : '') }, (delta > 0 ? '+' : '') + delta) : null);
     }));
   }
@@ -180,9 +181,10 @@
     // Re-rendering identical media would restart videos: keep the DOM when nothing visible changed.
     const t = c ? (c.total ? { left: c.left, total: c.total, running: c.phase === 'open' || c.phase === 'answer' } : null) : s.consult || s.timer;
     const consult = s.consult && { ...s.consult, left: undefined };
-    const key = JSON.stringify([s.boot, s.session, s.title, s.scenario, s.mode, s.view, s.phase, s.question, s.teams, s.cells, s.ranking, s.block, s.team, consult, s.technical, s.used, s.bid, s.buzzer, t && t.total, t && t.running, c && [c.phase, c.q, c.team, c.screen, c.scores]]);
+    const key = JSON.stringify([s.boot, s.session, s.title, s.subtitle, s.logo, s.stage, s.scenario, s.mode, s.view, s.phase, s.question, s.teams, s.cells, s.ranking, s.block, s.team, consult, s.technical, s.used, s.bid, s.buzzer, t && t.total, t && t.running, c && [c.phase, c.q, c.team, c.screen, c.scores]]);
     if (key === lastKey) { refreshTimer(t); return; }
     if (s.view !== 'question' || !s.question) freeMedia();
+    freeScene();
     timerEl = barEl = null;
     const parts = c ? classicView(s, c) : view(s);
     const live = (c ? c.phase : s.phase);
@@ -226,12 +228,18 @@
     const head = top(s, where);
     switch (s.view) {
       case 'blank': return [];
-      case 'logo': return [h('div', { class: 'center enter' }, logo(), s.title && !isQuick(s) ? h('div', { class: 'sub' }, s.title) : null)];
+      case 'logo': return [splash(s)];
+      case 'team': return teamScene(s);
+      case 'intro': return introScene(s);
+      case 'dice': return diceScene(s, head);
+      case 'final': return finalScene(s);
+      case 'prize': return prizeScene(s);
       case 'pause': return [head, center('', h('div', { class: 'pause' }, s.technical ? 'Технічна пауза' : 'Пауза'), h('div', { class: 'sub' }, s.technical ? 'Зараз продовжимо' : '')), scores(s)];
       case 'scores': return [head, center('', h('h1', {}, 'Рахунок')), scores(s)];
       case 'results': return results(s, s.ranking || []);
       case 'board': return [head, board(s, block), scores(s)];
-      case 'intro': return [head, center('', h('h1', {}, block.title || s.title || ''), block.text ? h('div', { class: 'q' }, block.text) : null), scores(s)];
+      case 'intro': if (s.block === 0 && !block.text && !block.title) return [splash(s)];
+        return [head, center('', h('h1', {}, block.title || s.title || ''), block.text ? h('div', { class: 'q' }, block.text) : null), scores(s)];
       case 'question': default: return [head, question(s), scores(s, { floor: s.phase === 'answer' ? s.team : -1 })];
     }
   }
@@ -257,7 +265,7 @@
     const cur = s.question ? s.question.index : -1;
     for (let r = 0; r < rows.length; r++) for (let c = 0; c < cols.length; c++) {
       const cell = at[c + ',' + r];
-      const label = cell && cell[5] === '?' ? '?' : cell && String(cell[3]);
+      const label = cell && (typeof cell[5] === 'string' && cell[5] ? cell[5] : cell[6] === true ? '?' : String(cell[3]));
       g.append(cell ? h('div', { class: 'cell' + (cell[4] ? ' done' : '') + (cell[0] === cur ? ' cur' : '') }, cell[4] ? '' : label) : h('div'));
     }
     return g;
@@ -302,6 +310,87 @@
       s.used && s.used.length ? h('div', { class: 'used' }, s.used.filter(u => teamName(s, u.team) !== null).map(u => `${teamName(s, u.team)}: ${abilityTitle(s, u.ability)}`).join(' · ')) : null].filter(Boolean);
   }
   function logo() { return h('div', { class: 'logo' }, h('i'), h('b', {}, 'Brain', h('em', {}, 'Ring'))); }
+  // ---- show scenes (team presentation, intro video, dice, final, prizes)
+  let sceneUrls = [];
+  function freeScene() { for (const u of sceneUrls) URL.revokeObjectURL(u); sceneUrls = []; }
+  // A picture/video from this device's media store; `fallback` shows while missing.
+  function pic(m, cls, fallback) {
+    const box = h('div', { class: 'pic ' + (cls || '') }, fallback || null);
+    const list = (Array.isArray(m) ? m : [m]).filter(Boolean);
+    if (!list.length || stale) return box;
+    (async () => { for (const x of list) { const u = await Media.url(x).catch(() => null); if (u) { m = x; return u; } } return null; })().then(u => {
+      if (!u) return;
+      sceneUrls.push(u);
+      const node = m.type === 'video' ? h('video', { src: u, autoplay: '', playsinline: '', muted: cls === 'bg' ? '' : null, loop: cls === 'bg' ? '' : null }) : h('img', { src: u, alt: m.alt || '' });
+      if (m.type === 'video') node.play && node.play().catch(() => { node.muted = true; node.play().catch(() => {}); });
+      box.replaceChildren(node); box.classList.add('ready');
+    }).catch(() => {});
+    return box;
+  }
+  function initials(name) { return String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => [...w][0]).join('').toUpperCase(); }
+  function splash(s) {
+    const custom = s.logo && !isQuick(s);
+    return h('div', { class: 'center enter splash' }, custom ? pic(s.logo, 'brand-logo', logo()) : logo(),
+      s.title && !isQuick(s) ? h('h1', { class: 'splash-title' }, s.title) : null,
+      s.subtitle && !isQuick(s) ? h('div', { class: 'sub' }, s.subtitle) : null);
+  }
+  function person(p, cls, caption) {
+    return h('div', { class: 'person ' + (cls || '') }, pic(p.photo, 'face', h('span', { class: 'initials' }, initials(p.name))), caption ? h('small', {}, caption) : null, p.name ? h('b', {}, p.name) : null);
+  }
+  function teamScene(s) {
+    const t = (s.stage && s.stage.team) || {};
+    const members = t.members || [];
+    const media = [t.video, t.photo];
+    return [top(s, h('b', {}, 'Знайомтеся')), h('div', { class: 'team-scene enter', style: { '--c': t.color || '#ffb224' } },
+      h('div', { class: 'team-hero' }, pic(media, 'hero', h('div', { class: 'hero-mark' }, initials(t.name))),
+        h('div', { class: 'team-title' }, h('small', {}, 'Команда'), h('h1', {}, t.name || ''), t.captain ? h('div', { class: 'sub' }, 'Капітан: ', h('b', {}, t.captain)) : null)),
+      members.length || t.mentor ? h('div', { class: 'members' + (members.length > 8 ? ' many' : '') },
+        members.map(m => person(m)), t.mentor ? person(t.mentor, 'mentor', 'Наставник') : null) : null)];
+  }
+  function introScene(s) {
+    const m = s.stage && s.stage.intro;
+    if (!m) return [splash(s)];
+    return [h('div', { class: 'intro-scene' }, pic(m, 'full', splash(s)))];
+  }
+  const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  function die(value, sides, i) {
+    const face = h('div', { class: 'die', style: { animationDelay: (i * 0.12) + 's' } });
+    if (sides === 6 && PIPS[value]) { for (let k = 0; k < 9; k++) face.append(h('i', { class: PIPS[value].includes(k) ? 'pip' : '' })); }
+    else face.append(h('b', {}, String(value)));
+    return face;
+  }
+  function diceScene(s, head) {
+    const d = (s.stage && s.stage.dice) || { values: [], sides: 6 };
+    const values = d.values || [];
+    const sum = values.reduce((a, b) => a + b, 0);
+    return [head, center('dice-scene', h('div', { class: 'dice' }, values.map((v, i) => die(v, d.sides, i))),
+      values.length > 1 ? h('div', { class: 'dice-sum' }, 'Разом: ', h('b', {}, String(sum))) : null), scores(s)];
+  }
+  function finalScene(s) {
+    const f = (s.stage && s.stage.final) || { ranking: [], shown: 0, total: 0 };
+    const rows = (f.ranking || []).filter(r => s.teams[r.team]);
+    const hiddenCount = Math.max(0, (f.total || 0) - (f.shown || 0));
+    const top1 = rows.length && hiddenCount === 0 ? rows.filter(r => r.place === 1) : [];
+    const confetti = top1.length ? confettiLayer(top1.map(r => s.teams[r.team].color)) : null;
+    return [top(s, h('b', {}, f.title || 'Фінал')), center('final-scene',
+      h('h1', {}, f.title || 'Переможці'),
+      h('div', { class: 'final-list' },
+        hiddenCount ? Array.from({ length: Math.min(hiddenCount, 3) }, (_, i) => h('div', { class: 'final-row hidden' }, h('span', { class: 'place' }, '?'), h('b', {}, '· · ·'))).reverse() : null,
+        rows.map((r, i) => { const t = s.teams[r.team]; return h('div', { class: 'final-row' + (r.place === 1 ? ' first' : '') + (i === 0 ? ' fresh' : ''), style: { '--c': t.color } },
+          h('span', { class: 'place' }, String(r.place)), h('b', {}, t.name), h('span', { class: 'pts' }, String(r.score)), r.prize ? h('em', {}, r.prize) : null); }))), confetti];
+  }
+  function prizeScene(s) {
+    const list = (s.stage && s.stage.prizes) || [];
+    return [top(s, h('b', {}, 'Призи')), center('prize-scene', h('h1', {}, list.length === 1 ? `${list[0].place} місце` : 'Призи'),
+      h('div', { class: 'prizes' + (list.length === 1 ? ' one' : '') }, list.map(p => h('div', { class: 'prize' },
+        pic(p.image, 'prize-img', h('span', { class: 'initials' }, '🏆')), h('small', {}, `${p.place} місце`), p.title ? h('b', {}, p.title) : null))))];
+  }
+  function confettiLayer(base) {
+    const confetti = h('div', { class: 'confetti', 'aria-hidden': 'true' });
+    const colors = base.concat(['#ffb224', '#ffd58a', '#f6f2ea']);
+    for (let i = 0; i < 90; i++) confetti.append(h('i', { style: { left: (Math.random() * 100) + 'vw', background: colors[i % colors.length], animationDuration: (3.5 + Math.random() * 3.5) + 's', animationDelay: (0.6 + Math.random() * 3) + 's', '--dx': ((Math.random() - .5) * 30) + 'vw', '--r': (Math.random() * 900) + 'deg' } }));
+    return confetti;
+  }
   function abilityTitle(s, id) { const a = ((s.scenario || {}).abilities || []).find(x => x.id === id); return (a && a.title) || id; }
   poll();
 })();

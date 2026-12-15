@@ -1,0 +1,183 @@
+// Original Bible Arena game (Misha's game.html folder, its game.json) -> BrainRing
+// game package. The same mapping as tools/original_to_package.py; the test
+// tools/lamp-sim/original_import_test.cjs checks both give the same JSON.
+// Works in browsers (window.BROriginal) and Node (require).
+(function (root) {
+  'use strict';
+  const CARDS = {
+    1: { id: 'shield', effect: 'block', target: 'others', questions: 1 },   // Щит віри
+    2: { id: 'guard', effect: 'block', target: 'chosen', questions: 2 },    // Свята варта
+    3: { id: 'double', effect: 'multiplier', value: 2 },                    // Подвійне благословення
+    4: { id: 'second', effect: 'extraAttempt' }                             // Другий шанс
+  };
+  const NOT_AUCTION = ['buzzer', 'cascade', 'written', 'numeric', 'manual'];
+  const NUMBER = /^\s*-?\d+(?:[.,]\d+)?\s*$/;
+  const WRITTEN = /числ|цифр|машин.*час|машин.*врем|порядок подій/i;
+  const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const cut = (s, n) => [...s].slice(0, n).join('');
+  const get = (o, k) => (isObj(o) ? o[k] : undefined);
+
+  function text(value) {
+    if (value === undefined || value === null) return '';
+    if (value === true) return 'True';
+    if (value === false) return 'False';
+    return String(value).trim();
+  }
+  function price(value, fallback) {
+    if (typeof value === 'boolean') return value ? 1 : 0;
+    if (typeof value === 'number' && isFinite(value)) return Math.trunc(value);
+    if (typeof value === 'string' && /^\s*[+-]?\d+\s*$/.test(value)) return parseInt(value, 10);
+    return fallback;
+  }
+
+  // True for the original format (not a BrainRing package).
+  function isOriginal(game) {
+    return isObj(game) && game.format === undefined && Array.isArray(game.cats);
+  }
+
+  // hashOf(src) -> sha256 hex of the media file next to game.json, or null.
+  function convert(game, packageId, hashOf) {
+    packageId = packageId || 'bible-arena';
+    const media = (kind, src, show) => {
+      if (!src) return null;
+      const ref = { type: kind, src: String(src) };
+      if (show) ref.show = show;
+      const sha = hashOf ? hashOf(String(src)) : null;
+      if (sha) ref.sha256 = sha;
+      return ref;
+    };
+    const out = { format: 'brainring.arena', version: 1, id: packageId, title: text(game.title) || 'Bible Arena', language: 'uk' };
+    if (text(game.subtitle)) out.subtitle = text(game.subtitle);
+    for (const [key, kind] of [['logo', 'image'], ['intro', 'video']]) {
+      const ref = media(kind, game[key]);
+      if (ref) out[key] = ref;
+    }
+    out.rules = { captureSeconds: 30, answerSeconds: 5, attempts: 1, queue: true, correct: 'price', wrong: 'none', falseStart: 'block', chooser: 'lastCorrect' };
+    const teams = [];
+    for (const t of game.teams || []) {
+      const team = { name: cut(text(get(t, 'name')), 40) || 'Команда' };
+      if (/^#[0-9a-fA-F]{6}$/.test(text(get(t, 'color')))) team.color = t.color;
+      for (const [key, src, kind] of [['photo', 'img', 'image'], ['video', 'video', 'video']]) {
+        const ref = media(kind, get(t, src));
+        if (ref) team[key] = ref;
+      }
+      const members = [];
+      for (const m of (get(t, 'members') || []).slice(0, 16)) {
+        const person = { name: cut(text(isObj(m) ? m.name : m), 96) };
+        const ref = media('image', isObj(m) ? m.img : null);
+        if (ref) person.photo = ref;
+        if (person.name || person.photo) members.push(person);
+      }
+      if (members.length) team.members = members;
+      if (text(get(t, 'pastor')) || get(t, 'pastorImg')) {
+        const mentor = { name: cut(text(t.pastor), 96) };
+        const ref = media('image', t.pastorImg);
+        if (ref) mentor.photo = ref;
+        team.mentor = mentor;
+      }
+      teams.push(team);
+    }
+    if (teams.length) out.teams = teams.slice(0, 32);
+    const abilities = [{ id: 'mentor', title: 'Допомога наставника', effect: 'consult', value: 30, grant: 1, limit: 1, types: NOT_AUCTION.slice(), description: '30 секунд порадитися з наставником, один раз за гру.' }];
+    for (const card of game.cards || []) {
+      const n = get(card, 'n');
+      if (!Object.prototype.hasOwnProperty.call(CARDS, n) || typeof n !== 'number') continue;
+      const ability = Object.assign({}, CARDS[n]);
+      Object.assign(ability, { title: text(card.title) || ability.id, cost: 300, limit: 1, types: NOT_AUCTION.slice() });
+      if (text(card.desc)) ability.description = text(card.desc);
+      if (text(card.icon)) ability.icon = text(card.icon);
+      abilities.push(ability);
+    }
+    out.abilities = abilities;
+    const prizes = [];
+    (game.prizes || []).slice(0, 32).forEach((p, i) => {
+      const src = isObj(p) ? p.img : p;
+      const prize = { place: i + 1 };
+      if (isObj(p) && text(p.title)) prize.title = text(p.title);
+      const ref = media('image', src);
+      if (ref) prize.image = ref;
+      prizes.push(prize);
+    });
+    out.final = { title: 'Переможці', prizes };
+
+    const cats = (game.cats || []).filter(isObj);
+    const regular = cats.filter(c => !c.auction), auctions = cats.filter(c => c.auction);
+    const blocks = [], used = new Set();
+    const qid = prefix => {
+      let n = used.size;
+      while (used.has(prefix + n)) n++;
+      used.add(prefix + n);
+      return prefix + n;
+    };
+    const question = (cat, q, col, row, rows) => {
+      const item = { id: qid('q'), col, row };
+      const value = price(get(q, 'pts'), rows[row]);
+      if (value !== rows[row]) item.price = value;
+      const clues = get(q, 'clues');
+      const written = cat.written !== undefined && cat.written !== null ? !!cat.written : WRITTEN.test(text(cat.name));
+      if (Array.isArray(clues) && clues.length >= 2) {
+        item.type = 'cascade';
+        item.clues = clues.slice(0, 8).map(c => ({ text: text(isObj(c) ? c.text : c) }));
+      } else if (written && NUMBER.test(text(get(q, 'a')))) {
+        item.type = 'numeric';
+        item.target = parseFloat(text(q.a).replace(',', '.'));
+      } else if (written) item.type = 'written';
+      else item.type = 'buzzer';
+      if (text(get(q, 'q'))) item.text = text(q.q);
+      if (text(get(q, 'a'))) item.answer = text(q.a);
+      if (cat.mystery) item.label = '?';
+      if (cat.hidePts) item.hidePrice = true;
+      const ref = media('image', get(q, 'img'), 'question');
+      if (ref) item.media = [ref];
+      return item;
+    };
+    const board = (bid, title, list, requires) => {
+      let rows = [];
+      for (const cat of list) (cat.qs || []).forEach((q, i) => { if (i >= rows.length) rows.push(price(get(q, 'pts'), 100 * (i + 1))); });
+      rows = rows.slice(0, 16);
+      if (!rows.length) rows = [100];
+      const block = { id: bid, title, kind: 'board', columns: list.map(c => cut(text(c.name), 60) || '?'), rows, questions: [] };
+      if (requires) block.requires = requires;
+      list.forEach((cat, col) => (cat.qs || []).slice(0, rows.length).forEach((q, row) => block.questions.push(question(cat, q, col, row, rows))));
+      return block;
+    };
+    blocks.push({ id: 'intro', title: 'Знайомство з командами', kind: 'info', text: out.subtitle || out.title });
+    let played = 0;
+    for (let page = 0; page < regular.length; page += 5) {
+      blocks.push(board(`page${page / 5 + 1}`, `Поле ${page / 5 + 1}`, regular.slice(page, page + 5), played));
+      played += blocks[blocks.length - 1].questions.length;
+    }
+    auctions.forEach((cat, i) => {
+      const qs = [];
+      for (const q of cat.qs || []) {
+        const item = { id: qid('a'), type: 'auction', price: 0, auction: { stake: 'points', win: 'bid', step: 50 } };
+        if (text(get(q, 'q'))) item.text = text(q.q);
+        if (text(get(q, 'a'))) item.answer = text(q.a);
+        const ref = media('image', get(q, 'img'), 'question');
+        if (ref) item.media = [ref];
+        qs.push(item);
+      }
+      blocks.push({ id: i ? `auction${i + 1}` : 'auction', title: text(cat.name) || 'Аукціон', kind: 'sequence', requires: played, hidden: true, questions: qs });
+      played += qs.length;
+    });
+    out.blocks = blocks.slice(0, 24);
+    return out;
+  }
+
+  // Every media path the original game refers to (to find files in a folder or zip).
+  function mediaPaths(game) {
+    const out = new Set();
+    const add = v => { if (v && typeof v === 'string') out.add(v); };
+    add(game.logo); add(game.intro);
+    for (const t of game.teams || []) if (isObj(t)) {
+      add(t.img); add(t.video); add(t.pastorImg);
+      for (const m of t.members || []) if (isObj(m)) add(m.img);
+    }
+    for (const p of game.prizes || []) add(isObj(p) ? p.img : p);
+    for (const c of game.cats || []) if (isObj(c)) for (const q of c.qs || []) if (isObj(q)) add(q.img);
+    return [...out];
+  }
+
+  const api = { convert, isOriginal, mediaPaths };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BROriginal = api;
+})(typeof self !== 'undefined' ? self : this);

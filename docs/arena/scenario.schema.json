@@ -1,8 +1,8 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://brainring.local/arena/scenario.schema.json",
- "title": "Bible Arena scenario package (brainring.arena v1)",
- "description": "Structural schema. Semantic checks (unique ids, board cells, size limits 96 KB / 300 questions) are done by tools/arena_pack.py, the web editor and the lamp. See SCENARIO_FORMAT.md.",
+ "title": "BrainRing game package (brainring.arena v1)",
+ "description": "Structural schema. Semantic checks (unique ids, board cells, size limits 96 KB / 300 questions) are done by tools/arena_pack.py, the web editor and the lamp. See SCENARIO_FORMAT.md and GAME-PACKAGE.md.",
  "type": "object",
  "required": [
   "format",
@@ -32,6 +32,48 @@
   },
   "description": {
    "type": "string"
+  },
+  "subtitle": {
+   "type": "string",
+   "description": "Підзаголовок на заставці"
+  },
+  "logo": {
+   "$ref": "#/$defs/media"
+  },
+  "intro": {
+   "$ref": "#/$defs/media",
+   "description": "Інтро-відео (сцена intro)"
+  },
+  "final": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string"
+    },
+    "prizes": {
+     "type": "array",
+     "maxItems": 32,
+     "items": {
+      "type": "object",
+      "required": [
+       "place"
+      ],
+      "properties": {
+       "place": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32
+       },
+       "title": {
+        "type": "string"
+       },
+       "image": {
+        "$ref": "#/$defs/media"
+       }
+      }
+     }
+    }
+   }
   },
   "rules": {
    "type": "object",
@@ -155,6 +197,26 @@
      "color": {
       "type": "string",
       "pattern": "^#[0-9a-fA-F]{6}$"
+     },
+     "photo": {
+      "$ref": "#/$defs/media"
+     },
+     "video": {
+      "$ref": "#/$defs/media"
+     },
+     "captain": {
+      "type": "string",
+      "maxLength": 96
+     },
+     "mentor": {
+      "$ref": "#/$defs/person"
+     },
+     "members": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+       "$ref": "#/$defs/person"
+      }
      }
     }
    }
@@ -183,7 +245,8 @@
        "extraAttempt",
        "extraTime",
        "consult",
-       "bonus"
+       "bonus",
+       "block"
       ]
      },
      "value": {
@@ -222,6 +285,25 @@
      },
      "public": {
       "type": "boolean"
+     },
+     "target": {
+      "enum": [
+       "others",
+       "chosen"
+      ],
+      "description": "Лише для effect=block"
+     },
+     "questions": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9,
+      "description": "Лише для effect=block"
+     },
+     "icon": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
      }
     }
    }
@@ -651,8 +733,20 @@
            "type": "integer",
            "minimum": 0,
            "maximum": 9999
+          },
+          "step": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 9999
           }
          }
+        },
+        "label": {
+         "type": "string",
+         "description": "Підпис клітинки замість ціни, до 8 байт"
+        },
+        "hidePrice": {
+         "type": "boolean"
         }
        },
        "allOf": [
@@ -692,6 +786,15 @@
         }
        ]
       }
+     },
+     "requires": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 300,
+      "description": "Раунд відкривається після N зіграних питань"
+     },
+     "hidden": {
+      "type": "boolean"
      }
     },
     "allOf": [
@@ -718,6 +821,59 @@
   },
   "ext": {
    "description": "Free-form data for other tools; kept, never executed."
+  }
+ },
+ "$defs": {
+  "media": {
+   "type": "object",
+   "required": [
+    "type"
+   ],
+   "properties": {
+    "type": {
+     "enum": [
+      "image",
+      "audio",
+      "video",
+      "text"
+     ]
+    },
+    "src": {
+     "type": "string"
+    },
+    "sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "alt": {
+     "type": "string"
+    }
+   },
+   "anyOf": [
+    {
+     "required": [
+      "src"
+     ]
+    },
+    {
+     "required": [
+      "sha256"
+     ]
+    }
+   ],
+   "additionalProperties": false
+  },
+  "person": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string",
+     "maxLength": 96
+    },
+    "photo": {
+     "$ref": "#/$defs/media"
+    }
+   }
   }
  }
 }
