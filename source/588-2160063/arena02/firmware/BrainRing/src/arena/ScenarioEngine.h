@@ -214,7 +214,10 @@ inline uint32_t parseColor(const char *s) {return uint32_t(strtoul(s+1,nullptr,1
 inline unsigned played(const Game &g) {unsigned n=0;for(unsigned i=0;i<g.questions&&i<MaxQuestions;++i)if(g.status[i])++n;return n;}
 // A block with `requires: N` opens once N questions have been played or voided.
 inline bool blockOpen(const Game &g,const Package &p,unsigned b) {return b<p.blocks&&played(g)>=unsigned(p.block(b)["requires"]|0);}
-inline void enterBlock(Game &g,unsigned b) {g.block=uint8_t(b);if(b<32)g.show.entered|=1u<<b;}
+// A show scene (team, intro, dice, final, prize) is a moment, not a mode:
+// moving on in the game returns the screens to the automatic view.
+inline void endScene(Game &g) {if(g.view>=TeamView)g.view=AutoView;}
+inline void enterBlock(Game &g,unsigned b) {g.block=uint8_t(b);if(b<32)g.show.entered|=1u<<b;endScene(g);}
 inline uint32_t blockAffected(const Game &g,const ControllerCore &c,const Ability &def,int user,int victim) {
   if(def.target==BlockChosen)return victim!=user&&team(g,c,victim)?1u<<victim:0;
   uint32_t m=0;for(unsigned i=0;i<g.teams;++i)if(int(i)!=user&&team(g,c,int(i)))m|=1u<<i;return m;
