@@ -55,7 +55,7 @@ label.button{flex-direction:row}
 .check-line{margin-top:12px;align-items:flex-start!important;line-height:1.35}
 
 /* header */
-header.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 20px 0;background:#0c0d10f2;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}
+header.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 20px 0;background:#0c0d10;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}
 .brand{display:flex;align-items:center;gap:10px;color:var(--text);font:800 1.15em/1 var(--display);white-space:nowrap;min-width:0}
 .brand b{color:var(--accent)}
 .brand i,.access-logo i{width:26px;height:26px;border-radius:50%;border:4px solid #ffffff22;border-top-color:var(--accent);border-right-color:var(--accent);background:radial-gradient(circle,var(--accent) 0 26%,transparent 29%);transform:rotate(-20deg);box-shadow:0 0 14px #ffb22440;display:inline-block;flex:none}
@@ -346,6 +346,7 @@ body:not(.has-dock) #toasts{bottom:24px}
 .final-tools{gap:8px}
 .cards-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:8px;margin-top:10px}
 .card-item{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.card-item>.grow{flex:1 1 220px;min-width:0}
 .card-item select{max-width:180px}
 .small-text{font-size:.85em;margin-top:2px}
 .board-live .live-main{display:flex;flex-direction:column;gap:14px;min-width:0}

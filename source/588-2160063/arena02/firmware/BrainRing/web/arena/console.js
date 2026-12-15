@@ -288,8 +288,9 @@ function tickTimers() {
   }
 }
 function stepInput(def) {
-  const old = document.getElementById('adjStep');
-  return el('label', { class: 'inline', title: 'На скільки змінюють рахунок кнопки − і +' }, 'Крок', el('input', { id: 'adjStep', type: 'number', value: old ? old.value : def, min: 1, max: 9999, style: { width: '86px' } }));
+  // Follows the question's price until the host types an own step.
+  const old = document.getElementById('adjStep'), own = old && old.dataset.own;
+  return el('label', { class: 'inline', title: 'На скільки змінюють рахунок кнопки − і +' }, 'Крок', el('input', { id: 'adjStep', type: 'number', value: own ? old.value : def, 'data-own': own || '', oninput: e => { e.target.dataset.own = '1'; }, min: 1, max: 9999, style: { width: '86px' } }));
 }
 function stepValue(def) {
   const e = document.getElementById('adjStep'), value = Number(e ? e.value : def);
@@ -962,7 +963,7 @@ function abilitiesPanel(s) {
     list.append(el('div', { class: 'card-item' },
       el('div', { class: 'grow' }, el('b', {}, abilityTitle(s, ab.id)),
         el('div', { class: 'muted small-text' }, abilityLine(ab) + (ab.cost ? ` · ціна ${ab.cost}` : '') + (notNow ? ' · лише до відкриття питання' : ''))),
-      target, el('div', { class: 'row' },
+      el('div', { class: 'row' }, target,
         el('button', { class: 'small primary', disabled: notNow, onclick: use }, 'Зіграти'),
         ab.cost ? el('button', { class: 'small', onclick: () => cardAction('ability.buy', ab) }, `Купити`) : null,
         el('button', { class: 'small ghost', onclick: () => cardAction('ability.grant', ab, { count: 1 }), title: 'Дати карту безкоштовно' }, 'Видати'))));
