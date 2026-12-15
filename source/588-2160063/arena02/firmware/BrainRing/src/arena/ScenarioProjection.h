@@ -20,20 +20,42 @@ inline void projectionField(JsonObject out,JsonObjectConst source,const char *ke
 // Presentation extensions are untrusted. Only a fixed question-mark label and
 // a strict boolean may cross the projection boundary; never copy free-form ext.
 inline const char *projectionBoardLabel(JsonObjectConst source) {
+  if(source["label"].is<const char*>()&&*source["label"].as<const char*>())return source["label"].as<const char*>(); // validated <=8 bytes
   JsonVariantConst value=source["ext"]["original_question"]["board_cell_label"];
   return value.is<const char*>()&&!strcmp(value.as<const char*>(),"?")?"?":nullptr;
 }
 inline bool projectionHidePrice(JsonObjectConst source) {
+  if(source["hidePrice"].is<bool>())return source["hidePrice"].as<bool>();
   JsonVariantConst value=source["ext"]["original_question"]["hide_points"];
   return value.is<bool>()&&value.as<bool>();
 }
 inline const char *projectionEffect(Effect e) {
-  static const char *names[]={"manual","multiplier","shield","extraAttempt","extraTime","consult","bonus"};
-  return names[unsigned(e)<7?unsigned(e):0];
+  static const char *names[]={"manual","multiplier","shield","extraAttempt","extraTime","consult","bonus","block"};
+  return names[unsigned(e)<8?unsigned(e):0];
 }
 inline const char *projectionViewName(uint8_t view) {
-  static const char *names[]={"auto","scores","board","blank","logo"};
-  return names[view<5?view:0];
+  static const char *names[]={"auto","scores","board","blank","logo","team","intro","dice","final","prize"};
+  return names[view<=LastView?view:0];
+}
+inline void projectionMedia(JsonObject parent,const char *key,JsonVariantConst source) {
+  auto m=source.as<JsonObjectConst>();if(m.isNull())return;auto item=parent.createNestedObject(key);
+  for(const char *k:{"type","src","sha256","alt"})projectionField(item,m,k,240);
+}
+inline void projectionPerson(JsonObject out,JsonObjectConst source) {
+  projectionField(out,source,"name",96);if(source.containsKey("photo"))projectionMedia(out,"photo",source["photo"]);
+}
+inline bool teamBlocked(const Game &g,unsigned t) {return sittingOut(g,int(t))&&g.q>=0&&g.phase!=Idle&&g.phase!=Resolved;}
+// Competition ranking of active teams, best first: equal scores share a place.
+inline unsigned projectionRanking(const ControllerCore &core,uint8_t *order,uint8_t *place) {
+  unsigned count=0;
+  for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(core.activeMask&(uint32_t(1)<<i))order[count++]=uint8_t(i);
+  std::sort(order,order+count,[&](unsigned x,unsigned y){return core.scores[x]!=core.scores[y]?core.scores[x]>core.scores[y]:x<y;});
+  for(unsigned i=0;i<count;++i)place[i]=uint8_t(i&&core.scores[order[i]]==core.scores[order[i-1]]?place[i-1]:i+1);
+  return count;
+}
+inline JsonObjectConst projectionPrize(const Package &p,unsigned place) {
+  for(JsonObjectConst prize:p.root()["final"]["prizes"].as<JsonArrayConst>())if((prize["place"]|0)==int(place))return prize;
+  return JsonObjectConst();
 }
 inline void projectionTimer(JsonObject out,const Timer &timer,uint32_t now,bool paused) {
   out["left"]=timerLeft(timer,now);out["total"]=timer.total;out["running"]=timer.running&&!paused;
@@ -56,6 +78,41 @@ inline void projectionBlock(JsonObject out,JsonObjectConst block,bool details,bo
   if(infoText)projectionField(out,block,"text");
 }
 
+// Shared show stage for operator and hall screen. Only presentation fields
+// selected here cross the boundary; host notes never do.
+inline void projectionStage(JsonObject out,const Game &g,const Package &p,const ControllerCore &core,bool audience) {
+  out["view"]=projectionViewName(g.view);
+  if(g.view==TeamView&&g.show.viewTeam>=0&&unsigned(g.show.viewTeam)<core.teamCount){
+    const unsigned t=unsigned(g.show.viewTeam);auto team=out.createNestedObject("team");team["index"]=t;projectionTeam(team,core,t);
+    auto source=p.root()["teams"][t].as<JsonObjectConst>();
+    if(!source.isNull()){
+      for(const char *k:{"photo","video"})if(source.containsKey(k))projectionMedia(team,k,source[k]);
+      projectionField(team,source,"captain",96);
+      if(source["mentor"].is<JsonObjectConst>())projectionPerson(team.createNestedObject("mentor"),source["mentor"]);
+      if(source["members"].is<JsonArrayConst>()){auto members=team.createNestedArray("members");
+        for(JsonObjectConst m:source["members"].as<JsonArrayConst>())projectionPerson(members.createNestedObject(),m);}
+    }
+  }
+  if(g.view==IntroView&&p.root().containsKey("intro"))projectionMedia(out,"intro",p.root()["intro"]);
+  if(g.show.diceCount){auto dice=out.createNestedObject("dice");dice["seq"]=g.show.diceSeq;dice["sides"]=g.show.diceSides;
+    auto values=dice.createNestedArray("values");for(unsigned i=0;i<g.show.diceCount;++i)values.add(g.show.dice[i]);}
+  if(g.view!=FinalView&&g.view!=PrizeView&&g.state!=Finished)return;
+  uint8_t order[MaxTeams],place[MaxTeams];const unsigned count=projectionRanking(core,order,place);
+  auto final=out.createNestedObject("final");final["shown"]=g.show.finalShown;final["total"]=count;
+  projectionField(final,p.root()["final"].as<JsonObjectConst>(),"title",240);
+  auto ranking=final.createNestedArray("ranking");
+  // The hall reveals places from last to first; hidden places are omitted.
+  for(unsigned i=0;i<count;++i){if(audience&&i+g.show.finalShown<count)continue;
+    auto row=ranking.createNestedObject();row["team"]=order[i];row["place"]=place[i];row["score"]=core.scores[order[i]];
+    auto prize=projectionPrize(p,place[i]);if(prize["title"].is<const char*>())projectionText(row,"prize",prize["title"].as<const char*>(),240);
+  }
+  if(g.view==PrizeView){auto prizes=out.createNestedArray("prizes");
+    for(JsonObjectConst prize:p.root()["final"]["prizes"].as<JsonArrayConst>()){
+      if(g.show.prize>=0&&(prize["place"]|0)!=g.show.prize+1)continue;
+      auto item=prizes.createNestedObject();item["place"]=prize["place"]|0;projectionField(item,prize,"title",240);
+      if(prize.containsKey("image"))projectionMedia(item,"image",prize["image"]);}
+  }
+}
 inline void journalEntry(JsonObject out,const JournalEntry &entry) {
   out["seq"]=entry.seq;out["kind"]=journalName(JournalKind(entry.kind));out["team"]=entry.team;
   out["delta"]=entry.delta;out["q"]=entry.q;out["undone"]=bool(entry.flags&Undone);
@@ -75,7 +132,7 @@ inline bool privateState(Document &doc,const Game &g,const Package *package,cons
   for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i){
     auto team=teams.createNestedObject();projectionTeam(team,core,i);
     if(active(g)&&package){
-      team["eligible"]=eligible(g,core,int(i));
+      team["eligible"]=eligible(g,core,int(i));team["blocked"]=teamBlocked(g,i);team["blockedFor"]=g.show.blockLeft[i];
       // Index tuples avoid repeating each 15-byte ability id 32 times. The
       // header is the authoritative index-to-id/title mapping.
       auto cards=team.createNestedArray("cards");
@@ -105,13 +162,17 @@ inline bool privateState(Document &doc,const Game &g,const Package *package,cons
   auto headerAbilities=header.createNestedArray("abilities");auto abilities=a.createNestedArray("abilities");
   auto questions=a.createNestedArray("questions");auto status=a.createNestedArray("status");
   if(package){
-    for(unsigned i=0;i<package->blocks;++i)projectionBlock(blocks.createNestedObject(),package->block(i),i==g.block,i==g.block);
+    for(unsigned i=0;i<package->blocks;++i){auto block=blocks.createNestedObject();projectionBlock(block,package->block(i),i==g.block,i==g.block);
+      const auto source=package->block(i);if(source.containsKey("requires"))block["requires"]=source["requires"].as<unsigned>();
+      if(source["hidden"]|false)block["hidden"]=true;block["locked"]=!blockOpen(g,*package,i);}
+    projectionStage(a.createNestedObject("stage"),g,*package,core,false);a["played"]=played(g);
     for(unsigned i=0;i<package->abilityCount;++i){
       auto source=package->ability(i);auto h=headerAbilities.createNestedObject();
       projectionField(h,source,"id");projectionField(h,source,"title",160);
       auto ability=abilities.createNestedObject();projectionField(ability,source,"id");
       const auto &value=package->abilities[i];ability["effect"]=projectionEffect(value.effect);
       ability["value"]=value.value;ability["cost"]=value.cost;ability["limit"]=value.limit;
+      if(value.effect==Block){ability["target"]=value.target==BlockChosen?"chosen":"others";ability["questions"]=value.questions;}
     }
     for(unsigned i=0;i<package->count;++i){
       const auto source=package->question(i);auto q=questions.createNestedArray();q.add(std::string(source["id"]|""));
@@ -146,6 +207,7 @@ inline const char *publicView(const Game &g,const Package *package) {
   if(!active(g))return "logo";
   if(!package)return "pause";
   if(g.view==BlankView)return "blank";if(g.view==LogoView)return "logo";
+  if(g.view>=TeamView)return projectionViewName(g.view); // explicit show scene, also after finish
   if(g.state==Finished)return "results";
   if(g.paused||g.technical)return "pause";
   if(g.view==ScoresView)return "scores";if(g.view==BoardView)return "board";
@@ -162,8 +224,10 @@ inline bool publicState(Document &doc,const Game &g,const Package *package,const
   root["technical"]=active(g)&&(g.technical||!package);
   projectionText(root,"title",package?package->title():active(g)?g.scenario:"",240);
   auto teams=root.createNestedArray("teams");
-  for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)projectionTeam(teams.createNestedObject(),core,i);
+  for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i){auto team=teams.createNestedObject();projectionTeam(team,core,i);if(active(g)&&teamBlocked(g,i))team["blocked"]=true;}
   if(!active(g)||!package)return !doc.overflowed()&&measureJson(doc)<=MaxProjection;
+  projectionField(root,package->root(),"subtitle",240);if(package->root().containsKey("logo"))projectionMedia(root,"logo",package->root()["logo"]);
+  projectionStage(root.createNestedObject("stage"),g,*package,core,true);
   auto scenario=root.createNestedObject("scenario");auto blocks=scenario.createNestedArray("blocks");
   for(unsigned i=0;i<package->blocks;++i){
     auto block=blocks.createNestedObject();

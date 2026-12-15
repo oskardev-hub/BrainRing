@@ -36,7 +36,8 @@ struct Allocator {
 };
 using Document=BasicJsonDocument<Allocator>;
 enum Kind : uint8_t { Buzzer, Cascade, Written, Numeric, Auction, Manual, Info };
-enum Effect : uint8_t { ManualEffect, Multiplier, Shield, ExtraAttempt, ExtraTime, Consult, Bonus };
+enum Effect : uint8_t { ManualEffect, Multiplier, Shield, ExtraAttempt, ExtraTime, Consult, Bonus, Block };
+enum BlockTarget : uint8_t { BlockOthers, BlockChosen };
 inline const char *kindName(Kind k) { static const char *names[]={"buzzer","cascade","written","numeric","auction","manual","info"}; return names[unsigned(k)<7?unsigned(k):0]; }
 inline int choice(JsonVariantConst v,const char *const *values,unsigned n,int fallback=-1) {
   if(v.isNull())return fallback;
@@ -156,7 +157,21 @@ inline bool applyRules(JsonVariantConst value,Rules &r) {
   return true;
 }
 struct QuestionRef { uint8_t block=0;uint16_t index=0;int8_t col=-1,row=-1;Kind type=Buzzer;int32_t price=0;Rules rules; };
-struct Ability { Effect effect=ManualEffect;int32_t value=0;uint16_t cost=0;uint8_t limit=0,grant=0,types=127;bool visible=true; };
+// Block: the user's opponents ("others") or one chosen opponent cannot answer
+// the current question and the following `questions-1` questions.
+struct Ability { Effect effect=ManualEffect;int32_t value=0;uint16_t cost=0;uint8_t limit=0,grant=0,types=127;bool visible=true;uint8_t target=BlockOthers,questions=1; };
+// Package-level presentation media: same shape as question media, without
+// `show`. Bytes are never on the lamp; `sha256` is the cross-device key.
+inline bool mediaRef(JsonVariantConst value,bool question=false) {
+  auto m=value.as<JsonObjectConst>();static const char *types[]={"image","audio","video","text"},*shows[]={"question","answer","host"};
+  if(m.isNull()||choice(m["type"],types,4)<0||(question?choice(m["show"],shows,3,0)<0:m.containsKey("show"))||!optionalText(m,"src")||!optionalText(m,"alt"))return false;
+  const char *src=m["src"]|"",*sha=m["sha256"]|"";if(!*src&&!*sha)return false;
+  if(m.containsKey("sha256")){if(!m["sha256"].is<const char*>()||strlen(sha)!=64)return false;for(unsigned j=0;j<64;++j)if(!((sha[j]>='0'&&sha[j]<='9')||(sha[j]>='a'&&sha[j]<='f')))return false;}
+  return true;
+}
+inline bool optionalMedia(JsonObjectConst o,const char *key){return !o.containsKey(key)||mediaRef(o[key]);}
+inline bool shortText(JsonObjectConst o,const char *key,size_t limit){return !o.containsKey(key)||(o[key].is<const char*>()&&strlen(o[key].as<const char*>())<=limit);}
+inline bool person(JsonVariantConst v){auto o=v.as<JsonObjectConst>();return !o.isNull()&&shortText(o,"name",96)&&optionalMedia(o,"photo");}
 
 class Package {
 public:
@@ -224,7 +239,14 @@ public:
     auto p=doc.as<JsonObjectConst>();
     if(!validStrings(p))return fail("invalid text encoding or embedded NUL");
     if(p.isNull()||!p["format"].is<const char*>()||strcmp(p["format"],"brainring.arena")||!integer(p["version"],1,1)||!identifier(p["id"]|""))return fail("format, version or id invalid");
-    for(const char *k:{"title","language","author","description"})if(!optionalText(p,k))return fail("package text field invalid");
+    for(const char *k:{"title","language","author","description","subtitle"})if(!optionalText(p,k))return fail("package text field invalid");
+    if(!optionalMedia(p,"logo")||!optionalMedia(p,"intro"))return fail("invalid logo or intro media");
+    if(p.containsKey("final")){
+      auto f=p["final"].as<JsonObjectConst>();if(f.isNull()||!shortText(f,"title",240))return fail("invalid final");
+      if(f.containsKey("prizes")){if(!f["prizes"].is<JsonArrayConst>()||f["prizes"].size()>MaxTeams)return fail("at most 32 prizes");
+        for(JsonVariantConst v:f["prizes"].as<JsonArrayConst>()){auto prize=v.as<JsonObjectConst>();
+          if(prize.isNull()||!integer(prize["place"],1,MaxTeams)||!shortText(prize,"title",240)||!optionalMedia(prize,"image"))return fail("invalid prize");}}
+    }
     Rules defaults;if(!applyRules(p["rules"],defaults))return fail("package rules invalid");
     if(p.containsKey("teams")){
       if(!p["teams"].is<JsonArrayConst>()||p["teams"].size()>MaxTeams)return fail("teams must be a list of at most 32");
@@ -232,6 +254,9 @@ public:
         if(!t.is<JsonObjectConst>())return fail("invalid team");
         if(t.containsKey("name")){if(!t["name"].is<const char*>())return fail("team name must be text");const char *name=t["name"];size_t n=strlen(name);if(!n||n>96)return fail("team name must contain 1..96 UTF-8 bytes");unsigned characters=0;for(size_t i=0;i<n;++i)if((uint8_t(name[i])&0xc0)!=0x80)++characters;if(characters>40)return fail("team name too long");}
         if(t.containsKey("color")&&!validColor(t["color"]))return fail("invalid team color");
+        if(!optionalMedia(t,"photo")||!optionalMedia(t,"video")||!shortText(t,"captain",96)||(t.containsKey("mentor")&&!person(t["mentor"])))return fail("invalid team presentation");
+        if(t.containsKey("members")){if(!t["members"].is<JsonArrayConst>()||t["members"].size()>16)return fail("at most 16 team members");
+          for(JsonVariantConst m:t["members"].as<JsonArrayConst>())if(!person(m))return fail("invalid team member");}
       }
     }
     abilityCount=0;
@@ -241,12 +266,15 @@ public:
         if(!v.is<JsonObjectConst>())return fail("ability must be an object");auto a=v.as<JsonObjectConst>();
         if(!identifier(a["id"]|""))return fail("invalid ability id");
         for(unsigned i=0;i<abilityCount;++i)if(!strcmp(ability(i)["id"]|"",a["id"]|""))return fail("duplicate ability id");
-        static const char *effects[]={"manual","multiplier","shield","extraAttempt","extraTime","consult","bonus"};
-        int effect=choice(a["effect"],effects,7,0);if(effect<0)return fail("invalid ability effect");
+        static const char *effects[]={"manual","multiplier","shield","extraAttempt","extraTime","consult","bonus","block"};
+        int effect=choice(a["effect"],effects,8,0);if(effect<0)return fail("invalid ability effect");
         if(!optionalInt(a,"value",-9999,9999)||!optionalInt(a,"cost",0,9999)||!optionalInt(a,"limit",0,99)||!optionalInt(a,"grant",0,99)||!optionalText(a,"title"))return fail("invalid ability values");
         Ability &out=abilities[abilityCount];out=Ability();out.effect=Effect(effect);out.value=a["value"]|0;out.cost=a["cost"]|0;out.limit=a["limit"]|0;out.grant=a["grant"]|0;
         if(out.effect==Multiplier&&(out.value<2||out.value>10))return fail("multiplier must be 2..10");
         if((out.effect==ExtraTime||out.effect==Consult)&&out.value<0)return fail("time must be nonnegative");
+        if(out.effect==Block){static const char *targets[]={"others","chosen"};const int target=choice(a["target"],targets,2,0);
+          if(target<0||!optionalInt(a,"questions",1,9))return fail("invalid block card");out.target=uint8_t(target);out.questions=uint8_t(a["questions"]|1);}
+        else if(a.containsKey("target")||a.containsKey("questions"))return fail("target/questions only apply to block cards");
         if(a.containsKey("public")){if(!a["public"].is<bool>())return fail("invalid ability public flag");out.visible=a["public"];}
         if(a.containsKey("types")){if(!a["types"].is<JsonArrayConst>())return fail("ability types must be a list");out.types=0;for(JsonVariantConst t:a["types"].as<JsonArrayConst>()){int k=kind(t);if(k<0)return fail("invalid ability type");out.types|=uint8_t(1u<<k);}}
         ++abilityCount;
@@ -260,6 +288,7 @@ public:
       for(unsigned i=0;i<bi;++i)if(!strcmp(block(i)["id"]|"",b["id"]|""))return fail("duplicate block id");
       static const char *kinds[]={"sequence","board","info"};int bk=choice(b["kind"],kinds,3,0);if(bk<0)return fail("invalid block kind");
       for(const char *k:{"title","text"})if(!optionalText(b,k))return fail("block text field invalid");
+      if(!optionalInt(b,"requires",0,MaxQuestions)||(b.containsKey("hidden")&&!b["hidden"].is<bool>()))return fail("invalid block requires/hidden");
       Rules br=defaults;if(!applyRules(b["rules"],br))return fail("block rules invalid");
       auto qs=b["questions"].as<JsonArrayConst>();if(b.containsKey("questions")&&qs.isNull())return fail("questions must be a list");
       if(bk==2&&qs.size())return fail("info block cannot contain questions");
@@ -284,15 +313,11 @@ public:
           out.price=q.containsKey("price")?q["price"].as<int32_t>():b["rows"][unsigned(out.row)].as<int32_t>();
         }else out.price=q["price"]|0;
         for(const char *k:{"title","text","answer","notes","props","category"})if(!optionalText(q,k))return fail("question text field invalid");
+        if(!shortText(q,"label",8)||(q.containsKey("hidePrice")&&!q["hidePrice"].is<bool>()))return fail("invalid question label/hidePrice");
         if(measureJson(q)>MaxQuestion)return fail("question exceeds 8 KiB");
         if(q.containsKey("media")){
           if(!q["media"].is<JsonArrayConst>()||q["media"].size()>16)return fail("too many media references");
-          for(JsonVariantConst value:q["media"].as<JsonArrayConst>()){
-            auto m=value.as<JsonObjectConst>();static const char *types[]={"image","audio","video","text"},*shows[]={"question","answer","host"};
-            if(m.isNull()||choice(m["type"],types,4)<0||choice(m["show"],shows,3,0)<0||!optionalText(m,"src")||!optionalText(m,"alt"))return fail("invalid media reference");
-            const char *src=m["src"]|"",*sha=m["sha256"]|"";if(!*src&&!*sha)return fail("media source missing");
-            if(m.containsKey("sha256")){if(!m["sha256"].is<const char*>()||strlen(sha)!=64)return fail("invalid media SHA-256");for(unsigned j=0;j<64;++j)if(!((sha[j]>='0'&&sha[j]<='9')||(sha[j]>='a'&&sha[j]<='f')))return fail("invalid media SHA-256");}
-          }
+          for(JsonVariantConst value:q["media"].as<JsonArrayConst>())if(!mediaRef(value,true))return fail("invalid media reference");
         }
         if(kt==Cascade){
           ++auxiliary;if(!q["clues"].is<JsonArrayConst>()||q["clues"].size()<2||q["clues"].size()>8)return fail("cascade needs 2..8 clues");
@@ -303,7 +328,7 @@ public:
         }else if(kt==Auction){
           ++auxiliary;auto a=q["auction"].as<JsonObjectConst>();if(q.containsKey("auction")&&a.isNull())return fail("auction must be an object");
           static const char *stakes[]={"points","count"},*wins[]={"bid","price","price+bid"};
-          if(choice(a["stake"],stakes,2,0)<0||choice(a["win"],wins,3,0)<0||!optionalInt(a,"min",0,9999)||!optionalInt(a,"max",0,9999)||!optionalInt(a,"lose",0,9999))return fail("invalid auction rules");
+          if(choice(a["stake"],stakes,2,0)<0||choice(a["win"],wins,3,0)<0||!optionalInt(a,"min",0,9999)||!optionalInt(a,"max",0,9999)||!optionalInt(a,"lose",0,9999)||!optionalInt(a,"step",0,9999))return fail("invalid auction rules");
           if((a["max"]|0)>0&&(a["min"]|0)>(a["max"]|0))return fail("auction min exceeds max");
         }
         ++count;

@@ -35,7 +35,24 @@ struct CommandLedger {
 struct Checkpoint {
   static constexpr size_t CoreOffset=24,GameOffset=CoreOffset+SessionProgress::Size;
   static constexpr size_t LedgerOffset=GameOffset+sizeof(Game),Size=LedgerOffset+sizeof(CommandLedger)+4;
+  // Firmware 2160063 (588) wrote the same envelope with the shorter Game.
+  static constexpr size_t LegacyLedgerOffset=GameOffset+LegacyGameSize,LegacySize=LegacyLedgerOffset+sizeof(CommandLedger)+4;
   using Number=SettingsJournal<1>;
+  static bool validLegacy(const uint8_t *p) {
+    return !memcmp(p,"BRS2",4)&&Number::number(p+8)==SessionProgress::Size&&Number::number(p+12)==LegacyGameSize&&
+      Number::number(p+16)==sizeof(CommandLedger)&&Number::number(p+20)==1&&
+      Number::number(p+LegacySize-4)==SettingsRecord::crc(p,LegacySize-4);
+  }
+  // Re-encode a 588 record in the current layout. The appended show state
+  // takes its neutral defaults; generation and every other byte are kept.
+  static bool upgrade(const uint8_t *legacy,uint8_t *out) {
+    if(!validLegacy(legacy))return false;
+    auto game=TaskMemory::make<Game>();auto copy=TaskMemory::buffer(LegacySize);if(!game||!copy)return false;
+    memcpy(copy.get(),legacy,LegacySize);const auto *in=reinterpret_cast<const uint8_t*>(copy.get());
+    memcpy(static_cast<void*>(game.get()),in+GameOffset,LegacyGameSize);
+    CommandLedger ledger;memcpy(&ledger,in+LegacyLedgerOffset,sizeof ledger);
+    encode(in+CoreOffset,*game,ledger,Number::number(in+4),out);return true;
+  }
   static void encode(const uint8_t *core,const Game &g,const CommandLedger &ledger,uint32_t generation,uint8_t *out) {
     memset(out,0,Size);memcpy(out,"BRS2",4);Number::putNumber(out+4,generation);
     Number::putNumber(out+8,SessionProgress::Size);Number::putNumber(out+12,sizeof(Game));
@@ -51,7 +68,7 @@ struct Checkpoint {
   static bool decode(const uint8_t *p,ControllerCore &core,ClassicProgress &classic,Arena::Game &arena,Game &game,CommandLedger &ledger,uint32_t now) {
     if(!valid(p))return false;
     memcpy(&game,p+GameOffset,sizeof(game));memcpy(&ledger,p+LedgerOffset,sizeof(ledger));
-    if(game.magic!=GameMagic||game.version!=1||game.state>Finished||game.phase>Resolved||game.view>LogoView||
+    if(game.magic!=GameMagic||game.version!=1||game.state>Finished||game.phase>Resolved||game.view>LastView||
        game.questions>MaxQuestions||game.journalCount>JournalCapacity||game.teams>MaxTeams||
        !game.nextSeq||!ledger.valid())return false;
     if(active(game)&&(!game.sessionId||!memchr(game.scenario,0,sizeof game.scenario)||!identifier(game.scenario)||game.q< -1||game.q>=int(game.questions)))return false;
@@ -69,8 +86,14 @@ struct CheckpointStore {
   int latest(uint8_t *best,uint8_t *scratch) {
     int selected=-1;
     for(unsigned slot=0;slot<2;++slot){for(unsigned replica=0;replica<2;++replica){
-      const bool read=replica?files.readReplica(path(slot),scratch,Checkpoint::Size):
-        files.size(path(slot))==Checkpoint::Size&&files.read(path(slot),0,scratch,Checkpoint::Size);
+      const size_t stored=replica?0:files.size(path(slot));
+      bool read=replica?files.readReplica(path(slot),scratch,Checkpoint::Size):
+        stored==Checkpoint::Size&&files.read(path(slot),0,scratch,Checkpoint::Size);
+      // A record from the previous firmware is upgraded in memory; the next
+      // save writes the current layout into the other slot as usual.
+      if(!read&&(replica?files.readReplica(path(slot),scratch,Checkpoint::LegacySize):
+         stored==Checkpoint::LegacySize&&files.read(path(slot),0,scratch,Checkpoint::LegacySize)))
+        read=Checkpoint::upgrade(scratch,scratch);
       if(!read||!Checkpoint::valid(scratch))continue;
       if(selected<0||int32_t(Checkpoint::Number::number(scratch+4)-Checkpoint::Number::number(best+4))>0){memcpy(best,scratch,Checkpoint::Size);selected=int(slot);}
     }

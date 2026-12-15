@@ -1,0 +1,174 @@
+// Full Bible Arena («Покоління 12–18») game on the universal engine, through
+// the same Service the lamp's HTTP adapter uses: team presentation, locked
+// pages, cards (shop, Щит віри, Свята варта across two questions, ×2),
+// mentor, cascade, numeric, auction with step, finish, final reveal, prize,
+// dice, cheap polling and a 588 checkpoint upgrade.
+#include "../src/arena/ScenarioService.h"
+#include <cassert>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace Scenario;
+struct MemoryFiles:Files {
+  std::map<std::string,std::string> files,replicas;
+  size_t capacity=512*1024,writeBudget=SIZE_MAX,reads=0,writes=0;
+  bool failRename=false,replicaEnabled=false;
+  size_t size(const std::string &p)override{auto i=files.find(p);return i==files.end()?Missing:i->second.size();}
+  bool read(const std::string &p,size_t offset,void *out,size_t n)override{
+    ++reads;auto i=files.find(p);if(i==files.end()||offset>i->second.size()||n>i->second.size()-offset)return false;memcpy(out,i->second.data()+offset,n);return true;
+  }
+  bool write(const std::string &p,const void *data,size_t n,bool append=false)override{
+    ++writes;if(!append)files[p].clear();const size_t count=std::min(n,writeBudget);
+    if(count>free())return false;files[p].append(static_cast<const char*>(data),count);
+    if(writeBudget!=SIZE_MAX)writeBudget-=count;return count==n;
+  }
+  bool replace(const std::string &a,const std::string &b)override{if(failRename||!files.count(a))return false;files[b]=files[a];files.erase(a);return true;}
+  bool truncate(const std::string &p,size_t n)override{auto i=files.find(p);if(i==files.end()||n>i->second.size())return false;i->second.resize(n);return true;}
+  bool remove(const std::string &p)override{return files.erase(p)>0;}
+  std::vector<std::string> list(const std::string &prefix)override{std::vector<std::string> out;for(auto &v:files)if(v.first.rfind(prefix,0)==0)out.push_back(v.first);return out;}
+  size_t free()override{size_t used=0;for(auto &v:files)used+=v.second.size();return used<capacity?capacity-used:0;}
+  bool readReplica(const std::string &p,void *out,size_t n)override{auto i=replicas.find(p);if(i==replicas.end()||i->second.size()!=n)return false;memcpy(out,i->second.data(),n);return true;}
+  bool writeReplica(const std::string &p,const void *data,size_t n)override{if(!replicaEnabled)return false;replicas[p]=std::string(static_cast<const char*>(data),n);return true;}
+  bool hasReplica(const std::string &p)override{return replicas.count(p)!=0;}
+};
+static bool digest(const uint8_t *data,size_t n,uint8_t *out){for(unsigned k=0;k<8;++k){uint32_t h=2166136261u+k*97u;for(size_t i=0;i<n;++i)h=(h^data[i])*16777619u;ScoreJournal::put(out+4*k,h,4);}return true;}
+static uint32_t randomWord(){static uint32_t n=100;return ++n;}
+static std::vector<uint8_t> classicBytes(const ControllerCore &live,const Game &g){
+  ControllerCore settings=live;if(active(g))restoreClassic(g,settings);
+  const auto progress=ClassicProgress::capture(live);Arena::Game arena;uint8_t a[Arena::RecordSize];Arena::encode(arena,a);
+  std::vector<uint8_t> bytes(SessionProgress::Size);SessionProgress::encode(settings,progress,a,bytes.data());return bytes;
+}
+
+struct Reply {int status;std::string text;Document json{192*1024};bool ok=false;std::string error;};
+static Reply reply(Response &&r){Reply out;out.status=r.status;out.text=std::string(r.text(),r.length?r.length:strlen(r.text()));
+  if(!deserializeJson(out.json,out.text)){out.ok=out.json["ok"]|false;out.error=out.json["err"]|"";}return out;}
+static std::string readPackage(const char *root){
+  for(const char *base:{root,"../../../../..","../../..","."}){if(!base)continue;std::ifstream f(std::string(base)+"/docs/arena/examples/bible-arena.json",std::ios::binary);
+    if(f.good()){std::stringstream s;s<<f.rdbuf();return s.str();}}
+  fprintf(stderr,"bible-arena.json not found; pass the repository root\n");abort();
+}
+struct Harness {
+  MemoryFiles fs;ControllerCore core;Service svc;uint32_t now=100,n=0;
+  explicit Harness(const std::string &pkg):svc(fs,core,700){svc.hash=digest;svc.random=randomWord;fs.files[packagePath("bible-arena")]=pkg;}
+  Reply cmd(const std::string &body){Document d(4096);assert(!deserializeJson(d,body));d["cid"]="op";d["n"]=++n;d["boot"]=svc.boot;
+    d["session"]=svc.active()?svc.game->sessionId:0;d["expectedRev"]=svc.game->rev;std::string text;serializeJson(d,text);
+    Request r;r.method="POST";r.route="cmd";r.body=text.data();r.length=text.size();r.device=11;r.now=now;return reply(svc.handle(r));}
+  void ok(const std::string &body){auto r=cmd(body);if(!r.ok){fprintf(stderr,"%s -> %d %s\n",body.c_str(),r.status,r.text.c_str());abort();}}
+  void refused(const std::string &body,const char *why){auto r=cmd(body);if(r.ok||r.error!=why){fprintf(stderr,"%s -> %d %s (wanted %s)\n",body.c_str(),r.status,r.text.c_str(),why);abort();}}
+  Reply get(const char *route,const std::string &query=""){Request r;r.route=route;r.query=query.c_str();r.device=11;r.now=now;return reply(svc.handle(r));}
+  int press(int t){return Scenario::press(*svc.game,core,*svc.package,t,now);}
+  int score(int t){return core.scores[t];}
+  Game &g(){return *svc.game;}
+  void pick(int q){ok("{\"op\":\"select\",\"q\":"+std::to_string(q)+"}");}
+  void judge(int t,bool right){ok("{\"op\":\"judge\",\"q\":"+std::to_string(g().q)+",\"team\":"+std::to_string(t)+",\"ok\":"+(right?"true":"false")+"}");}
+  void buzz(int q,int t){pick(q);ok("{\"op\":\"next\"}");assert(press(t)==1);judge(t,true);}
+  void skip(int q){pick(q);ok("{\"op\":\"question.close\",\"q\":"+std::to_string(q)+"}");}
+  void use(int t,const char *card,int target=-1){ok(std::string("{\"op\":\"ability.use\",\"team\":")+std::to_string(t)+",\"ability\":\""+card+"\""+(target>=0?",\"target\":"+std::to_string(target):"")+"}");}
+  void buy(int t,const char *card){ok(std::string("{\"op\":\"ability.buy\",\"team\":")+std::to_string(t)+",\"ability\":\""+card+"\"}");}
+  uint32_t lastSeq(){return g().journal[g().journalCount-1].seq;}
+};
+
+int main(int argc,char **argv){
+  const std::string pkg=readPackage(argc>1?argv[1]:nullptr);
+  {Package p;if(!p.load(pkg.data(),pkg.size())){fprintf(stderr,"package: %s\n",p.error.c_str());return 1;}
+   assert(p.count==37&&p.blocks==4&&p.abilityCount==5);}
+  Harness h(pkg);
+  h.ok("{\"op\":\"session.start\",\"scenario\":\"bible-arena\",\"epoch\":1,\"rehearsal\":false}");
+  assert(h.core.teamCount==4&&h.g().block==0);
+  // Team presentation and intro video are lamp-owned scenes all screens share.
+  h.ok("{\"op\":\"view\",\"view\":\"team\",\"team\":1}");
+  {auto pub=h.get("public");auto team=pub.json["stage"]["team"];assert(!strcmp(pub.json["view"],"team"));
+   assert(team["index"]==1&&!strcmp(team["name"],"Команда 2")&&!strcmp(team["photo"]["src"],"team2.jpg")&&!strcmp(team["video"]["src"],"team2.mp4"));
+   assert(team["members"].size()==4&&!strcmp(team["mentor"]["name"],"Наставник"));}
+  h.ok("{\"op\":\"view\",\"view\":\"intro\"}");
+  {auto pub=h.get("public");assert(!strcmp(pub.json["view"],"intro")&&!strcmp(pub.json["stage"]["intro"]["src"],"intro.mp4"));}
+  h.refused("{\"op\":\"view\",\"view\":\"team\",\"team\":9}","bad_arg");
+  h.ok("{\"op\":\"view\",\"view\":\"auto\"}");
+  // Page 2 and the auction stay closed until enough questions are played.
+  h.refused("{\"op\":\"select\",\"q\":20}","locked");h.refused("{\"op\":\"block\",\"block\":2}","locked");
+  {auto st=h.get("state");auto blocks=st.json["arena"]["header"]["blocks"];assert(blocks[2]["locked"]==true&&blocks[3]["hidden"]==true&&blocks[1]["locked"]==false);}
+  h.ok("{\"op\":\"next\"}");assert(h.g().block==1&&h.g().q==-1);
+  h.buzz(0,0);h.buzz(1,0);h.buzz(2,1);h.buzz(3,1);
+  assert(h.score(0)==300&&h.score(1)==700);
+  // Shop: 300 points for a card, once per card.
+  h.buy(0,"shield");assert(h.score(0)==0);h.refused("{\"op\":\"ability.buy\",\"team\":0,\"ability\":\"shield\"}","funds");
+  // Щит віри: all opponents sit this question out.
+  h.pick(4);h.use(0,"shield");
+  {auto pub=h.get("public");assert(pub.json["teams"][1]["blocked"]==true&&pub.json["teams"][0]["blocked"].isNull());}
+  h.ok("{\"op\":\"next\"}");assert(h.press(1)==-1&&h.press(3)==-1&&h.press(0)==1);h.judge(0,true);assert(h.score(0)==100);
+  // Свята варта: one chosen opponent misses this and the next question.
+  h.buy(1,"guard");assert(h.score(1)==400);
+  h.pick(5);assert(eligible(h.g(),h.core,3));
+  h.refused("{\"op\":\"ability.use\",\"team\":1,\"ability\":\"guard\",\"target\":1}","bad_arg"); // not yourself
+  h.use(1,"guard",3);assert(!eligible(h.g(),h.core,3)&&h.g().show.blockLeft[3]==1);
+  h.ok("{\"op\":\"undo\",\"seq\":"+std::to_string(h.lastSeq())+"}");
+  assert(eligible(h.g(),h.core,3)&&h.g().show.blockLeft[3]==0&&h.g().cards[3][0].have==1);
+  h.use(1,"guard",3);const uint32_t guardSeq=h.lastSeq();
+  h.ok("{\"op\":\"next\"}");h.refused("{\"op\":\"undo\",\"seq\":"+std::to_string(guardSeq)+"}","locked");assert(h.press(3)==-1);assert(h.press(2)==1);h.judge(2,false);
+  assert(h.press(1)==1);h.judge(1,true);assert(h.score(1)==600);
+  {auto st=h.get("state");assert(st.json["teams"][3]["blockedFor"]==1);}
+  h.pick(6);assert(!eligible(h.g(),h.core,3)&&h.g().show.blockLeft[3]==0);
+  h.ok("{\"op\":\"unselect\"}");assert(h.g().show.blockLeft[3]==1&&h.g().show.sitOut==0); // an untouched pick costs no blocked turn
+  h.pick(6);assert(!eligible(h.g(),h.core,3)&&h.g().show.blockLeft[3]==0);h.ok("{\"op\":\"next\"}");assert(h.press(3)==-1&&h.press(0)==1);h.judge(0,true);assert(h.score(0)==400);
+  h.pick(7);assert(eligible(h.g(),h.core,3)&&h.g().show.sitOut==0);
+  // Подвійне благословення: ×2 on a correct answer.
+  h.buy(1,"double");assert(h.score(1)==300);h.refused("{\"op\":\"ability.buy\",\"team\":1,\"ability\":\"double\"}","limit");h.use(1,"double");h.ok("{\"op\":\"next\"}");assert(h.press(1)==1);h.judge(1,true);assert(h.score(1)==1100);
+  // «Хто я?» cascade with clues, then mentor help during the 5-second answer.
+  h.pick(8);h.ok("{\"op\":\"next\"}");h.ok("{\"op\":\"clue.next\"}");assert(h.g().clue==1);assert(h.press(2)==1);h.judge(2,true);assert(h.score(2)==100);
+  h.pick(9);h.ok("{\"op\":\"next\"}");assert(h.press(3)==1);h.use(3,"mentor");assert(h.g().consultTeam==3);h.judge(3,true);assert(h.score(3)==200);
+  h.refused("{\"op\":\"select\",\"q\":9}","locked");
+  h.skip(10);h.skip(11);
+  // «Числа»: closest written number wins.
+  h.pick(12);h.ok("{\"op\":\"next\"}");assert(h.g().phase==Writing);
+  h.ok("{\"op\":\"value\",\"q\":12,\"team\":0,\"value\":16}");h.ok("{\"op\":\"value\",\"q\":12,\"team\":1,\"value\":30}");
+  h.ok("{\"op\":\"next\"}");h.ok("{\"op\":\"entries.commit\",\"q\":12}");assert(h.score(0)==500&&h.score(1)==1100);
+  for(int q=13;q<19;++q)h.skip(q);
+  h.refused("{\"op\":\"block\",\"block\":2}","locked");
+  h.skip(19);h.ok("{\"op\":\"block\",\"block\":2}");assert(h.g().block==2);
+  for(int q=20;q<35;++q)h.skip(q);
+  {auto st=h.get("state");auto qs=st.json["arena"]["questions"];assert(!strcmp(qs[28][5]|"","?")&&qs[28][6]==true);}
+  h.refused("{\"op\":\"block\",\"block\":3}","locked");h.skip(35);
+  h.ok("{\"op\":\"block\",\"block\":3}");
+  {auto pub=h.get("public");assert(!strcmp(pub.json["scenario"]["blocks"][3]["title"],"Аукціон"));}
+  // Auction: stakes in steps of 50, the highest bidder answers for the stake.
+  h.pick(36);h.ok("{\"op\":\"next\"}");assert(h.g().phase==Bidding);
+  h.refused("{\"op\":\"bid\",\"q\":36,\"team\":1,\"value\":75}","bad_arg");
+  h.refused("{\"op\":\"bid\",\"q\":36,\"team\":3,\"value\":250}","funds");
+  h.ok("{\"op\":\"bid\",\"q\":36,\"team\":1,\"value\":300}");h.ok("{\"op\":\"bid\",\"q\":36,\"team\":0,\"value\":100}");
+  h.ok("{\"op\":\"bids.close\",\"q\":36,\"team\":-1}");assert(h.g().player==1);h.judge(1,true);assert(h.score(1)==1400);
+  // Cheap poll: unchanged revision answers a tiny body.
+  {auto st=h.get("state");const uint32_t rev=st.json["rev"];auto same=h.get("state","rev="+std::to_string(rev));
+   assert(same.json["same"]==true&&same.text.size()<64);auto pubSame=h.get("public","rev="+std::to_string(rev)+"&boot=700");assert(pubSame.json["same"]==true);
+   assert(h.get("state","rev="+std::to_string(rev)+"&boot=699").json["same"].isNull());}
+  // Finish, then reveal the places from last to first.
+  h.ok("{\"op\":\"session.finish\"}");
+  h.ok("{\"op\":\"final.next\"}");h.ok("{\"op\":\"final.next\"}");
+  {auto pub=h.get("public");auto ranking=pub.json["stage"]["final"]["ranking"];assert(!strcmp(pub.json["view"],"final")&&ranking.size()==2);
+   assert(ranking[1]["place"]==4&&ranking[0]["place"]==3);}
+  h.ok("{\"op\":\"final.next\"}");h.ok("{\"op\":\"final.next\"}");h.refused("{\"op\":\"final.next\"}","limit");
+  {auto pub=h.get("public");auto ranking=pub.json["stage"]["final"]["ranking"];assert(ranking.size()==4&&ranking[0]["team"]==1&&ranking[0]["place"]==1&&!strcmp(ranking[0]["prize"],"Головний приз"));}
+  h.ok("{\"op\":\"view\",\"view\":\"prize\",\"place\":1}");
+  {auto pub=h.get("public");auto prizes=pub.json["stage"]["prizes"];assert(prizes.size()==1&&!strcmp(prizes[0]["image"]["src"],"prize1.jpg"));}
+  h.ok("{\"op\":\"dice.roll\",\"count\":2}");
+  {auto pub=h.get("public");auto dice=pub.json["stage"]["dice"];assert(!strcmp(pub.json["view"],"dice")&&dice["values"].size()==2);
+   for(int v:dice["values"].as<JsonArrayConst>())assert(v>=1&&v<=6);}
+  // A 588 checkpoint (shorter Game) is upgraded on load instead of lost.
+  {Game snapshot=h.g();prepareCheckpoint(snapshot,h.now);std::vector<uint8_t> progress(SessionProgress::Size,0);
+   std::vector<uint8_t> modern(Checkpoint::Size);Checkpoint::encode(progress.data(),snapshot,h.svc.ledger,9,modern.data());
+   std::vector<uint8_t> legacy(Checkpoint::LegacySize);memcpy(legacy.data(),modern.data(),Checkpoint::GameOffset+LegacyGameSize);
+   memcpy(legacy.data()+Checkpoint::LegacyLedgerOffset,modern.data()+Checkpoint::LedgerOffset,sizeof(CommandLedger));
+   Checkpoint::Number::putNumber(legacy.data()+12,LegacyGameSize);
+   Checkpoint::Number::putNumber(legacy.data()+Checkpoint::LegacySize-4,SettingsRecord::crc(legacy.data(),Checkpoint::LegacySize-4));
+   assert(Checkpoint::validLegacy(legacy.data())&&!Checkpoint::valid(legacy.data()));
+   MemoryFiles files;files.files[CheckpointStore::path(0)]=std::string(legacy.begin(),legacy.end());
+   CheckpointStore store(files);std::vector<uint8_t> loaded(Checkpoint::Size);assert(store.load(loaded.data())&&Checkpoint::valid(loaded.data()));
+   Game restored;memcpy(static_cast<void*>(&restored),loaded.data()+Checkpoint::GameOffset,sizeof restored);
+   assert(!memcmp(&restored,&snapshot,LegacyGameSize)&&restored.show.viewTeam==-1&&restored.show.diceSides==6&&restored.show.sitOut==0);
+   assert(Checkpoint::Number::number(loaded.data()+4)==9);}
+  printf("PASS Bible Arena full game on the universal engine: presentation, locked pages, shop, shield/guard/double cards, mentor, cascade, numeric, stepped auction, final reveal, prize, dice, cheap poll, 588 checkpoint upgrade\n");
+  return 0;
+}

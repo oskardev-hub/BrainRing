@@ -12,7 +12,8 @@ constexpr uint32_t GameMagic=0x53434731u; // SCG1
 constexpr unsigned JournalCapacity=192;
 enum State : uint8_t { Off=0, Running=1, Finished=2 };
 enum Phase : uint8_t { Idle, Ready, Open, Answer, Writing, Entry, Bidding, Resolved };
-enum View : uint8_t { AutoView, ScoresView, BoardView, BlankView, LogoView };
+enum View : uint8_t { AutoView, ScoresView, BoardView, BlankView, LogoView, TeamView, IntroView, DiceView, FinalView, PrizeView };
+constexpr uint8_t LastView=PrizeView;
 enum Mark : uint8_t { NoMark, CorrectMark, WrongMark, PointsMark };
 enum JournalKind : uint8_t { Award, Penalty, FalseStart, Adjust, Purchase, AbilityUse, Grant, Undo, Void, Reset, Stake };
 enum JournalFlags : uint8_t { Undone=1, Consumed=2, ScoreReversed=4 };
@@ -86,10 +87,26 @@ struct Game {
   // compensations update this, purchases do not belong to a question award.
   int64_t questionNet[MaxTeams]={};
   JournalEntry journal[JournalCapacity];
+  // Show extension (Dec 2026). Appended after the 588 layout so an older
+  // checkpoint is an exact prefix; zero/neutral defaults are a valid state.
+  struct alignas(8) Show {
+    uint32_t sitOut=0;        // teams barred from the current question by Block cards
+    uint32_t carried=0;       // part of sitOut that came from earlier questions' blocks
+    uint32_t consumed=0;      // teams whose blockLeft select() decremented (restored by unselect)
+    uint32_t entered=0;       // blocks already entered (hidden titles become visible)
+    uint8_t blockLeft[MaxTeams]={}; // further questions each team still sits out
+    int8_t viewTeam=-1,prize=-1;
+    uint8_t finalShown=0,diceCount=0,diceSides=6,dice[3]={};
+    uint16_t diceSeq=0;
+    uint8_t reserved[22]={};
+  } show;
 };
 static_assert(sizeof(JournalEntry)==40,"journal persistence layout changed");
 static_assert(std::is_trivially_copyable<Game>::value,"scenario state must be serializable");
 static_assert(sizeof(Game)<=12*1024,"scenario state exceeds bounded checkpoint budget");
+// 588 checkpoint layout = everything before `show`. Never reorder fields above.
+constexpr size_t LegacyGameSize=10960;
+static_assert(offsetof(Game,show)==LegacyGameSize,"588 scenario checkpoint prefix changed");
 
 inline bool active(const Game &g) { return g.magic==GameMagic&&g.state!=Off; }
 inline uint32_t timerLeft(const Timer &t,uint32_t now) {
@@ -100,8 +117,9 @@ inline void timerStart(Timer &t,uint32_t duration,uint32_t now) {t.remaining=t.t
 inline void timerFreeze(Timer &t,uint32_t now) {t.remaining=timerLeft(t,now);t.anchor=now;t.running=false;}
 inline void timerResume(Timer &t,uint32_t now) {t.anchor=now;t.running=t.total!=0;}
 inline bool team(const Game &g,const ControllerCore &core,int t) {return t>=0&&t<g.teams&&t<core.teamCount&&(core.activeMask&(1u<<t));}
+inline bool sittingOut(const Game &g,int t) {return t>=0&&t<int(MaxTeams)&&(g.show.sitOut&(1u<<t));}
 inline bool eligible(const Game &g,const ControllerCore &core,int t) {
-  return team(g,core,t)&&!(g.falseStartBlocked&(1u<<t))&&
+  return team(g,core,t)&&!(g.falseStartBlocked&(1u<<t))&&!sittingOut(g,t)&&
     (!g.rules.attempts||unsigned(g.attempts[t])<unsigned(g.rules.attempts)+g.effects[t].extraAttempts);
 }
 inline uint32_t eligibleMask(const Game &g,const ControllerCore &core) {uint32_t m=0;for(unsigned i=0;i<g.teams;++i)if(eligible(g,core,i))m|=1u<<i;return m;}
@@ -193,6 +211,26 @@ inline bool validTeamName(const char *name) {
   unsigned characters=0;for(size_t i=0;i<n;++i){const uint8_t b=uint8_t(name[i]);if(b<32||b==127)return false;if((b&0xc0)!=0x80)++characters;}return characters<=40;
 }
 inline uint32_t parseColor(const char *s) {return uint32_t(strtoul(s+1,nullptr,16));}
+inline unsigned played(const Game &g) {unsigned n=0;for(unsigned i=0;i<g.questions&&i<MaxQuestions;++i)if(g.status[i])++n;return n;}
+// A block with `requires: N` opens once N questions have been played or voided.
+inline bool blockOpen(const Game &g,const Package &p,unsigned b) {return b<p.blocks&&played(g)>=unsigned(p.block(b)["requires"]|0);}
+inline void enterBlock(Game &g,unsigned b) {g.block=uint8_t(b);if(b<32)g.show.entered|=1u<<b;}
+inline uint32_t blockAffected(const Game &g,const ControllerCore &c,const Ability &def,int user,int victim) {
+  if(def.target==BlockChosen)return victim!=user&&team(g,c,victim)?1u<<victim:0;
+  uint32_t m=0;for(unsigned i=0;i<g.teams;++i)if(int(i)!=user&&team(g,c,int(i)))m|=1u<<i;return m;
+}
+// Rebuild the current question's barred set from carried blocks and the
+// retained Block uses of this question, optionally ignoring one entry.
+inline void rebuildSitOut(Game &g,const Package &p,uint32_t ignoreSeq=0) {
+  uint32_t m=g.show.carried;
+  for(unsigned i=0;i<g.journalCount;++i){const auto &e=g.journal[i];
+    if(e.kind==AbilityUse&&e.q==g.q&&e.seq!=ignoreSeq&&!(e.flags&Undone)&&e.ability<p.abilityCount&&p.abilities[e.ability].effect==Block)m|=uint32_t(e.aux);}
+  g.show.sitOut=m;
+}
+inline void restoreConsumedBlocks(Game &g) {
+  for(unsigned t=0;t<MaxTeams;++t)if((g.show.consumed&(1u<<t))&&g.show.blockLeft[t]<99)++g.show.blockLeft[t];
+  g.show.sitOut=g.show.carried=g.show.consumed=0;
+}
 inline Result start(Game &g,ControllerCore &c,const Package &p,uint32_t sessionId,uint32_t epoch,bool rehearsal,uint32_t now,JsonArrayConst roster=JsonArrayConst()) {
   if(!sessionId||!p.blocks||p.count>MaxQuestions||g.state==Running)return BadPhase;
   if(c.lamp.mode==false&&c.live.phase!=0&&c.live.phase!=4&&c.live.phase!=7)return BadPhase;
@@ -204,7 +242,7 @@ inline Result start(Game &g,ControllerCore &c,const Package &p,uint32_t sessionI
   if(active(g)){saved=g.classic;}else{saveClassic(g,c);saved=g.classic;}
   // Placement construction avoids a >10 KiB temporary on an ESP32 task stack.
   new(&g) Game();g.classic=saved;g.rev=rev;g.sessionId=sessionId;g.epoch=epoch;g.rehearsal=rehearsal;
-  g.state=Running;g.teams=uint8_t(n);g.questions=p.count;strncpy(g.scenario,p.id(),15);
+  g.state=Running;g.teams=uint8_t(n);g.questions=p.count;strncpy(g.scenario,p.id(),15);enterBlock(g,0);
   c.lamp.mode=false;c.live.phase=0;c.resizeTeams(n);c.activeMask=n==32?UINT32_MAX:(1u<<n)-1;
   for(unsigned i=0;i<n;++i){auto t=names[i].as<JsonObjectConst>();if(t.containsKey("name")){memset(c.teamNames[i],0,sizeof c.teamNames[i]);strncpy(c.teamNames[i],t["name"].as<const char*>(),96);}if(t.containsKey("color"))c.colors[i]=parseColor(t["color"]);c.scores[i]=0;
     for(unsigned a=0;a<p.abilityCount;++a)g.cards[i][a].have=p.abilities[a].grant;}
@@ -215,10 +253,15 @@ inline Result select(Game &g,ControllerCore &c,const Package &p,int q,bool repla
   if(q<0||q>=p.count)return BadArg;
   if(g.phase!=Idle&&g.phase!=Resolved)return BadPhase;
   if(g.status[q]&&!replay)return Locked;
+  if(!blockOpen(g,p,p.questions[q].block))return Locked;
   int64_t net[MaxTeams]={};if(previousNet)memcpy(net,previousNet,sizeof net);else if(g.q==q)memcpy(net,g.questionNet,sizeof net);
   const int64_t netLimit=int64_t(uint64_t(g.nextSeq)*uint64_t(INT32_MAX));
   for(unsigned t=0;t<MaxTeams;++t)if(net[t]<-netLimit||net[t]>netLimit)return BadArg;
-  const auto &ref=p.questions[q];g.q=int16_t(q);g.block=ref.block;g.phase=Ready;g.rules=ref.rules;g.price=ref.price;
+  const auto &ref=p.questions[q];g.q=int16_t(q);enterBlock(g,ref.block);g.phase=Ready;
+  // Each newly selected question consumes one pending Block turn per team.
+  g.show.sitOut=g.show.carried=g.show.consumed=0;
+  for(unsigned t=0;t<g.teams;++t)if(g.show.blockLeft[t]){--g.show.blockLeft[t];g.show.carried|=1u<<t;}
+  g.show.sitOut=g.show.consumed=g.show.carried;g.rules=ref.rules;g.price=ref.price;
   g.player=-1;g.circle=1;g.clue=0;g.clues=ref.type==Cascade?uint8_t(p.question(q)["clues"].size()):0;
   if(g.clues&&p.question(q)["clues"][0].containsKey("price"))g.price=p.question(q)["clues"][0]["price"];
   g.textShown=g.rules.reveal==0;g.answerShown=false;g.answerExpired=g.bidsClosed=g.entriesCommitted=g.touched=false;
@@ -236,12 +279,17 @@ inline void prepareCheckpoint(Game &snapshot,uint32_t now) {
   snapshot.timer.anchor=snapshot.consult.anchor=0;
 }
 inline bool valid(const Game &g,const Package &p,const ControllerCore &c) {
-  if(g.magic!=GameMagic||g.version!=1||g.state>Finished||g.phase>Resolved||g.view>LogoView||
+  if(g.magic!=GameMagic||g.version!=1||g.state>Finished||g.phase>Resolved||g.view>LastView||
       g.questions!=p.count||g.teams<1||g.teams>MaxTeams||g.teams!=c.teamCount||g.block>=p.blocks||
       g.q<-1||g.q>=int(p.count)||g.player<-1||g.player>=int(g.teams)||g.consultTeam<-1||g.consultTeam>=int(g.teams)||
       g.chooser<-1||g.chooser>=int(g.teams)||g.journalCount>JournalCapacity||!g.nextSeq||
       memchr(g.scenario,0,sizeof g.scenario)==nullptr||strcmp(g.scenario,p.id())||!g.sessionId)return false;
   if(g.queueCount>g.teams||g.circle<1||g.circle>10||g.clues>8||g.clue>7)return false;
+  const auto &x=g.show;const uint32_t teamBits=g.teams>=32?UINT32_MAX:(1u<<g.teams)-1;
+  if((x.sitOut|x.carried|x.consumed)&~teamBits||(x.carried&~x.sitOut)||x.viewTeam<-1||x.viewTeam>=int(g.teams)||x.prize<-1||x.prize>=int(MaxTeams)||
+     x.finalShown>g.teams||x.diceCount>3||x.diceSides<2||x.diceSides>20)return false;
+  for(unsigned i=0;i<3;++i)if(x.dice[i]>x.diceSides||(i<x.diceCount&&!x.dice[i]))return false;
+  for(unsigned i=0;i<MaxTeams;++i)if(x.blockLeft[i]>99||(i>=g.teams&&x.blockLeft[i]))return false;
   for(unsigned i=0;i<MaxQuestions;++i)if(g.status[i]>2)return false;
   for(unsigned i=0;i<g.queueCount;++i)if(g.queue[i]>=g.teams)return false;
   const int64_t netLimit=int64_t(uint64_t(g.nextSeq)*uint64_t(INT32_MAX));
@@ -298,7 +346,8 @@ inline Result next(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
     for(unsigned i=startAt;i<p.count;++i)if(p.questions[i].block==g.block&&!g.status[i])return select(g,c,p,int(i),false,now);
   }
   if(unsigned(g.block)+1u>=p.blocks)return Waiting; // Finish is an explicit operation.
-  ++g.block;g.q=-1;g.phase=Idle;g.player=-1;g.textShown=g.answerShown=false;stopTimers(g,now);
+  if(!blockOpen(g,p,g.block+1u))return Locked;
+  enterBlock(g,g.block+1u);g.q=-1;g.phase=Idle;g.player=-1;g.textShown=g.answerShown=false;stopTimers(g,now);
   boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
 }
 inline int press(Game &g,ControllerCore &c,const Package &p,int t,uint32_t at) {
@@ -451,7 +500,8 @@ inline Result bid(Game &g,ControllerCore &c,const Package &p,int q,int t,bool cl
   if(currentType(g,p)!=Auction||g.phase!=Bidding||g.bidsClosed)return BadPhase;
   if(!team(g,c,t))return BadArg;
   if(!clear){const auto a=p.question(q)["auction"].as<JsonObjectConst>();const int32_t lo=a["min"]|0,hi=a["max"]|0;
-    if(value<lo||value<0||value>9999||(hi&&value>hi))return BadArg;
+    const int32_t step=a["step"]|0;
+    if(value<lo||value<0||value>9999||(hi&&value>hi)||(step>1&&value%step))return BadArg;
     if(!strcmp(a["stake"]|"points","points")&&value>c.scores[t])return Funds;
   }
   g.entries[t].hasBid=!clear;g.entries[t].bid=clear?0:value;g.touched=true;touch(g,c);project(g,c,now);return Accepted;
@@ -483,7 +533,7 @@ inline Result timerAdd(Game &g,ControllerCore &c,uint32_t seconds,uint32_t now) 
   touch(g,c);project(g,c,now);return Accepted;
 }
 inline int abilityIndex(const Package &p,const char *id) {if(!id)return -1;for(unsigned a=0;a<p.abilityCount;++a)if(!strcmp(p.ability(a)["id"]|"",id))return int(a);return -1;}
-inline Result ability(Game &g,ControllerCore &c,const Package &p,JournalKind operation,int t,int index,unsigned count,uint32_t now) {
+inline Result ability(Game &g,ControllerCore &c,const Package &p,JournalKind operation,int t,int index,unsigned count,uint32_t now,int victim=-1) {
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;
   if(!team(g,c,t)||index<0||index>=p.abilityCount)return BadArg;
   const unsigned ai=unsigned(index),ti=unsigned(t);const Ability &def=p.abilities[ai];Cards &card=g.cards[ti][ai];
@@ -504,8 +554,14 @@ inline Result ability(Game &g,ControllerCore &c,const Package &p,JournalKind ope
   if(!(def.types&(1u<<unsigned(type))))return BadPhase;
   if(!card.have)return Funds;
   if((def.limit&&card.used>=def.limit)||card.used==UINT16_MAX)return Limit;
-  EffectState &effect=g.effects[ti];int32_t aux=0,delta=0;
+  EffectState &effect=g.effects[ti];int32_t aux=0,delta=0;uint32_t affected=0;
   switch(def.effect){
+    case Block:{
+      // Played before the question opens, like the original cards.
+      if(g.phase!=Ready)return BadPhase;
+      affected=blockAffected(g,c,def,t,victim);if(!affected)return BadArg;
+      for(unsigned i=0;i<g.teams;++i)if((affected&(1u<<i))&&unsigned(g.show.blockLeft[i])+def.questions-1u>99)return Limit;
+      aux=int32_t(affected);break;}
     case Multiplier:if(effect.multiplier!=1)return Locked;aux=effect.multiplier;break;
     case Shield:if(effect.shield)return Locked;aux=effect.shield;break;
     case ExtraAttempt:if(!isBuzzer(type)||effect.extraAttempts>=99)return BadPhase;aux=effect.extraAttempts;break;
@@ -528,6 +584,8 @@ inline Result ability(Game &g,ControllerCore &c,const Package &p,JournalKind ope
     case Consult:g.consultTeam=int8_t(t);g.consultSuspends=g.timer.running;
       if(g.consultSuspends)timerFreeze(g.timer,now);timerStart(g.consult,uint32_t(def.value)*1000u,now);break;
     case Bonus:c.scores[ti]+=delta;g.questionNet[ti]+=delta;break;
+    case Block:g.show.sitOut|=affected;for(unsigned i=0;i<g.teams;++i)if(affected&(1u<<i))g.show.blockLeft[i]=uint8_t(g.show.blockLeft[i]+def.questions-1u);
+      boundary(c,now);break;
     case ManualEffect:break;
   }
   auto &e=append(g,AbilityUse,t,g.q,delta);e.ability=uint8_t(ai);e.count=-1;e.aux=aux;
@@ -558,6 +616,8 @@ inline Result undo(Game &g,ControllerCore &c,const Package &p,uint32_t sequence,
           if(!addedTimer->running||timerLeft(*addedTimer,now)<uint32_t(def->value)*1000u||addedTimer->total<uint32_t(def->value)*1000u||
             (old.aux&&g.consultTeam!=int(t)))return Locked;break;
         case Consult:if(g.consultTeam!=int(t)||!g.consult.running)return Locked;break;
+        case Block:if(g.phase!=Ready)return Locked;
+          for(unsigned i=0;i<g.teams;++i)if((uint32_t(old.aux)&(1u<<i))&&g.show.blockLeft[i]<def->questions-1u)return Locked;break;
         case Bonus:case ManualEffect:break;
       }
     }
@@ -573,6 +633,8 @@ inline Result undo(Game &g,ControllerCore &c,const Package &p,uint32_t sequence,
         case ExtraTime:{const uint32_t sub=uint32_t(def->value)*1000u;addedTimer->remaining=timerLeft(*addedTimer,now)-sub;addedTimer->total-=sub;addedTimer->anchor=now;break;}
         case Consult:timerFreeze(g.consult,now);g.consultTeam=-1;
           if(g.consultSuspends){g.consultSuspends=false;timerResume(g.timer,now);}break;
+        case Block:for(unsigned i=0;i<g.teams;++i)if(uint32_t(old.aux)&(1u<<i))g.show.blockLeft[i]=uint8_t(g.show.blockLeft[i]-(def->questions-1u));
+          rebuildSitOut(g,p,old.seq);boundary(c,now);break;
         case Bonus:case ManualEffect:break;
       }
     }
@@ -605,21 +667,43 @@ inline Result compensateQuestion(Game &g,ControllerCore &c,int q,bool reset,uint
     g.effects[t]=EffectState();
   }
   append(g,reset?Reset:Void,-1,q);g.status[q]=reset?0:2;g.player=-1;stopTimers(g,now);g.queueCount=0;
-  if(reset){g.q=-1;g.phase=Idle;g.textShown=g.answerShown=false;}
+  if(reset){g.q=-1;g.phase=Idle;g.textShown=g.answerShown=false;restoreConsumedBlocks(g);}
   boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
 }
 inline bool argumentInt(JsonObjectConst a,const char *key,int32_t &out,int32_t lo=INT32_MIN,int32_t hi=INT32_MAX) {
   if(!integer(a[key],lo,hi))return false;out=a[key].as<int32_t>();return true;
 }
-inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst args,uint32_t now,const int64_t *previousNet=nullptr) {
+inline unsigned rankedTeams(const ControllerCore &c,const Game &g) {unsigned n=0;for(unsigned i=0;i<g.teams&&i<c.teamCount;++i)if(c.activeMask&(1u<<i))++n;return n;}
+using Random=uint32_t(*)();
+inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst args,uint32_t now,const int64_t *previousNet=nullptr,Random rng=nullptr) {
   const char *op=args["op"]|"";if(!*op)return BadArg;
   // Transport also binds boot and (cid,n); keep the domain guard here for
   // native callers and any future adapter using a stale command snapshot.
   if((args.containsKey("session")&&(!args["session"].is<uint32_t>()||args["session"].as<uint32_t>()!=g.sessionId))||
      (args.containsKey("expectedRev")&&(!args["expectedRev"].is<uint32_t>()||args["expectedRev"].as<uint32_t>()!=g.rev)))return Stale;
   if(!strcmp(op,"view")){
-    if(!active(g))return NotRunning;static const char *names[]={"auto","scores","board","blank","logo"};const int v=choice(args["view"],names,5);
-    if(v<0)return BadArg;g.view=uint8_t(v);touch(g,c);project(g,c,now);return Accepted;
+    if(!active(g))return NotRunning;
+    static const char *names[]={"auto","scores","board","blank","logo","team","intro","dice","final","prize"};const int v=choice(args["view"],names,LastView+1);
+    if(v<0)return BadArg;int32_t t=-1,place=0;
+    if(v==TeamView&&!argumentInt(args,"team",t,0,int32_t(g.teams)-1))return BadArg;
+    if(v==PrizeView&&args.containsKey("place")&&!argumentInt(args,"place",place,1,MaxTeams))return BadArg;
+    if(v==IntroView&&!p.root().containsKey("intro"))return BadPhase;
+    if(v==TeamView)g.show.viewTeam=int8_t(t);if(v==PrizeView)g.show.prize=int8_t(place-1);
+    g.view=uint8_t(v);touch(g,c);project(g,c,now);return Accepted;
+  }
+  if(!strcmp(op,"dice.roll")){
+    if(!active(g))return NotRunning;int32_t count=2,sides=6;
+    if((args.containsKey("count")&&!argumentInt(args,"count",count,1,3))||(args.containsKey("sides")&&!argumentInt(args,"sides",sides,2,20)))return BadArg;
+    if(!rng)return BadPhase;
+    g.show.diceCount=uint8_t(count);g.show.diceSides=uint8_t(sides);memset(g.show.dice,0,sizeof g.show.dice);
+    for(int i=0;i<count;++i)g.show.dice[i]=uint8_t(1+rng()%uint32_t(sides));
+    ++g.show.diceSeq;if(!g.show.diceSeq)++g.show.diceSeq;g.view=DiceView;touch(g,c);project(g,c,now);return Accepted;
+  }
+  if(!strcmp(op,"final.next")||!strcmp(op,"final.prev")){
+    if(!active(g))return NotRunning;const unsigned n=rankedTeams(c,g);
+    if(!strcmp(op,"final.next")){if(g.show.finalShown>=n)return Limit;++g.show.finalShown;}
+    else {if(!g.show.finalShown)return Limit;--g.show.finalShown;}
+    g.view=FinalView;touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"session.close")){
     if(g.state!=Finished)return BadPhase;restoreClassic(g,c);g.state=Off;g.paused=g.technical=false;c.question=1;c.reading(false,now,true);c.cueActive=false;touch(g,c);return Accepted;
@@ -647,12 +731,13 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
   }
   if(!strcmp(op,"unselect")){
     if(g.phase!=Ready)return BadPhase;if(g.touched)return Locked;
-    g.q=-1;g.phase=Idle;g.textShown=g.answerShown=false;stopTimers(g,now);boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
+    restoreConsumedBlocks(g);g.q=-1;g.phase=Idle;g.textShown=g.answerShown=false;stopTimers(g,now);boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"block")){
     if(!argumentInt(args,"block",value,0,int32_t(p.blocks)-1))return BadArg;
     if(g.phase!=Idle&&g.phase!=Resolved)return BadPhase;
-    g.block=uint8_t(value);g.q=-1;g.phase=Idle;g.player=-1;g.textShown=g.answerShown=false;stopTimers(g,now);boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
+    if(!blockOpen(g,p,unsigned(value)))return Locked;
+    enterBlock(g,unsigned(value));g.q=-1;g.phase=Idle;g.player=-1;g.textShown=g.answerShown=false;stopTimers(g,now);boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"chooser")){
     if(!argumentInt(args,"team",t,-1,int32_t(g.teams)-1)||(t>=0&&!team(g,c,int(t))))return BadArg;
@@ -690,6 +775,7 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
   if(!strcmp(op,"value")||!strcmp(op,"mark")){
     if(!argumentInt(args,"q",q)||!argumentInt(args,"team",t,0,int32_t(g.teams)-1)||!team(g,c,int(t)))return BadArg;
     if(q!=g.q)return Stale;if(g.phase!=Writing&&g.phase!=Entry)return BadPhase;
+    if(sittingOut(g,int(t)))return Locked;
     const Kind k=currentType(g,p);auto &entry=g.entries[t];
     if(!strcmp(op,"value")){
       if(k!=Numeric||!args.containsKey("value"))return BadArg;const bool clear=args["value"].isNull();
@@ -715,7 +801,8 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
   if(!strcmp(op,"ability.use")||!strcmp(op,"ability.buy")||!strcmp(op,"ability.grant")){
     if(!argumentInt(args,"team",t,0,int32_t(g.teams)-1)||!args["ability"].is<const char*>())return BadArg;
     value=1;if(!strcmp(op,"ability.grant")&&!argumentInt(args,"count",value,1,99))return BadArg;
-    return ability(g,c,p,!strcmp(op,"ability.use")?AbilityUse:!strcmp(op,"ability.buy")?Purchase:Grant,int(t),abilityIndex(p,args["ability"]),unsigned(value),now);
+    int32_t victim=-1;if(args.containsKey("target")&&!argumentInt(args,"target",victim,0,int32_t(g.teams)-1))return BadArg;
+    return ability(g,c,p,!strcmp(op,"ability.use")?AbilityUse:!strcmp(op,"ability.buy")?Purchase:Grant,int(t),abilityIndex(p,args["ability"]),unsigned(value),now,int(victim));
   }
   if(!strcmp(op,"team.rename")||!strcmp(op,"team.color")||!strcmp(op,"team.active")){
     if(!argumentInt(args,"team",t,0,int32_t(g.teams)-1))return BadArg;

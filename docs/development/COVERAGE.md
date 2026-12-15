@@ -1,0 +1,145 @@
+# Реестр покрытия проверками
+
+Обновляется каждым тредом при изменении модуля или добавлении проверки. Дерево: `source/588-2160063/arena02` (действующий выпуск 588/2160063).
+Статус проверки на железе отмечается отдельно: программный тест не заменяет испытание.
+
+Последнее обновление: 15.12.2026, аудит (`docs/development/AUDIT-2026-12-15.md`).
+
+## Сводка по компонентам
+
+| Компонент | Автотесты в дереве 588 | Последний прогон | Симулятор/e2e | Железо |
+| --- | --- | --- | --- | --- |
+| Лампа: ядро игры (`firmware/BrainRing/src`) | 77 C++ + 16 Python | 15.12 (единый движок): 77/77 C++, 14/15 Python (web_asset_pack требует `npm ci`) | `tools/lamp-sim` собирается, скриншоты сняты | Не проверялось |
+| Веб: пульт, зал, «Покоління», сценарии (`web/`) | ~40 сценариев Chromium в `tools/lamp-sim` | 13.12 (по журналу): 7 проверок «Покоління» устарели | Есть | Не проверялось |
+| Кнопки и радио (`WirelessButtons`, `WirelessCommon`) | **0** (39 тестов остались только в старом дереве) | — | Нет | Не проверялось |
+| Android (`android/`) | **0** (66 модельных + 82 UI остались только в старом дереве) | Сборка в облаке невозможна (нет SDK) | `checks/LanCheck.java` | Не проверялось |
+| CI (`.github/workflows`) | Проверяет старое дерево `source/arena02` | Красный с 13.12 | — | — |
+
+## Модули прошивки лампы
+
+Число — сколько тестов или файлов симулятора упоминают модуль по имени (грубая мера: 0 значит «точно не покрыт напрямую»).
+
+| Модуль | Строк | Тестов, упоминающих модуль |
+| --- | ---: | ---: |
+| `adapters/ArenaHttp.h` | 38 | 0 |
+| `adapters/ArenaHttps.cpp` | 286 | 0 |
+| `adapters/ArenaHttps.h` | 7 | 0 |
+| `adapters/ArenaPublicPage.h` | 85 | 0 |
+| `adapters/ArenaTlsIdentity.cpp` | 132 | 0 |
+| `adapters/ArenaTlsIdentity.h` | 15 | 0 |
+| `adapters/Esp32Platform.cpp` | 198 | 0 |
+| `adapters/ScenarioHttp.cpp` | 97 | 0 |
+| `adapters/ScenarioHttp.h` | 6 | 0 |
+| `adapters/WebAssetPack.cpp` | 187 | 1 |
+| `adapters/WebAssetPack.h` | 23 | 1 |
+| `adapters/WledLighting.cpp` | 52 | 0 |
+| `app/Application.h` | 34 | 0 |
+| `arena/ScenarioCheckpoint.h` | 119 | 2 |
+| `arena/ScenarioEngine.h` | 835 | 2 |
+| `arena/ScenarioHostGesture.h` | 64 | 1 |
+| `arena/ScenarioJournal.h` | 127 | 0 |
+| `arena/ScenarioPackage.h` | 344 | 1 |
+| `arena/ScenarioProjection.h` | 305 | 2 |
+| `arena/ScenarioService.h` | 328 | 4 |
+| `arena/ScenarioStore.h` | 107 | 1 |
+| `main.cpp` | 12 | 0 |
+| `ports/AudioHttp.h` | 7 | 0 |
+| `ports/BackendHooks.h` | 13 | 0 |
+| `ports/Lighting.h` | 18 | 0 |
+| `ports/Platform.h` | 2 | 0 |
+| `runtime/AdvBeacon.h` | 21 | 1 |
+| `runtime/ArenaTournament.h` | 1005 | 4 |
+| `runtime/ArtNetDiscovery.h` | 21 | 2 |
+| `runtime/ArtNetModel.h` | 91 | 3 |
+| `runtime/ArtNetRgb.h` | 47 | 3 |
+| `runtime/ArtNetRuntime.cpp` | 130 | 1 |
+| `runtime/AudioRuntime.cpp` | 130 | 1 |
+| `runtime/BleOutbox.h` | 37 | 5 |
+| `runtime/BlePeer.h` | 30 | 4 |
+| `runtime/BlePressureRecovery.h` | 19 | 0 |
+| `runtime/BleServer.cpp` | 565 | 1 |
+| `runtime/BleSessionLease.h` | 11 | 0 |
+| `runtime/BleStartup.cpp` | 28 | 0 |
+| `runtime/BleTransport.cpp` | 63 | 0 |
+| `runtime/BrowserAccess.h` | 262 | 1 |
+| `runtime/ButtonBank.h` | 65 | 2 |
+| `runtime/ButtonOtaEvidence.h` | 16 | 1 |
+| `runtime/CheckpointAbi.h` | 2 | 0 |
+| `runtime/ClassicOperator.h` | 83 | 2 |
+| `runtime/ClassicProgress.h` | 195 | 2 |
+| `runtime/CommandIngress.h` | 47 | 4 |
+| `runtime/ControllerCore.h` | 595 | 24 |
+| `runtime/ControllerProtocol.h` | 339 | 0 |
+| `runtime/DesktopWifi.cpp` | 316 | 1 |
+| `runtime/DurableClassicReceipt.h` | 47 | 1 |
+| `runtime/EffectProfile.h` | 9 | 0 |
+| `runtime/FalseStartCue.h` | 9 | 1 |
+| `runtime/FeedbackCadence.h` | 29 | 1 |
+| `runtime/HostGesture.h` | 143 | 9 |
+| `runtime/InputTimeline.h` | 75 | 3 |
+| `runtime/LampAccessPoint.h` | 68 | 1 |
+| `runtime/LampPin.h` | 88 | 1 |
+| `runtime/LampState.h` | 70 | 0 |
+| `runtime/LedOutput.cpp` | 38 | 1 |
+| `runtime/LightingProjection.h` | 45 | 1 |
+| `runtime/LocalOtaWire.h` | 51 | 0 |
+| `runtime/ManagedCheckpoint.h` | 137 | 0 |
+| `runtime/ManagedCheckpointLegacy.h` | 110 | 0 |
+| `runtime/ManagedDeployment.h` | 3 | 0 |
+| `runtime/ManagedOta.cpp` | 898 | 0 |
+| `runtime/MiniEffects.h` | 218 | 4 |
+| `runtime/MiniState.h` | 46 | 0 |
+| `runtime/ModeGate.h` | 39 | 1 |
+| `runtime/NativeHardware.h` | 23 | 0 |
+| `runtime/NetworkControl.cpp` | 304 | 1 |
+| `runtime/OperatorApi.h` | 787 | 8 |
+| `runtime/OperatorWeb.cpp` | 265 | 0 |
+| `runtime/OperatorWeb.h` | 47 | 0 |
+| `runtime/OriginalCopy.h` | 80 | 3 |
+| `runtime/OriginalProjection.h` | 91 | 3 |
+| `runtime/OriginalRuntime.cpp` | 507 | 1 |
+| `runtime/OriginalRuntime.h` | 13 | 1 |
+| `runtime/OriginalShow.h` | 601 | 5 |
+| `runtime/PublicProjection.h` | 55 | 1 |
+| `runtime/RadioCoordinator.h` | 37 | 3 |
+| `runtime/RoundInputGuard.h` | 16 | 1 |
+| `runtime/RuntimeContext.h` | 168 | 2 |
+| `runtime/RuntimeEventDelivery.h` | 5 | 0 |
+| `runtime/RuntimeEvents.cpp` | 47 | 0 |
+| `runtime/RuntimeLoop.cpp` | 462 | 2 |
+| `runtime/RuntimeResources.cpp` | 31 | 0 |
+| `runtime/RuntimeSetup.cpp` | 200 | 1 |
+| `runtime/RuntimeState.cpp` | 68 | 1 |
+| `runtime/ScenarioRuntime.cpp` | 160 | 0 |
+| `runtime/ScenarioRuntime.h` | 30 | 1 |
+| `runtime/ScopedBle.h` | 34 | 2 |
+| `runtime/ScoreJournal.h` | 128 | 0 |
+| `runtime/SessionMode.h` | 9 | 2 |
+| `runtime/SessionNvs.h` | 71 | 2 |
+| `runtime/SessionProgress.h` | 138 | 4 |
+| `runtime/SettingsFiles.h` | 23 | 0 |
+| `runtime/SettingsJournal.h` | 43 | 1 |
+| `runtime/SettingsNvs.h` | 62 | 0 |
+| `runtime/SettingsRecord.h` | 94 | 3 |
+| `runtime/SettingsReplicas.h` | 29 | 2 |
+| `runtime/SettingsRuntime.cpp` | 330 | 2 |
+| `runtime/SettingsStorage.h` | 24 | 1 |
+| `runtime/SettingsWork.h` | 34 | 4 |
+| `runtime/SoundAudio.h` | 436 | 1 |
+| `runtime/SoundCueRouting.h` | 59 | 1 |
+| `runtime/SoundProtocol.h` | 60 | 1 |
+| `runtime/StartupGate.h` | 12 | 2 |
+| `runtime/StripLayout.h` | 30 | 3 |
+| `runtime/SuitePage.h` | 10 | 0 |
+| `runtime/SuiteUpdate.cpp` | 83 | 0 |
+| `runtime/TaskMemory.h` | 47 | 2 |
+| `runtime/TeamRuntime.cpp` | 43 | 1 |
+| `runtime/TeamStore.cpp` | 27 | 0 |
+| `runtime/ToneMelody.h` | 56 | 1 |
+| `runtime/WebPublic.cpp` | 17 | 1 |
+| `runtime/WebPublic.h` | 27 | 2 |
+| `runtime/WifiConfig.h` | 25 | 2 |
+| `runtime/WifiReason.h` | 42 | 2 |
+| `runtime/WiredPull.h` | 15 | 1 |
+| `runtime/WirelessOptionsTransaction.h` | 71 | 0 |
+| `runtime/WirelessRuntime.cpp` | 534 | 0 |
