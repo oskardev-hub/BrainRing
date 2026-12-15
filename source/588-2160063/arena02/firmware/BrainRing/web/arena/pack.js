@@ -106,6 +106,7 @@
       if (t.color !== undefined && !(typeof t.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.color))) errors.push(`${w}: колір має бути у вигляді #rrggbb`);
       optMedia(t, 'photo', `${w}, фото`, errors, warnings);
       optMedia(t, 'video', `${w}, відео`, errors, warnings);
+      if (isObj(t.video) && t.video.type !== 'video') errors.push(`${w}: у полі «відео» має бути відеофайл`);
       if (t.captain !== undefined && !bytesOk(t.captain, 96)) errors.push(`${w}: капітан до 96 байт`);
       if (t.mentor !== undefined) checkPerson(t.mentor, `${w}, наставник`, errors, warnings);
       if (t.members !== undefined) {

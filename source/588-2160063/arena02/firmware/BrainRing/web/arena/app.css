@@ -410,3 +410,10 @@ body{background:radial-gradient(1100px 520px at 80% -260px,#5a0c22aa 0,transpare
 .brand i,.access-logo i{border-top-color:var(--red);border-right-color:var(--accent);box-shadow:0 0 6px #ff6b86,0 0 16px #ff1f4b88}
 button.primary,label.button.primary{background:linear-gradient(120deg,#ffd36b,#ffb627 55%,#e8961a);box-shadow:0 0 0 1px #ffb62755,0 0 18px #ffb62733}
 @media (prefers-reduced-motion:reduce){.brand b,.brand-word b,.access-logo b{animation:none}}
+/* team video on the team card (editor) and its controls on the pult */
+.video-field{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px dashed var(--line);border-radius:10px;background:var(--panel3)}
+.video-field video.thumb{width:96px;height:54px;border-radius:8px;object-fit:cover;background:#000;cursor:pointer;flex:none}
+.video-field .bad,.tv-line.bad{color:var(--bad)}
+.tv-box{display:grid;gap:8px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2)}
+.tv-line{font-size:.9em;color:var(--muted);min-height:1.3em}
+.tv-tools{flex-wrap:wrap;gap:6px}

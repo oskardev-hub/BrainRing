@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time tool setup for scripts/check.py and scripts/build-all.sh (Linux or macOS).
-# Needs: Python 3.10+, Node.js 20+, npm, g++ (C++17) and OpenSSL headers (libssl-dev).
+# Needs: Python 3.10+, Node.js 20+, npm, g++ (C++17), OpenSSL headers (libssl-dev); the browser group also ffmpeg.
 # Python packages go into the active Python; use a virtualenv if you prefer.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -33,7 +33,14 @@ async function boot() {
   App.booted = true;
   for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
   document.getElementById('openPublic').addEventListener('click', openPublicScreen);
-  if (BR.channel) BR.channel.onmessage = event => { if (event.data && event.data.media) { clearHostMedia(); if (App.state) render(); } poll(true); };
+  if (BR.channel) BR.channel.onmessage = event => {
+    const d = event.data || {};
+    if (d.tvStatus) { App.tv = Object.assign({ at: Date.now() }, d.tvStatus); tvPaint(); return; }
+    if (d.sound) { soundResult(d.sound); return; }
+    if (d.tv || d.tvAsk || d.soundCheck) return;
+    if (d.media) { clearHostMedia(); if (App.state) render(); }
+    poll(true);
+  };
   document.addEventListener('keydown', hotkey);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(true); });
   showTab(location.hash.slice(1) || 'game');
@@ -447,7 +454,8 @@ function renderHome(s) {
     el('div', { class: 'layout' }, el('div', {},
       el('div', { class: 'home-head' }, el('h1', {}, 'Що граємо?'), el('p', { class: 'muted' }, 'Оберіть гру. Лампа веде рахунок, таймер і кнопки; глядачі бачать усе на екрані залу.')),
       list),
-      el('div', { class: 'side' }, teamsPanel(s), buttonCheckPanel(s), readinessPanel(s, homeTeams(s)))));
+      el('div', { class: 'side' }, teamsPanel(s), buttonCheckPanel(s), readinessPanel(s, homeTeams(s)),
+        el('div', { class: 'panel' }, el('h2', {}, 'Екран залу'), el('p', { class: 'muted small-text' }, 'Відкрийте «Екран залу ↗», перенесіть вікно на проектор і перевірте звук: зал має почути короткий сигнал.'), hallSoundRow()))));
 }
 function plural(n, one, few, many) {
   const m10 = n % 10, m100 = n % 100;
@@ -784,16 +792,99 @@ function publicPanel(s) {
     el('div', { class: 'row' },
       el('button', { class: a.view === 'dice' ? 'on' : '', onclick: () => act('dice.roll', { count: 2, sides: 6 }), title: 'Лампа кидає два кубики, зал бачить результат' }, '🎲 Кубики'),
       info && info.intro ? el('button', { class: a.view === 'intro' ? 'on' : '', onclick: () => act('view', { view: 'intro' }) }, '▶ Інтро') : null,
-      info && info.prizes ? el('button', { class: a.view === 'prize' ? 'on' : '', onclick: () => act('view', { view: 'prize' }) }, '🏆 Призи') : null));
+      info && info.prizes ? el('button', { class: a.view === 'prize' ? 'on' : '', onclick: () => act('view', { view: 'prize' }) }, '🏆 Призи') : null,
+      el('button', { class: 'ghost', onclick: soundCheck, title: 'Короткий сигнал на екрані залу: чи чути зал' }, '🔊 Перевірити звук')));
   const finalRow = el('div', { class: 'row final-tools' },
     el('button', { class: finished ? 'primary' : '', onclick: () => act('final.next') }, a.view === 'final' ? 'Відкрити наступне місце' : 'Оголосити переможців'),
     a.view === 'final' ? el('button', { class: 'ghost', onclick: () => act('final.prev') }, 'Сховати місце') : null);
   return el('div', { class: 'panel hall-panel' }, el('h2', {}, 'Екран залу'),
     el('div', { class: 'seg', role: 'group', 'aria-label': 'Що показувати глядачам' }, views.map(v => el('button', { class: v === cur ? 'on' : '', onclick: () => act('view', { view: v }) }, names[v]))),
     el('p', { class: 'muted hint' }, cur === 'auto' ? 'Зал бачить те, що відбувається в грі.' : SCENES.includes(a.view) ? 'Сцена зникне, коли оберете наступне питання.' : 'Натисніть «Гра», щоб зал знову стежив за грою.'),
-    el('h3', {}, 'Шоу'), show, el('h3', {}, 'Фінал'), finalRow,
+    el('h3', {}, 'Шоу'), show, teamVideoControls(s), el('h3', {}, 'Фінал'), finalRow,
     finished ? el('button', { class: 'warn', onclick: () => act('session.close') }, 'Закрити гру') :
       el('button', { class: 'warn', onclick: async () => { if (await ask('Завершити гру?', 'Підсумки буде показано глядачам і збережено в історії. Продовжити цю гру потім не вийде.', 'Завершити гру')) act('session.finish'); } }, 'Завершити гру'));
+}
+// ------------------------------------------------------------------ team video
+// Team videos play on this computer's hall window only (never through the lamp,
+// never with sound on the pult). The lamp decides which team is shown; play,
+// pause, restart and skip go to the hall over BroadcastChannel, and the hall
+// reports what it is doing, so the host sees a missing or broken file at once.
+function tvMine(s) {
+  const t = s && s.arena && s.arena.stage && s.arena.stage.team, v = App.tv;
+  return t && v && v.session === s.arena.session && v.team === t.index && Date.now() - v.at < 4000 ? v : null;
+}
+function tvSend(cmd, s) {
+  const t = s.arena.stage && s.arena.stage.team;
+  if (BR.channel && t) BR.channel.postMessage({ tv: { cmd, session: s.arena.session, team: t.index } });
+}
+function tvClock(sec) { sec = Math.max(0, Math.floor(sec || 0)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; }
+function tvText(s) {
+  const t = s.arena.stage && s.arena.stage.team;
+  if (!t) return ['', false];
+  if (!t.video) return ['У команди немає відео — на екрані фото або назва команди.', false];
+  const v = tvMine(s);
+  if (!v) return ['Екран залу не відповідає. Відкрийте його кнопкою «Екран залу ↗» — відео почнеться там.', true];
+  const time = v.duration ? ` · ${tvClock(v.time)} / ${tvClock(v.duration)}` : '';
+  switch (v.state) {
+    case 'loading': return ['Відео завантажується…', false];
+    case 'playing': return v.muted ? [`▶ ${v.name}${time} · без звуку: клацніть один раз по екрану залу на проекторі`, true] : [`▶ ${v.name}${time}`, false];
+    case 'paused': return [`❚❚ Пауза · ${v.name}${time}`, false];
+    case 'ended': return ['Відео завершилося. На екрані фото команди.', false];
+    case 'skipped': return ['Відео пропущено. На екрані фото команди.', false];
+    case 'missing': return ['Файлу відео немає на цьому комп’ютері. На екрані фото. Відкрийте гру з файлу .brainring або додайте відео в редакторі.', true];
+    case 'error': return [v.reason === 'format' ? 'Браузер не відтворює цей формат відео. На екрані фото. Замініть відео в редакторі на MP4 (H.264) або WebM.' : 'Відеофайл пошкоджено або не відкривається. На екрані фото. Замініть відео в редакторі.', true];
+    default: return ['', false];
+  }
+}
+function tvPaint() {
+  const s = App.state, line = document.getElementById('tvLine'), toggle = document.getElementById('tvToggle');
+  if (!s || !s.arena || !line) return;
+  const [text, bad] = tvText(s), v = tvMine(s);
+  line.textContent = text; line.classList.toggle('bad', bad);
+  if (toggle) toggle.textContent = v && v.state === 'playing' ? '❚❚ Пауза' : '▶ Відтворити';
+  // No file or a broken one: only «next team» makes sense.
+  const usable = !(v && (v.state === 'missing' || v.state === 'error'));
+  for (const b of document.querySelectorAll('.tv-media')) b.classList.toggle('hidden', !usable);
+}
+function teamVideoControls(s) {
+  const a = s.arena, t = a.stage && a.stage.team, act = actionFor(s);
+  if (a.view !== 'team' || !t) return null;
+  const active = s.teams.map((x, i) => x.active === false ? -1 : i).filter(i => i >= 0);
+  const next = active.length ? active[(active.indexOf(t.index) + 1) % active.length] : -1;
+  const row = el('div', { class: 'row tv-tools' },
+    t.video ? el('button', { id: 'tvToggle', class: 'tv-media', onclick: () => { const v = tvMine(s); tvSend(v && v.state === 'playing' ? 'pause' : 'play', s); } }, '▶ Відтворити') : null,
+    t.video ? el('button', { class: 'tv-media', onclick: () => tvSend('restart', s), title: 'Почати відео спочатку' }, '↺ Спочатку') : null,
+    t.video ? el('button', { class: 'ghost tv-media', onclick: () => tvSend('skip', s), title: 'Зупинити відео й показати фото команди' }, '⏭ Пропустити') : null,
+    next >= 0 && next !== t.index ? el('button', { class: 'ghost', onclick: () => act('view', { view: 'team', team: next }) }, `Далі: ${s.teams[next].name} →`) : null);
+  const box = el('div', { class: 'tv-box' }, el('div', { id: 'tvLine', class: 'tv-line', role: 'status', 'aria-live': 'polite' }), row);
+  if (BR.channel) BR.channel.postMessage({ tvAsk: 1 });
+  clearInterval(App.tvTimer); App.tvTimer = setInterval(() => { if (!document.getElementById('tvLine')) clearInterval(App.tvTimer); else tvPaint(); }, 1000);
+  setTimeout(tvPaint, 0);
+  return box;
+}
+// One short tone on the hall window: tells the host before the game whether the
+// browser lets that window play sound (it needs one click on it first).
+function soundCheck() {
+  if (!BR.channel) { toast('Цей браузер не підтримує зв’язок між вікнами. Відкрийте пульт і екран залу в Chrome або Edge.', 5000, 'bad'); return; }
+  clearTimeout(App.soundTimer);
+  App.soundTimer = setTimeout(() => soundResult('none'), 1500);
+  BR.channel.postMessage({ soundCheck: 1 });
+}
+function soundResult(result) {
+  clearTimeout(App.soundTimer);
+  App.hallSound = result;
+  toast(result === 'ok' ? 'Звук на екрані залу працює: зал мав почути сигнал.' :
+    result === 'blocked' ? 'Екран залу ще без дозволу на звук. Клацніть один раз по вікну залу на проекторі й перевірте ще раз.' :
+      'Екран залу не відповідає. Відкрийте його кнопкою «Екран залу ↗».', 5000, result === 'ok' ? undefined : 'bad');
+  const pill = document.getElementById('hallSound');
+  if (pill) pill.replaceWith(hallSoundRow());
+}
+function hallSoundRow() {
+  const r = App.hallSound;
+  return el('div', { id: 'hallSound', class: 'row', style: { marginTop: '10px' } },
+    el('div', { class: 'grow' }, el('div', {}, 'Звук на екрані залу'), el('div', { class: 'btn-state ' + (r === 'ok' ? 'ok' : r ? 'bad' : '') },
+      r === 'ok' ? 'працює' : r === 'blocked' ? 'клацніть один раз по вікну залу' : r === 'none' ? 'екран залу не відкрито' : 'ще не перевірено')),
+    el('button', { class: 'small', onclick: soundCheck }, '🔊 Перевірити'));
 }
 // Presentation facts of the running game (intro video, prizes) from its file on the lamp.
 function packageInfo(s) {

@@ -325,3 +325,12 @@ h1{text-shadow:none;filter:drop-shadow(0 .4vh 0 #0008) drop-shadow(0 0 3vh #ffb6
 .board .cell{background:linear-gradient(180deg,#a3112f 0%,#7d0b23 46%,#650819 54%,#40040f 100%);border-color:#ff6b86aa;box-shadow:inset 0 .35vh 0 #ffffff33,inset 0 -.8vh 1.6vh #0007,0 0 2vh #ff1f4b40,0 1vh 2.4vh #000b}
 @media (prefers-reduced-motion:reduce){#stage::before,#stage::after,.brand span,.splash-title,.logo b,h1{animation:none}}
 body{background:transparent}body.blank{background:#000}
+/* team video: big 16:9 stage above the team name; the photo layout returns when it ends, is skipped or fails */
+.team-video{display:none;min-height:0}
+.team-scene.has-video{grid-template-rows:1fr auto;gap:2.5vh}
+.team-scene.has-video .team-video{display:block;position:relative;justify-self:center;width:min(100%,calc((100vh - 30vh) * 16 / 9));aspect-ratio:16/9;max-height:100%;border-radius:2vh;overflow:hidden;background:#000;box-shadow:0 0 0 .5vh var(--c),0 0 10vh color-mix(in srgb,var(--c) 55%,transparent);animation:pop .7s cubic-bezier(.2,1.2,.3,1) both}
+.team-video video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+.team-scene.has-video .team-hero .hero,.team-scene.has-video .members{display:none}
+.team-scene.has-video .team-title h1{font-size:7vh}
+.sound-gate{position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);z-index:60;font:800 3.2vh/1.2 var(--display,inherit);padding:2vh 4vh;border-radius:99px;border:0;background:#ffb224;color:#120b00;box-shadow:0 1vh 4vh #0008;cursor:pointer;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{transform:translateX(-50%) scale(1.05)}}
