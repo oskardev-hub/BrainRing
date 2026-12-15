@@ -32,9 +32,9 @@ const errors = [];
     await shot(p, '01_game');
 
     await p.locator('#edTree button', { hasText: 'Поле 1' }).click();
-    await p.locator('.ed-cell').nth(2).click();
-    await p.locator('#edForm textarea').first().fill('Хто з пророків був проковтнутий великою рибою?');
-    await p.locator('#edForm textarea').nth(1).fill('Йона');
+    await p.locator('.ed-cell').first().click();
+    await p.locator('#edForm [aria-label="Питання"]').fill('Хто з пророків був проковтнутий великою рибою?');
+    await p.locator('#edForm [aria-label="Правильна відповідь"]').fill('Йона');
     await p.locator('.drop input[type=file]').setInputFiles({ name: 'fish.png', mimeType: 'image/png', buffer: PNG });
     await p.locator('.media-list img, .media-list video, .media-list .thumb').first().waitFor({ timeout: 8000 });
     await shot(p, '02_question');
@@ -48,14 +48,14 @@ const errors = [];
 
     // The edit reached the lamp: the stored package carries the new question.
     const stored = await p.evaluate(() => BR.download('scenario?id=' + encodeURIComponent('bible-arena')));
-    assert.match(stored, /великою рибою/);
+    assert.match(stored, /"text":"Хто з пророків був проковтнутий великою рибою\?","answer":"Йона"|великою рибою[^}]*Йона/);
 
     await p.locator('[data-tab=game]').click();
     await p.getByRole('button', { name: 'Створити нову' }).click();
     await p.locator('#edTree button', { hasText: 'Раунд 1' }).click();
     await p.getByRole('button', { name: '+ Питання' }).click();
-    await p.locator('#edForm textarea').first().fill('Скільки днів тривав потоп?');
-    await p.locator('#edForm textarea').nth(1).fill('40');
+    await p.locator('#edForm [aria-label="Питання"]').fill('Скільки днів тривав потоп?');
+    await p.locator('#edForm [aria-label="Правильна відповідь"]').fill('40');
     await p.locator('#edSave').click();
     await saved();
     await p.locator('[data-tab=game]').click();
