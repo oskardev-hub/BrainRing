@@ -159,8 +159,12 @@ int main() {
   assert(send(lamp) && !core.lamp.mode && core.lamp.brightness==22 && core.live.phase==3);
   // A damaged complete checkpoint cannot accept an ordinary verdict. The
   // operator's explicit restart is the sole Classic recovery escape.
-  arena.stage=Arena::Off;core.finishGame(8500);recoveryBlocked=true;
-  assert(!send(packet(11,0)) && recoveryBlocked);
+  // Boot parks a failed recovery exactly as restoreClassicProgress does.
+  // Regression: parking between questions (phase 4) rejected Restart too, so
+  // the app had no admissible action after a lamp restart.
+  arena.stage=Arena::Off;core.live.phase=2;core.dirty=true;core.parkAfterFailedRecovery(8500);recoveryBlocked=true;
+  assert(core.live.phase==7 && !core.dirty);
+  for (int op: {0,1,5,6}) assert(!send(packet(11,op)) && recoveryBlocked && core.live.phase==7);
   assert(send(packet(11,3)) && !recoveryBlocked && core.live.phase==0);
   puts("PASS production BLE: Arena mode/final/hint and score guards, independent indicators, immediate award, retry ACK, stable roster, rename journal and setup bounds");
 }
