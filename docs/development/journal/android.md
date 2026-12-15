@@ -46,3 +46,16 @@ Open:
 - After PR 7 lands: `test-ui` classes for the deleted console must go; four known-failing JVM
   tests (BleResources428Test, MiniBlePixelCompatTest, MiniBlePixelTest, MiniBleRecoveryTest) are D's.
 - Lamp hotspot needs firmware from PR 6; on 588 firmware the app hides it (op 11 NACK).
+
+## 2026-12-15 (continuation, thread acyqk6)
+
+- Emulator run on dd14208 is green: the APK builds, starts cold and every screen of the tour renders
+  (crash from r4 is gone; the only logcat crash is the emulator's own systemui).
+- Tour finding (not an app bug): the slow emulator spent ~35 s between «Відкрити прийом відповідей»
+  and the button press, so the 20 s capture timer of quick-quiz ran out and the lamp correctly
+  closed the question («Питання завершено»). The tour now loads `tools/tour-quiz.json`
+  (same game, capture 255 s, answer 600 s) and presses right after opening.
+- Score menu is closed with «Закрити» in the tour (Back was not processed in time on the emulator).
+- From thread B: engine on claude/project-thread-g83yhs adds Misha's auction with `auction.judge:"each"`
+  (per-team mark, then `entries.commit`). The phone remote has no per-team ✅/❌ for that yet;
+  to do once that engine is merged.
