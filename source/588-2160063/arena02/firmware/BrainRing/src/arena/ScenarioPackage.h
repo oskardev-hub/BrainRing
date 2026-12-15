@@ -327,8 +327,8 @@ public:
           if(q.containsKey("awards")){if(!q["awards"].is<JsonArrayConst>()||q["awards"].size()>4)return fail("at most four numeric prizes");for(JsonVariantConst a:q["awards"].as<JsonArrayConst>())if(!integer(a,-9999,9999))return fail("invalid numeric prize");}
         }else if(kt==Auction){
           ++auxiliary;auto a=q["auction"].as<JsonObjectConst>();if(q.containsKey("auction")&&a.isNull())return fail("auction must be an object");
-          static const char *stakes[]={"points","count"},*wins[]={"bid","price","price+bid"};
-          if(choice(a["stake"],stakes,2,0)<0||choice(a["win"],wins,3,0)<0||!optionalInt(a,"min",0,9999)||!optionalInt(a,"max",0,9999)||!optionalInt(a,"lose",0,9999)||!optionalInt(a,"step",0,9999))return fail("invalid auction rules");
+          static const char *stakes[]={"points","count"},*wins[]={"bid","price","price+bid"},*judges[]={"best","each"};
+          if(choice(a["stake"],stakes,2,0)<0||choice(a["win"],wins,3,0)<0||choice(a["judge"],judges,2,0)<0||!optionalInt(a,"min",0,9999)||!optionalInt(a,"max",0,9999)||!optionalInt(a,"lose",0,9999)||!optionalInt(a,"step",0,9999))return fail("invalid auction rules");
           if((a["max"]|0)>0&&(a["min"]|0)>(a["max"]|0))return fail("auction min exceeds max");
         }
         ++count;

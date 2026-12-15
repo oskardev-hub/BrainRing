@@ -394,6 +394,16 @@ inline bool tick(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   }
   if(changed)touch(g,c);project(g,c,now);return changed;
 }
+// `judge:"each"` (Misha's original auction): every team may bid or pass, the
+// host marks each bid right (+bid) or wrong (-bid) and several teams may win.
+// `judge:"best"` (default): the highest bid alone answers.
+inline bool auctionEach(const Package &p,int q) {return q>=0&&!strcmp(p.question(q)["auction"]["judge"]|"best","each");}
+inline int32_t auctionBase(const Package &p,const Game &g,unsigned t,bool ok) {
+  const auto a=p.question(g.q)["auction"].as<JsonObjectConst>();
+  const char *win=a["win"]|"bid",*stake=a["stake"]|"points";
+  return ok?(!strcmp(win,"price")?g.price:!strcmp(win,"price+bid")?g.price+g.entries[t].bid:g.entries[t].bid):
+    (!strcmp(stake,"count")?-int32_t(a["lose"]|0):-g.entries[t].bid);
+}
 inline int32_t correctBase(const Game &g) {return g.rules.correctPrice?g.price:int32_t(g.rules.correct);}
 inline int32_t wrongBase(const Game &g) {return g.rules.wrongPrice?-g.price:-int32_t(g.rules.wrong);}
 inline Result judge(Game &g,ControllerCore &c,const Package &p,int q,int t,bool ok,uint32_t now) {
@@ -405,10 +415,7 @@ inline Result judge(Game &g,ControllerCore &c,const Package &p,int q,int t,bool 
   int32_t base=ok?correctBase(g):wrongBase(g);
   if(k==Auction){
     if(!g.bidsClosed||!g.entries[t].hasBid)return BadPhase;
-    const auto a=p.question(g.q)["auction"].as<JsonObjectConst>();
-    const char *win=a["win"]|"bid",*stake=a["stake"]|"points";
-    base=ok?(!strcmp(win,"price")?g.price:!strcmp(win,"price+bid")?g.price+g.entries[t].bid:g.entries[t].bid):
-      (!strcmp(stake,"count")?-int32_t(a["lose"]|0):-g.entries[t].bid);
+    base=auctionBase(p,g,unsigned(t),ok);
   }
   const int64_t delta=awardDelta(g,unsigned(t),base,ok);
   if(delta<ControllerCore::ScoreMin||delta>ControllerCore::ScoreMax||!canScore(c,unsigned(t),delta)||!journalRoom(g,1))return Limit;
@@ -461,7 +468,8 @@ inline int compare(Distance a,Distance b) {
 inline Result entriesCommit(Game &g,ControllerCore &c,const Package &p,int q,uint32_t now) {
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;if(q!=g.q)return Stale;
   const Kind k=currentType(g,p);
-  if(g.phase!=Entry||g.entriesCommitted||(k!=Written&&k!=Numeric&&k!=Manual))return BadPhase;
+  const bool each=k==Auction&&auctionEach(p,q);
+  if(g.phase!=Entry||g.entriesCommitted||(k!=Written&&k!=Numeric&&k!=Manual&&!each))return BadPhase;
   int32_t base[MaxTeams]={};int64_t delta[MaxTeams]={};uint8_t apply[MaxTeams]={};
   unsigned entered=0;
   if(k==Numeric){
@@ -476,6 +484,12 @@ inline Result entriesCommit(Game &g,ControllerCore &c,const Package &p,int q,uin
     for(unsigned rank=0;rank<entered;){unsigned end=rank+1;while(end<entered&&!compare(distances[order[rank]],distances[order[end]]))++end;
       if(rank<prizes&&(end==rank+1||g.rules.numericTieAll))for(unsigned i=rank;i<end;++i){const unsigned t=order[i];base[t]=awards.size()?awards[rank].as<int32_t>():correctBase(g);apply[t]=1;}
       rank=end; // competition ranking: a tie consumes all occupied places
+    }
+  }else if(each){
+    // Nothing is scored until every bid has its verdict.
+    for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].hasBid){
+      const uint8_t m=g.entries[t].mark;if(m!=CorrectMark&&m!=WrongMark)return Waiting;
+      ++entered;base[t]=auctionBase(p,g,t,m==CorrectMark);apply[t]=m==CorrectMark?1:2;
     }
   }else for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].mark!=NoMark){
     const auto &e=g.entries[t];++entered;
@@ -513,6 +527,17 @@ inline Result bidsClose(Game &g,ControllerCore &c,const Package &p,int q,int sel
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;if(q!=g.q)return Stale;
   if(currentType(g,p)!=Auction||g.phase!=Bidding||g.bidsClosed)return BadPhase;
   if(selected<-1||selected>=g.teams)return BadArg;
+  if(auctionEach(p,q)){
+    if(selected>=0)return BadArg;
+    unsigned bids=0;for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].hasBid)++bids;
+    if(!journalRoom(g,bids?bids:1))return Limit;
+    g.bidsClosed=g.touched=true;
+    if(!bids){ // everybody passed: the topic is opened, no score changes
+      append(g,Award,-1,q,0);g.entriesCommitted=true;resolve(g,c,-1,3,now);touch(g,c);project(g,c,now);return Accepted;
+    }
+    for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].hasBid){auto &e=append(g,Stake,int(t),q);e.aux=g.entries[t].bid;}
+    stopTimers(g,now);g.phase=Entry;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
+  }
   int best=-1;int32_t highest=-1;unsigned ties=0;
   for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].hasBid){const int32_t b=g.entries[t].bid;
     if(b>highest){best=int(t);highest=b;ties=1;}else if(b==highest)++ties;}
@@ -780,6 +805,12 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
     if(q!=g.q)return Stale;if(g.phase!=Writing&&g.phase!=Entry)return BadPhase;
     if(sittingOut(g,int(t)))return Locked;
     const Kind k=currentType(g,p);auto &entry=g.entries[t];
+    if(k==Auction){ // per-bid verdict of an "each" auction
+      static const char *verdicts[]={"none","correct","wrong"};const int m=choice(args["mark"],verdicts,3);
+      if(strcmp(op,"mark")||!auctionEach(p,int(q))||g.entriesCommitted||m<0)return BadArg;
+      if(!entry.hasBid)return BadPhase;
+      entry.mark=uint8_t(m);entry.points=0;g.touched=true;touch(g,c);project(g,c,now);return Accepted;
+    }
     if(!strcmp(op,"value")){
       if(k!=Numeric||!args.containsKey("value"))return BadArg;const bool clear=args["value"].isNull();
       if(!clear&&(args["value"].is<bool>()||!args["value"].is<double>()||!isfinite(args["value"].as<double>())))return BadArg;

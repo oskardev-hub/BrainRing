@@ -72,7 +72,26 @@ struct Harness {
   uint32_t lastSeq(){return g().journal[g().journalCount-1].seq;}
 };
 
+// Any converted game (argv[2..], game.json from a .brainring file) must load
+// on the lamp and play from the first question to the announced winners.
+static void playThrough(const char *path){
+  std::ifstream f(path,std::ios::binary);if(!f.good()){fprintf(stderr,"%s: not found\n",path);abort();}
+  std::stringstream text;text<<f.rdbuf();const std::string pkg=text.str();
+  Package p;if(!p.load(pkg.data(),pkg.size())){fprintf(stderr,"%s: %s\n",path,p.error.c_str());abort();}
+  if(strcmp(p.id(),"bible-arena")){fprintf(stderr,"%s: expected id bible-arena\n",path);abort();}
+  Harness h(pkg);h.ok("{\"op\":\"session.start\",\"scenario\":\"bible-arena\",\"epoch\":1,\"rehearsal\":false}");
+  unsigned buzzed=0;
+  for(unsigned q=0;q<p.count;++q){
+    if(p.questions[q].block!=h.g().block)h.ok("{\"op\":\"block\",\"block\":"+std::to_string(p.questions[q].block)+"}");
+    if(p.questions[q].type==Buzzer){h.buzz(int(q),int(q%h.core.teamCount));++buzzed;}else h.skip(int(q));
+  }
+  h.ok("{\"op\":\"session.finish\"}");for(unsigned t=0;t<h.core.teamCount;++t)h.ok("{\"op\":\"final.next\"}");
+  auto pub=h.get("public");assert(pub.json["stage"]["final"]["ranking"].size()==h.core.teamCount);
+  printf("PASS %s: %u questions in %u blocks, %u answered on buttons, winners announced\n",path,p.count,p.blocks,buzzed);
+}
+
 int main(int argc,char **argv){
+  for(int i=2;i<argc;++i)playThrough(argv[i]);
   const std::string pkg=readPackage(argc>1?argv[1]:nullptr);
   {Package p;if(!p.load(pkg.data(),pkg.size())){fprintf(stderr,"package: %s\n",p.error.c_str());return 1;}
    assert(p.count==40&&p.blocks==4&&p.abilityCount==5); /* 2 boards x 20 incl. 4 auction questions, as in the original */}
@@ -122,8 +141,9 @@ int main(int argc,char **argv){
   // Подвійне благословення: ×2 on a correct answer.
   h.buy(1,"double");assert(h.score(1)==300);h.refused("{\"op\":\"ability.buy\",\"team\":1,\"ability\":\"double\"}","limit");h.use(1,"double");h.ok("{\"op\":\"next\"}");assert(h.press(1)==1);h.judge(1,true);assert(h.score(1)==1100);
   // «Хто я?» cascade with clues, then mentor help during the 5-second answer.
-  h.pick(8);h.ok("{\"op\":\"next\"}");h.ok("{\"op\":\"clue.next\"}");assert(h.g().clue==1);assert(h.press(2)==1);h.judge(2,true);assert(h.score(2)==100);
-  h.pick(9);h.ok("{\"op\":\"next\"}");assert(h.press(3)==1);h.use(3,"mentor");assert(h.g().consultTeam==3);h.judge(3,true);assert(h.score(3)==200);
+  // Clues «400: …» … «100: …»: the price follows the open clue (RULES-DECISIONS #6).
+  h.pick(8);assert(h.g().price==400);h.ok("{\"op\":\"next\"}");h.ok("{\"op\":\"clue.next\"}");assert(h.g().clue==1&&h.g().price==300);assert(h.press(2)==1);h.judge(2,true);assert(h.score(2)==300);
+  h.pick(9);h.ok("{\"op\":\"next\"}");assert(h.press(3)==1);h.use(3,"mentor");assert(h.g().consultTeam==3);h.judge(3,true);assert(h.score(3)==400);
   h.refused("{\"op\":\"select\",\"q\":9}","locked");
   h.skip(10);h.skip(11);
   // «Числа»: closest written number wins.
@@ -138,12 +158,32 @@ int main(int argc,char **argv){
   h.refused("{\"op\":\"block\",\"block\":3}","locked");h.skip(35);
   h.ok("{\"op\":\"block\",\"block\":3}");
   {auto pub=h.get("public");assert(!strcmp(pub.json["scenario"]["blocks"][3]["title"],"Аукціон"));}
-  // Auction: stakes in steps of 50, the highest bidder answers for the stake.
+  // Auction as Misha plays it (RULES-DECISIONS #3-5): any whole bid 0..score,
+  // passing allowed, every bid judged on its own, several teams may win.
   h.pick(36);h.ok("{\"op\":\"next\"}");assert(h.g().phase==Bidding);
-  h.refused("{\"op\":\"bid\",\"q\":36,\"team\":1,\"value\":75}","bad_arg");
-  h.refused("{\"op\":\"bid\",\"q\":36,\"team\":3,\"value\":250}","funds");
-  h.ok("{\"op\":\"bid\",\"q\":36,\"team\":1,\"value\":300}");h.ok("{\"op\":\"bid\",\"q\":36,\"team\":0,\"value\":100}");
-  h.ok("{\"op\":\"bids.close\",\"q\":36,\"team\":-1}");assert(h.g().player==1);h.judge(1,true);assert(h.score(1)==1400);
+  {const int s0=h.score(0),s1=h.score(1),s2=h.score(2),s3=h.score(3);
+   h.refused("{\"op\":\"bid\",\"q\":36,\"team\":3,\"value\":"+std::to_string(s3+1)+"}","funds");
+   h.refused("{\"op\":\"mark\",\"q\":36,\"team\":1,\"mark\":\"correct\"}","bad_phase");
+   h.ok("{\"op\":\"bid\",\"q\":36,\"team\":1,\"value\":130}");h.ok("{\"op\":\"bid\",\"q\":36,\"team\":0,\"value\":100}");
+   h.ok("{\"op\":\"bid\",\"q\":36,\"team\":3,\"value\":75}"); // step 1: any whole number
+   h.refused("{\"op\":\"bids.close\",\"q\":36,\"team\":1}","bad_arg");
+   h.ok("{\"op\":\"bids.close\",\"q\":36,\"team\":-1}");assert(h.g().phase==Entry&&h.g().player==-1);
+   {auto pub=h.get("public");auto bids=pub.json["bids"];assert(bids.size()==3&&bids[0]["team"]==0&&bids[0]["value"]==100&&bids[0]["ok"].isNull());}
+   h.refused("{\"op\":\"mark\",\"q\":36,\"team\":2,\"mark\":\"correct\"}","bad_phase"); // team 2 passed
+   h.refused("{\"op\":\"mark\",\"q\":36,\"team\":1,\"mark\":\"points\",\"points\":5}","bad_arg");
+   h.ok("{\"op\":\"mark\",\"q\":36,\"team\":1,\"mark\":\"correct\"}");h.ok("{\"op\":\"mark\",\"q\":36,\"team\":0,\"mark\":\"wrong\"}");
+   h.refused("{\"op\":\"entries.commit\",\"q\":36}","waiting"); // team 3 not judged yet
+   h.ok("{\"op\":\"mark\",\"q\":36,\"team\":3,\"mark\":\"correct\"}");
+   h.ok("{\"op\":\"entries.commit\",\"q\":36}");
+   assert(h.score(1)==s1+130&&h.score(0)==s0-100&&h.score(3)==s3+75&&h.score(2)==s2&&h.g().phase==Resolved);
+   {auto pub=h.get("public");auto bids=pub.json["bids"];assert(bids[0]["ok"]==false&&bids[1]["ok"]==true&&bids[2]["ok"]==true);}
+   h.refused("{\"op\":\"mark\",\"q\":36,\"team\":0,\"mark\":\"correct\"}","bad_phase");
+   // A mis-judged auction is taken back whole: every bid's score returns.
+   h.ok("{\"op\":\"question.reset\",\"q\":36}");assert(h.score(0)==s0&&h.score(1)==s1&&h.score(3)==s3&&h.g().status[36]==0);
+   // Everybody passes: the topic opens, nobody's score moves.
+   const int t0=h.score(0),t1=h.score(1),t2=h.score(2),t3=h.score(3);
+   h.pick(37);h.ok("{\"op\":\"next\"}");h.ok("{\"op\":\"bids.close\",\"q\":37,\"team\":-1}");
+   assert(h.g().phase==Resolved&&h.score(0)==t0&&h.score(1)==t1&&h.score(2)==t2&&h.score(3)==t3);}
   // Cheap poll: unchanged revision answers a tiny body.
   {auto st=h.get("state");const uint32_t rev=st.json["rev"];auto same=h.get("state","rev="+std::to_string(rev));
    assert(same.json["same"]==true&&same.text.size()<64);auto pubSame=h.get("public","rev="+std::to_string(rev)+"&boot=700");assert(pubSame.json["same"]==true);
@@ -175,6 +215,6 @@ int main(int argc,char **argv){
    Game restored;memcpy(static_cast<void*>(&restored),loaded.data()+Checkpoint::GameOffset,sizeof restored);
    assert(!memcmp(&restored,&snapshot,LegacyGameSize)&&restored.show.viewTeam==-1&&restored.show.diceSides==6&&restored.show.sitOut==0);
    assert(Checkpoint::Number::number(loaded.data()+4)==9);}
-  printf("PASS Bible Arena full game on the universal engine: presentation, locked pages, shop, shield/guard/double cards, mentor, cascade, numeric, stepped auction, final reveal, prize, dice, cheap poll, 588 checkpoint upgrade\n");
+  printf("PASS Bible Arena full game on the universal engine: presentation, locked pages, shop, shield/guard/double cards, mentor, cascade, numeric, per-bid auction with passes, final reveal, prize, dice, cheap poll, 588 checkpoint upgrade\n");
   return 0;
 }

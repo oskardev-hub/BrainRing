@@ -274,7 +274,14 @@ inline bool publicState(Document &doc,const Game &g,const Package *package,const
       auto values=question.createNestedArray("values");
       for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(g.entries[i].hasValue){auto value=values.createNestedObject();value["team"]=i;value["value"]=g.entries[i].value;}
     }
-    if(ref.type==Auction&&g.bidsClosed&&g.player>=0&&g.player<core.teamCount&&g.entries[g.player].hasBid){
+    if(ref.type==Auction&&g.bidsClosed&&auctionEach(*package,g.q)){
+      // Every bid goes on screen once bidding closes; verdicts once scored.
+      auto bids=root.createNestedArray("bids");
+      for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(g.entries[i].hasBid){
+        auto bid=bids.createNestedObject();bid["team"]=i;bid["value"]=g.entries[i].bid;
+        if(g.entriesCommitted)bid["ok"]=g.entries[i].mark==CorrectMark;
+      }
+    }else if(ref.type==Auction&&g.bidsClosed&&g.player>=0&&g.player<core.teamCount&&g.entries[g.player].hasBid){
       auto bid=root.createNestedObject("bid");bid["team"]=g.player;bid["value"]=g.entries[g.player].bid;
     }
   }
