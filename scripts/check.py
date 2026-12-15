@@ -83,7 +83,8 @@ if 'web' in groups:
     checks.append(('web', 'operator-pages-up-to-date', 'cmd', py(FW / 'tools/operator_web_build.py', '--check'), False))
     checks.append(('web', 'arena-assets-up-to-date', 'cmd', py(FW / 'tools/arena_web_build.py', '--check'), False))
     sim = FW / 'tools/lamp-sim'
-    for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs', 'scenario_client_test.cjs', 'public_sync_test.cjs'):
+    for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs', 'scenario_client_test.cjs', 'public_sync_test.cjs',
+                 'original_import_test.cjs'):
         checks.append(('web', Path(name).stem, 'cmd', node(sim / name), False))
     for name in ('original_stability.test.cjs', 'stage_popup.test.cjs'):
         checks.append(('web', Path(name).stem, 'cmd', ['node', '--test', str(sim / name)], False))
@@ -119,6 +120,9 @@ if 'browser' in groups:
     checks.append(('browser', 'original_screens', 'cmd',
                    node(sim / 'original_screens.cjs', simulator, original, demo, out / 'screens/original'), True))
     checks.append(('browser', 'original_tx_stress', 'cmd', node(sim / 'original_tx_stress.cjs', simulator, original, 300), True))
+    # The one web app (web/arena): laptop console, hall screen, editor.
+    for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs'):
+        checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, FW, out / 'screens' / Path(name).stem), True))
     checks.append(('browser', 'usb_owner_page', 'cmd', node(sim / 'usb_owner_page.test.cjs', ANDROID / 'assets/owner.html'), True))
 
 if 'android' in groups:
