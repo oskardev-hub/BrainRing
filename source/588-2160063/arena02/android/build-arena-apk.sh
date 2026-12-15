@@ -32,11 +32,9 @@ p.write_text(s)
 print(root.attrib['package'], code, name)
 PY
 )
-# The Arena console and public screen are bundled from the firmware's web sources
-# (one code base for lamp and app) plus the in-app knowledge base.
-python3 "$(realpath ../firmware/BrainRing/tools/arena_web_build.py)" --export "$OUT/assets"
+# Assets: fonts, offline help and the USB owner page. The lamp serves the web console itself.
+mkdir -p "$OUT/assets"
 [[ -d assets ]] && cp -r assets/. "$OUT/assets/"
-python3 export-operator-assets.py "$OUT/assets"
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
 "$BT/aapt2" link --custom-package com.quizbuzzer.kolyademo --manifest AndroidManifest.xml -I "$API" -A "$OUT/assets" --java "$OUT/gen" -o "$OUT/base.apk" "$OUT/res.zip"
 mapfile -t SOURCES < <(find src -name '*.java' ! -name R.java | sort)

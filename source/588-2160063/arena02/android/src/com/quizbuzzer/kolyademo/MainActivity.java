@@ -27,8 +27,8 @@ public class MainActivity extends Activity {
   final LampScreen lampScreen = new LampScreen(this);
   final WifiScreen wifiScreen = new WifiScreen(this);
   final ArenaScreen arenaScreen = new ArenaScreen(this);
-  final ArenaConsole arenaConsole = new ArenaConsole(this);
-  final ArenaModernConsole arenaModernConsole = new ArenaModernConsole(this);
+  final RemoteConsole remote = new RemoteConsole(this);
+  final GameHub gameHub = new GameHub(this);
   final ArtNetScreen artNetScreen = new ArtNetScreen(this);
   LightSettings lamp = new LightSettings();
 
@@ -69,11 +69,11 @@ public class MainActivity extends Activity {
     if(!restorePeer.isEmpty()){
       boolean same=restorePeer.equals(currentPeer());
       restorePeer="";
-      if(same)afterLink=()->arenaModernConsole.showOriginal();
+      if(same)afterLink=()->remote.show();
     }
     Runnable action=afterLink;
     afterLink=null;
-    if(action!=null&&android.os.SystemClock.elapsedRealtime()<linkUntil&&!arenaModernConsole.visible()&&!UpdateCoordinator.busy(this)&&!controllerLampMode)action.run();
+    if(action!=null&&android.os.SystemClock.elapsedRealtime()<linkUntil&&!remote.visible()&&!UpdateCoordinator.busy(this)&&!controllerLampMode)action.run();
   }
 
   LedSettings led = new LedSettings();
@@ -166,6 +166,7 @@ public class MainActivity extends Activity {
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    LanRoute.start(this);
     Runnable storageFailure=new Runnable(){public void run(){handler.post(new Runnable(){public void run(){if(!destroyed)toast("Не вдалося зберегти стан гри");}});}};
     SharedPreferences preferences = getSharedPreferences("demo", MODE_PRIVATE);
     otaNotice.migratePreferences(preferences);
@@ -208,17 +209,20 @@ public class MainActivity extends Activity {
       private boolean lastWifiOnline;
       public void settings(byte[] p) { controllerEvents.settings(p); }
       public void sessionReset(){lastWifiOnline=false;game.wideScoreMask=0;arenaScreen.linkChanged();}
-      public void wifiCommandRejected(int op,int reason){if(op>=9)arenaScreen.commandRejected(op);else wifiScreen.commandRejected(op,reason);}
+      public void wifiCommandRejected(int op,int reason){
+        if(op==LampHotspot.OP_MODE){toast("Лампа зараз зайнята грою. Змініть мережу між питаннями.");return;}
+        if(op==LampHotspot.OP_READ)return;
+        if(op>=9)arenaScreen.commandRejected(op);else wifiScreen.commandRejected(op,reason);}
       public void lampNetworkChanged(){
         if(mini==null||destroyed)return;
         LampNetwork current=mini.lampNetwork;
         boolean online=!current.address.isEmpty();
-        if(lastWifiOnline&&!online&&foreground&&!arenaModernConsole.visible()&&wifiScreen.dialog==null)
+        if(lastWifiOnline&&!online&&foreground&&!remote.visible()&&wifiScreen.dialog==null)
           toast("Wi-Fi лампи втрачено. Bluetooth підключений.");
         lastWifiOnline=online;
         if(page==2&&settingsSection==1&&wifiScreen.dialog==null&&root!=null)build();
         // Offer network setup only when the user opens an Arena feature.
-        arenaModernConsole.networkChanged();
+        remote.networkChanged();
         arenaScreen.renderNetwork();
         wifiScreen.networkChanged();
       }
@@ -364,7 +368,12 @@ public class MainActivity extends Activity {
       tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 60);
     } catch (Exception ignored) {
     }
+    if(BuildInfo.TOUR&&getIntent()!=null)GameHub.tourPreview="hub".equals(getIntent().getStringExtra("tour"));
     build();
+    if(BuildInfo.TOUR&&getIntent()!=null&&getIntent().getStringExtra("console")!=null){
+      String[] lamp=getIntent().getStringExtra("console").split(":");
+      handler.postDelayed(()->remote.openForTour(lamp[0],lamp.length>1?Integer.parseInt(lamp[1]):-1),800);
+    }
   }
 
   GradientDrawable shape(int fill, int radius, int border) {
@@ -496,8 +505,11 @@ public class MainActivity extends Activity {
     left.addView(brandTitle);
     gap(left, 6);
     left.addView(headerBadge = text("", 13, MUTED));
+    headerBadge.setMaxLines(2);
+    headerBadge.setOnClickListener(v->{if(!localMode)miniOptions();});
+    headerBadge.setMinHeight(dp(24));
     header.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
-    if(page==0&&(localMode||mini.connected()&&!controllerLampMode)){
+    if(page==0&&(localMode||mini.connected()&&!controllerLampMode)&&!gameHub.showing()){
       gameActions=uiWidgets.iconButton(19,"Дії гри",null);
       header.addView(gameActions,new LinearLayout.LayoutParams(dp(48),dp(48)));
     }else{
@@ -632,7 +644,7 @@ public class MainActivity extends Activity {
   }
 
   String pageTitle() {
-    if (page == 0) return localMode || mini != null && mini.connected() ? "Питання " + game.round : "BrainRing";
+    if (page == 0) return gameHub.showing() ? "Гра" : localMode || mini != null && mini.connected() ? "Питання " + game.round : "BrainRing";
     if (page == 1) return "Команди";
     if (page == 3) return "Історія гри";
     return settingsSection == 1 ? "Пристрої" : "Правила гри";
@@ -1170,8 +1182,6 @@ public class MainActivity extends Activity {
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
     if(quizGameScreen.result(request,result,data))return;
-    if(arenaModernConsole.result(request,result,data))return;
-    if(arenaConsole.result(request,result,data))return;
     if(request==AppInstaller.PERMISSION_REQUEST){AppInstaller.permissionResult(this);return;}
     if(request==SignedFirmwareUploader.PICK){SignedFirmwareUploader.result(this,result,data);return;}
     if(request==SuiteUpdater.PICK){SuiteUpdater.fileResult(this,result,data);return;}
@@ -1294,7 +1304,7 @@ public class MainActivity extends Activity {
       getIntent().setAction(null);
       arenaScreen.openPending();
     }
-    arenaModernConsole.foregrounded();
+    remote.foregrounded();
     handler.post(this::continueLink);
     wifiScreen.foregrounded();
     LocalWifiUpdater.attach(this);
@@ -1353,7 +1363,7 @@ public class MainActivity extends Activity {
     foreground = false;
     stopFrameDiagnostics();
     arenaScreen.backgrounded();
-    arenaModernConsole.backgrounded();
+    remote.backgrounded();
     wifiScreen.backgrounded();
 
     otaNotice.stop();
@@ -1376,8 +1386,7 @@ public class MainActivity extends Activity {
     destroyed = true;
     quizGameScreen.destroy();
     stopFrameDiagnostics();
-    arenaConsole.destroy();
-    arenaModernConsole.destroy();
+    remote.destroy();
     arenaScreen.destroy();
     AppInstaller.detach(this);
     boolean handoff=ownsSession&&(LocalWifiUpdater.retained(this)||ManagedUpdateScreen.retained(this)||SignedFirmwareUploader.retained(this)||!localMode&&!UpdateLane.firmwareBusy(this)&&mini.keepGatt());
@@ -1408,7 +1417,7 @@ public class MainActivity extends Activity {
   @Override
   protected void onSaveInstanceState(Bundle b) {
     super.onSaveInstanceState(b);
-    if(arenaModernConsole!=null&&arenaModernConsole.originalOpen())b.putString("arenaPeer",currentPeer());
+    if(remote!=null&&remote.visible())b.putString("arenaPeer",currentPeer());
     if (soundUi != null) {
       b.putInt("soundPending", soundUi.pending());
       b.putInt("soundMillis", soundUi.pendingMillis());

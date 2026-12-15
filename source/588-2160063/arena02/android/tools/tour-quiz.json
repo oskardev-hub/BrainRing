@@ -1,0 +1,87 @@
+{
+  "format": "brainring.arena",
+  "version": 1,
+  "id": "tour-quiz",
+  "title": "Швидка вікторина",
+  "description": "Копія «Швидкої вікторини» для автоматичного проходу на емуляторі: довгі таймери, щоб повільний емулятор не встигав їх вичерпати.",
+  "language": "uk",
+  "teams": [
+    {
+      "name": "Сови",
+      "color": "#008cff"
+    },
+    {
+      "name": "Лиси",
+      "color": "#ff8a00"
+    },
+    {
+      "name": "Їжаки",
+      "color": "#22c55e"
+    }
+  ],
+  "rules": {
+    "captureSeconds": 255,
+    "answerSeconds": 600,
+    "falseStart": "block",
+    "attempts": 1,
+    "wrong": "none"
+  },
+  "blocks": [
+    {
+      "id": "main",
+      "title": "Основний раунд",
+      "kind": "sequence",
+      "questions": [
+        {
+          "id": "q1",
+          "type": "buzzer",
+          "price": 1,
+          "text": "Яка планета найближча до Сонця?",
+          "answer": "Меркурій"
+        },
+        {
+          "id": "q2",
+          "type": "buzzer",
+          "price": 1,
+          "text": "Скільки сторін у шестикутника?",
+          "answer": "Шість"
+        },
+        {
+          "id": "q3",
+          "type": "buzzer",
+          "price": 1,
+          "text": "Яка хімічна формула води?",
+          "answer": "H₂O"
+        },
+        {
+          "id": "q4",
+          "type": "buzzer",
+          "price": 2,
+          "text": "Яка найбільша тварина в океані?",
+          "answer": "Синій кит"
+        },
+        {
+          "id": "q5",
+          "type": "written",
+          "price": 2,
+          "text": "Запишіть три кольори веселки, що йдуть підряд.",
+          "answer": "Будь-які три сусідні кольори",
+          "rules": {
+            "writeSeconds": 45
+          }
+        },
+        {
+          "id": "q6",
+          "type": "numeric",
+          "text": "Скільки кісток у дорослої людини?",
+          "answer": "206",
+          "target": 206,
+          "awards": [
+            3,
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}

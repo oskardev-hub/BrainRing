@@ -7,7 +7,10 @@ import android.os.SystemClock;
 
 /** Process-scoped transport owner. UI and foreground service hold distinct leases. */
 final class SessionRepository {
- private static final long HANDOFF_MS=15000, RECOVERY_MS=30000;
+ // RECOVERY_MS: pause between automatic reconnect cycles to a remembered lamp. Each
+ // cycle itself scans for up to ~85 s, so 10 s keeps the search almost continuous while
+ // the lamp is off or rebooting, without hammering Android's scan limits.
+ private static final long HANDOFF_MS=15000, RECOVERY_MS=10000;
  private static SessionRepository instance;
  private static long nextId;
  final Context context;

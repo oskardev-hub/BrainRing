@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.quizbuzzer.kolyademo.brainring" android:versionCode="588" android:versionName="0.5.9">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.quizbuzzer.kolyademo.brainring" android:versionCode="592" android:versionName="0.6.2">
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -8,6 +8,8 @@
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
 <queries><package android:name="com.quizbuzzer.kolyademo.arena.bletest"/></queries>
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+<uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
 <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
 <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
 <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation"/>

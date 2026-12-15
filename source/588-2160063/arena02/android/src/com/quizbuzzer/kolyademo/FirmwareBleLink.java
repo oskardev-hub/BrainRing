@@ -110,13 +110,15 @@ final class FirmwareBleLink {
    Reply next=bootProbe;bootProbe=null;host.h.removeCallbacks(bootTimeout);
    next.received(code==0?b:null);return;
   }
-  if(code!=0||b==null||b.length!=20||(b[0]&255)!=0xb8||b[1]!=1){fail("Невірне підтвердження оновлення");return;}
-  if(FirmwareFile.word(b,15)!=nonce||b[14]==0||((b[2]&255)|((b[3]&255)<<8))!=seq){
-   if(android.os.SystemClock.elapsedRealtime()>deadline){fail("Немає підтвердження запису");return;}
-   host.h.postDelayed(new Runnable(){public void run(){if(active&&reply!=null)read();}},50);return;
+  int operation=sent==null?-1:sent[1]&255;
+  switch(FirmwareAck.classify(b,nonce,seq,operation)){
+   case FirmwareAck.MALFORMED:fail("Невірне підтвердження оновлення");return;
+   case FirmwareAck.WAIT:
+    if(android.os.SystemClock.elapsedRealtime()>deadline){fail("Немає підтвердження запису");return;}
+    host.h.postDelayed(new Runnable(){public void run(){if(active&&reply!=null)read();}},50);return;
+   case FirmwareAck.REJECTED:rejected("Лампа відхилила оновлення ("+(b[4]&255)+"). Перевірте APP і стан пристрою");return;
+   default:break;
   }
-  int error=b[4]&255;int operation=sent==null?-1:sent[1]&255;boolean managed=(operation>=16&&operation<=27)||(operation>=32&&operation<=41);
-  if(error!=0&&error!=11&&!managed){fail("Лампа відхилила оновлення ("+error+"). Перевірте APP і стан пристрою");return;}
   host.ackTime=android.os.SystemClock.elapsedRealtime();host.h.removeCallbacks(commandTimeout);Reply r=reply;reply=null;if(r!=null)r.received(b);
  }
  boolean valid(){if(!active)return false;if(host.gatt!=session||!host.ready){fail("Зв’язок перервано. Повторіть оновлення після підключення");return false;}return true;}
@@ -132,6 +134,13 @@ final class FirmwareBleLink {
   boolean retire=outstanding()&&host.gatt==session;
   restorePriority();clearLane(!retire);
   if(retire){host.record("OTA cancel: retire pending ATT callback");host.connectionFailure(257);}
+ }
+ // A refusal that carries our nonce and sequence came over a working ATT lane:
+ // release the lane, keep the GATT session (no reconnect, no 257 reset).
+ void rejected(String why){
+  if(!active)return;host.record("OTA REJECTED "+why);
+  restorePriority();clearLane(true);
+  failure.failed(why);
  }
  void fail(String why){
   if(!active)return;host.record("OTA FAIL "+why);

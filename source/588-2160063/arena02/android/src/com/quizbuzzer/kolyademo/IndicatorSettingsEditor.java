@@ -60,7 +60,7 @@ final class IndicatorSettingsEditor {
     MiniPacket.checksum(packet);
     pending=DeviceSettingsRequest.begin(host.mini,null,packet,null);
     if(pending==null){status.setText("Дочекайтеся завершення передачі та повторіть");return;}
-    controls(false);status.setText("Зберігаємо та перечитуємо індикатори…");host.handler.post(poll);
+    controls(false);status.setText("Зберігаємо та перечитуємо індикатори…");host.handler.removeCallbacks(poll);host.handler.post(poll);
   }
 
   final Runnable poll=new Runnable(){public void run(){
