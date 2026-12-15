@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0c0d10">
-<title>BrainRing · Сценарії</title>
+<title>BrainRing · Пульт ведучого</title>
 <script src="/arena/android-local.js"></script>
 <link rel="stylesheet" href="/arena/scenarios/app.css">
 </head>
@@ -12,15 +12,12 @@
 <div id="pairing" class="hidden"></div>
 <div id="app" class="hidden">
   <header class="top">
-    <span class="brand"><i aria-hidden="true"></i><span class="brand-copy">Brain<b>Ring</b><small>Пульт сценаріїв</small></span></span>
-    <nav class="apps" aria-label="Формат гри"><a href="/arena">Класична і турнір</a><a href="/arena/scenarios" aria-current="page">Сценарії</a><a href="/arena/og">Покоління 12–18</a></nav>
-    <span id="mode" class="pill"></span>
+    <span class="brand"><i aria-hidden="true"></i><span class="brand-copy">Brain<b>Ring</b><small id="gameName">Пульт ведучого</small></span></span>
     <nav class="tabs" id="tabs" aria-label="Розділи пульта">
       <button data-tab="game">Гра</button>
-      <button data-tab="library">Сценарії</button>
-      <button data-tab="editor">Редактор</button>
+      <button data-tab="library">Ігри</button>
+      <button data-tab="editor" class="hidden" id="editorTab">Редактор</button>
       <button data-tab="history">Історія</button>
-      <button data-tab="devices">Пристрої</button>
       <button data-tab="settings">Налаштування</button>
     </nav>
     <span class="grow"></span>
@@ -33,14 +30,13 @@
     <section id="tab-library" class="hidden"></section>
     <section id="tab-editor" class="hidden"></section>
     <section id="tab-history" class="hidden"></section>
-    <section id="tab-devices" class="hidden"></section>
     <section id="tab-settings" class="hidden"></section>
   </main>
 </div>
 <script src="/arena/scenarios/api.js"></script>
 <script src="/arena/scenarios/pack.js"></script>
+<script src="/arena/scenarios/zip.js"></script>
 <script src="/arena/scenarios/console.js"></script>
 <script src="/arena/scenarios/editor.js"></script>
 </body>
 </html>
-

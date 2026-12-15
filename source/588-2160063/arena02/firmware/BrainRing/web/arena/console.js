@@ -25,13 +25,15 @@ async function boot() {
   document.body.classList.toggle('native', Native.on);
   if (location.hash === '#expired') {
     history.replaceState(null, '', location.pathname);
-    setTimeout(() => toast('Посилання з телефону вже використане або застаріле (діє 60 с, один раз). Відкрийте пульт з Android ще раз або запросіть доступ.', 7000), 300);
+    setTimeout(() => toast('Посилання з телефону вже використане або застаріле. Відкрийте пульт з телефону ще раз або запросіть доступ.', 7000), 300);
   }
   if (!hello.authorized) return pairing();
+  document.getElementById('pairing').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
+  if (App.booted) { poll(true); return; }
+  App.booted = true;
   for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
-  const pub = document.getElementById('openPublic');
-  pub.addEventListener('click', openPublicScreen);
+  document.getElementById('openPublic').addEventListener('click', openPublicScreen);
   if (BR.channel) BR.channel.onmessage = event => { if (event.data && event.data.media) { clearHostMedia(); if (App.state) render(); } poll(true); };
   document.addEventListener('keydown', hotkey);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(true); });
@@ -40,24 +42,71 @@ async function boot() {
   setInterval(tickTimers, 100);
   setInterval(() => setConn(Date.now() - App.lastOk < 3500), 500);
 }
+// The lamp did not answer at all: explain and keep retrying by itself.
 function offline() {
-  document.body.replaceChildren(el('div', { class: 'center' }, el('div', { class: 'panel' },
-    el('div', { class: 'eyebrow' }, 'BrainRing'), el('h1', {}, 'Немає зв\'язку з лампою'),
-    el('p', { class: 'muted' }, Native.on ? 'Перевірте, що лампа увімкнена й телефон у тій самій мережі Wi‑Fi. Адреса лампи налаштовується на головному екрані застосунку.' :
-      'Перевірте, що лампа увімкнена, а цей комп\'ютер у тій самій мережі Wi‑Fi. Адреса лампи — http://brainring.local/arena або її IP (показано в застосунку: Налаштування → Пристрій → Пульт на комп\'ютері).'),
-    el('button', { class: 'primary', onclick: () => location.reload() }, 'Спробувати ще раз'))));
-}
-// Access is shared with the current controller console. There is one cookie,
-// one pairing flow and one revocation list for both modes.
-function pairing() {
   document.getElementById('app').classList.add('hidden');
   const box = document.getElementById('pairing'); box.classList.remove('hidden');
-  box.replaceChildren(el('div', { class: 'center' }, el('div', { class: 'panel' },
-    el('div', { class: 'brand' }, el('i'), 'BRAINRING'), el('h1', {}, 'Потрібен доступ до лампи'),
-    el('p', { class: 'muted' }, 'Увійдіть у головному пульті за кодом лампи. Сценарії використовують той самий доступ. Після входу поверніться сюди.'),
-    el('a', { class: 'button primary', href: '/arena' }, 'Відкрити головний пульт'),
-    el('button', { onclick: () => location.reload() }, 'Перевірити доступ'),
-    el('p', {}, Native.on ? el('button', { onclick: openPublicScreen }, 'Екран залу') : el('a', { href: SCENARIO_BASE + '/public' }, 'Екран залу')))));
+  box.replaceChildren(el('div', { class: 'center' }, el('div', { class: 'panel access' },
+    el('div', { class: 'access-logo', 'aria-hidden': 'true' }, el('i')),
+    el('h1', {}, 'Немає зв’язку з лампою'),
+    el('p', {}, Native.on ? 'Перевірте, що лампа увімкнена, а телефон у тій самій мережі Wi‑Fi.' :
+      'Перевірте, що лампа увімкнена, а цей пристрій у тій самій мережі Wi‑Fi. Адреса пульта: brainring.local/arena (або IP лампи, його показує застосунок).'),
+    el('p', { class: 'access-status', role: 'status' }, el('span', { class: 'spinner' }), 'Повторюємо з’єднання автоматично…'),
+    el('button', { class: 'primary', onclick: () => boot() }, 'Спробувати зараз'))));
+  clearTimeout(App.offlineTimer); App.offlineTimer = setTimeout(boot, 5000);
+}
+// One login screen for every lamp version (see Access in api.js).
+function pairing() {
+  if (App.pairing) return;
+  App.pairing = true; App.lastOk = 0;
+  document.getElementById('app').classList.add('hidden');
+  const box = document.getElementById('pairing'); box.classList.remove('hidden');
+  const body = el('div', { class: 'access-body' }), status = el('p', { class: 'access-status', role: 'status' });
+  let timer = null, busy = false;
+  const finish = () => { clearTimeout(timer); App.pairing = false; box.classList.add('hidden'); box.replaceChildren(); toast('Пульт підключено'); boot(); };
+  const show = async step => {
+    clearTimeout(timer);
+    if (step.done) return finish();
+    status.textContent = step.message || '';
+    if (step.mode === 'code') {
+      const inputs = [0, 1, 2, 3].map(i => el('input', { inputmode: 'numeric', maxlength: 1, autocomplete: 'one-time-code', 'aria-label': `Цифра ${i + 1}` }));
+      const submit = async () => {
+        const digits = inputs.map(i => i.value).join('');
+        if (digits.length < 4 || busy) return;
+        busy = true; status.textContent = 'Перевіряємо…';
+        const r = await Access.code(digits); busy = false;
+        if (r.done) return finish();
+        status.textContent = r.message; inputs.forEach(i => { i.value = ''; }); inputs[0].focus();
+      };
+      inputs.forEach((input, i) => {
+        input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(-1); if (input.value && inputs[i + 1]) inputs[i + 1].focus(); submit(); });
+        input.addEventListener('keydown', e => { if (e.key === 'Backspace' && !input.value && inputs[i - 1]) inputs[i - 1].focus(); });
+        input.addEventListener('paste', e => { const d = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 4); if (d.length === 4) { e.preventDefault(); d.split('').forEach((c, n) => { inputs[n].value = c; }); submit(); } });
+      });
+      body.replaceChildren(el('p', {}, 'Введіть 4 цифри, які показує застосунок BrainRing на телефоні: ', el('b', {}, 'Налаштування → Пульт на комп’ютері'), '.'),
+        el('div', { class: 'code', id: 'code' }, inputs));
+      inputs[0].focus();
+    } else if (step.mode === 'request') {
+      body.replaceChildren(el('p', {}, 'Лампа запитає дозвіл у телефона ведучого. Тримайте застосунок BrainRing відкритим.'),
+        el('button', { class: 'primary big', id: 'accessRequest', onclick: async e => { e.target.disabled = true; show(await Access.request()); } }, 'Запросити доступ'));
+    } else if (step.mode === 'waiting') {
+      body.replaceChildren(el('p', {}, 'На телефоні відкрийте BrainRing, перевірте, що там той самий код, і натисніть ', el('b', {}, '«Дозволити»'), '.'),
+        el('div', { class: 'access-code', 'aria-label': 'Код для порівняння' }, String(step.code || '')));
+      if (!step.message) status.textContent = 'Чекаємо на підтвердження…';
+      timer = setTimeout(async () => show(await Access.resume()), 1500);
+    } else {
+      body.replaceChildren(el('p', {}, 'Лампа не відповідає. Перевірте, що вона увімкнена, а цей пристрій у тій самій мережі Wi‑Fi.'),
+        el('button', { class: 'primary', onclick: async () => show(await Access.resume()) }, 'Спробувати ще раз'));
+      timer = setTimeout(async () => show(await Access.resume()), 4000);
+    }
+  };
+  box.replaceChildren(el('div', { class: 'center' }, el('div', { class: 'panel access' },
+    el('div', { class: 'access-logo', 'aria-hidden': 'true' }, el('i')),
+    el('div', { class: 'brand-word' }, 'Brain', el('b', {}, 'Ring')),
+    el('h1', {}, 'Вхід у пульт ведучого'), body, status,
+    el('a', { class: 'access-hall', href: SCENARIO_BASE + '/public' }, 'Відкрити лише екран залу'))));
+  body.replaceChildren(el('p', { class: 'muted' }, 'З’єднуємося з лампою…'));
+  Access.resume().then(show);
 }
 
 // ------------------------------------------------------------------ polling
@@ -132,7 +181,6 @@ function showTab(t) {
   for (const s of document.querySelectorAll('main > section')) s.classList.toggle('hidden', s.id !== 'tab-' + t);
   if (t === 'library') renderLibrary();
   if (t === 'history') renderHistory();
-  if (t === 'devices') renderDevices();
   if (t === 'editor' && window.Editor) Editor.show();
   render();
 }
@@ -152,9 +200,11 @@ function hotkey(e) {
 // ------------------------------------------------------------------ render
 function render() {
   const s = App.state; if (!s) return;
-  const mode = document.getElementById('mode');
-  mode.textContent = 'Зараз: ' + (s.mode === 'arena' ? (s.arena.rehearsal ? 'репетиція' : 'сценарій') : s.mode === 'lamp' ? 'світильник' : 'класична гра');
-  mode.className = 'pill ' + (s.mode === 'arena' ? (s.arena.rehearsal ? 'warn' : 'accent') : '');
+  const name = document.getElementById('gameName');
+  name.textContent = s.mode === 'arena' ? (s.arena.rehearsal ? 'Репетиція · ' : '') + (s.arena.title || 'Гра') : 'Пульт ведучого';
+  document.body.classList.toggle('in-game', s.mode === 'arena');
+  document.title = s.mode === 'arena' ? `${s.arena.title || 'Гра'} · BrainRing` : 'BrainRing · Пульт ведучого';
+  const editorTab = document.getElementById('editorTab'); if (editorTab) editorTab.classList.toggle('hidden', !(window.Editor && Editor.pkg && (Editor.dirty || App.tab === 'editor')));
   renderBanners(s);
   if (App.tab === 'game') renderGame(s); else setDock(null);
   if (App.tab === 'settings') renderSettings(s);
@@ -163,10 +213,9 @@ function renderBanners(s) {
   const act = actionFor(s);
   const b = document.getElementById('banners'); b.replaceChildren();
   if (s.persist && s.persist.recoveryFailed) {
-    b.append(el('div', { class: 'banner bad' }, el('span', { class: 'grow' }, 'Не вдалося відновити збережену гру. Дані не перезаписані. Перевірте підсумки перед початком нової гри.'),
-      el('button', { onclick: () => showTab('library') }, 'Обрати сценарій нової гри'))); return;
+    b.append(el('div', { class: 'banner bad' }, 'Попередню гру після перезапуску лампи відновити не вдалося. Нічого не перезаписано. Оберіть гру нижче, щоб почати нову.')); return;
   }
-  if (s.persist && !s.persist.ok) b.append(el('div', { class: 'banner bad' }, 'Лампа не змогла зберегти стан гри у пам\'ять. Гра триває, але після вимкнення живлення останні дії можуть бути втрачені. Видаліть зайві сценарії або історію, щоб звільнити місце.'));
+  if (s.persist && !s.persist.ok) b.append(el('div', { class: 'banner bad' }, 'Лампа не змогла зберегти стан гри у пам\'ять. Гра триває, але після вимкнення живлення останні дії можуть бути втрачені. Видаліть зайві ігри або історію, щоб звільнити місце.'));
   if (s.arena && s.arena.technical && !s.arena.packageMissing) b.append(el('div', { class: 'banner warn' },
     el('span', { class: 'grow' }, 'Технічна пауза після перезапуску лампи. Відновлено останній збережений стан: таймери зупинено, бали повторно не нараховувались. Перевірте рахунок і продовжте.'),
     el('button', { class: 'primary', onclick: () => act('session.resume') }, 'Продовжити гру')));
@@ -259,7 +308,7 @@ function key(label, k) { return [label, k ? el('kbd', {}, k) : null]; }
 function renderGame(s) {
   const root = document.getElementById('tab-game');
   App.keys = {};
-  if (s.persist && s.persist.recoveryFailed) { setDock(null); clearHostMedia(); root.replaceChildren(el('div', { class: 'panel' }, el('h2', {}, 'Попередню гру не відновлено'), el('p', { class: 'muted' }, 'Автоматичний запис і керування грою зупинено. Ви можете переглянути історію, підготувати сценарій та явно почати нову гру.'), el('button', { class: 'primary', onclick: () => showTab('library') }, 'Сценарії'))); return; }
+  if (s.persist && s.persist.recoveryFailed) { clearHostMedia(); root.replaceChildren(renderHome(s)); return; }
   const active = document.activeElement;
   const focus = active && root.contains(active) && active.dataset.draft;
   const focusKey = active && (root.contains(active) || active.closest('#dock')) && active.dataset.focus;
@@ -267,7 +316,7 @@ function renderGame(s) {
   const keep = root.querySelector('.journal'); const scroll = keep ? keep.scrollTop : 0;
   const mediaKey = s.arena ? `${scopeKey(s)}:${s.arena.q}` : '';
   if (mediaKey !== App.mediaKey) { clearHostMedia(); App.disclosures.delete(App.mediaKey + ':answer'); App.mediaKey = mediaKey; }
-  const view = s.mode === 'lamp' ? renderLampMode(s) : s.mode === 'arena' ? renderArena(s) : renderClassic(s);
+  const view = s.mode === 'arena' ? renderArena(s) : renderHome(s);
   root.replaceChildren(view);
   const j = root.querySelector('.journal'); if (j) j.scrollTop = scroll;
   if (focus) {
@@ -328,20 +377,147 @@ function hostMedia(key, list) {
   }
   return entry.node;
 }
-function renderLampMode(s) { return renderClassic(s); }
-function renderClassic(s) {
-  setDock(null);
-  const card = (n, title, text, go) => el('button', { class: 'choice', onclick: go },
-    el('span', { class: 'choice-n' }, n), el('strong', {}, title), el('small', {}, text));
-  return el('div', {}, el('div', { class: 'panel hero' },
-    el('div', { class: 'eyebrow' }, 'Сценарії BrainRing'), el('h1', {}, 'З чого почнемо?'),
-    el('p', { class: 'muted' }, 'Сценарій — це готова гра з раундами й питаннями. Команди, правила й рахунок веде лампа.'),
-    el('div', { class: 'choices' },
-      card('1', 'Запустити сценарій', 'Оберіть гру, уже збережену на лампі', () => showTab('library')),
-      card('2', 'Створити нову гру', 'Редактор питань або імпорт JSON / JSONL', () => showTab('editor')),
-      card('3', 'Класична гра й турнір', 'Звичайний брейн-ринг на кнопках', () => { location.href = '/arena'; }))), readinessPanel(s, null));
+// ------------------------------------------------------------------ home
+// No game is running: choose what to play. Games come from the lamp; the
+// "buttons only" game needs no preparation at all.
+const QUICK_ID = 'knopky';
+function quickPackage() {
+  const questions = [];
+  for (let i = 1; i <= 200; i++) questions.push({ id: 'k' + i, type: 'buzzer', price: 1 });
+  return { format: 'brainring.arena', version: 1, id: QUICK_ID, title: 'Гра на кнопках',
+    description: 'Без підготовлених питань: ведучий читає питання, лампа визначає, хто натиснув першим, і веде рахунок.',
+    rules: quickRules(),
+    blocks: [{ id: 'free', title: 'Гра на кнопках', kind: 'sequence', questions }], ext: { brainring: { builtin: 'buttons' } } };
 }
-
+async function loadLibrary(force) {
+  if (App.library && !force && Date.now() - App.libraryAt < 15000) return App.library;
+  if (App.libraryLoading) return App.libraryLoading;
+  App.libraryLoading = (async () => {
+    try {
+      const lib = await BR.scenarios();
+      if (lib.status !== 200) throw Error(explain(lib));
+      App.library = lib; App.libraryAt = Date.now(); App.libraryError = null;
+    } catch (e) { App.libraryError = e.message || 'Помилка'; }
+    finally { App.libraryLoading = null; }
+    if (App.tab === 'game' && App.state && App.state.mode !== 'arena') render();
+    return App.library;
+  })();
+  return App.libraryLoading;
+}
+function userGames() { return ((App.library && App.library.scenarios) || []).filter(g => g.id !== QUICK_ID); }
+function homeTeams(s) {
+  const lamp = s.teams.map(t => ({ name: t.name, color: t.color }));
+  const key = JSON.stringify(lamp);
+  if (!App.homeTeams || (!App.homeTeamsEdited && App.homeTeamsKey !== key)) { App.homeTeams = lamp; App.homeTeamsKey = key; }
+  return App.homeTeams;
+}
+const TEAM_PALETTE = ['#2f8cff', '#19c8e6', '#ff3fbf', '#ffb000', '#4ee06a', '#a970ff', '#ff6b3d', '#f4f1ea'];
+function renderHome(s) {
+  setDock(null);
+  loadLibrary();
+  const running = s.mode === 'classic' && s.phase && s.phase !== 'results';
+  const games = userGames();
+  const card = g => {
+    const m = g.meta || {};
+    return el('div', { class: 'game-card' },
+      el('div', { class: 'game-card-body' }, el('b', {}, m.title || g.id), el('small', {}, plural(m.questions || 0, 'питання', 'питання', 'питань'))),
+      el('div', { class: 'game-card-actions' },
+        el('button', { class: 'primary', onclick: () => startScenario(g.id, false) }, 'Грати'),
+        el('button', { class: 'ghost small', title: 'Пробний прогін: не потрапляє в історію', onclick: () => startScenario(g.id, true) }, 'Репетиція'),
+        el('button', { class: 'ghost small', onclick: () => Editor.openRemote(g.id, m.rev) }, 'Змінити')));
+  };
+  const list = el('div', { class: 'game-grid' },
+    el('div', { class: 'game-card quick' },
+      el('div', { class: 'game-card-body' }, el('span', { class: 'game-icon', 'aria-hidden': 'true' }, '●'), el('b', {}, 'Гра на кнопках'),
+        el('small', {}, 'Без підготовки: ви читаєте питання, лампа визначає, хто натиснув першим, і рахує бали.')),
+      el('div', { class: 'game-card-actions' }, el('button', { class: 'primary', onclick: startQuick }, 'Грати'))),
+    App.library ? games.map(card) : el('div', { class: 'game-card muted-card' }, App.libraryError ? ['Не вдалося прочитати ігри з лампи. ', el('button', { class: 'small', onclick: () => loadLibrary(true) }, 'Повторити')] : [el('span', { class: 'spinner' }), 'Читаємо ігри з лампи…']),
+    el('div', { class: 'game-card add' },
+      el('div', { class: 'game-card-body' }, el('b', {}, 'Додати гру'), el('small', {}, 'Файл гри .brainring, .json або .jsonl — з комп’ютера, флешки чи від колег.')),
+      el('div', { class: 'game-card-actions' }, gameFileButton('Відкрити файл', 'primary'),
+        el('button', { class: 'ghost small', onclick: createGame }, 'Створити нову'))));
+  return el('div', { class: 'home' },
+    running ? el('div', { class: 'banner warn' }, el('span', { class: 'grow' }, `Зараз іде класична гра з телефону (питання ${s.question || 1}). Її веде застосунок; нова гра з пульта її замінить.`)) : null,
+    s.mode === 'lamp' ? el('div', { class: 'banner' }, 'Лампа зараз світить як світильник. Почніть гру — і вона повернеться в режим гри.') : null,
+    el('div', { class: 'layout' }, el('div', {},
+      el('div', { class: 'home-head' }, el('h1', {}, 'Що граємо?'), el('p', { class: 'muted' }, 'Оберіть гру. Лампа веде рахунок, таймер і кнопки; глядачі бачать усе на екрані залу.')),
+      list),
+      el('div', { class: 'side' }, teamsPanel(s), buttonCheckPanel(s), readinessPanel(s, homeTeams(s)))));
+}
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  return `${n} ${m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many}`;
+}
+function teamsPanel(s) {
+  const teams = homeTeams(s);
+  const edited = () => { App.homeTeamsEdited = true; };
+  const rows = teams.map((t, i) => {
+    const name = el('input', { value: t.name, maxlength: 40, 'data-team': i, 'data-k': 'name', 'aria-label': `Назва команди ${i + 1}` });
+    name.addEventListener('input', () => { t.name = name.value; edited(); });
+    const color = el('input', { type: 'color', value: t.color, 'data-team': i, 'data-k': 'color', 'aria-label': `Колір команди ${i + 1}` });
+    color.addEventListener('input', () => { t.color = color.value; edited(); });
+    return el('div', { class: 'team-row' }, color, name,
+      el('button', { class: 'ghost small', 'aria-label': `Прибрати команду ${i + 1}`, title: 'Прибрати команду', disabled: teams.length <= 1, onclick: () => { teams.splice(i, 1); edited(); render(); } }, '×'));
+  });
+  const packageTeams = el('input', { type: 'checkbox', id: 'usePackageTeams', checked: !!App.usePackageTeams, onchange: e => { App.usePackageTeams = e.target.checked; } });
+  return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Команди'), el('span', { class: 'pill' }, String(teams.length))),
+    el('div', { class: 'team-list' }, rows),
+    el('div', { class: 'row', style: { marginTop: '10px' } },
+      el('button', { class: 'small', disabled: teams.length >= 32, onclick: () => { teams.push({ name: `Команда ${teams.length + 1}`, color: TEAM_PALETTE[teams.length % TEAM_PALETTE.length] }); edited(); render(); } }, '+ команда'),
+      App.homeTeamsEdited ? el('button', { class: 'ghost small', onclick: () => { App.homeTeamsEdited = false; App.homeTeams = null; render(); } }, 'Як на лампі') : null),
+    el('label', { class: 'inline check-line' }, packageTeams, 'Якщо у файлі гри є свої команди — грають вони'));
+}
+// Button check: press every button, see which team lit up. Uses the classic
+// controller check, so presses never score and the lamp flashes the colour.
+function buttonCheckPanel(s) {
+  const c = App.check;
+  if (!c) return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Перевірка кнопок'),
+    el('button', { class: 'small', onclick: startButtonCheck }, 'Почати')),
+    el('p', { class: 'muted small-text' }, 'Натисніть кожну кнопку по черзі — тут засвітиться її команда. Бали не нараховуються.'));
+  const teams = s.teams;
+  return el('div', { class: 'panel check-panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Перевірка кнопок'),
+    el('button', { class: 'primary small', onclick: stopButtonCheck }, 'Готово')),
+    el('div', { class: 'check-grid' }, teams.map((t, i) => el('div', { class: 'check-team' + (c.seen.includes(i + 1) ? ' seen' : '') + (c.last === i + 1 && c.age < 1500 ? ' flash' : ''), style: { '--c': t.color } },
+      el('i'), el('span', {}, t.name), el('b', {}, c.seen.includes(i + 1) ? '✓' : '')))),
+    el('p', { class: 'muted small-text' }, c.seen.length >= teams.length ? 'Усі кнопки працюють.' : `Натиснуто ${c.seen.length} з ${teams.length}.`));
+}
+async function startButtonCheck() {
+  try {
+    const r = await Classic.cmd('check_on');
+    if (!r.ok) { toast(r.res === 'unavailable' ? 'Зараз перевірка недоступна: спершу завершіть гру.' : 'Лампа не почала перевірку. Спробуйте між питаннями.', 4000, 'bad'); return; }
+    App.check = { seen: [], last: 0, age: 0 }; render();
+    const tick = async () => {
+      if (!App.check) return;
+      try { const st = await Classic.state(); if (!App.check) return; if (st.check) { App.check = st.check; } else if (st.status === 200) { App.check = null; } } catch (e) { /* keep last */ }
+      if (App.tab === 'game') render();
+      if (App.check) App.checkTimer = setTimeout(tick, 300);
+    };
+    tick();
+  } catch (e) { toast('Немає зв’язку з лампою.', 3000, 'bad'); }
+}
+async function stopButtonCheck() {
+  clearTimeout(App.checkTimer); App.check = null; render();
+  try { await Classic.cmd('check_off'); } catch (e) { /* the lamp ends the check by itself on the next game action */ }
+}
+async function startQuick() {
+  const has = (App.library && App.library.scenarios || []).some(g => g.id === QUICK_ID);
+  if (!has) {
+    const r = await BR.upload(QUICK_ID, BRPack.toJsonl(quickPackage()), 0);
+    if (!r.ok && r.err !== 'conflict') { notify('Не вдалося підготувати гру', explain(r)); return; }
+    loadLibrary(true);
+  }
+  startScenario(QUICK_ID, false);
+}
+async function createGame() {
+  if (await Editor.load(BRPack.newPackage(Editor.freshId(), 'Нова гра'), null, 'Нова гра')) showTab('editor');
+}
+// One button that opens any game file: .brainring (zip with media), JSON, JSONL.
+function gameFileButton(label, cls) {
+  if (window.brAndroidFiles && brAndroidFiles.openBinary) return el('button', { class: cls, onclick: () => fileAction(async () => { const f = await brAndroidFiles.openBinary(); await importGameFile(new File([f.data], f.name)); }) }, label);
+  const input = el('input', { type: 'file', class: 'visually-hidden', accept: '.brainring,.zip,.json,.jsonl,application/zip,application/json' });
+  input.addEventListener('change', () => fileAction(async () => { const f = input.files[0]; input.value = ''; if (f) await importGameFile(f); }));
+  return el('label', { class: 'button ' + (cls || '') }, label, input);
+}
 // ---------------------------------------------------------------- arena game
 function rememberedDetails(key, className, label, children, forceOpen) {
   const details = el('details', { class: className, open: forceOpen || App.disclosures.get(key) === true },
@@ -409,11 +585,11 @@ function renderArena(s) {
   const a = s.arena, h = a.header || { blocks: [], abilities: [] };
   if (a.packageMissing) {
     setDock(null);
-    return el('div', { class: 'panel' }, el('h2', {}, 'Сценарій недоступний після відновлення'),
-      el('p', { class: 'muted' }, 'Рахунок збережено. Джерело сценарію не пройшло перевірку, тому продовжити гру неможливо. Завершіть її, щоб зберегти підсумки, або закрийте після перевірки рахунку.'),
+    return el('div', { class: 'panel' }, el('h2', {}, 'Гру не вдалося відновити після перезапуску'),
+      el('p', { class: 'muted' }, 'Рахунок збережено, але питання гри на лампі пошкоджені, тому продовжити не вийде. Завершіть гру, щоб зберегти підсумки.'),
       teamCards(s), el('div', { class: 'row' },
         el('button', { class: 'primary', onclick: () => act('session.finish') }, 'Завершити й зберегти підсумки'),
-        el('button', { class: 'warn', onclick: async () => { if (await ask('Закрити відновлену гру?', 'Поточний сценарій буде закрито. Для збереження підсумків спочатку натисніть «Завершити».', 'Закрити', { danger: true })) act('session.close'); } }, 'Закрити сценарій')));
+        el('button', { class: 'warn', onclick: async () => { if (await ask('Закрити відновлену гру?', 'Гру буде закрито без збереження підсумків. Щоб зберегти їх, спершу натисніть «Завершити».', 'Закрити', { danger: true })) act('session.close'); } }, 'Закрити гру')));
   }
   const block = h.blocks[a.block] || {};
   const finished = a.state === 'finished';
@@ -421,10 +597,10 @@ function renderArena(s) {
   const boardMode = block.kind === 'board' && !finished;
   if (boardMode) loadBoardMetadata(s);
   App.keys.pause = finished ? null : () => act(a.paused ? 'session.resume' : 'session.pause');
-  const chips = [el('span', { class: 'pill ' + (a.paused ? 'warn' : 'accent') }, finished ? 'Гру завершено' : a.paused ? 'Пауза' : PHASE_UA[a.phase] || a.phase)];
+  const chips = [el('span', { class: 'pill ' + (a.paused ? 'warn' : 'accent') }, phaseLine(s).text)];
   if (q >= 0) {
-    chips.push(el('span', { class: 'pill' }, QTYPE_UA[a.type] || a.type));
-    if (!boardMode || !questionPresentation(s, q).hidePoints) chips.push(el('span', { class: 'pill' }, `ціна ${a.price}`));
+    if (a.type !== 'buzzer') chips.push(el('span', { class: 'pill' }, QTYPE_UA[a.type] || a.type));
+    if (!boardMode || !questionPresentation(s, q).hidePoints) chips.push(el('span', { class: 'pill' }, plural(a.price, 'бал', 'бали', 'балів')));
   }
   if (a.circles > 1 && q >= 0) chips.push(el('span', { class: 'pill' }, `коло ${a.circle + 1}/${a.circles}`));
   if (a.consult) chips.push(el('span', { class: 'pill warn' }, `Допомога: ${s.teams[a.consult.team].name}`));
@@ -432,10 +608,11 @@ function renderArena(s) {
   const clock = a.consult || a.timer;
   const head = el('div', { class: 'stagehead' + (boardMode ? ' arena-stagehead' : '') },
     el('div', { class: 'grow' }, el('div', { class: 'eyebrow' }, a.title || a.scenario),
-      el('h2', { class: 'title' }, block.title || ('Блок ' + (a.block + 1))), el('div', { class: 'sub' }, chips)),
+      el('h2', { class: 'title' }, block.title || ('Раунд ' + (a.block + 1))), el('div', { class: 'sub' }, chips)),
     clock && (!boardMode || clock.total > 0 || clock.left > 0) ? clockView(clock) : null,
     finished ? null : el('button', { onclick: App.keys.pause, title: 'Клавіша P' }, a.paused ? 'Продовжити' : 'Пауза'));
   dock(s);
+  if (!boardMode) return renderSequence(s, block, finished, act);
   const main = el('div', {});
   if (finished) main.append(el('div', { class: 'panel qcard' }, el('div', { class: 'eyebrow' }, 'Фінал'), el('div', { class: 'qtext' }, a.rehearsal ? 'Репетицію завершено. Підсумки показано глядачам; репетиція не записується в історію.' : 'Гру завершено. Підсумки показано на публічному екрані й збережено в історії.'), resultsTable(s)));
   else if (q >= 0) main.append(questionPanel(s));
@@ -453,20 +630,71 @@ function renderArena(s) {
     return el('div', { class: 'arena-stage ' + (q >= 0 ? 'is-question' : 'is-board') }, head, boardNavigation(s), main, teams,
       rememberedDetails(`${scopeKey(s)}:tools`, 'panel arena-tools', 'Керування грою', el('div', { class: 'arena-tools-content' }, tools)));
   }
-  if (!finished) main.append(gameControls(s, block));
-  if (a.abilities && a.abilities.length) main.append(abilitiesPanel(s));
-  main.append(journalPanel(s));
-  const side = el('div', { class: 'side' },
-    el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Команди'), stepInput(100)),
-      teamCards(s, { floor: a.phase === 'answer' ? a.player : -1, adjust: (t, d) => act('score.adjust', { team: t, delta: d, q }), step: () => stepValue(100) })),
+  return el('div', { class: 'arena-stage ' + (q >= 0 ? 'is-question' : 'is-board') }, head, boardNavigation(s), main);
+}
+function renderSequence(s, block, finished, act) {
+  const a = s.arena, q = a.q;
+  const sequence = el('div', { class: 'live-main' }, stageCard(s, block, finished));
+  if (!finished) sequence.append(gameControls(s, block));
+  const extra = el('div', { class: 'live-extra' });
+  if (a.abilities && a.abilities.length) extra.append(abilitiesPanel(s));
+  extra.append(journalPanel(s));
+  const side = el('div', { class: 'side live-side' },
+    el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Рахунок'), stepInput(a.price > 0 ? a.price : 1)),
+      teamCards(s, { floor: a.phase === 'answer' ? a.player : -1, adjust: (t, d) => act('score.adjust', { team: t, delta: d, q }), step: () => stepValue(1) })),
     publicPanel(s));
-  return el('div', {}, head, el('div', { class: 'layout' }, main, side));
+  return el('div', { class: 'layout live' }, sequence, side, extra);
+}
+// What is happening now, in words a host reads at a glance.
+function phaseLine(s) {
+  const a = s.arena, q = a.q;
+  if (a.state === 'finished') return { text: 'Гру завершено' };
+  if (a.paused) return { text: a.technical ? 'Технічна пауза' : 'Пауза' };
+  if (q < 0) return { text: 'Готові до наступного питання' };
+  const team = s.teams[a.player];
+  switch (a.phase) {
+    case 'ready': return { text: { written: 'Прочитайте завдання', numeric: 'Прочитайте завдання', auction: 'Аукціон: прочитайте тему', manual: 'Оцініть команди', info: 'Інформація для залу' }[a.type] || 'Читайте питання' };
+    case 'open': return { text: a.rules && a.rules.buzzer === false ? 'Хто відповідає?' : 'Тисніть кнопки!', live: true };
+    case 'answer': return { text: `Відповідає ${team ? team.name : 'команда'}`, color: team && team.color, live: true };
+    case 'writing': return { text: 'Команди пишуть відповіді', live: true };
+    case 'entry': return { text: 'Внесіть відповіді команд' };
+    case 'bidding': return { text: 'Ставки команд' };
+    case 'resolved': {
+      const last = a.journal.slice().reverse().find(e => e.q === q && !e.undone && ['award', 'penalty', 'falseStart'].includes(e.kind) && s.teams[e.team]);
+      return { text: last && last.kind === 'award' ? `${s.teams[last.team].name}: +${last.delta}` : 'Питання завершено', color: last && last.kind === 'award' ? s.teams[last.team].color : null };
+    }
+    default: return { text: PHASE_UA[a.phase] || '' };
+  }
+}
+function stageCard(s, block, finished) {
+  const a = s.arena, q = a.q;
+  const rows = a.questions.filter(r => r[1] === a.block), at = q >= 0 ? rows.indexOf(a.questions[q]) : -1;
+  const line = phaseLine(s), clock = a.consult || a.timer;
+  const quick = a.scenario === QUICK_ID;
+  const eyebrow = [a.header.blocks.length > 1 ? block.title || `Раунд ${a.block + 1}` : null, at >= 0 ? (quick ? `Питання ${at + 1}` : `Питання ${at + 1} з ${rows.length}`) : null].filter(Boolean).join(' · ');
+  const chips = [];
+  if (q >= 0 && a.type !== 'buzzer') chips.push(el('span', { class: 'pill' }, QTYPE_UA[a.type] || a.type));
+  if (q >= 0 && a.price && a.price !== 1) chips.push(el('span', { class: 'pill' }, plural(a.price, 'бал', 'бали', 'балів')));
+  if (a.circles > 1 && q >= 0) chips.push(el('span', { class: 'pill' }, `коло ${a.circle + 1} з ${a.circles}`));
+  if (a.consult) chips.push(el('span', { class: 'pill warn' }, `Допомога: ${s.teams[a.consult.team].name}`));
+  if (a.rehearsal) chips.push(el('span', { class: 'pill warn', title: 'Репетиція не потрапляє в історію' }, 'репетиція'));
+  const card = el('div', { class: 'panel stage' + (line.live ? ' live' : '') + (a.paused ? ' paused' : ''), style: line.color ? { '--c': line.color } : null },
+    el('div', { class: 'stage-top' }, el('div', { class: 'grow' },
+      eyebrow ? el('div', { class: 'eyebrow' }, eyebrow) : null,
+      el('div', { class: 'stage-line' + (line.color ? ' team-line' : '') }, line.color ? el('i') : null, line.text),
+      chips.length ? el('div', { class: 'sub' }, chips) : null),
+      clock && (clock.total > 0 || clock.left > 0) ? clockView(clock) : null,
+      finished ? null : el('button', { class: 'ghost small', onclick: App.keys.pause, title: 'Клавіша P' }, a.paused ? 'Продовжити' : 'Пауза')));
+  if (finished) card.append(el('p', { class: 'muted' }, a.rehearsal ? 'Підсумки показано на екрані залу. Репетиція не записується в історію.' : 'Підсумки показано на екрані залу й збережено в історії.'), resultsTable(s));
+  else if (q >= 0) { const body = questionPanel(s); body.querySelector('.qmeta')?.remove(); card.append(...body.childNodes); }
+  else if (block.kind === 'info') card.append(el('div', { class: 'qtext' }, block.text || ''));
+  return card;
 }
 // Main actions of the moment: verdict while a team answers, otherwise the next step.
 function dock(s) {
   const act = actionFor(s);
   const a = s.arena, q = a.q;
-  if (a.state === 'finished') { setDock([el('span', { class: 'grow muted' }, 'Гру завершено.'), el('button', { class: 'primary big', onclick: () => act('session.close') }, 'Закрити сценарій')]); return; }
+  if (a.state === 'finished') { setDock([el('span', { class: 'grow muted' }, 'Гру завершено.'), el('button', { class: 'primary big', onclick: () => act('session.close') }, 'Закрити гру')]); return; }
   const items = [];
   if (a.phase === 'answer' && !a.paused) {
     const t = s.teams[a.player] || {};
@@ -489,7 +717,7 @@ function dock(s) {
     const boardResolved = block.kind === 'board' && q >= 0 && a.phase === 'resolved';
     const nextQuestion = a.questions.some((row, i) => row[1] === a.block && !a.status[i] && (block.kind === 'board' || q < 0 || i > q));
     const canFinish = !a.paused && lastBlock && !nextQuestion && ['idle', 'resolved'].includes(a.phase);
-    const label = a.paused ? 'Продовжити' : boardResolved ? 'Назад на поле' : canFinish ? 'Завершити гру' : boardGrid ? null : { idle: 'Далі', ready: { buzzer: 'Сигнал: відкрити прийом', cascade: 'Сигнал: відкрити прийом', written: 'Почати час на запис', numeric: 'Почати час на запис', auction: 'Почати ставки', info: 'Показано, далі', manual: 'Перейти до оцінювання' }[a.type] || 'Далі', resolved: 'Далі', writing: 'Зупинити час' }[a.phase];
+    const label = a.paused ? 'Продовжити' : boardResolved ? 'Назад на поле' : canFinish ? 'Завершити гру' : boardGrid ? null : { idle: 'Наступне питання', ready: { buzzer: 'Відкрити кнопки', cascade: 'Відкрити кнопки', written: 'Почати відлік', numeric: 'Почати відлік', auction: 'Почати ставки', info: 'Далі', manual: 'Оцінити команди' }[a.type] || 'Далі', resolved: 'Наступне питання', writing: 'Зупинити час' }[a.phase];
     if (label) {
       App.keys.primary = !a.paused && boardResolved ? () => goToBoard(s, a.block) : canFinish ? async () => { if (await ask('Завершити гру?', a.rehearsal ? 'Показати підсумки репетиції? Вона не записується в історію.' : 'Показати підсумки глядачам і зберегти повний журнал гри?', 'Завершити')) act('session.finish'); } : () => act(a.paused ? 'session.resume' : 'next');
       items.push(el('button', { class: 'primary big', 'data-focus': `${scopeKey(s)}:${q}:primary`, onclick: App.keys.primary }, key(label, 'Пробіл')));
@@ -505,22 +733,23 @@ function dock(s) {
 function gameControls(s, block) {
   const act = actionFor(s);
   const a = s.arena, q = a.q, h = a.header || { blocks: [] };
-  const row = el('div', { class: 'panel row' });
+  const row = el('div', { class: 'panel row controls' });
   if (q >= 0 && block.kind !== 'board') {
-    row.append(...revealControls(s));
-    if (a.phase !== 'resolved') row.append(el('button', { class: 'warn', onclick: () => act('question.close', { q }) }, 'Закрити питання'));
-    if (a.phase === 'ready') row.append(el('button', { class: 'ghost', onclick: () => act('unselect') }, 'Повернутись до вибору'));
+    const data = App.questionCache[`${scopeKey(s)}:${q}`];
+    if (!data || data.text || data.answer || (data.media || []).length) row.append(...revealControls(s));
+    if (a.phase !== 'resolved') row.append(el('button', { onclick: () => act('question.close', { q }), title: 'Закрити питання без нарахування балів' }, 'Пропустити питання'));
+    if (a.phase === 'ready') row.append(el('button', { class: 'ghost', onclick: () => act('unselect') }, 'Назад'));
   }
   row.append(el('span', { class: 'grow' }));
   if (block.kind === 'board') row.append(el('label', { class: 'inline' }, 'Обирає', el('select', { onchange: e => act('chooser', { team: Number(e.target.value) }) },
     el('option', { value: -1 }, 'ведучий'), s.teams.map((t, i) => el('option', { value: i, selected: a.chooser === i }, t.name)))));
-  row.append(el('label', { class: 'inline' }, 'Блок', el('select', { 'data-focus': `${scopeKey(s)}:block`, onchange: async e => {
+  if (h.blocks.length > 1) row.append(el('label', { class: 'inline' }, 'Раунд', el('select', { 'data-focus': `${scopeKey(s)}:block`, onchange: async e => {
     const select = e.target, target = Number(select.value);
     if (block.kind === 'board') { await goToBoard(s, target); if (select.isConnected && App.state.arena) select.value = String(App.state.arena.block); }
     else act('block', { block: target });
   } },
-    h.blocks.map((b, i) => el('option', { value: i, selected: i === a.block }, `${i + 1}. ${b.title || b.kind}`)))));
-  return row;
+    h.blocks.map((b, i) => el('option', { value: i, selected: i === a.block }, `${i + 1}. ${b.title || 'Раунд ' + (i + 1)}`)))));
+  return row.children.length > 1 ? row : el('span');
 }
 function revealControls(s) {
   const act = actionFor(s), a = s.arena, key = `${scopeKey(s)}:${a.q}`;
@@ -538,11 +767,11 @@ function publicPanel(s) {
   const a = s.arena, finished = a.state === 'finished';
   const views = ['auto', 'scores', 'board', 'blank', 'logo'];
   const cur = views.includes(a.view) ? a.view : 'auto';
-  return el('div', { class: 'panel' }, el('h2', {}, 'Екран залу'),
+  return el('div', { class: 'panel' }, el('h2', {}, 'Що бачить зал'),
     el('div', { class: 'seg', role: 'group', 'aria-label': 'Що показувати глядачам' }, views.map(v => el('button', { class: v === cur ? 'on' : '', onclick: () => act('view', { view: v }) },
       { auto: 'Авто', scores: 'Рахунок', board: 'Табло', blank: 'Чорний', logo: 'Логотип' }[v]))),
-    el('p', { class: 'muted', style: { fontSize: '.85em', margin: '10px 0 12px' } }, '«Авто» показує те, що відбувається в грі. Перемикання вкладок пульту глядачі не бачать.'),
-    finished ? el('button', { class: 'warn', onclick: () => act('session.close') }, 'Закрити сценарій') :
+    el('p', { class: 'muted', style: { fontSize: '.85em', margin: '10px 0 12px' } }, '«Авто» — екран сам показує, що відбувається в грі.'),
+    finished ? el('button', { class: 'warn', onclick: () => act('session.close') }, 'Закрити гру') :
       el('button', { class: 'warn', onclick: async () => { if (await ask('Завершити гру?', 'Підсумки буде показано глядачам і збережено в історії. Продовжити цю гру потім не вийде.', 'Завершити гру')) act('session.finish'); } }, 'Завершити гру'));
 }
 function resultsTable(s) {
@@ -725,11 +954,10 @@ function journalPanel(s) {
   const a = s.arena;
   const rows = a.journal.slice().reverse().map(e => el('tr', { class: e.undone ? 'undone' : '' },
     el('td', {}, KIND_UA[e.kind] || e.kind), el('td', {}, e.team >= 0 && s.teams[e.team] ? s.teams[e.team].name : ''),
-    el('td', {}, e.delta ? (e.delta > 0 ? '+' : '') + e.delta : ''), el('td', { class: 'muted' }, e.q >= 0 && a.questions[e.q] ? a.questions[e.q][0] : ''),
+    el('td', {}, e.delta ? (e.delta > 0 ? '+' : '') + e.delta : ''), el('td', { class: 'muted' }, e.q >= 0 ? `пит. ${e.q + 1}` : ''),
     el('td', { style: { textAlign: 'right' } }, !e.undone && e.undoable !== false && ['award', 'penalty', 'falseStart', 'adjust', 'purchase', 'ability', 'grant'].includes(e.kind) ? el('button', { class: 'small ghost', onclick: () => act('undo', { seq: e.seq }, 'Скасовано') }, 'Скасувати') : '')));
-  const d = el('details', { class: 'panel', open: App.journalOpen !== false }, el('summary', {}, 'Останні нарахування', el('span', { class: 'pill' }, String(a.journal.length))),
-    el('p', { class: 'muted' }, 'Тут показано останні записи поточної гри. «Скасувати» додає компенсуючий запис; повний журнал завершеної гри — у вкладці «Історія».'),
-    a.journal.length ? el('div', { class: 'journal' }, el('table', {}, rows)) : el('p', { class: 'muted' }, 'Тут з\'являтимуться нарахування, штрафи й корекції.'));
+  const d = el('details', { class: 'panel', open: !!App.journalOpen }, el('summary', {}, 'Журнал балів', el('span', { class: 'pill' }, String(a.journal.length))),
+    a.journal.length ? el('div', { class: 'journal' }, el('table', {}, rows)) : el('p', { class: 'muted small-text' }, 'Тут з’являтимуться нараховані бали. Помилку можна скасувати одним натиском.'));
   d.addEventListener('toggle', () => { App.journalOpen = d.open; });
   return d;
 }
@@ -763,15 +991,6 @@ function readinessPanel(s, teams) {
 async function fileAction(action) {
   try { return await action(); } catch (e) { if (e.name !== 'AbortError') await notify('Не вдалося виконати дію з файлом', e.message || String(e)); return false; }
 }
-async function importScenario(name, text) {
-  if (new TextEncoder().encode(text).length > 1024 * 1024) throw Error('Файл більший за 1 МБ. Сценарій на лампі має вміститися у 96 КБ JSONL.');
-  const pkg = BRPack.parse(text), v = BRPack.validate(pkg);
-  if (v.errors.length) throw Error(v.errors.slice(0, 20).join('\n'));
-  if (window.Editor && await Editor.load(pkg, null, name)) {
-    showTab('editor');
-    if (v.warnings.length) toast(`Попереджень: ${v.warnings.length}. Перегляньте їх у редакторі.`);
-  }
-}
 async function removeFile(kind, id, refresh, base) {
   return fileAction(async () => {
     const r = await BR.json('DELETE', `${kind}?${kind === 'history' ? 'file' : 'id'}=${encodeURIComponent(id)}${base === undefined ? '' : '&base=' + encodeURIComponent(base)}`);
@@ -781,84 +1000,151 @@ async function removeFile(kind, id, refresh, base) {
 }
 function mediaPreparation() {
   if (App.mediaPreparation) return App.mediaPreparation;
-  const status = el('p', { class: 'muted', role: 'status' }, 'На кожному комп’ютері або телефоні виберіть ті самі оригінальні файли. Вони впізнаються за хешем; сценарій не змінюється. Екран залу на цьому пристрої користується тим самим сховищем.');
-  const input = el('input', { type: 'file', multiple: true, accept: 'image/*,audio/*,video/*,text/plain,.txt', 'aria-label': 'Підготувати медіафайли на цьому пристрої' });
+  const status = el('p', { class: 'muted small-text', role: 'status' }, 'Якщо гру додали як окремий JSON, а картинки й звуки лежать поруч, виберіть ці файли тут. Файли гри .brainring містять медіа самі.');
+  const input = el('input', { type: 'file', multiple: true, class: 'visually-hidden', accept: 'image/*,audio/*,video/*,text/plain,.txt' });
   input.addEventListener('change', async () => {
     input.disabled = true;
     try {
       const result = await prepareMediaFiles(input.files, text => { status.textContent = text; });
-      status.textContent = `Підготовлено файлів: ${result.added}.` + (result.failed.length ? '\nНе додано:\n' + result.failed.join('\n') : ' Тепер їх можна показувати на цьому пристрої.');
+      status.textContent = `Додано файлів: ${result.added}.` + (result.failed.length ? ' Не додано: ' + result.failed.join('; ') : '');
       clearHostMedia();
     } finally { input.disabled = false; input.value = ''; }
   });
-  return App.mediaPreparation = el('div', { class: 'panel' }, el('h2', {}, 'Медіа на цьому пристрої'), status, input);
+  return App.mediaPreparation = el('div', { class: 'panel' }, el('h2', {}, 'Картинки й звуки окремо'), status, el('label', { class: 'button small' }, 'Вибрати файли', input));
 }
 async function renderLibrary() {
   const root = document.getElementById('tab-library'), generation = App.libraryRequest = (App.libraryRequest || 0) + 1;
-  root.replaceChildren(el('p', { class: 'muted', role: 'status' }, 'Завантажуємо сценарії…'));
-  let lib;
-  try { lib = await BR.scenarios(); if (lib.status !== 200) throw Error(explain(lib)); }
-  catch (e) { if (generation === App.libraryRequest) root.replaceChildren(el('div', { class: 'empty' }, 'Не вдалося отримати список сценаріїв. ', el('button', { onclick: renderLibrary }, 'Повторити'))); return; }
+  if (!root.children.length) root.replaceChildren(el('p', { class: 'muted', role: 'status' }, el('span', { class: 'spinner' }), 'Читаємо ігри з лампи…'));
+  const lib = await loadLibrary(true);
   if (generation !== App.libraryRequest) return;
-  App.library = lib;
-  const s = App.state || { teams: [] }, list = el('div', { class: 'list' });
-  for (const sc of lib.scenarios || []) {
-    const m = sc.meta || {};
-    list.append(el('div', { class: 'item' },
-      el('div', { class: 'grow' }, el('b', {}, m.title || sc.id), el('div', { class: 'muted', style: { fontSize: '.86em' } }, `${m.questions || 0} питань · ${Math.max(1, Math.round((m.size || 0) / 1024))} КБ · версія ${m.rev}`)),
-      el('button', { class: 'primary', onclick: () => startScenario(sc.id, false) }, 'Почати гру'),
-      el('button', { onclick: () => startScenario(sc.id, true), title: 'Пробний прогін: не потрапляє в історію' }, 'Репетиція'),
-      el('button', { class: 'ghost', onclick: () => Editor.openRemote(sc.id, m.rev) }, 'Редагувати'),
-      el('button', { class: 'ghost', onclick: () => fileAction(async () => saveText(sc.id + '.jsonl', await BR.download(`scenario?id=${encodeURIComponent(sc.id)}`, 96 * 1024), 'application/x-ndjson')) }, 'Завантажити'),
-      el('button', { class: 'ghost', onclick: async () => {
-        if (await ask(`Видалити «${m.title || sc.id}»?`, 'Сценарій буде видалено з лампи. Історія вже зіграних ігор залишиться.', 'Видалити', { danger: true })) removeFile('scenario', sc.id, renderLibrary, m.rev);
-      } }, 'Видалити')));
+  if (!lib) { root.replaceChildren(el('div', { class: 'empty' }, 'Не вдалося отримати список ігор. ', el('button', { onclick: renderLibrary }, 'Повторити'))); return; }
+  const list = el('div', { class: 'list' });
+  for (const g of userGames()) {
+    const m = g.meta || {};
+    list.append(el('div', { class: 'item game-row' },
+      el('div', { class: 'grow' }, el('b', {}, m.title || g.id), el('div', { class: 'muted small-text' }, `${plural(m.questions || 0, 'питання', 'питання', 'питань')} · ${Math.max(1, Math.round((m.size || 0) / 1024))} КБ`)),
+      el('div', { class: 'row' },
+        el('button', { class: 'primary small', onclick: () => startScenario(g.id, false) }, 'Грати'),
+        el('button', { class: 'small', onclick: () => Editor.openRemote(g.id, m.rev) }, 'Змінити'),
+        el('button', { class: 'ghost small', title: 'Зберегти файл гри разом з медіа з цього пристрою', onclick: () => fileAction(() => exportGame(g.id)) }, 'Файл гри'),
+        el('button', { class: 'ghost small', onclick: async () => {
+          if (await ask(`Видалити «${m.title || g.id}»?`, 'Гру буде видалено з лампи. Історія вже зіграних ігор залишиться.', 'Видалити', { danger: true })) removeFile('scenario', g.id, renderLibrary, m.rev);
+        } }, 'Видалити'))));
   }
-  if (!(lib.scenarios || []).length) list.append(el('div', { class: 'empty' }, 'На лампі ще немає сценаріїв. Створіть новий, імпортуйте файл або відкрийте приклад нижче.'));
-  const file = window.brAndroidFiles ? el('button', { onclick: () => fileAction(async () => { const f = await brAndroidFiles.open(); await importScenario(f.name, f.text); }) }, 'Вибрати JSON / JSONL') :
-    el('input', { type: 'file', accept: '.json,.jsonl,application/json,application/x-ndjson,text/plain', style: { maxWidth: '260px' } });
-  if (!window.brAndroidFiles) file.addEventListener('change', () => fileAction(async () => {
-    const f = file.files[0]; if (!f) return;
-    try { if (f.size > 1024 * 1024) throw Error('Файл більший за 1 МБ'); await importScenario(f.name, await f.text()); } finally { file.value = ''; }
-  }));
-  const teamsBox = el('div', { class: 'grid2' }, s.teams.map((t, i) => el('div', { class: 'row' },
-    el('input', { type: 'color', value: t.color, 'data-team': i, 'data-k': 'color', 'aria-label': `Колір команди ${i + 1}` }), el('input', { class: 'grow', value: t.name, 'data-team': i, 'data-k': 'name', maxlength: 80, 'aria-label': `Назва команди ${i + 1}` }))));
-  const example = (name, title) => el('button', { class: 'ghost', onclick: () => fileAction(async () => {
-    const r = await fetch(`${SCENARIO_BASE}/examples/${name}`); if (!r.ok) throw Error('Приклад недоступний'); await importScenario(name, await r.text());
+  if (!userGames().length) list.append(el('div', { class: 'empty' }, 'На лампі ще немає ігор. Відкрийте файл гри або створіть нову.'));
+  const example = (name, title) => el('button', { class: 'ghost small', onclick: () => fileAction(async () => {
+    const r = await fetch(`${SCENARIO_BASE}/examples/${name}`); if (!r.ok) throw Error('Приклад недоступний');
+    const pkg = BRPack.parse(await r.text()); if (await Editor.load(pkg, null, name)) showTab('editor');
   }) }, title);
-  const exportSpec = async () => { const r = await fetch(SCENARIO_BASE + '/spec.md'); if (!r.ok) throw Error('Специфікація недоступна'); return saveText('BrainRing_Arena_format.md', await r.text(), 'text/markdown'); };
+  const free = (lib.storage || {}).free || 0;
   root.replaceChildren(el('div', { class: 'layout' }, el('div', {},
-    el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Сценарії на лампі'),
-      el('button', { onclick: async () => { if (await Editor.load(BRPack.newPackage('new-game', 'Нова гра'), null, 'Нова гра')) showTab('editor'); } }, 'Створити новий')), list,
-      el('p', { class: 'muted' }, `Вільно у сховищі лампи: ${Math.round(((lib.storage || {}).free || 0) / 1024)} КБ. Медіафайли зберігаються на пристроях ведучих.`)),
-    el('div', { class: 'panel' }, el('h2', {}, 'Імпорт і приклади'),
-      el('label', {}, 'Файл сценарію (JSON або JSONL)', file),
-      el('p', { class: 'muted' }, 'Імпорт відкриває перевірений файл у редакторі. Збережіть його на лампу, коли підготовку завершено.'),
-      el('div', { class: 'row' }, el('button', { class: 'ghost', onclick: () => fileAction(exportSpec) }, 'Специфікація формату'),
-        el('button', { class: 'ghost', onclick: () => fileAction(async () => { const r = await fetch(SCENARIO_BASE + '/scenario.schema.json'); if (!r.ok) throw Error('Схема недоступна'); return saveText('brainring-arena.schema.json', await r.text(), 'application/json'); }) }, 'JSON Schema'),
-        example('quick-quiz.json', 'Приклад: швидкий квіз'), example('arena-template.json', 'Приклад: велика гра'))), mediaPreparation()),
-    el('div', { class: 'side' }, el('div', { class: 'panel' }, el('h2', {}, 'Команди нової гри'),
-      el('label', { class: 'inline' }, el('input', { type: 'checkbox', id: 'usePackageTeams', checked: true }), 'Взяти команди зі сценарію, якщо вони там є'),
-      el('p', { class: 'muted' }, 'Інакше гратимуть команди нижче. Додати або видалити команди перед грою можна в редакторі сценарію.'), teamsBox), readinessPanel(s, null))));
+    el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Ігри на лампі'),
+      gameFileButton('Відкрити файл гри', 'primary small'), el('button', { class: 'small', onclick: createGame }, 'Створити нову')), list,
+      el('p', { class: 'muted small-text' }, `Вільне місце на лампі: ${Math.round(free / 1024)} КБ (≈ ${Math.max(0, Math.floor(free / 20000))} ігор середнього розміру).`))),
+    el('div', { class: 'side' },
+      el('div', { class: 'panel' }, el('h2', {}, 'Приклади'), el('p', { class: 'muted small-text' }, 'Готові приклади відкриваються в редакторі — змініть питання під себе і збережіть.'),
+        el('div', { class: 'row' }, example('quick-quiz.json', 'Швидкий квіз'), example('arena-template.json', 'Велика гра з табло'))),
+      el('div', { class: 'panel' }, el('h2', {}, 'Гра від ШІ або з таблиці'),
+        el('p', { class: 'muted small-text' }, 'Дайте ChatGPT чи іншому помічнику опис формату — він підготує файл гри, який можна відкрити тут.'),
+        el('button', { class: 'small', onclick: () => fileAction(async () => { const r = await fetch(SCENARIO_BASE + '/spec.md'); if (!r.ok) throw Error('Опис недоступний'); return saveText('BrainRing-format-igry.md', await r.text(), 'text/markdown'); }) }, 'Завантажити опис формату')),
+      mediaPreparation())));
+}
+// Download the lamp's copy, add this device's media files, save one .brainring file.
+async function exportGame(id) {
+  const pkg = BRPack.fromJsonl(await BR.download(`scenario?id=${encodeURIComponent(id)}`, 96 * 1024));
+  return saveGameFile(pkg);
+}
+async function saveGameFile(pkg) {
+  const files = [], missing = [], seen = new Set();
+  const refs = [];
+  for (const b of pkg.blocks || []) for (const q of b.questions || []) for (const m of q.media || []) refs.push(m);
+  for (const key of ['logo', 'intro']) if (pkg[key] && typeof pkg[key] === 'object') refs.push(pkg[key]);
+  for (const t of pkg.teams || []) if (t && typeof t === 'object') for (const key of ['photo', 'video']) if (t[key] && typeof t[key] === 'object') refs.push(t[key]);
+  for (const m of refs) {
+    const blob = await Media.resolve(m).catch(() => null);
+    if (!blob) { missing.push(m.src || (m.sha256 || '').slice(0, 10)); continue; }
+    const hash = m.sha256 || await hashBlob(blob);
+    if (seen.has(hash)) continue; seen.add(hash);
+    const name = Media.filename(m.src) || hash.slice(0, 16);
+    files.push({ name: `media/${hash.slice(0, 12)}-${name}`, data: blob });
+  }
+  files.unshift({ name: 'game.json', data: new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }) });
+  if (missing.length && !await ask('Не всі медіа є на цьому пристрої', `Без них файл буде неповним: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}. Зберегти все одно?`, 'Зберегти')) return false;
+  const zip = await BRZip.write(files);
+  const name = String(pkg.title || pkg.id).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim().slice(0, 60) + '.brainring';
+  return saveText(name, zip, 'application/zip');
 }
 async function startScenario(id, rehearsal) {
   if (App.starting) return;
   App.starting = true;
   try {
     const s = App.state, context = scopeOf(s);
-    if (s && s.persist && s.persist.recoveryFailed && !await ask('Почати нову гру після помилки відновлення?', 'Нова гра почнеться з нульового рахунку. Пошкоджений прогрес попередньої гри не продовжуватиметься.', 'Почати нову гру', { danger: true })) return;
-    if (s && !(s.persist && s.persist.recoveryFailed) && s.mode === 'arena' && s.arena.state === 'running' && !await ask('Замінити поточну гру?', 'Незавершений сценарій буде закрито після перевірки нового. Збережена історія завершених ігор залишиться.', 'Закрити й почати', { danger: true })) return;
-    const teams = (s ? s.teams : []).map((t, i) => {
-      const n = document.querySelector(`[data-team="${i}"][data-k=name]`), c = document.querySelector(`[data-team="${i}"][data-k=color]`);
-      return { name: n ? n.value.trim() : t.name, color: c ? c.value : t.color };
-    });
-    if (teams.some(t => !t.name)) { toast('Усі команди мають мати назву.', 3500, 'bad'); return; }
-    const usePackage = document.getElementById('usePackageTeams');
-    const args = { scenario: id, rehearsal, replace: !!(s && s.mode === 'arena'), epoch: Math.floor(Date.now() / 1000) };
-    if (!(usePackage && usePackage.checked)) args.teams = teams;
+    if (!s) return;
+    if (s.persist && s.persist.recoveryFailed && !await ask('Почати нову гру?', 'Попередню гру не вдалося відновити. Нова гра почнеться з нульового рахунку.', 'Почати нову гру', { danger: true })) return;
+    if (!(s.persist && s.persist.recoveryFailed) && s.mode === 'arena' && s.arena.state === 'running' && !await ask('Замінити поточну гру?', 'Незавершену гру буде закрито. Історія завершених ігор залишиться.', 'Закрити й почати', { danger: true })) return;
+    if (App.check) await stopButtonCheck();
+    const teams = homeTeams(s).map(t => ({ name: String(t.name || '').trim(), color: t.color }));
+    if (teams.some(t => !t.name)) { toast('Кожна команда має мати назву.', 3500, 'bad'); return; }
+    const args = { scenario: id, rehearsal, replace: s.mode === 'arena', epoch: Math.floor(Date.now() / 1000) };
+    if (!App.usePackageTeams || id === QUICK_ID) args.teams = teams;
     const r = await act('session.start', args, rehearsal ? 'Репетицію розпочато' : 'Гру розпочато', context);
-    if (r.ok) showTab('game');
+    if (r.ok) {
+      App.homeTeamsEdited = false; showTab('game');
+      // Button-only play has no question list to look at: go straight to question 1.
+      if (id === QUICK_ID && App.state && App.state.arena && App.state.arena.q < 0) await act('next');
+    }
   } finally { App.starting = false; }
+}
+// Opens any game file and puts the game on the lamp. Media from a .brainring
+// file go to this device's media store (and from there to the hall screen).
+async function importGameFile(file) {
+  if (file.size > 512 * 1024 * 1024) throw Error('Файл більший за 512 МБ.');
+  let text = null, media = [];
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  if (head[0] === 0x50 && head[1] === 0x4b) {
+    const zip = await BRZip.read(file);
+    const main = zip.find(e => /(^|\/)game\.jsonl?$/i.test(e.name)) || zip.find(e => /\.jsonl?$/i.test(e.name) && !/\//.test(e.name));
+    if (!main) throw Error('У файлі гри немає game.json.');
+    text = await (await main.blob()).text();
+    media = zip.filter(e => e !== main && !e.dir && /^media\//i.test(e.name));
+  } else {
+    if (file.size > 1024 * 1024) throw Error('Файл питань більший за 1 МБ — це не схоже на гру BrainRing.');
+    text = await file.text();
+  }
+  let pkg;
+  try { pkg = BRPack.parse(text); } catch (e) { throw Error('Файл не схожий на гру BrainRing: ' + e.message); }
+  const v = BRPack.validate(pkg);
+  if (v.errors.length) {
+    if (await ask('У грі є помилки', `Знайдено помилок: ${v.errors.length}. Перша: ${v.errors[0]}\nВідкрити гру в редакторі, щоб виправити?`, 'Відкрити в редакторі') && await Editor.load(pkg, null, file.name, null, true)) showTab('editor');
+    return false;
+  }
+  if (media.length) {
+    const progress = toastProgress('Медіа гри…');
+    try {
+      let n = 0;
+      for (const entry of media) { progress(`Медіа гри: ${++n} з ${media.length}`); const blob = await entry.blob(); await Media.put(new File([blob], entry.name.split('/').pop(), { type: mimeOf(entry.name) })); }
+    } finally { progress(null); }
+    if (BR.channel) BR.channel.postMessage({ media: Date.now() });
+  }
+  const saved = await saveGameToLamp(pkg);
+  if (saved) { toast(`Гру «${pkg.title || pkg.id}» додано на лампу`, 3500); await loadLibrary(true); if (App.tab === 'library') renderLibrary(); else showTab('game'); }
+  return saved;
+}
+function toastProgress(text) {
+  let box = document.getElementById('toasts');
+  if (!box) { box = el('div', { id: 'toasts', 'aria-live': 'polite' }); document.body.append(box); }
+  const t = el('div', { class: 'toast', role: 'status' }, el('span', { class: 'spinner' }), el('span', {}, text)); box.append(t);
+  return value => { if (value === null) t.remove(); else t.lastChild.textContent = value; };
+}
+// Upload a checked package; asks before replacing a different game with the same id.
+async function saveGameToLamp(pkg) {
+  const lib = await BR.scenarios();
+  if (lib.status !== 200 || !Array.isArray(lib.scenarios)) throw Error(explain(lib));
+  const existing = lib.scenarios.find(g => g.id === pkg.id);
+  if (existing && !await ask('Оновити гру на лампі?', `На лампі вже є «${(existing.meta || {}).title || pkg.id}». Замінити її цією версією? Історія зіграних ігор не зміниться.`, 'Замінити')) return false;
+  const r = await BR.upload(pkg.id, BRPack.toJsonl(pkg), existing ? existing.meta.rev : 0);
+  if (!r.ok) { await notify('Лампа не прийняла гру', explain(r) + (r.line ? ` (рядок ${r.line})` : '')); return false; }
+  return true;
 }
 
 // ------------------------------------------------------------------ history
@@ -912,45 +1198,59 @@ function historyCsv(text) {
 }
 
 // Access and device configuration use the existing controller screens.
-function renderDevices() {
-  document.getElementById('tab-devices').replaceChildren(el('div', { class: 'panel' },
-    el('h2', {}, 'Доступ і підключення'),
-    el('p', { class: 'muted' }, 'Сценарії та головний пульт користуються одним доступом до лампи. Підключення командних кнопок, перевірка обладнання та доступ браузера знаходяться в головному пульті й застосунку Android.'),
-    el('a', { href: '/arena' }, 'Відкрити головний пульт'), screensHelp()));
-}
-
 function renderSettings(s) {
   const root = document.getElementById('tab-settings');
-  if (root.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return;
+  if (root.contains(document.activeElement) && !['BUTTON', 'SELECT'].includes(document.activeElement.tagName)) return;
   const action = actionFor(s), active = s.mode === 'arena';
-  root.replaceChildren(el('div', { class: 'layout' }, el('div', {},
-    el('div', { class: 'panel' }, el('h2', {}, 'Команди сценарію'),
-      el('div', { class: 'grid2' }, s.teams.map((t, i) => {
-        const name = draftInput(`team.${i}.name`, { value: t.name, maxlength: 80, class: 'grow', 'aria-label': `Назва команди ${i + 1}` });
-        const color = draftInput(`team.${i}.color`, { type: 'color', value: t.color, 'aria-label': `Колір команди ${i + 1}` });
-        const save = async () => {
-          const n = name.value.trim(), c = color.value;
-          if (!n || [...n].length > 40 || new TextEncoder().encode(n).length > 96) { toast('Назва: 1–40 символів, до 96 байтів UTF-8.', 3000, 'bad'); return; }
-          const initialScope = scopeKey(s);
-          if (n !== t.name) {
-            const r = await action('team.rename', { team: i, name: n }); if (!r.ok) return;
-            clearDraft(`team.${i}.name`, name.value);
-          }
-          if (c !== t.color) {
-            if (initialScope !== scopeKey(App.state)) { toast(ERR.stale, 3500, 'bad'); return; }
-            const r = await actionFor(App.state)('team.color', { team: i, color: c }); if (!r.ok) return;
-            clearDraft(`team.${i}.color`, color.value);
-          }
-          toast('Збережено'); renderSettings(App.state);
-        };
-        return el('div', { class: 'row' }, color, name, el('button', { class: 'small', disabled: !active, onclick: save }, 'Зберегти'),
-          active ? el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: t.active, onchange: e => action('team.active', { team: i, on: e.target.checked }) }), 'грає') : null);
-      })), el('p', { class: 'muted' }, active ? 'Нові команди можна додавати до поточної гри; вимкнена команда зберігає рахунок і журнал.' : 'Команди нової гри задаються в сценарії або перед запуском. Команди класичної гри налаштовуються у головному пульті.'),
-      active ? el('button', { disabled: s.teams.length >= 32, onclick: () => action('team.add', { name: `Команда ${s.teams.length + 1}` }) }, 'Додати команду') : null),
-    el('div', { class: 'panel' }, el('h2', {}, 'Правила й обладнання'),
-      el('p', { class: 'muted' }, 'Правила сценарію — у редакторі. Налаштування класичної гри, режим світильника, мережа та кнопки — у головному пульті й Android.'),
-      el('a', { href: '/arena' }, 'Відкрити головний пульт'))),
-    el('div', { class: 'side' }, el('div', { class: 'panel' }, el('h2', {}, 'Екран залу'), screensHelp()), readinessPanel(s, null))));
+  const teamsPanel = active ? el('div', { class: 'panel' }, el('h2', {}, 'Команди цієї гри'),
+    el('div', { class: 'team-list' }, s.teams.map((t, i) => {
+      const name = draftInput(`team.${i}.name`, { value: t.name, maxlength: 40, class: 'grow', 'aria-label': `Назва команди ${i + 1}` });
+      const color = draftInput(`team.${i}.color`, { type: 'color', value: t.color, 'aria-label': `Колір команди ${i + 1}` });
+      const save = async () => {
+        const n = name.value.trim(), c = color.value;
+        if (!n || [...n].length > 40 || new TextEncoder().encode(n).length > 96) { toast('Назва: від 1 до 40 символів.', 3000, 'bad'); return; }
+        const initialScope = scopeKey(s);
+        if (n !== t.name) { const r = await action('team.rename', { team: i, name: n }); if (!r.ok) return; clearDraft(`team.${i}.name`, name.value); }
+        if (c !== t.color) {
+          if (initialScope !== scopeKey(App.state)) { toast(ERR.stale, 3500, 'bad'); return; }
+          const r = await actionFor(App.state)('team.color', { team: i, color: c }); if (!r.ok) return; clearDraft(`team.${i}.color`, color.value);
+        }
+        toast('Збережено'); renderSettings(App.state);
+      };
+      return el('div', { class: 'team-row' }, color, name, el('button', { class: 'small', onclick: save }, 'Зберегти'),
+        el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: t.active, onchange: e => action('team.active', { team: i, on: e.target.checked }) }), 'грає'));
+    })), el('p', { class: 'muted small-text' }, 'Команда, яку вимкнули, зберігає свій рахунок. Нову команду можна додати під час гри.'),
+    el('button', { class: 'small', disabled: s.teams.length >= 32, onclick: () => action('team.add', { name: `Команда ${s.teams.length + 1}` }) }, '+ команда')) : null;
+  const rules = quickRules();
+  const rule = (key, label, options) => el('label', {}, label, el('select', { onchange: e => { const value = options[e.target.selectedIndex][0]; saveQuickRules(Object.assign(quickRules(), { [key]: value })); } },
+    options.map(([v, t]) => el('option', { selected: JSON.stringify(rules[key]) === JSON.stringify(v) }, t))));
+  const quick = el('div', { class: 'panel' }, el('h2', {}, 'Гра на кнопках'),
+    el('p', { class: 'muted small-text' }, 'Ці правила діють для «Гри на кнопках». Для власних ігор правила задаються в редакторі.'),
+    el('div', { class: 'grid2' },
+      rule('answerSeconds', 'Час на відповідь', [[0, 'без обмеження'], [10, '10 секунд'], [20, '20 секунд'], [30, '30 секунд'], [60, '1 хвилина'], [120, '2 хвилини']]),
+      rule('captureSeconds', 'Час, щоб натиснути', [[0, 'без обмеження'], [5, '5 секунд'], [10, '10 секунд'], [20, '20 секунд'], [30, '30 секунд']]),
+      rule('falseStart', 'Натиснули до сигналу', [['ignore', 'не зважати'], ['block', 'команда пропускає питання'], ['penalty', 'мінус бал'], ['block+penalty', 'пропуск і мінус бал']]),
+      rule('wrong', 'За неправильну відповідь', [['none', 'нічого'], [1, 'мінус бал']])));
+  root.replaceChildren(el('div', { class: 'layout' }, el('div', {}, teamsPanel, quick,
+    el('div', { class: 'panel' }, el('h2', {}, 'Екран залу'), screensHelp())),
+    el('div', { class: 'side' }, readinessPanel(s, null),
+      el('div', { class: 'panel' }, el('h2', {}, 'Цей пристрій'),
+        el('p', { class: 'muted small-text' }, 'Пульт запам’ятовує цей браузер. Щоб інший пристрій не міг керувати грою, вийдіть з нього або скасуйте доступ у застосунку на телефоні.'),
+        Native.on ? null : el('button', { class: 'small', onclick: async () => {
+          if (!await ask('Вийти з пульта?', 'Щоб повернутися, знадобиться дозвіл з телефону ведучого.', 'Вийти')) return;
+          try { await Classic.call('POST', 'logout', {}); } catch (e) { /* already signed out */ }
+          location.reload();
+        } }, 'Вийти з пульта')))));
+}
+function quickRules() {
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem('br.quick.rules') || '{}') || {}; } catch (e) { /* defaults */ }
+  return Object.assign({ captureSeconds: 0, answerSeconds: 60, falseStart: 'block', wrong: 'none' }, saved);
+}
+async function saveQuickRules(rules) {
+  try { localStorage.setItem('br.quick.rules', JSON.stringify(rules)); } catch (e) { /* this session only */ }
+  const has = (App.library && App.library.scenarios || []).find(g => g.id === QUICK_ID);
+  const r = await BR.upload(QUICK_ID, BRPack.toJsonl(quickPackage()), has ? has.meta.rev : 0);
+  if (r.ok) { toast('Збережено'); loadLibrary(true); } else toast('Лампа не зберегла правила: ' + explain(r), 4000, 'bad');
 }
 
 // ------------------------------------------------------------------ public screen & monitors
