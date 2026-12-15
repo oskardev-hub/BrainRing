@@ -20,9 +20,15 @@
 //   POST /sim/buttons  role=N [link=0|1|2] [percent=N]   set what the lamp reports for a team button
 //                                                    (the tournament is restored from its saved record)
 //   POST /sim/host         body: long=0|1             the physical host button
+//   Login: by default the old 4-digit code (lamps up to 588). With BR_SIM_ACCESS=browser
+//   in the environment the sim runs the lamp's real request/claim code (BrowserAccess.h):
+//   GET  /sim/access                                  pending requests and trusted browsers
+//   POST /sim/access  body: action=approve|deny|revoke|forget [id=N] [fail=1]  the phone owner
+//   POST /sim/access  body: action=age ms=N           move the login clock forward (expiry)
 #include "ControllerCore.h"
 #include "OperatorApi.h"
 #include "../../src/arena/ScenarioService.h"
+#include "../../src/runtime/BrowserAccess.h"
 #include <arpa/inet.h>
 #include <chrono>
 #include <fstream>
@@ -39,6 +45,9 @@
 
 static ControllerCore core;
 static OperatorApi::State api;
+static bool browserLogin = false;           // BR_SIM_ACCESS=browser: the lamp's real request/claim flow
+static OperatorApi::BrowserAccess browser;  // trusted store survives /sim/reboot like NVS does
+static uint32_t accessSkew = 0;
 static bool androidLinked = true;
 static uint32_t boot = 0;
 static std::string web = "../../web/operator";
@@ -148,13 +157,38 @@ static std::string field(const std::string &body, const char *name) {
   char b[96] = {}; OperatorApi::field(body.c_str(), name, b, sizeof b); return b;
 }
 
+static uint32_t accessNow(){return now()+accessSkew;}
+// The lamp: a session token (X-BR-Token) or the trusted-browser cookie (scenario API only).
+static uint32_t authorizedDevice(const Request &r,uint32_t t,bool cookie){
+  if(!browserLogin){
+    if(!api.access.authorized(r.token.c_str(),t))return 0;
+    const uint32_t d=SettingsRecord::crc(reinterpret_cast<const uint8_t*>(r.token.data()),r.token.size());return d?d:1;
+  }
+  const auto *d=browser.authorized(r.token.c_str(),false,accessNow());char proof[33]={};
+  if(!d&&cookie&&OperatorApi::cookieValue(r.cookie.c_str(),false,proof))d=browser.credential(proof,false,digest);
+  return d?d->id:0;
+}
+static std::string accessJson(){
+  using R=OperatorApi::BrowserAccess::Result;
+  browser.expire(accessNow());
+  std::string out="{\"pending\":[";bool first=true;
+  for(const auto &p:browser.pending){
+    if(!p.device.id)continue;
+    const char *state=p.result==R::Waiting?"waiting":p.result==R::Approved?"approved":p.result==R::Denied?"denied":"other";
+    out+=std::string(first?"":",")+"{\"id\":"+std::to_string(p.device.id)+",\"code\":"+std::to_string(p.comparison)+",\"state\":\""+state+"\"}";first=false;
+  }
+  out+="],\"trusted\":[";first=true;
+  for(const auto &d:browser.trusted.devices)if(d.id){out+=std::string(first?"":",")+std::to_string(d.id);first=false;}
+  int sessions=0;for(const auto &x:browser.sessions)if(x.device)++sessions;
+  return out+"],\"sessions\":"+std::to_string(sessions)+"}";
+}
+
 static void handle(int fd, const Request &r) {
   using namespace OperatorApi;
   const uint32_t t = now();
   if(r.path.rfind("/arena/scenarios/api/v1/",0)==0){
     if(r.method!="GET"&&(!r.brHeader||(!r.origin.empty()&&r.origin!="http://"+r.host)))return send(fd,403,"application/json","{\"ok\":false,\"err\":\"forbidden\"}");
-    const bool authorized=api.access.authorized(r.token.c_str(),t);
-    uint32_t device=0;if(authorized){device=SettingsRecord::crc(reinterpret_cast<const uint8_t*>(r.token.data()),r.token.size());if(!device)device=1;}
+    const uint32_t device=authorizedDevice(r,t,true);
     const std::string route=r.path.substr(strlen("/arena/scenarios/api/v1/"));
     auto reply=scenarios->handle({r.method.c_str(),route.c_str(),r.query.c_str(),r.body.c_str(),r.body.size(),device,t});
     if(r.method!="GET"&&reply.status<300)saveScenario();
@@ -186,6 +220,14 @@ static void handle(int fd, const Request &r) {
     return send(fd, 200, "application/json", json([](Out &o) { publicState(o, api, core, now(), flags()); }));
   if (r.path.rfind("/arena/api/v2/", 0) == 0 && r.method == "POST" && !r.brHeader)
     return send(fd, 403, "application/json", "{\"res\":\"forbidden\"}");
+  if (r.method == "POST" && r.path == "/arena/api/v2/pair" && browserLogin) {
+    char out[192]; Out o(out, sizeof out);
+    const OperatorWeb::Peer peer(false, 0x0100007fu, r.cookie.c_str());
+    const auto reply = browserPair(browser, r.body.c_str(), o, peer, accessNow(), random32, digest);
+    std::string cookie;
+    if (reply.cookie[0]) cookie = std::string("\r\nSet-Cookie: br_web_http=") + std::string(reply.cookie, strnlen(reply.cookie, sizeof reply.cookie)) + "; Path=/arena; Max-Age=7776000; HttpOnly; SameSite=Strict";
+    return send(fd, reply.status, "application/json", o.overflow ? "{}" : out, cookie);
+  }
   if (r.method == "POST" && r.path == "/arena/api/v2/pair") {
     uint32_t code = 0; char token[2 * TokenBytes + 1] = {};
     if (!number(r.body.c_str(), "code", code)) return send(fd, 400, "application/json", "{}");
@@ -195,9 +237,13 @@ static void handle(int fd, const Request &r) {
     return send(fd, 200, "application/json", std::string("{\"res\":\"ok\",\"token\":\"") + token + "\"}",std::string("\r\nSet-Cookie: br_sim=")+token+"; Path=/arena; HttpOnly; SameSite=Strict");
   }
   if (r.path.rfind("/arena/api/v2/", 0) == 0) {
-    if (!api.access.authorized(r.token.c_str(), t)) return send(fd, 401, "application/json", "{\"res\":\"auth\"}");
+    if (!authorizedDevice(r, t, false)) return send(fd, 401, "application/json", "{\"res\":\"auth\"}");
     if (r.method == "GET" && r.path == "/arena/api/v2/state") return send(fd, 200, "application/json", stateJson());
-    if (r.method == "POST" && r.path == "/arena/api/v2/logout") { api.access.logout(r.token.c_str()); return send(fd, 200, "application/json", "{}"); }
+    if (r.method == "POST" && r.path == "/arena/api/v2/logout") {
+      if (!browserLogin) { api.access.logout(r.token.c_str()); return send(fd, 200, "application/json", "{}"); }
+      browser.logout(r.token.c_str());
+      return send(fd, 200, "application/json", "{}", "\r\nSet-Cookie: br_web_http=; Path=/arena; Max-Age=0; HttpOnly; SameSite=Strict");
+    }
     if (r.method == "POST" && r.path == "/arena/api/v2/cmd") {
       const Outcome out = request(api, core, r.body.c_str(), !scenarios->active(), t, random32);
       saveScenario();
@@ -252,6 +298,26 @@ static void handle(int fd, const Request &r) {
     arenaSync(api, core, t);
     return send(fd, 200, "application/json", "{\"result\":" + std::to_string(result) + "}");
   }
+  if (r.path == "/sim/access") {
+    if (!browserLogin) return send(fd, 409, "application/json", "{\"err\":\"code login\"}");
+    if (r.method == "GET") return send(fd, 200, "application/json", accessJson());
+    using R = OperatorApi::BrowserAccess::Result;
+    const std::string action = field(r.body, "action");
+    if (action == "age") { accessSkew += uint32_t(atol(field(r.body, "ms").c_str())); return send(fd, 200, "application/json", accessJson()); }
+    // The phone owner. Without id: the oldest waiting request (what the phone shows first).
+    uint32_t id = uint32_t(strtoul(field(r.body, "id").c_str(), nullptr, 10));
+    browser.expire(accessNow());
+    if (!id && (action == "approve" || action == "deny")) { const auto *p = browser.waiting(); id = p ? p->device.id : 0; }
+    if (!id && action == "revoke") for (const auto &d : browser.trusted.devices) if (d.id) { id = d.id; break; }
+    const uint8_t code = action == "approve" ? 1 : action == "deny" ? 2 : action == "revoke" ? 3 : action == "forget" ? 4 : 0;
+    if (!code || (code != 4 && !id)) return send(fd, 400, "application/json", "{\"err\":\"action\"}");
+    OperatorApi::BrowserAccess::Store next;
+    const R result = browser.proposal(code, code == 4 ? 0 : id, next);
+    const bool fail = field(r.body, "fail") == "1"; // the NVS write failed: nothing changes, phone shows the error
+    if (result == R::Approved && !fail) browser.committed(code, code == 4 ? 0 : id, next);
+    const char *name = fail && result == R::Approved ? "storage" : result == R::Approved ? "ok" : result == R::Denied ? "denied" : result == R::Full ? "full" : "expired";
+    return send(fd, 200, "application/json", std::string("{\"res\":\"") + name + "\",\"id\":" + std::to_string(id) + "}");
+  }
   if (r.method == "POST" && r.path == "/sim/reboot") {
     saveScenario();
     const uint16_t code = api.access.code;
@@ -260,6 +326,7 @@ static void handle(int fd, const Request &r) {
     Arena::capture(api.arena, core); Arena::encode(api.arena, record);
     int32_t scores[ControllerCore::TEAMS]; memcpy(scores, core.scores, sizeof scores);
     api = State(); api.access.code = code; boot = random32() | 1; // pairing code is kept in NVS on the lamp
+    { const auto kept = browser.trusted; browser = OperatorApi::BrowserAccess(); browser.trusted = kept; } // NVS keeps trusted browsers, RAM loses requests and sessions
     core.reading(false, t, true); memcpy(core.scores, scores, sizeof scores); // running timers are not restored
     if (!Arena::decode(api.arena, record, core, t)) fprintf(stderr, "arena record not restored\n");
     scenarios->boot=boot;restoreScenario(t);
@@ -334,6 +401,7 @@ int main(int argc, char **argv) {
   if(argc>4)scenarioFiles.root=argv[4];else{char temporary[]="/tmp/brainring-sim-XXXXXX";const char *path=mkdtemp(temporary);if(!path)return 1;scenarioFiles.root=path;}
   std::filesystem::create_directories(scenarioFiles.root);
   boot = random32() | 1;
+  { const char *mode = getenv("BR_SIM_ACCESS"); browserLogin = mode && !strcmp(mode, "browser"); }
   api.access.rotate(random32);
   core.newGame(now(), true);
   scenarios=std::make_unique<Scenario::Service>(scenarioFiles,core,boot);scenarios->hash=digest;scenarios->random=random32;scenarios->busy=fixedArenaBusy;
@@ -342,7 +410,8 @@ int main(int argc, char **argv) {
   setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
   sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(uint16_t(port)); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   if (bind(s, (sockaddr *)&a, sizeof a) || listen(s, 32)) { perror("bind"); return 1; }
-  printf("BrainRing lamp simulator on http://127.0.0.1:%d/arena  pairing code %04u\n", port, api.access.code);
+  if (browserLogin) printf("BrainRing lamp simulator on http://127.0.0.1:%d/arena  login: phone approval (/sim/access)\n", port);
+  else printf("BrainRing lamp simulator on http://127.0.0.1:%d/arena  pairing code %04u\n", port, api.access.code);
   fflush(stdout);
   for (;;) {
     timeval tv{0, 20000}; fd_set set; FD_ZERO(&set); FD_SET(s, &set);

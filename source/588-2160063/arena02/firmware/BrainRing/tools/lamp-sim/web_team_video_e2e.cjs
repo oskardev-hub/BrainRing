@@ -177,10 +177,7 @@ async function until(fn, what, ms = 8000) { const end = Date.now() + ms; let las
     const ctx2 = await context(browser);
     const pult2 = await ctx2.newPage(); watch(pult2, errors, 'pult2');
     // A game is running on the lamp, so the second computer lands on the game tab.
-    await pult2.goto(sim.base + '/arena/scenarios');
-    await pult2.locator('#code input').first().waitFor();
-    for (const [i, d] of [...sim.code].entries()) await pult2.locator('#code input').nth(i).fill(d);
-    await pult2.locator('#tabs').waitFor({ timeout: 10000 });
+    await login(pult2, sim, '#tabs');
     await pult2.evaluate(() => showTab('library'));
     await pult2.locator('input[type=file][accept*=".brainring"]').first().setInputFiles(file);
     const replace = pult2.locator('.modal button.primary');

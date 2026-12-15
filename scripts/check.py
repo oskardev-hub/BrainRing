@@ -114,6 +114,12 @@ if 'browser' in groups:
     # The one web app (web/arena): laptop console, hall screen, editor.
     for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, FW, out / 'screens' / Path(name).stem), True))
+    # The lamp's real login (request -> phone approves -> claim, BrowserAccess.h) end to end,
+    # and the main games again under that login instead of the 4-digit code (audit: both modes).
+    checks.append(('browser', 'web_login_e2e', 'cmd', node(sim / 'web_login_e2e.cjs', simulator, FW, out / 'screens/web_login_e2e'), True))
+    for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs'):
+        checks.append(('browser', Path(name).stem + '@phone-login', 'cmd',
+                       ['env', 'BR_WEB_LOGIN=browser', *node(sim / name, simulator, FW)], True))
     checks.append(('browser', 'usb_owner_page', 'cmd', node(sim / 'usb_owner_page.test.cjs', ANDROID / 'assets/owner.html'), True))
 
 if 'android' in groups:

@@ -147,7 +147,7 @@ const Access = {
     if (r.status === 200 && r.token) { this.setProof(''); return { done: true }; }
     if (r.status === 400 && !r.res && !proof) return { mode: 'code' };
     if (r.res === 'waiting') return { mode: 'waiting', code: r.code };
-    if (r.res === 'denied' || r.res === 'expired') { this.setProof(''); return { mode: 'request', message: r.res === 'denied' ? 'Доступ відхилено на телефоні.' : 'Час очікування минув. Надішліть запит ще раз.' }; }
+    if (r.res === 'denied' || r.res === 'expired') { this.setProof(''); return { mode: 'request', message: r.res === 'denied' ? 'Доступ відхилено на телефоні.' : 'Запит більше не діє: минуло 3 хвилини або лампа перезапустилася. Надішліть запит ще раз.' }; }
     if (r.status === 400) this.setProof('');
     if (r.status === 401 || r.status === 400) return { mode: 'request' };
     return { mode: 'offline' };

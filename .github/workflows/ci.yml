@@ -59,7 +59,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: sudo apt-get install -y -qq g++ libssl-dev ffmpeg
+      - name: System packages (retry; stale mirror index → update first)
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq --fix-missing g++ libssl-dev ffmpeg && exit 0
+            sleep $((i*15))
+          done
+          exit 1
       - run: bash scripts/setup.sh
       - name: Install pinned Playwright and Chromium
         run: |
