@@ -7,7 +7,8 @@ Each tour step is one of:
   {"tap": "visible text or content-desc"} tap the first matching element
   {"tapxy": [x, y]}                     tap raw pixels
   {"back": true} / {"wait": ms} / {"launch": true} / {"shell": "adb shell args"}
-  {"intent": "extra string"}            relaunch with --es tour <value>
+  {"intent": {"key": "value"}}          relaunch with --es extras ($SIM = simulated lamp)
+  {"text": "typed text"}                 type into the focused field
 A missing element is reported and the tour continues, so one broken step does
 not hide the other screens. Screens are downscaled to 540 px wide PNG and
 printed base64 in 6000-char lines: BRSHOT <name> <index>/<count> <data>.
@@ -30,11 +31,21 @@ def package(apk):
     m = re.search(r"package: name='([^']+)'", out)
     return m[1]
 
-def launch(extra=None):
+def sim_code():
+    import urllib.request
+    try:
+        return json.load(urllib.request.urlopen('http://127.0.0.1/sim/board', timeout=5))['code']
+    except Exception as e:
+        print('no lamp simulator:', e, flush=True)
+        return -1
+
+def launch(extras=None):
     adb('shell', 'am', 'force-stop', PKG)
     args = ['shell', 'am', 'start', '-W', '-n', f'{PKG}/com.quizbuzzer.kolyademo.MainActivity']
-    if extra:
-        args += ['--es', 'tour', extra]
+    for key, value in (extras or {}).items():
+        if value == '$SIM':
+            value = f'10.0.2.2:{sim_code()}'
+        args += ['--es', key, value]
     print(adb(*args).decode(errors='replace').strip(), flush=True)
     time.sleep(4)
 
@@ -76,6 +87,18 @@ def shot(name):
     for i, part in enumerate(parts):
         print(f'BRSHOT {name} {i + 1}/{len(parts)} {part}', flush=True)
 
+def dismiss_anr():
+    root = dump()
+    if root is None:
+        return
+    for node in root.iter('node'):
+        if node.get('text') == 'Wait' and any("isn't responding" in (n.get('text') or '') for n in root.iter('node')):
+            m = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+            adb('shell', 'input', 'tap', str((m[0] + m[2]) // 2), str((m[1] + m[3]) // 2))
+            print('dismissed ANR dialog', flush=True)
+            time.sleep(2)
+            return
+
 def visible_texts():
     root = dump()
     if root is None:
@@ -92,10 +115,13 @@ def main():
                  'android.permission.POST_NOTIFICATIONS', 'android.permission.ACCESS_FINE_LOCATION'):
         adb('shell', 'pm', 'grant', PKG, perm)
     adb('logcat', '-c')
+    time.sleep(20)  # let System UI settle after boot, avoids "isn't responding" dialogs
     for step in tour:
         print('STEP', json.dumps(step, ensure_ascii=False), flush=True)
+        dismiss_anr()
         if 'launch' in step: launch()
         elif 'intent' in step: launch(step['intent'])
+        elif 'text' in step: adb('shell', 'input', 'text', step['text'].replace(' ', '%s')); time.sleep(1)
         elif 'wait' in step: time.sleep(step['wait'] / 1000)
         elif 'back' in step: adb('shell', 'input', 'keyevent', '4'); time.sleep(1.2)
         elif 'shell' in step: print(adb('shell', *step['shell'].split()).decode(errors='replace'))

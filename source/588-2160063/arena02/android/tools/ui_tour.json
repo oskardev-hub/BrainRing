@@ -1,10 +1,18 @@
 [
   {"launch": true},
-  {"wait": 3000},
-  {"shot": "01-start"},
-  {"tap": "Команди"}, {"shot": "02-teams"},
-  {"tap": "Правила"}, {"shot": "03-rules"},
-  {"tap": "Пристрої"}, {"shot": "04-devices"},
-  {"tap": "Гра"}, {"shot": "05-game"},
-  {"tap": "Довідка"}, {"shot": "06-help"}, {"back": true}
+  {"wait": 2000},
+  {"shot": "01-connect"},
+  {"tap": "Як підключити лампу"}, {"shot": "02-connect-help"},
+  {"tap": "Команди"}, {"shot": "03-teams"},
+  {"tap": "Правила"}, {"shot": "04-rules"},
+  {"tap": "Пристрої"}, {"shot": "05-devices"},
+  {"tap": "Довідка"}, {"shot": "06-help"}, {"back": true},
+  {"tap": "Гра"},
+  {"tap": "Спробувати без лампи"}, {"shot": "07-training-menu"},
+  {"tap": "Нове тренування"}, {"shot": "08-training-confirm"},
+  {"tap": "Почати"}, {"tap": "Так"}, {"tap": "Розпочати"},
+  {"shot": "09-training-game"},
+  {"intent": {"tour": "hub"}}, {"wait": 1500}, {"shot": "10-hub"},
+  {"intent": {"console": "$SIM"}}, {"wait": 6000}, {"shot": "11-console"},
+  {"tap": "Екран залу"}, {"wait": 3000}, {"shot": "12-hall-preview"}, {"back": true}
 ]

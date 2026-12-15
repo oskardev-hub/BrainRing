@@ -51,6 +51,8 @@ final class ArenaModernConsole {
  private String origin="",originalAddress="";
  private volatile String target="";
  private final java.util.concurrent.ConcurrentHashMap<String,String> browserCookies=new java.util.concurrent.ConcurrentHashMap<>();
+ /** Session tokens the phone obtained by itself (native sign-in), per lamp address. */
+ private final java.util.concurrent.ConcurrentHashMap<String,String> nativeTokens=new java.util.concurrent.ConcurrentHashMap<>();
  private TextView networkLabel;
  private boolean looking;
  private long lookupUntil;
@@ -85,20 +87,22 @@ final class ArenaModernConsole {
  private LampNetwork network(){return host.mini==null?null:host.mini.lampNetwork;}
 
  void show(){if(!lampOn())return;show(false);}
- void showOriginal(){if(!lampOn())return;show(true);}
+ /** The question game is always the user's own game in the lamp's universal engine. */
+ /** CI screenshot tour only: open the console against a simulated lamp without Bluetooth. */
+ void openForTour(String address,int code){if(BuildInfo.TOUR)open(address,code);}
  private boolean lampOn(){if(host.mini.connected())return true;host.toast("Підключіть лампу, щоб відкрити цей розділ");return false;}
  private void show(boolean original){
   if(visible())return;
   this.original=original;
   LampNetwork current=network();
-  if(original&&current!=null&&current.fresh(SystemClock.elapsedRealtime())&&!current.configured&&current.address.isEmpty()){
+  if(current!=null&&current.fresh(SystemClock.elapsedRealtime())&&!current.configured&&current.address.isEmpty()){
     host.wifiScreen.showForArena();return;
   }
   if(host.mini!=null&&host.mini.connected()){
    if(connectionReady())return;
    looking=true;lookupUntil=SystemClock.uptimeMillis()+6000;
-   AlertDialog wait=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Адреса лампи")
-       .setMessage("Знаходимо лампу через Bluetooth. Перевірте, що телефон і лампа в одній мережі Wi-Fi.")
+   AlertDialog wait=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Відкриваємо пульт гри")
+       .setMessage("Отримуємо адресу лампи в мережі Wi‑Fi. Телефон і лампа мають бути в одній мережі.")
        .setNegativeButton("Скасувати",null).setNeutralButton("Ввести IP вручну",(d,w)->{
         finishLookup();addressPrompt();
        }).create();
@@ -127,9 +131,9 @@ final class ArenaModernConsole {
   if(host.destroyed||!host.foreground)return;
   LampNetwork lan=network();
   boolean offline=host.mini!=null&&host.mini.connected()&&lan!=null&&lan.known&&lan.address.isEmpty();
-  AlertDialog prompt=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Адреса лампи недоступна")
-      .setMessage(offline?"Підключіть лампу до тієї ж мережі Wi-Fi, що й телефон. Після з’єднання натисніть «Відкрити пульт». Класична гра працює через Bluetooth.":"Підключіть лампу й телефон до одного роутера. Після підключення Bluetooth адресу можна отримати автоматично.")
-      .setPositiveButton("Налаштування Wi-Fi",(d,w)->{if(original)host.wifiScreen.showForArena();else host.wifiScreen.show();})
+  AlertDialog prompt=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Лампа поза мережею Wi‑Fi")
+      .setMessage(offline?"Гра з питаннями працює через Wi‑Fi. Підключіть лампу до тієї ж мережі, що й телефон. Гра «Лише кнопки» працює і без Wi‑Fi.":"Підключіть лампу по Bluetooth, і застосунок сам дізнається її адресу в мережі Wi‑Fi.")
+      .setPositiveButton("Налаштувати Wi‑Fi",(d,w)->host.wifiScreen.showForArena())
       .setNeutralButton("Ввести IP вручну",(d,w)->addressPrompt())
       .setNegativeButton("Закрити",null).create();
   connectDialog=prompt;
@@ -143,7 +147,7 @@ final class ArenaModernConsole {
    if(original&&!lan.address.isEmpty()&&!lan.address.equals(originalAddress)){
     // Do not send a show document or command from this open controller to a different IP.
     switchTarget("");stopWebPackSync();
-    if(networkLabel!=null)networkLabel.setText("Адреса лампи змінилася · відкрийте пульт через «З’єднання»");
+    if(networkLabel!=null)networkLabel.setText("Адреса лампи змінилася · натисніть, щоб перепідключити");
    }else selectAddress(lan.address,lan.code);
   }
  }
@@ -162,8 +166,8 @@ final class ArenaModernConsole {
  private void selectAddress(String address,int code){
   switchTarget(address);
   if(!address.isEmpty())host.getSharedPreferences(PREF,0).edit().putString("ip",address).apply();
-  if(networkLabel!=null)networkLabel.setText(address.isEmpty()?"Лампа без Wi-Fi · відновлюємо…":
-      "IP: "+address+(code>=1000?" · Код: "+code:""));
+  if(networkLabel!=null)networkLabel.setText(address.isEmpty()?"Лампа поза Wi‑Fi · відновлюємо зв’язок…":
+      host.mini!=null&&host.mini.connected()?"Лампа на зв’язку":"Wi‑Fi · Bluetooth відновлюється");
   scheduleWebPackSync();
  }
  void foregrounded(){
@@ -197,27 +201,61 @@ final class ArenaModernConsole {
   originalAddress=original?address:"";
   origin="https://arena-"+address.replace('.','-')+".invalid";
   Dialog d=new Dialog(host,android.R.style.Theme_Material_NoActionBar);dialog=d;
-  if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-  LinearLayout column=host.col(),bar=new LinearLayout(host);
-  // Code is displayed to the operator only; it stays out of browser storage and the public view.
-  bar.addView(host.button("До гри",host.WHITE,host.INK,v->d.dismiss()),new LinearLayout.LayoutParams(0,-2,1));
-  bar.addView(host.button("З’єднання",host.SOFT,host.INK,v->{d.dismiss();addressPrompt();}),new LinearLayout.LayoutParams(0,-2,1));
-  if(original)bar.addView(host.button("Табло",host.ACC,host.ON_ACC,v->openAudience()),new LinearLayout.LayoutParams(0,-2,1));
-  networkLabel=host.text("",13,host.INK);
-  networkLabel.setPadding(host.dp(12),host.dp(4),host.dp(12),host.dp(4));
-  networkLabel.setMinLines(1);
+  if(d.getWindow()!=null){
+   d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+   d.getWindow().setStatusBarColor(host.BG);d.getWindow().setNavigationBarColor(host.BG);
+  }
+  LinearLayout column=host.col();column.setBackgroundColor(host.BG);
+  // One slim native bar: back to the app, live link state, hall screen. No IPs or codes:
+  // the phone signs in by itself with the code it reads from the lamp over Bluetooth.
+  LinearLayout bar=host.row();bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+  bar.setPadding(host.dp(8),host.dp(6),host.dp(8),host.dp(6));
+  TextView back=host.button("‹ Назад",host.SOFT,host.INK,v->d.dismiss());
+  back.setMinHeight(host.dp(44));back.setPadding(host.dp(14),0,host.dp(14),0);back.setContentDescription("Повернутися до застосунку");
+  bar.addView(back,new LinearLayout.LayoutParams(-2,-2));
+  networkLabel=host.text("",13,host.MUTED);
+  networkLabel.setPadding(host.dp(12),0,host.dp(8),0);
+  networkLabel.setMaxLines(2);
   networkLabel.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  networkLabel.setOnClickListener(v->{d.dismiss();addressPrompt();});
+  bar.addView(networkLabel,new LinearLayout.LayoutParams(0,-2,1));
+  TextView hall=host.button("Екран залу",host.ACC,host.ON_ACC,v->openAudience());
+  hall.setMinHeight(host.dp(44));hall.setPadding(host.dp(14),0,host.dp(14),0);
+  bar.addView(hall,new LinearLayout.LayoutParams(-2,-2));
   selectAddress(address,code);
   column.addView(bar);
-  column.addView(networkLabel);
   operator=page(host,false);
   column.addView(operator,new LinearLayout.LayoutParams(-1,0,1));
   d.setContentView(column,new ViewGroup.LayoutParams(-1,-1));
   d.setOnDismissListener(x->{if(dialog!=d)return;dialog=null;unwatchDisplays();host.handler.removeCallbacks(lookup);networkLabel=null;target="";originalAddress="";stopWebPackSync();closeAudience();detach(operator);operator=null;});
-  d.show();if(d.getWindow()!=null)d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);operator.loadUrl(origin+(original?ORIGINAL:"/arena"));
-  if(original)watchDisplays();
+  d.show();if(d.getWindow()!=null)d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+  final WebView page=operator;
+  final String entry=origin+(original?ORIGINAL:"/arena/scenarios");
+  signIn(address,code,()->{if(operator==page&&dialog==d)page.loadUrl(entry);});
+  watchDisplays();
   if(host.foreground)lookup.run();
   scheduleWebPackSync();
+ }
+ /**
+  * The lamp's Bluetooth owner already knows the lamp's access code, so the phone
+  * pairs over Wi‑Fi on its own and the web console never shows its login screen.
+  * A failed or unsupported sign-in simply falls back to the console's own prompt.
+  */
+ private void signIn(String address,int code,Runnable then){
+  if(code<1000||code>9999||browserCookies.containsKey(address)||nativeTokens.containsKey(address)){then.run();return;}
+  if(networkLabel!=null)networkLabel.setText("Входимо в пульт…");
+  try{io.execute(()->{
+   try{
+    ArenaOperatorLan.Reply r=ArenaOperatorLan.call(address,false,"POST",ArenaOperatorLan.API+"pair","","code="+code,"");
+    if(r.status==200){
+     String token="";
+     try{token=new JSONObject(new String(r.body,StandardCharsets.UTF_8)).optString("token","");}catch(org.json.JSONException ignored){}
+     if(token.matches("[0-9a-f]{32}"))nativeTokens.put(address,token);
+     if(r.cookie!=null&&!r.cookie.isEmpty())pairedCookie(address,r.cookie);
+    }
+   }catch(IOException ignored){}
+   host.runOnUiThread(()->{if(!host.destroyed){selectAddress(address,code);then.run();}});
+  });}catch(java.util.concurrent.RejectedExecutionException busy){then.run();}
  }
 
  // Web entries share the paired browser cookie, but only the native operator lifecycle
@@ -401,11 +439,16 @@ final class ArenaModernConsole {
   String data=Base64.encodeToString(text.getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP);
   view.evaluateJavascript("window.brAndroidFileReply&&window.brAndroidFileReply("+id+","+status+","+JSONObject.quote(data)+")",null);
  }
+ private String sessionToken(String address,String pageToken,boolean readonly){
+  if(readonly||pageToken==null||!pageToken.isEmpty())return pageToken==null?"":pageToken;
+  String own=nativeTokens.get(address);return own==null?"":own;
+ }
  public final class Bridge{
   private final WebView view;private final boolean readonly;private final Document document;
   Bridge(WebView view,boolean readonly,Document document){this.view=view;this.readonly=readonly;this.document=document;}
-  @JavascriptInterface public void request(int id,String method,String path,String token,String body){
+  @JavascriptInterface public void request(int id,String method,String path,String pageToken,String body){
    final long revision=document.revision;final String address=target;
+   final String token=sessionToken(address,pageToken,readonly);
    if(!current(view,document,revision)||(readonly?view!=audience||document.scenarios:view!=operator)||
       id<=0||address.isEmpty()||document.original&&(!(ArenaOperatorLan.API+"pair").equals(path)||!"".equals(token))||
       !ArenaOperatorLan.allowed(readonly,method,path,token,body)){reply(view,document,revision,address,id,null);return;}
@@ -424,8 +467,9 @@ final class ArenaModernConsole {
    });}
    catch(java.util.concurrent.RejectedExecutionException e){reply(view,document,revision,address,id,null);}
   }
-  @JavascriptInterface public void requestBytes(int id,String method,String path,String token,String contentType,String base64){
+  @JavascriptInterface public void requestBytes(int id,String method,String path,String pageToken,String contentType,String base64){
    final long revision=document.revision;final String address=target;
+   final String token=document.original?pageToken:sessionToken(address,pageToken,readonly);
    byte[] decoded;
    int maxBase64=document.original?56000:12000; // 40 KiB game copy as Base64
    try{if(base64==null||base64.length()>maxBase64)throw new IllegalArgumentException();decoded=Base64.decode(base64,Base64.NO_WRAP);}
@@ -486,10 +530,11 @@ final class ArenaModernConsole {
   DisplayManager dm=(DisplayManager)host.getSystemService(Context.DISPLAY_SERVICE);
   Display[] external=dm==null?new Display[0]:dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
   if(external.length==0){
-   if(!original){host.toast("Підключіть другий екран Android або відкрийте екран залу на комп’ютері.");return;}
    Dialog preview=new Dialog(host,android.R.style.Theme_Material_NoActionBar);hallPreview=preview;
    LinearLayout content=host.col();
-   content.addView(host.button("Назад до пульта",host.WHITE,host.INK,v->preview.dismiss()));
+   content.setBackgroundColor(host.BG);content.setPadding(host.dp(12),host.dp(12),host.dp(12),0);
+   content.addView(host.text("Так екран залу виглядатиме на проекторі. Підключіть другий екран до телефона або відкрийте адресу залу на комп’ютері.",13,host.MUTED));
+   content.addView(host.button("Назад до пульта",host.SOFT,host.INK,v->preview.dismiss()));
    audience=page(host,true);
    content.addView(audience,new LinearLayout.LayoutParams(-1,0,1));
    preview.setContentView(content,new ViewGroup.LayoutParams(-1,-1));
@@ -522,7 +567,7 @@ final class ArenaModernConsole {
   displayWatch=null;
  }
  private void autoAudience(){
-  if(dialog==null||!original||presentation!=null||hallPreview!=null||host.destroyed)return;
+  if(dialog==null||presentation!=null||hallPreview!=null||host.destroyed)return;
   final DisplayManager dm=(DisplayManager)host.getSystemService(Context.DISPLAY_SERVICE);
   if(dm==null||dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).length==0)return;
   openAudience();

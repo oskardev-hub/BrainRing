@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
   final ArenaScreen arenaScreen = new ArenaScreen(this);
   final ArenaConsole arenaConsole = new ArenaConsole(this);
   final ArenaModernConsole arenaModernConsole = new ArenaModernConsole(this);
+  final GameHub gameHub = new GameHub(this);
   final ArtNetScreen artNetScreen = new ArtNetScreen(this);
   LightSettings lamp = new LightSettings();
 
@@ -69,7 +70,7 @@ public class MainActivity extends Activity {
     if(!restorePeer.isEmpty()){
       boolean same=restorePeer.equals(currentPeer());
       restorePeer="";
-      if(same)afterLink=()->arenaModernConsole.showOriginal();
+      if(same)afterLink=()->arenaModernConsole.show();
     }
     Runnable action=afterLink;
     afterLink=null;
@@ -364,7 +365,12 @@ public class MainActivity extends Activity {
       tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 60);
     } catch (Exception ignored) {
     }
+    if(BuildInfo.TOUR&&getIntent()!=null)GameHub.tourPreview="hub".equals(getIntent().getStringExtra("tour"));
     build();
+    if(BuildInfo.TOUR&&getIntent()!=null&&getIntent().getStringExtra("console")!=null){
+      String[] lamp=getIntent().getStringExtra("console").split(":");
+      handler.postDelayed(()->arenaModernConsole.openForTour(lamp[0],lamp.length>1?Integer.parseInt(lamp[1]):-1),800);
+    }
   }
 
   GradientDrawable shape(int fill, int radius, int border) {
@@ -496,8 +502,11 @@ public class MainActivity extends Activity {
     left.addView(brandTitle);
     gap(left, 6);
     left.addView(headerBadge = text("", 13, MUTED));
+    headerBadge.setMaxLines(2);
+    headerBadge.setOnClickListener(v->{if(!localMode)miniOptions();});
+    headerBadge.setMinHeight(dp(24));
     header.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
-    if(page==0&&(localMode||mini.connected()&&!controllerLampMode)){
+    if(page==0&&(localMode||mini.connected()&&!controllerLampMode)&&!gameHub.showing()){
       gameActions=uiWidgets.iconButton(19,"Дії гри",null);
       header.addView(gameActions,new LinearLayout.LayoutParams(dp(48),dp(48)));
     }else{
@@ -632,7 +641,7 @@ public class MainActivity extends Activity {
   }
 
   String pageTitle() {
-    if (page == 0) return localMode || mini != null && mini.connected() ? "Питання " + game.round : "BrainRing";
+    if (page == 0) return gameHub.showing() ? "Гра" : localMode || mini != null && mini.connected() ? "Питання " + game.round : "BrainRing";
     if (page == 1) return "Команди";
     if (page == 3) return "Історія гри";
     return settingsSection == 1 ? "Пристрої" : "Правила гри";

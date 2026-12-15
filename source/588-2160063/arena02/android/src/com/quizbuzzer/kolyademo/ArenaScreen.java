@@ -221,7 +221,7 @@ final class ArenaScreen {
   box.addView(section("На цьому телефоні"));
   box.addView(host.button("Відкрити гру на телефоні",host.SOFT,host.INK,v->{
    if(dialog!=null)dialog.dismiss();
-   host.arenaModernConsole.showOriginal();
+   host.arenaModernConsole.show();
   }));
   host.gap(box,14);
   box.addView(section("Доступ браузерів"));

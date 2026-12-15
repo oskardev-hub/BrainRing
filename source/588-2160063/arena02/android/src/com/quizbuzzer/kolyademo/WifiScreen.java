@@ -250,7 +250,7 @@ final class WifiScreen {
   actions.addView(newPasswordButton);newPasswordButton.setVisibility(View.GONE);
   host.gap(box,12);
   // Next step once the lamp is on the network: open the computer console and the hall screen.
-  webButton=host.button("Доступ комп’ютера",host.SOFT,host.ACC,v->{close();if(forArena)host.arenaModernConsole.showOriginal();else host.arenaScreen.show();});
+  webButton=host.button("Доступ комп’ютера",host.SOFT,host.ACC,v->{close();if(forArena)host.arenaModernConsole.show();else host.arenaScreen.show();});
   box.addView(webButton);
   host.gap(box,12);
   // Networks: a titled list with a small refresh pill; before the first scan, one clear call to action.

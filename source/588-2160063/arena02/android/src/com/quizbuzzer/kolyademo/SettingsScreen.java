@@ -302,7 +302,7 @@ final class SettingsScreen {
       }));
     }
     if(!can)settingsCard(overview);
-    LinearLayout timing = ruleBlock("01", "Час", "Правила Bible Arena змінюються в пульті турніру.");
+    LinearLayout timing = ruleBlock("01", "Час", "Правила гри з питаннями задаються у файлі гри.");
     host.numberField(timing, "Очікування кнопки, с", "0 — чекати без обмеження", host.dWait, 6, can);
     host.numberField(timing, "Час на відповідь, с", "Від 5 до 300 секунд", host.dSeconds, 0, can);
     timePresets(timing, can);
@@ -432,9 +432,9 @@ final class SettingsScreen {
     });
     if(host.mini.connected()){wifiCard();host.gap(host.body,18);}
 
-    deviceGroup("Bible Arena",new Object[][]{
-      {22,"Доступ з комп’ютера","Адреса табло, код і дозволи для браузера",(Runnable)()->host.arenaScreen.show(),true},
-      {17,"Пульт ведучого","Готова гра на 40 питань, мої ігри й редактор",(Runnable)()->host.arenaModernConsole.showOriginal(),true},
+    deviceGroup("Гра з питаннями",new Object[][]{
+      {17,"Пульт гри","Відкрити файл гри, створити нову, провести гру",(Runnable)()->host.arenaModernConsole.show(),true},
+      {22,"Комп’ютер і екран залу","Пульт у браузері, табло на проекторі, дозволи",(Runnable)()->host.arenaScreen.show(),true},
     });
     deviceGroup("Світло й звук",new Object[][]{
       {10,"Світло гри","Ефекти очікування, відповіді, правильно й неправильно",(Runnable)()->host.ledOptions(true),true},

@@ -31,7 +31,7 @@ final class DeviceScreen {
     host.gap(welcome,20);
     TextView title=host.text(connecting?"Шукаємо лампу":"Підключіть лампу",24,host.INK);
     title.setTypeface(UiType.display(host));title.setGravity(Gravity.CENTER);welcome.addView(title);host.gap(welcome,10);
-    TextView note=host.text(connecting?"Тримайте телефон поруч із лампою.":"Увімкніть лампу й натисніть «Знайти лампу». Для класичної гри досить Bluetooth. Для Bible Arena підключіть телефон і лампу до однієї мережі Wi-Fi.",15,host.MUTED);
+    TextView note=host.text(connecting?"Тримайте телефон поруч із лампою.":"Увімкніть лампу й натисніть «Знайти лампу». Телефон запам’ятає лампу й надалі підключатиметься сам.",15,host.MUTED);
     note.setGravity(Gravity.CENTER);note.setPadding(host.dp(12),0,host.dp(12),0);welcome.addView(note);host.gap(welcome,10);
     host.miniStatus=host.text("",14,host.INK);host.miniStatus.setGravity(Gravity.CENTER);
     host.miniStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -58,6 +58,12 @@ final class DeviceScreen {
       : host.button("Знайти лампу",host.ACC,host.ON_ACC,v->{host.cancelDestination();host.startMiniScan();});
     host.primary.setMinHeight(host.dp(56));
     host.body.addView(host.primary);
+    if(!connecting){
+      // A first-time host can try the game flow on the phone alone, without any hardware.
+      TextView demo=host.textAction("Спробувати без лампи",v->host.trainingOptions());
+      demo.setContentDescription("Спробувати гру на телефоні без лампи");
+      host.body.addView(demo);
+    }
   }
 
   private void connectionStep(LinearLayout parent,String number,String title,String note) {

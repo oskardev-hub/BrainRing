@@ -4,5 +4,11 @@ package com.quizbuzzer.kolyademo;
 public final class BuildInfo {
   public static final String VERSION = "0.5.9 (588)";
   static final int BUNDLE_BUILD = 21514;
+  /**
+   * Screenshot-tour builds only (CI flips this to true in a throwaway build):
+   * lets the emulator tour render lamp-connected screens without hardware.
+   * Release builds keep it false, so no intent can change app behaviour.
+   */
+  static final boolean TOUR = false;
   private BuildInfo() {}
 }

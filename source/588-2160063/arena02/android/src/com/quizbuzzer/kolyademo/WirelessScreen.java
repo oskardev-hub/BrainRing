@@ -399,7 +399,7 @@ final class WirelessScreen {
     if(fixedBrightness)light.addView(host.text("Ігрові ефекти: 20% · Еко: 0%. Індикація заряджання працює окремо.",14,host.INK));
     final SeekBar brightness=fixedBrightness?null:number(light,"Яскравість, %",b[4]&255,100);
     final SeekBar speed=number(light,"Швидкість",b[5]&255,100),duration=number(light,"Тривалість ×100 мс",b[6]&255,100);
-    LinearLayout sleep=section(content,"Сон і зберігання","Кнопки засинають під час читання, результатів і поза грою. Під час відкритого питання підключені кнопки залишаються активними.");
+    LinearLayout sleep=section(content,"Сон і зберігання","Під час гри кнопки не засинають. Без лампи поруч засинають через вибраний час; будить натискання.");
     sleep.addView(host.text("Розбудіть кнопки перед грою. Захисний сон: до 3,00 В; вихід від 3,10 В.",14,host.INK));host.gap(sleep,12);
     final Spinner timeout=choice(sleep,"Простій перед сном",new String[]{"10 секунд · рекомендовано","5 секунд"},(b[9]&255)<=5?1:0);
     LinearLayout colorCard=section(content,"Колір блокування","Шість символів HEX, наприклад FF405C.");
@@ -456,7 +456,7 @@ final class WirelessScreen {
     cancelPair=host.textAction("Скасувати прив’язку",new View.OnClickListener(){public void onClick(View v){send(2,0,0);}});addAction(status,cancelPair);cancelPair.setVisibility(View.GONE);
     addButton=host.button("Додати кнопку",host.ACC,host.ON_ACC,v->chooseRole(255));addAction(content,addButton);
     host.gap(content,8);countLabel=host.text("Ваші кнопки",17,host.INK);host.bold(countLabel);content.addView(countLabel);host.gap(content,6);
-    empty=host.text("Ще немає кнопок. Натисніть «Додати кнопку», оберіть роль і натисніть фізичну кнопку.",14,host.MUTED);empty.setPadding(host.dp(16),host.dp(16),host.dp(16),host.dp(16));empty.setBackground(host.shape(0xff262d28,16,host.LINE));content.addView(empty);
+    empty=host.text("Ще немає кнопок. Натисніть «Додати кнопку», оберіть роль і натисніть фізичну кнопку. Кнопку від іншої лампи: утримуйте 5 секунд до трьох білих спалахів, відпустіть і натисніть ще раз.",14,host.MUTED);empty.setPadding(host.dp(16),host.dp(16),host.dp(16),host.dp(16));empty.setBackground(host.shape(0xff262d28,16,host.LINE));content.addView(empty);
     for(int j=0;j<128;j++){
       final int i=j;TextView label=labels[i]=host.text("",14,host.INK);label.setPadding(host.dp(12),host.dp(12),host.dp(12),host.dp(12));label.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1880e3c4),host.shape(0xff262d28,16,host.LINE),null));label.setFocusable(true);label.setMinimumHeight(host.dp(64));label.setOnClickListener(new View.OnClickListener(){public void onClick(View v){buttonMenu(i);}});
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=host.dp(12);content.addView(label,lp);updateLabel(i);

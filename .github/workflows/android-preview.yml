@@ -53,7 +53,22 @@ jobs:
           BR_BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0" BR_SIGNING_KEYSTORE="$RUNNER_TEMP/ci.jks" \
           BR_SIGNING_ALIAS=ci BR_SIGNING_STOREPASS=cipass1 ./build-arena-apk.sh
           cp build/BrainRing_Android_*_LOCAL_KEY.apk "$RUNNER_TEMP/app.apk"
-          ls -la build/*.apk
+          # Second build for the screenshot tour only: BuildInfo.TOUR enables preview intents.
+          sed -i 's/static final boolean TOUR = false;/static final boolean TOUR = true;/' src/com/quizbuzzer/kolyademo/BuildInfo.java
+          BR_BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0" BR_SIGNING_KEYSTORE="$RUNNER_TEMP/ci.jks" \
+          BR_SIGNING_ALIAS=ci BR_SIGNING_STOREPASS=cipass1 ./build-arena-apk.sh
+          cp build/BrainRing_Android_*_LOCAL_KEY.apk "$RUNNER_TEMP/tour.apk"
+          git checkout -- src/com/quizbuzzer/kolyademo/BuildInfo.java
+          ls -la "$RUNNER_TEMP"/*.apk
+      - name: Lamp simulator (for the console screens)
+        run: |
+          sudo apt-get install -y -qq libssl-dev > /dev/null
+          cd "$FW/tools/lamp-sim"
+          g++ -O1 -std=c++17 -I../../src/runtime -I../../src -I../../src/arena lamp_sim.cpp -o "$RUNNER_TEMP/lamp-sim" -lcrypto
+          mkdir -p "$RUNNER_TEMP/simstore"
+          cd "$GITHUB_WORKSPACE/$FW"
+          sudo nohup "$RUNNER_TEMP/lamp-sim" 80 web/operator web/arena "$RUNNER_TEMP/simstore" web/original > "$RUNNER_TEMP/sim.log" 2>&1 &
+          sleep 2; curl -s http://127.0.0.1/sim/board
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -68,4 +83,4 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 "$APP/tools/ui_tour.py" "$RUNNER_TEMP/app.apk" "$APP/tools/ui_tour.json"
+          script: python3 "$APP/tools/ui_tour.py" "$RUNNER_TEMP/tour.apk" "$APP/tools/ui_tour.json"
