@@ -170,6 +170,7 @@ jobs:
           cp parts/part-firmware/*.bin parts/part-android/*.apk dist/
           cp parts/part-firmware/BUILD-INFO.txt dist/BUILD-INFO.txt
           cp scripts/dist-README.txt dist/README.txt
+          cp tools/release/sign-apk.sh dist/
           git archive --format=zip -o "dist/BrainRing-source-$(git rev-parse --short=10 HEAD).zip" HEAD
           cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
