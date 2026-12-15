@@ -1,55 +1,66 @@
 <h1 align="center">BrainRing</h1>
-<p align="center"><strong>Командная викторина с беспроводными кнопками и экраном для зала</strong></p>
+
+<p align="center"><strong>Командная викторина с беспроводными кнопками</strong><br>
+Ведущий управляет игрой с ноутбука, команды отвечают кнопками, зал видит игру на проекторе.</p>
 
 <p align="center">
-  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.apk"><strong>Скачать APK · 592</strong></a> ·
-  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.zip"><strong>Полный комплект · 592</strong></a> ·
-  <a href="#быстрый-старт">Быстрый старт</a>
+  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.apk"><strong>⬇ Android APK</strong></a> ·
+  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.zip"><strong>⬇ Весь комплект</strong></a> ·
+  <a href="#быстрый-старт">Как начать</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/brainring-tour.gif" width="780" alt="BrainRing: пульт ведущего на ноутбуке и отдельный экран для игроков на проекторе">
+  <img src="docs/images/brainring-tour.gif" width="780" alt="BrainRing: пульт ведущего на ноутбуке и отдельный экран для зала">
 </p>
 
-## Скачать BrainRing 592
+## Скачать · 0.6.2 (592)
 
-**0.6.2 (592) · основная версия проекта.** Если нужен только Android, скачайте APK. Для настройки комплекта с нуля нужен ZIP.
+**592 — основная версия.** Выберите один файл:
 
-| Что нужно | Скачать |
+| Если вам нужно… | Скачайте |
 | --- | --- |
-| Приложение для Android | [APK 592](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.apk) |
-| Приложение, прошивки для USB и инструкция | [Комплект 592 · ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.zip) |
-| Прочитать инструкцию отдельно | [Инструкция 592](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/INSTALL-RU.txt) |
+| Установить или обновить приложение на Android | [**BrainRing-592.apk**](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.apk) |
+| Настроить весь комплект с нуля | [**BrainRing-592.zip**](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.zip): APK, прошивки для лампы и кнопок, инструкция |
 
-[Страница релиза 592](https://github.com/oskardev-hub/BrainRing/releases/tag/build-592-d0b3db5c) · [Контрольные суммы](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/SHA256-592.txt)
-
-BIN-файлы из комплекта предназначены для установки по USB. Не загружайте их как OTA. Автотесты и симулятор прошли; перед игрой проверьте свою лампу, кнопки и проектор.
+[Все файлы 592](https://github.com/oskardev-hub/BrainRing/releases/tag/build-592-d0b3db5c) · [Инструкция по установке](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/INSTALL-RU.txt)
 
 ## Быстрый старт
 
-**Один раз:** настройте лампу и кнопки по [инструкции 592](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/INSTALL-RU.txt). Телефон нужен для настройки и может служить запасным пультом.
+**Один раз:** подключите лампу и кнопки по [инструкции](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/INSTALL-RU.txt). Приложение помогает с настройкой и может служить запасным пультом.
 
-**На каждой игре:**
+**Перед игрой:**
 
-1. На ноутбуке откройте [пульт ведущего](http://brainring.local/arena).
-2. Если пульт запросит код, возьмите его в Android: «Налаштування → Пульт на комп’ютері».
-3. Нажмите «Екран залу» и выведите отдельное окно на проектор. На ноутбуке останутся вопросы, таймер и счёт.
+1. Подключите ноутбук к той же Wi-Fi сети, что и лампа. Откройте [`brainring.local/arena`](http://brainring.local/arena).
+2. Если нужен код входа, откройте на Android «Налаштування → Пульт на комп’ютері» и введите четыре цифры. Выберите или загрузите игру в пульте.
+3. Нажмите **«Екран залу»** и перенесите новое окно на проектор. Пульт с вопросами, таймером и счётом оставьте на ноутбуке.
+
+## Как проходит раунд
+
+У каждой команды своя кнопка. Лампа принимает нажатия и определяет, кто нажал первым. Ведущий видит, кому дать право ответа.
+
+<p align="center">
+  <img src="docs/images/brainring-round.gif" width="780" alt="Схема раунда: нажатие идёт от кнопки к лампе, затем результат отображается на пульте">
+</p>
+
+**Ноутбук** показывает ведущему управление игрой. **Проектор** показывает залу отдельный экран с игровым полем.
+
+<p align="center">
+  <img src="docs/images/brainring-two-screens.gif" width="780" alt="Слева настоящий пульт BrainRing, справа отдельный экран для проектора">
+</p>
 
 <details>
-<summary>Скриншоты без анимации</summary>
+<summary>Открыть крупные скриншоты без анимации</summary>
 
 <p><img src="docs/images/pult.jpg" width="780" alt="Пульт ведущего в браузере"></p>
 <p><img src="docs/images/hall.jpg" width="780" alt="Экран зала для проектора"></p>
 
 </details>
 
-## Код и история версий
+## Прошивки и история
 
-| Версия | Файлы | Точный код |
-| --- | --- | --- |
-| **592 · основная** | [Релиз](https://github.com/oskardev-hub/BrainRing/releases/tag/build-592-d0b3db5c) | [Тег `build-592-d0b3db5c`](https://github.com/oskardev-hub/BrainRing/tree/build-592-d0b3db5c) · [коммит `d0b3db5`](https://github.com/oskardev-hub/BrainRing/commit/d0b3db5ce3754e7257eeb9d55df73b4b31c569e1) |
-| **588 · архив** | [Старый APK и OTA](https://github.com/oskardev-hub/BrainRing/releases/tag/v0.4.0-537) | [Ветка `archive/588`](https://github.com/oskardev-hub/BrainRing/tree/archive/588) · [коммит `c833316`](https://github.com/oskardev-hub/BrainRing/commit/c8333166ea1912211d0ea62da5d30b75a5490b85) |
+- **Прошивки 592:** [лампа USB](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-Lamp-592-USB.bin) · [кнопки USB](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-Buttons-592-USB.bin) · [SHA-256](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/SHA256-592.txt). Эти BIN только для USB, не для обновления по воздуху.
+- **Проверки 592:** автотесты и симулятор пройдены. Перед мероприятием проведите пробный раунд на своих кнопках, лампе и проекторе.
+- **Исходники 592:** [точный тег `build-592-d0b3db5c`](https://github.com/oskardev-hub/BrainRing/tree/build-592-d0b3db5c) · [архив исходников](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592-Source.zip).
+- **Архив 588:** [старый APK и OTA](https://github.com/oskardev-hub/BrainRing/releases/tag/v0.4.0-537) · [точный коммит исходников `c833316`](https://github.com/oskardev-hub/BrainRing/commit/c8333166ea1912211d0ea62da5d30b75a5490b85) · [ветка `archive/588`](https://github.com/oskardev-hub/BrainRing/tree/archive/588).
 
-`main` может идти вперёд: точки выше сохраняют код конкретных версий. [Как обновлять код и безопасно откатываться](docs/development/RELEASES-AND-ROLLBACK.md).
-
-[Документация](docs/README.md) · [Формат игр](docs/arena/GAME-PACKAGE.md) · [Текущая папка исходников](source/CURRENT) · [Сборка и проверки](scripts/README.md)
+[Документация](docs/README.md) · [Формат игры](docs/arena/GAME-PACKAGE.md) · [Сборка и проверки](scripts/README.md) · [Как вернуться к прошлой версии](docs/development/RELEASES-AND-ROLLBACK.md)
