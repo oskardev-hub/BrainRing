@@ -86,8 +86,7 @@ if 'web' in groups:
     for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs', 'scenario_client_test.cjs', 'public_sync_test.cjs',
                  'original_import_test.cjs'):
         checks.append(('web', Path(name).stem, 'cmd', node(sim / name), False))
-    for name in ('original_stability.test.cjs', 'stage_popup.test.cjs'):
-        checks.append(('web', Path(name).stem, 'cmd', ['node', '--test', str(sim / name)], False))
+    checks.append(('web', 'stage_popup.test', 'cmd', ['node', '--test', str(sim / 'stage_popup.test.cjs')], False))
 
 if 'radio' in groups:
     runner = COMMON / 'tests/run_all.py'
@@ -107,19 +106,10 @@ if 'shared' in groups:
 if 'browser' in groups:
     sim = FW / 'tools/lamp-sim'
     simulator = bins / 'lamp-sim'
-    operator, original = FW / 'web/operator', FW
-    demo = bins / 'demo.zip'
+    operator = FW / 'web/operator'
     for name in ('classic_flow_e2e.cjs', 'operator_533_regressions.cjs', 'operator_confirmation_scope.cjs',
                  'operator_poll_race.cjs', 'network_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, operator), True))
-    for name in ('original_smoke.cjs', 'original_r5_e2e.cjs', 'original_scoring_e2e.cjs', 'original_takeover_e2e.cjs',
-                 'original_reconnect_e2e.cjs', 'original_mobile_e2e.cjs', 'original_edition_e2e.cjs',
-                 'original_editor_features.cjs'):
-        checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, original), True))
-    checks.append(('browser', 'original_zip_e2e', 'cmd', node(sim / 'original_zip_e2e.cjs', simulator, original, demo), True))
-    checks.append(('browser', 'original_screens', 'cmd',
-                   node(sim / 'original_screens.cjs', simulator, original, demo, out / 'screens/original'), True))
-    checks.append(('browser', 'original_tx_stress', 'cmd', node(sim / 'original_tx_stress.cjs', simulator, original, 300), True))
     # The one web app (web/arena): laptop console, hall screen, editor.
     for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, FW, out / 'screens' / Path(name).stem), True))
@@ -147,7 +137,6 @@ def prepare_web():
 def prepare_browser():
     subprocess.run([os.environ.get('CXX', 'g++'), '-std=c++17', '-O1', '-I' + str(FW / 'src/runtime'),
                     str(FW / 'tools/lamp-sim/lamp_sim.cpp'), '-lcrypto', '-o', str(bins / 'lamp-sim')], check=True)
-    subprocess.run(py(FW / 'tools/lamp-sim/make_demo_game.py', bins / 'demo.zip'), check=True, stdout=subprocess.DEVNULL)
 
 
 port = [18900]

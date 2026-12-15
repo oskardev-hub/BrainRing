@@ -8,7 +8,7 @@ async function startSim(bin, fw, teams) {
   const port = String(18500 + Math.floor(Math.random() * 400));
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'br-web-'));
   const web = path.join(fw, 'web');
-  const proc = spawn(bin, [port, path.join(web, 'operator'), path.join(web, 'arena'), store, path.join(web, 'original')], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const proc = spawn(bin, [port, path.join(web, 'operator'), path.join(web, 'arena'), store], { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; proc.stderr.on('data', d => { log += d; });
   const code = await new Promise((ok, fail) => {
     const t = setTimeout(() => fail(Error('simulator did not start: ' + log)), 15000);
@@ -31,6 +31,6 @@ async function login(page, sim) {
 }
 function shots(dir) {
   if (dir) fs.mkdirSync(dir, { recursive: true });
-  return async (page, name) => { if (dir) { await sleep(450); await page.screenshot({ path: path.join(dir, name + '.png') }); } };
+  return async (page, name) => { if (dir) { await sleep(+(process.env.SHOT_WAIT || 450)); await page.screenshot({ path: path.join(dir, name + '.png') }); } };
 }
 module.exports = { startSim, watch, login, shots, sleep };

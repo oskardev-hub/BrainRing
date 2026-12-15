@@ -45,7 +45,7 @@ const errors = [];
     await shot(pult, '01_imported');
 
     const hall = await ctx.newPage(); watch(hall, errors, 'hall');
-    await hall.setViewportSize({ width: 1920, height: 1080 });
+    await hall.setViewportSize({ width: +(process.env.HALL_W || 1920), height: +(process.env.HALL_H || 1080) });
     await hall.goto(sim.base + '/arena/scenarios/public');
     const skip = hall.locator('#place button', { hasText: 'Залишити у вікні' });
     if (await skip.isVisible().catch(() => false)) await skip.click();
@@ -70,6 +70,8 @@ const errors = [];
     await pult.locator('#dock button.primary').click();
     await pult.locator('.arena-board .cell').first().waitFor({ timeout: 8000 });
     await hall.locator('.team-scene, .dice-scene').first().waitFor({ state: 'detached', timeout: 8000 });
+    await hall.locator('.board .cell').first().waitFor({ timeout: 8000 });
+    await shot(hall, '05_hall_board');
     await pult.locator('.arena-board .cell').first().click();
     await shot(pult, '05_pult_selected');
 

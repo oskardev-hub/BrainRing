@@ -53,7 +53,12 @@ def entries():
 
 # Served by the lamp itself: the one web app (pult, hall screen, editor).
 # Format docs and examples stay in docs/arena: the app partition is nearly full.
-firmware_entries = entries
+# The installed 588 Android app still opens /arena/og («Покоління»): send it to the new pages.
+OG = os.path.join(FW, "web", "og")
+def firmware_entries():
+    yield from entries()
+    yield "/arena/og", os.path.join(OG, "index.html"), False
+    yield "/arena/og/hall", os.path.join(OG, "hall.html"), False
 
 
 # Older Android apps upload a provisioning pack and read back this marker; the

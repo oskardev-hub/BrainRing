@@ -12,6 +12,8 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const pult = await ctx.newPage(); watch(pult, errors, 'pult');
     await login(pult, sim);
+    // The installed 588 Android app still opens /arena/og: it must land on the new pages.
+    for (const [from, to] of [['/arena/og', '/arena/scenarios"'], ['/arena/og/hall', '/arena/scenarios/public"']]) assert.ok((await (await fetch(sim.base + from)).text()).includes('url=' + to), from + ' redirects');
     await shot(pult, 'quick-01-home');
     const hall = await ctx.newPage(); watch(hall, errors, 'hall');
     await hall.setViewportSize({ width: 1920, height: 1080 });
