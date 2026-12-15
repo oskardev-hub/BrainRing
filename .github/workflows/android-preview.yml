@@ -37,7 +37,9 @@ jobs:
       - name: Android SDK packages
         run: |
           SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          PLATFORM=$("$SDKM" --list 2>/dev/null | grep -oE 'platforms;android-3[0-9](\.[0-9])?' | sort -V | tail -1)
+          "$SDKM" --list 2>/dev/null | grep -E '^ *platforms;android-3[5-9]' || true
+          PLATFORM=$("$SDKM" --list 2>/dev/null | awk -F'|' '/^ *platforms;android-37/{gsub(/ /,"",$1);print $1}' | sort -uV | head -1)
+          [ -n "$PLATFORM" ] || PLATFORM="platforms;android-36"
           echo "Installing $PLATFORM"
           yes | "$SDKM" --install "$PLATFORM" "build-tools;35.0.0" > /dev/null
           ls "$ANDROID_SDK_ROOT/platforms"
