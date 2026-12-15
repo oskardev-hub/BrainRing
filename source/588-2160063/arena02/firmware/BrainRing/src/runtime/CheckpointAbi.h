@@ -1,0 +1,2 @@
+#pragma once
+#define BRAINRING_CHECKPOINT_ABI "eb5408791a95736675d0a9d8a1c940f6"

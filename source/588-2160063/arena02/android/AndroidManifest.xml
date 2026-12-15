@@ -1,0 +1,34 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.quizbuzzer.kolyademo.brainring" android:versionCode="588" android:versionName="0.5.9">
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+<uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
+<queries><package android:name="com.quizbuzzer.kolyademo.arena.bletest"/></queries>
+<uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+<uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+<uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation"/>
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32"/>
+<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
+<uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+<uses-feature android:name="android.hardware.location" android:required="false"/>
+<uses-feature android:name="android.hardware.location.gps" android:required="false"/>
+<uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
+<uses-feature android:name="android.hardware.usb.host" android:required="false"/>
+<uses-sdk android:minSdkVersion="23" android:targetSdkVersion="33"/>
+<application android:hardwareAccelerated="true" android:label="BrainRing R6" android:icon="@drawable/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/AppTheme">
+<activity android:name="com.quizbuzzer.kolyademo.MainActivity" android:exported="true" android:screenOrientation="portrait" android:configChanges="orientation|screenSize|keyboardHidden|uiMode"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+<activity android:name="com.quizbuzzer.kolyademo.UsbOwnerActivity" android:exported="true" android:label="BrainRing · USB" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
+<intent-filter><action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"/></intent-filter>
+<meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/lamp_usb"/>
+</activity>
+<receiver android:name="com.quizbuzzer.kolyademo.LampWatchReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/><action android:name="com.quizbuzzer.kolyademo.LAMP_WATCH_RESULT"/></intent-filter></receiver>
+<service android:name="com.quizbuzzer.kolyademo.ConnectionService" android:exported="false" android:foregroundServiceType="connectedDevice|dataSync"/>
+<provider android:name="com.quizbuzzer.kolyademo.AppUpdateProvider" android:authorities="com.quizbuzzer.kolyademo.brainring.updates" android:exported="false" android:grantUriPermissions="true"/>
+</application></manifest>

@@ -1,0 +1,160 @@
+#include "RuntimeContext.h"
+#include "ScenarioRuntime.h"
+#include "OriginalRuntime.h"
+#include "../arena/ScenarioService.h"
+#include "../arena/ScenarioHostGesture.h"
+#include "SessionNvs.h"
+#include "SettingsNvs.h"
+#include <mbedtls/sha256.h>
+#include <unistd.h>
+
+namespace BrainRingRuntime {
+namespace {
+class ScenarioFiles:public Scenario::Files {
+public:
+  size_t size(const std::string &path)override {
+    if(!quizFilesystemReady())return Scenario::Missing;File f=LittleFS.open(path.c_str(),"r");if(!f)return Scenario::Missing;const size_t n=f.size();f.close();return n;
+  }
+  bool read(const std::string &path,size_t offset,void *out,size_t bytes)override {
+    if(!quizFilesystemReady())return false;File f=LittleFS.open(path.c_str(),"r");if(!f||offset>f.size()||bytes>f.size()-offset||!f.seek(offset)){f.close();return false;}
+    // PSRAM owns the large objects, but flash I/O uses a small internal buffer.
+    uint8_t chunk[512];size_t done=0;bool ok=true;
+    while(done<bytes){size_t n=std::min(sizeof chunk,bytes-done);if(f.read(chunk,n)!=n){ok=false;break;}memcpy(static_cast<uint8_t*>(out)+done,chunk,n);done+=n;}
+    f.close();return ok;
+  }
+  bool write(const std::string &path,const void *data,size_t bytes,bool append=false)override {
+    if(!quizFilesystemReady())return false;File f=LittleFS.open(path.c_str(),append?"a":"w");if(!f)return false;
+    const size_t expected=f.size()+bytes;uint8_t chunk[512];size_t done=0;bool ok=true;
+    while(done<bytes){size_t n=std::min(sizeof chunk,bytes-done);memcpy(chunk,static_cast<const uint8_t*>(data)+done,n);if(f.write(chunk,n)!=n){ok=false;break;}done+=n;}
+    f.flush();ok=ok&&f.size()==expected;f.close();return ok;
+  }
+  bool replace(const std::string &from,const std::string &to)override{return quizFilesystemReady()&&LittleFS.rename(from.c_str(),to.c_str());}
+  bool truncate(const std::string &path,size_t n)override{return quizFilesystemReady()&&::truncate((std::string("/littlefs")+path).c_str(),n)==0;}
+  bool remove(const std::string &path)override{return quizFilesystemReady()&&LittleFS.remove(path.c_str());}
+  std::vector<std::string> list(const std::string &prefix)override {
+    std::vector<std::string> out;if(!quizFilesystemReady())return out;File root=LittleFS.open("/");
+    for(File f=root.openNextFile();f;f=root.openNextFile()){std::string name=f.name();if(name.empty()||name[0]!='/')name='/'+name;if(!f.isDirectory()&&name.rfind(prefix,0)==0)out.push_back(name);f.close();}root.close();return out;
+  }
+  size_t free()override{return quizFilesystemReady()?LittleFS.totalBytes()-LittleFS.usedBytes():0;}
+  int replicaSlot(const std::string &path){if(path==Scenario::CheckpointStore::path(0))return 0;if(path==Scenario::CheckpointStore::path(1))return 1;return -1;}
+  bool hasReplica(const std::string &path)override{const int slot=replicaSlot(path);if(slot<0)return false;SettingsNvs backend("brsession2");return backend.readSize(slot)!=0;}
+  bool readReplica(const std::string &path,void *out,size_t n)override {
+    const int slot=replicaSlot(path);if(slot<0)return false;SettingsNvs backend("brsession2");
+    const size_t stored=backend.readSize(slot);if(!stored||stored>6500)return false;
+    auto buffer=TaskMemory::internalBuffer(stored);if(!buffer||!backend.read(slot,reinterpret_cast<uint8_t*>(buffer.get()),stored))return false;
+    return SessionNvs<SettingsNvs>::unpack(reinterpret_cast<uint8_t*>(buffer.get()),stored,static_cast<uint8_t*>(out),n);
+  }
+  bool writeReplica(const std::string &path,const void *data,size_t n)override {
+    const int slot=replicaSlot(path);if(slot<0)return false;
+    auto buffer=TaskMemory::buffer(n+(n+126)/127+8);if(!buffer)return false;
+    const size_t packed=SessionNvs<SettingsNvs>::pack(static_cast<const uint8_t*>(data),n,reinterpret_cast<uint8_t*>(buffer.get()));
+    // Large scenario journals remain in the verified FS slots. A bounded NVS
+    // replica must never starve Bluetooth/flash's internal allocation budget.
+    if(packed>6500)return false;auto internal=TaskMemory::internalBuffer(packed);if(!internal)return false;
+    memcpy(internal.get(),buffer.get(),packed);buffer.reset();SettingsNvs backend("brsession2");
+    return backend.write(slot,reinterpret_cast<uint8_t*>(internal.get()),packed);
+  }
+} scenarioFiles;
+SemaphoreHandle_t scenarioFilesLock=nullptr;
+TaskMemory::Object<Scenario::Service> scenario;
+bool takeGame(void *){return lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(30))==pdTRUE;}
+void releaseGame(void *){xSemaphoreGive(lock);}
+bool unavailable(void *){return suiteActive()||managedBusy()||desktopActive()||operatorFixedArenaActive()||originalActiveLocked();}
+bool resizeAllowed(void *,unsigned count){return canResizeTeams(count);}
+bool sha(const uint8_t *in,size_t n,uint8_t *out){return mbedtls_sha256_ret(in,n,out,0)==0;}
+uint32_t randomSession(){return esp_random();}
+struct FilesGuard {
+  bool held=false;explicit FilesGuard(TickType_t wait=0){held=scenarioFilesLock&&xSemaphoreTake(scenarioFilesLock,wait)==pdTRUE;}
+  ~FilesGuard(){if(held)xSemaphoreGive(scenarioFilesLock);}
+};
+Scenario::HostGesture scenarioHost;
+int cueFor(Scenario::Result result,uint8_t phase,bool hold) {
+  if(result!=Scenario::Accepted)return -1;
+  return phase==Scenario::Answer?(hold?7:6):phase==Scenario::Ready?1:phase==Scenario::Open?4:2;
+}
+bool canRecord(uint32_t now) {
+  if(!scenario||!scenario->game)return false;
+  if(scenario->room()||scenario->game->state!=Scenario::Running)return true;
+  auto &g=*scenario->game;
+  if(!g.paused){g.timerWasRunning=g.timer.running;g.consultWasRunning=g.consult.running;Scenario::timerFreeze(g.timer,now);Scenario::timerFreeze(g.consult,now);g.paused=g.technical=true;Scenario::touch(g,core);Scenario::project(g,core,now);}
+  return false;
+}
+bool sameOrigin(const char *origin,const char *host,bool tls) {
+  if(!origin||!*origin)return true; // native transports do not send Origin
+  if(!host||!*host)return false;
+  const std::string expected=std::string(tls?"https://":"http://")+host;
+  return expected==origin;
+}
+}
+void scenarioBegin() {
+  if(!scenarioFilesLock)scenarioFilesLock=xSemaphoreCreateMutex();
+  if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->hash=sha;scenario->random=randomSession;}}
+}
+bool scenarioActiveLocked(){return scenario&&scenario->active();}
+uint32_t scenarioSessionLocked(){return scenarioActiveLocked()?scenario->game->sessionId:0;}
+bool scenarioCurrentLocked(){return !scenario||scenario->current();}
+void scenarioSyncLocked(uint32_t now){if(scenario)scenario->sync(now);}
+void scenarioClassicRulesLocked(ControllerCore &copy){if(scenarioActiveLocked())Scenario::restoreClassic(*scenario->game,copy);}
+int scenarioPressLocked(unsigned t,uint32_t now) {
+  if(!scenarioActiveLocked()||!scenario->package||!canRecord(now))return -1;
+  return Scenario::press(*scenario->game,core,*scenario->package,t,now);
+}
+int scenarioTickLocked(uint32_t now) {
+  if(!scenarioActiveLocked()||!scenario->package||!canRecord(now))return 0;
+  const auto phase=scenario->game->phase;
+  const bool changed=Scenario::tick(*scenario->game,core,*scenario->package,now);
+  return changed?(phase==Scenario::Answer?5:3):0;
+}
+namespace {
+int applyHostIntent(Scenario::HostGesture::Intent intent,uint32_t now) {
+  if(intent==Scenario::HostGesture::None||!scenarioActiveLocked()||!scenario->package||!canRecord(now))return -1;
+  auto &g=*scenario->game;const auto phase=g.phase;const bool held=intent==Scenario::HostGesture::Hold;
+  const auto result=Scenario::host(g,core,*scenario->package,held,now);
+  if(result==Scenario::Accepted)scenarioHost.accepted(g,now,phase);
+  return cueFor(result,phase,held);
+}
+}
+int scenarioHostTapLocked(uint32_t now) {
+  if(!scenarioActiveLocked()||!scenario->package||!scenarioHost.begin(*scenario->game,core,now))return -1;
+  return applyHostIntent(scenarioHost.release(*scenario->game,core,now),now);
+}
+void scenarioCancelHostLocked(){scenarioHost.cancel();}
+int scenarioHostPollLocked(uint32_t now) {
+  if(!scenarioActiveLocked()||!scenario->package){scenarioHost.cancel();return -1;}
+  return applyHostIntent(scenarioHost.poll(*scenario->game,core,now),now);
+}
+int scenarioHostEdgeLocked(bool down,uint32_t now) {
+  if(!scenarioActiveLocked()||!scenario->package){scenarioHost.cancel();return -1;}
+  if(down){scenarioHost.begin(*scenario->game,core,now);return -1;}
+  return applyHostIntent(scenarioHost.release(*scenario->game,core,now),now);
+}
+void scenarioCaptureLocked(Scenario::Game &g,Scenario::CommandLedger &ledger,uint32_t now) {
+  if(!scenario||!scenario->game){g=Scenario::Game();ledger=Scenario::CommandLedger();return;}
+  g=*scenario->game;ledger=scenario->ledger;Scenario::prepareCheckpoint(g,now);
+}
+void scenarioStoredLocked(const Scenario::Game &g,bool ok){if(scenario)scenario->stored(g,ok);}
+bool scenarioSave(const uint8_t *classic,const ControllerCore &captured,const Scenario::Game &g,const Scenario::CommandLedger &ledger) {
+  FilesGuard guard(pdMS_TO_TICKS(2000));return guard.held&&scenario&&scenario->save(classic,captured,g,ledger);
+}
+bool scenarioLoad(uint8_t *record,bool &exists) {
+  FilesGuard guard(pdMS_TO_TICKS(2000));if(!guard.held){exists=false;return false;}
+  Scenario::CheckpointStore storage(scenarioFiles);exists=storage.exists();return storage.load(record);
+}
+bool scenarioRestoreLocked(const Scenario::Game &g,const Scenario::CommandLedger &ledger,uint32_t now) {
+  FilesGuard guard(pdMS_TO_TICKS(2000));return guard.held&&scenario&&scenario->restore(g,ledger,now);
+}
+Scenario::Response scenarioWeb(const Scenario::Request &original,const char *token,bool brHeader,OperatorWeb::Peer peer,const char *origin,const char *host) {
+  Scenario::Request request=original;
+  if(strcmp(request.method,"GET")&&(!brHeader||!sameOrigin(origin,host,peer.tls)))return Scenario::error("forbidden",403);
+  request.device=operatorAuthorizedDevice(token,peer);
+  FilesGuard files(pdMS_TO_TICKS(20));if(!files.held)return Scenario::error("busy",503);
+  if(!scenario)return Scenario::error("memory",503);
+  xSemaphoreTake(lock,portMAX_DELAY);
+  const bool recovery=sessionRecoveryBlockedLocked();const uint32_t oldSession=scenario->game?scenario->game->sessionId:0;
+  if(recovery)scenario->recoveryFailed=true;
+  xSemaphoreGive(lock);
+  auto result=scenario->handle(request);
+  if(recovery&&result.status==200){xSemaphoreTake(lock,portMAX_DELAY);if(scenario->active()&&scenario->game->sessionId!=oldSession&&!scenario->recoveryFailed)sessionRecoveryResetLocked();xSemaphoreGive(lock);}
+  return result;
+}
+} // namespace BrainRingRuntime

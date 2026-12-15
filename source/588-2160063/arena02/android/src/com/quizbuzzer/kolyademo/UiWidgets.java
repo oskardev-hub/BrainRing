@@ -1,0 +1,218 @@
+package com.quizbuzzer.kolyademo;
+
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.media.*;
+import android.view.*;
+import android.widget.*;
+import java.util.ArrayList;
+
+/**
+ * Internal UiWidgets module. Session/activity state is owned by MainActivity.
+ */
+final class UiWidgets {
+
+  private final MainActivity host;
+
+  UiWidgets(MainActivity host) {
+    this.host = host;
+  }
+
+  int dp(float n) {
+    return (int) (n * host.getResources().getDisplayMetrics().density + .5f);
+  }
+
+  long now() {
+    return SystemClock.elapsedRealtime();
+  }
+
+  GradientDrawable shape(int fill, int radius, int border) {
+    return host.theme.shape(fill,host.dp(radius),border,host.dp(1));
+  }
+
+  void style(View v, int fill, int border) {
+    long key = ((long) fill << 32) | (border & 0xffffffffL);
+    Object old = v.getTag();
+    if (old instanceof Long && ((Long) old).longValue() == key)
+      return;
+    v.setTag(Long.valueOf(key));
+    v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff), host.shape(fill, 18, border), null));
+  }
+
+  TextView text(String value, int size, int color) {
+    TextView v = new TextView(host);
+    v.setText(value);
+    v.setTextSize(size);
+    v.setTextColor(color);host.theme.track(v,color);
+    v.setFontFeatureSettings("tnum");
+    v.setLineSpacing(host.dp(2), 1.04f);
+    v.setTextDirection(View.TEXT_DIRECTION_LOCALE);
+    v.setIncludeFontPadding(false);
+    return v;
+  }
+
+  void bold(TextView v) {
+    v.setTypeface(Typeface.create("sans-serif-medium", 0));
+  }
+
+  void put(TextView v, String value) {
+    if (!v.getText().toString().equals(value))
+      { v.setText(value);
+        for(TextView score:host.liveScores) if(score==v){Motion.pulse(v);break;}
+      }
+  }
+
+  LinearLayout col() {
+    LinearLayout l = new LinearLayout(host);
+    l.setOrientation(LinearLayout.VERTICAL);
+    return l;
+  }
+
+  LinearLayout row() {
+    LinearLayout l = new LinearLayout(host);
+    l.setGravity(Gravity.CENTER_VERTICAL);
+    l.setBaselineAligned(false);
+    return l;
+  }
+
+  void gap(LinearLayout l, int h) {
+    l.addView(new View(host), new LinearLayout.LayoutParams(1, host.dp(h)));
+  }
+
+  TextView button(String label, int fill, int color, View.OnClickListener listener) {
+    TextView v = host.text(label, 15, color);
+    host.bold(v);
+    v.setGravity(Gravity.CENTER);
+    v.setMinHeight(host.dp(52));
+    v.setPadding(host.dp(16), host.dp(12), host.dp(16), host.dp(12));
+    if (fill == host.ACC) {host.theme.text.remove(v);v.setTextColor(host.ON_ACC);}
+    host.style(v, fill, fill == host.WHITE ? host.LINE : 0);
+    v.setFocusable(true);
+    v.setOnClickListener(listener);
+    Motion.press(v);
+    return v;
+  }
+
+  /** Round 48dp icon control for headers: help, game menu. */
+  View iconButton(int symbol,String description,View.OnClickListener listener){
+    android.widget.FrameLayout box=new android.widget.FrameLayout(host);
+    ProductIcon icon=new ProductIcon(host,symbol,host.INK);
+    box.addView(icon,new android.widget.FrameLayout.LayoutParams(host.dp(22),host.dp(22),Gravity.CENTER));
+    box.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff),host.shape(host.SOFT,24,0),null));
+    box.setContentDescription(description);box.setFocusable(true);box.setClickable(true);
+    box.setOnClickListener(listener);Motion.press(box);
+    return box;
+  }
+
+  TextView textAction(String label,View.OnClickListener listener){
+    TextView v=button(label,android.graphics.Color.TRANSPARENT,host.ACC,listener);
+    v.setMinHeight(host.dp(48));v.setPadding(host.dp(12),host.dp(10),host.dp(12),host.dp(10));return v;
+  }
+
+  LinearLayout card() {
+    LinearLayout l = host.col();
+    int padding=host.dp(UiSpacing.card(host));
+    l.setPadding(padding,padding,padding,padding);
+    l.setBackground(host.shape(host.WHITE, 24, host.LINE));l.setElevation(0);
+    return l;
+  }
+
+  boolean compact() {
+    return UiSpacing.compact(host);
+  }
+
+  void pair(LinearLayout target, View a, View b, int h) {
+    LinearLayout r = host.compact() ? host.col() : host.row();
+    a.setMinimumHeight(host.dp(Math.max(48, h)));
+    b.setMinimumHeight(host.dp(Math.max(48, h)));
+    if (host.compact()) {
+      r.addView(a, new LinearLayout.LayoutParams(-1, -2));
+      host.gap(r, 8);
+      r.addView(b, new LinearLayout.LayoutParams(-1, -2));
+    } else {
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+      p.rightMargin = host.dp(10);
+      r.addView(a, p);
+      r.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+    target.addView(r);
+  }
+
+  TextView tab(String label,boolean selected,View.OnClickListener listener) {
+    TextView v=button(label,selected?0xff394338:android.graphics.Color.TRANSPARENT,selected?host.INK:host.MUTED,listener);
+    v.setMinHeight(host.dp(48));v.setPadding(host.dp(6),host.dp(10),host.dp(6),host.dp(10));
+    v.setSelected(selected);return v;
+  }
+
+  ArrayAdapter<String> choices(String[] labels) {
+    return new ProductChoices(host, labels);
+  }
+
+  void heading(LinearLayout parent, String title, String description) {
+    TextView h = host.text(title, 17, host.INK);
+    host.bold(h);
+    if(android.os.Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);
+    parent.addView(h);
+    if (description.length() > 0) {
+      host.gap(parent, 5);
+      parent.addView(host.text(description, 13, host.MUTED));
+    }
+    host.gap(parent, 12);
+  }
+
+  void divider(LinearLayout box) {
+    View line = new View(host);
+    line.setBackground(host.shape(host.LINE,0,0));
+    box.addView(line, new LinearLayout.LayoutParams(-1, host.dp(1)));
+  }
+
+  void actionRow(LinearLayout target, int symbol, String title, String note, View.OnClickListener action) {
+    LinearLayout item = host.row();
+    item.setPadding(0, host.dp(8), 0, host.dp(8));
+    item.setMinimumHeight(host.dp(52));
+    item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x1880e3c4), null,host.shape(0xffffffff,12,0)));
+    ProductIcon icon = new ProductIcon(host, symbol, host.ACC);
+    icon.setPadding(0,0,0,0);
+    item.addView(icon, new LinearLayout.LayoutParams(host.dp(26), host.dp(26)));
+    LinearLayout copy = host.col();
+    TextView h = host.text(title, 15, host.INK);
+    host.bold(h);
+    copy.addView(h);
+    if (!note.isEmpty()) {
+      host.gap(copy, 3);
+      copy.addView(host.text(note, 13, host.MUTED));
+    }
+    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
+    cp.leftMargin = host.dp(12);
+    item.addView(copy, cp);
+    item.addView(new ProductIcon(host, 21, UiPalette.FAINT), new LinearLayout.LayoutParams(host.dp(18), host.dp(18)));
+    item.setFocusable(true);
+    item.setContentDescription(note.isEmpty() ? title : title + ". " + note);
+    item.setOnClickListener(action);
+    Motion.press(item);
+    target.addView(item);
+  }
+
+  void guideLine(LinearLayout target, String number, String title, String description) {
+    LinearLayout line = host.row();
+    TextView badge = host.text(number, 12, host.ACC);
+    host.bold(badge);
+    badge.setGravity(Gravity.CENTER);
+    badge.setBackground(host.shape(host.SOFT, 12, 0));
+    line.addView(badge, new LinearLayout.LayoutParams(host.dp(36), host.dp(36)));
+    LinearLayout copy = host.col();
+    TextView h = host.text(title, 14, host.INK);
+    host.bold(h);
+    copy.addView(h);
+    host.gap(copy, 3);
+    copy.addView(host.text(description, 12, host.MUTED));
+    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
+    cp.leftMargin = host.dp(12);
+    line.addView(copy, cp);
+    target.addView(line);
+    host.gap(target, 14);
+  }
+}

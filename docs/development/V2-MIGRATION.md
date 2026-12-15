@@ -620,3 +620,7 @@ firmware sequence or production OTA catalogue was changed. Pixel8 Android17,
 BLE/radio stability, physical lamp/display behavior and final device-image size
 remain unverified; no hardware fix or new installable release is claimed.
 
+
+## 2026-12-15 — Android 588 and firmware 2160063 source snapshot
+
+The source/588-2160063 directory preserves 741 files from the source subtree of BrainRing_2160063_source.zip. All 741 Git blob IDs matched the archive. Android sources match BrainRing_588_source.zip. The tested scripts/prepare-588.sh regenerates four web files from the pinned dependencies and restores three legacy web packs from the SHA-256 checked release APK. All seven matched the archived files. Existing development paths remain intact. No APK or firmware rebuild, physical test, signing change or OTA deployment was performed.

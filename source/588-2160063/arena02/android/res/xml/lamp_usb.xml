@@ -1,0 +1,4 @@
+<resources>
+    <!-- ESP32-S3 integrated USB Serial/JTAG. Verify the lamp protocol before writing. -->
+    <usb-device vendor-id="12346" product-id="4097" />
+</resources>

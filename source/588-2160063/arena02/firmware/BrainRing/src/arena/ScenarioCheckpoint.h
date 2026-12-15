@@ -1,0 +1,96 @@
+#pragma once
+#include "ScenarioEngine.h"
+#include "ScenarioStore.h"
+#include "../runtime/SessionProgress.h"
+
+namespace Scenario {
+struct CommandLedger {
+  struct Client { uint32_t device=0,n=0;char id[33]={};uint8_t hash[32]={}; } clients[8];
+  uint8_t next=0;
+  // 1: the exact committed intent; -1: reused/stale sequence; 0: new intent.
+  int check(uint32_t device,const char *id,uint32_t n,const uint8_t *hash)const {
+    for(const auto &c:clients)if(c.device==device&&!strcmp(c.id,id)){
+      if(n==c.n)return memcmp(c.hash,hash,32)?-1:1;
+      return n<c.n?-1:0;
+    }
+    return 0;
+  }
+  void record(uint32_t device,const char *id,uint32_t n,const uint8_t *hash) {
+    Client *slot=nullptr;
+    for(auto &c:clients)if(c.device==device&&!strcmp(c.id,id)){slot=&c;break;}
+    if(!slot){slot=&clients[next];next=uint8_t((next+1)%8);}
+    *slot=Client();slot->device=device;slot->n=n;strncpy(slot->id,id,sizeof(slot->id)-1);memcpy(slot->hash,hash,32);
+  }
+  bool valid()const {
+    if(next>=8)return false;
+    for(const auto &c:clients)if(c.device&&(!c.n||!c.id[0]||strnlen(c.id,sizeof(c.id))>=sizeof(c.id)))return false;
+    return true;
+  }
+};
+
+// A new, explicit envelope retains the exact 532 session codec as its prefix.
+// Older records are migrated by the runtime only when no 533 envelope exists.
+// The two complete FS slots avoid squeezing a scenario into the board's 20 KiB
+// NVS partition. No partition erase or old-record deletion is performed.
+struct Checkpoint {
+  static constexpr size_t CoreOffset=24,GameOffset=CoreOffset+SessionProgress::Size;
+  static constexpr size_t LedgerOffset=GameOffset+sizeof(Game),Size=LedgerOffset+sizeof(CommandLedger)+4;
+  using Number=SettingsJournal<1>;
+  static void encode(const uint8_t *core,const Game &g,const CommandLedger &ledger,uint32_t generation,uint8_t *out) {
+    memset(out,0,Size);memcpy(out,"BRS2",4);Number::putNumber(out+4,generation);
+    Number::putNumber(out+8,SessionProgress::Size);Number::putNumber(out+12,sizeof(Game));
+    Number::putNumber(out+16,sizeof(CommandLedger));Number::putNumber(out+20,1);
+    memcpy(out+CoreOffset,core,SessionProgress::Size);memcpy(out+GameOffset,&g,sizeof(g));
+    memcpy(out+LedgerOffset,&ledger,sizeof(ledger));Number::putNumber(out+Size-4,SettingsRecord::crc(out,Size-4));
+  }
+  static bool valid(const uint8_t *p) {
+    return !memcmp(p,"BRS2",4)&&Number::number(p+8)==SessionProgress::Size&&Number::number(p+12)==sizeof(Game)&&
+      Number::number(p+16)==sizeof(CommandLedger)&&Number::number(p+20)==1&&
+      Number::number(p+Size-4)==SettingsRecord::crc(p,Size-4);
+  }
+  static bool decode(const uint8_t *p,ControllerCore &core,ClassicProgress &classic,Arena::Game &arena,Game &game,CommandLedger &ledger,uint32_t now) {
+    if(!valid(p))return false;
+    memcpy(&game,p+GameOffset,sizeof(game));memcpy(&ledger,p+LedgerOffset,sizeof(ledger));
+    if(game.magic!=GameMagic||game.version!=1||game.state>Finished||game.phase>Resolved||game.view>LogoView||
+       game.questions>MaxQuestions||game.journalCount>JournalCapacity||game.teams>MaxTeams||
+       !game.nextSeq||!ledger.valid())return false;
+    if(active(game)&&(!game.sessionId||!memchr(game.scenario,0,sizeof game.scenario)||!identifier(game.scenario)||game.q< -1||game.q>=int(game.questions)))return false;
+    if(!SessionProgress::decode(p+CoreOffset,core,classic,arena,now))return false;
+    // Generic and fixed tournaments may not simultaneously own the controller.
+    if(active(game)&&(arena.stage!=Arena::Off||game.teams!=core.teamCount))return false;
+    return true;
+  }
+};
+
+struct CheckpointStore {
+  Files &files;
+  explicit CheckpointStore(Files &f):files(f){}
+  static std::string path(unsigned slot){return std::string("/brainring-session2-")+char('0'+slot)+".bin";}
+  int latest(uint8_t *best,uint8_t *scratch) {
+    int selected=-1;
+    for(unsigned slot=0;slot<2;++slot){for(unsigned replica=0;replica<2;++replica){
+      const bool read=replica?files.readReplica(path(slot),scratch,Checkpoint::Size):
+        files.size(path(slot))==Checkpoint::Size&&files.read(path(slot),0,scratch,Checkpoint::Size);
+      if(!read||!Checkpoint::valid(scratch))continue;
+      if(selected<0||int32_t(Checkpoint::Number::number(scratch+4)-Checkpoint::Number::number(best+4))>0){memcpy(best,scratch,Checkpoint::Size);selected=int(slot);}
+    }
+    }
+    return selected;
+  }
+  bool exists(){return files.size(path(0))!=Missing||files.size(path(1))!=Missing||files.hasReplica(path(0))||files.hasReplica(path(1));}
+  bool load(uint8_t *out) {
+    auto scratch=TaskMemory::buffer(Checkpoint::Size);return scratch&&latest(out,reinterpret_cast<uint8_t*>(scratch.get()))>=0;
+  }
+  bool save(const uint8_t *core,const Game &game,const CommandLedger &ledger) {
+    auto memory=TaskMemory::buffer(Checkpoint::Size*2);if(!memory)return false;
+    auto *record=reinterpret_cast<uint8_t*>(memory.get()),*check=record+Checkpoint::Size;
+    int previous=latest(record,check);uint32_t generation=previous<0?1:Checkpoint::Number::number(record+4)+1;
+    Checkpoint::encode(core,game,ledger,generation,record);
+    const auto destination=path(previous==0?1:0),temporary=destination+".tmp";
+    const bool fs=files.write(temporary,record,Checkpoint::Size)&&files.read(temporary,0,check,Checkpoint::Size)&&
+      !memcmp(record,check,Checkpoint::Size)&&files.replace(temporary,destination);
+    const bool replica=files.writeReplica(destination,record,Checkpoint::Size)&&files.readReplica(destination,check,Checkpoint::Size)&&!memcmp(record,check,Checkpoint::Size);
+    return fs||replica;
+  }
+};
+} // namespace Scenario
