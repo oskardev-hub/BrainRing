@@ -68,6 +68,9 @@ if has android; then
   for apk in "$TREE"/android/build/BrainRing_Android_*.apk; do
     base="$(basename "$apk" .apk)"; cp "$apk" "$DIST/${base}_${REV}.apk"
   done
+  # Same bytes before signing: the owner signs this one with the official key on the
+  # machine that holds it (tools/release/sign-apk.sh). The key never comes to CI.
+  cp "$TREE/android/build/arena/aligned.apk" "$DIST/$(basename "$apk" .apk | sed 's/_\(LOCAL\|RELEASE\)_KEY$//')_UNSIGNED_${REV}.apk"
 fi
 
 {
@@ -77,6 +80,7 @@ fi
   echo "lamp env: $LAMP_ENV, button env: $BUTTON_ENV"
   echo "Firmware images are development builds: flash over USB only, never as OTA."
   echo "A *_LOCAL_KEY.apk is signed with a test key: it cannot update the official app."
+  echo "A *_UNSIGNED_*.apk is the same app before signing: sign it with tools/release/sign-apk.sh where the official key is."
   echo "Built and host-tested only. Not tested on real lamps, buttons or phones."
 } > "$DIST/BUILD-INFO.txt"
 ( cd "$DIST" && rm -f SHA256SUMS.txt && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt )
