@@ -1,0 +1,2 @@
+import com.quizbuzzer.kolyademo.LedEngine;
+public class LightFrames {public static void main(String[] args){for(int n:new int[]{1,12,300})for(int speed:new int[]{20,55,100})for(int urgency:new int[]{0,255})for(int brightness:new int[]{20,60,100})for(int scene=0;scene<10;scene++)for(int effect=0;effect<13;effect++)for(long t:new long[]{0,100,240,450,900,1600,30000})for(int i=0;i<n;i+=n>1?n-1:1)System.out.println(LedEngine.pixel(scene,effect,0x64c832,speed,brightness,n,i,t,urgency));}}

@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""BrainRing regression gate for the shipped source tree (see scripts/brtree.py).
+
+Groups (default: everything that needs no Android SDK and no browser):
+  lamp     native C++/Python tests of the lamp firmware (firmware/BrainRing/tests)
+  web      embedded web pages: generation, determinism, Node unit tests
+  radio    buttons and radio (firmware/WirelessCommon/tests/run_all.py)
+  shared   signed OTA, checkpoint migrations, native radio bridge (tests/ in the repo root)
+  browser  lamp simulator + Chromium end-to-end scenarios (needs Playwright)
+  android  Android JVM model tests (needs an APK build: android/build/arena/gen/R.java)
+
+Known failures live in scripts/known-failing.txt. They still run: a failure there is
+reported as XFAIL and does not break the gate; if one starts passing the gate fails
+(XPASS) so the line gets removed. Anything else that fails breaks the gate.
+
+Passing here means the code behaves in host tests and simulators. It is not a test on
+real lamps, buttons or phones.
+"""
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from brtree import ROOT, TREE, FW, COMMON, BUTTONS, ANDROID  # noqa: E402
+
+GROUPS = ('lamp', 'web', 'radio', 'shared', 'browser', 'android')
+DEFAULT = ('lamp', 'web', 'radio', 'shared')
+
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument('groups', nargs='*', help='groups to run (default: %s; "all" = every group)' % ' '.join(DEFAULT))
+parser.add_argument('--jobs', type=int, default=os.cpu_count() or 2)
+parser.add_argument('--output', type=Path, default=ROOT / 'reports/checks')
+parser.add_argument('--list', action='store_true', help='print the checks and exit')
+args = parser.parse_args()
+groups = DEFAULT if not args.groups else GROUPS if args.groups == ['all'] else tuple(args.groups)
+unknown = set(groups) - set(GROUPS)
+if unknown:
+    parser.error('unknown group: ' + ', '.join(sorted(unknown)))
+out = args.output.resolve()
+if not args.list:
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+bins = Path(tempfile.mkdtemp(prefix='brainring-checks-'))
+
+
+def known_failing():
+    known = {}
+    for line in (ROOT / 'scripts/known-failing.txt').read_text(encoding='utf-8').splitlines():
+        line = line.split('#', 1)[0].strip()
+        if line:
+            name, owner, reason = (part.strip() for part in line.split('|', 2))
+            known[name] = (owner, reason)
+    return known
+
+
+def py(path, *extra):
+    return [sys.executable, str(path), *map(str, extra)]
+
+
+def node(path, *extra):
+    return ['node', str(path), *map(str, extra)]
+
+
+checks = []  # (group, name, kind, payload, serial)
+
+if 'lamp' in groups:
+    for p in sorted((FW / 'tests').glob('*.cpp')):
+        checks.append(('lamp', p.stem, 'cpp', p, False))
+    for p in sorted((FW / 'tests').glob('*.py')):
+        checks.append(('lamp', p.stem, 'cmd', py(p), False))
+
+if 'web' in groups:
+    # Generation itself is done once before the checks (see prepare_web); here only parity.
+    checks.append(('web', 'operator-pages-up-to-date', 'cmd', py(FW / 'tools/operator_web_build.py', '--check'), False))
+    checks.append(('web', 'arena-assets-up-to-date', 'cmd', py(FW / 'tools/arena_web_build.py', '--check'), False))
+    sim = FW / 'tools/lamp-sim'
+    for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs', 'scenario_client_test.cjs', 'public_sync_test.cjs'):
+        checks.append(('web', Path(name).stem, 'cmd', node(sim / name), False))
+    for name in ('original_stability.test.cjs', 'stage_popup.test.cjs'):
+        checks.append(('web', Path(name).stem, 'cmd', ['node', '--test', str(sim / name)], False))
+
+if 'radio' in groups:
+    runner = COMMON / 'tests/run_all.py'
+    if runner.is_file():
+        checks.append(('radio', 'radio-suite', 'cmd', py(runner), False))
+    else:
+        print('NOTE radio: %s is not in this tree yet; radio group skipped' % runner.relative_to(ROOT))
+
+if 'shared' in groups:
+    checks.append(('shared', 'signed-ota-checkpoint', 'cmd', py(ROOT / 'tests/run_native.py'), False))
+    if (COMMON / 'tests').is_dir():  # both reuse the radio test fixtures
+        checks.append(('shared', 'checkpoint-migrations', 'cmd', py(ROOT / 'tests/managed_checkpoint_migration_test.py'), False))
+        checks.append(('shared', 'native-ui-bridge', 'cmd', py(ROOT / 'tests/native_ui_bridge_test.py'), False))
+    else:
+        print('NOTE shared: checkpoint-migrations and native-ui-bridge need firmware/WirelessCommon/tests; skipped')
+
+if 'browser' in groups:
+    sim = FW / 'tools/lamp-sim'
+    simulator = bins / 'lamp-sim'
+    operator, original = FW / 'web/operator', FW
+    demo = bins / 'demo.zip'
+    for name in ('classic_flow_e2e.cjs', 'operator_533_regressions.cjs', 'operator_confirmation_scope.cjs',
+                 'operator_poll_race.cjs', 'network_e2e.cjs'):
+        checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, operator), True))
+    for name in ('original_smoke.cjs', 'original_r5_e2e.cjs', 'original_scoring_e2e.cjs', 'original_takeover_e2e.cjs',
+                 'original_reconnect_e2e.cjs', 'original_mobile_e2e.cjs', 'original_edition_e2e.cjs',
+                 'original_editor_features.cjs'):
+        checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, original), True))
+    checks.append(('browser', 'original_zip_e2e', 'cmd', node(sim / 'original_zip_e2e.cjs', simulator, original, demo), True))
+    checks.append(('browser', 'original_screens', 'cmd',
+                   node(sim / 'original_screens.cjs', simulator, original, demo, out / 'screens/original'), True))
+    checks.append(('browser', 'original_tx_stress', 'cmd', node(sim / 'original_tx_stress.cjs', simulator, original, 300), True))
+    checks.append(('browser', 'usb_owner_page', 'cmd', node(sim / 'usb_owner_page.test.cjs', ANDROID / 'assets/owner.html'), True))
+
+if 'android' in groups:
+    checks.append(('android', 'android-jvm-model', 'cmd', ['bash', str(ANDROID / 'run-jvm-model-tests.sh')], False))
+
+if args.list:
+    for group, name, *_ in checks:
+        print(group, name)
+    raise SystemExit(0)
+
+
+def prepare_web():
+    """Generate the embedded pages from web/ sources: the firmware and the APK both consume them."""
+    for tool in ('operator_web_build.py', 'arena_web_build.py'):
+        subprocess.run([sys.executable, str(FW / 'tools' / tool)], cwd=FW, check=True,
+                       stdout=subprocess.DEVNULL)
+
+
+def prepare_browser():
+    subprocess.run([os.environ.get('CXX', 'g++'), '-std=c++17', '-O1', '-I' + str(FW / 'src/runtime'),
+                    str(FW / 'tools/lamp-sim/lamp_sim.cpp'), '-lcrypto', '-o', str(bins / 'lamp-sim')], check=True)
+    subprocess.run(py(FW / 'tools/lamp-sim/make_demo_game.py', bins / 'demo.zip'), check=True, stdout=subprocess.DEVNULL)
+
+
+port = [18900]
+
+
+def run(check):
+    group, name, kind, payload, serial = check
+    start = time.monotonic()
+    log = ''
+    env = dict(os.environ)
+    try:
+        if kind == 'cpp':
+            binary = bins / name
+            compile_ = [os.environ.get('CXX', 'g++'), '-std=gnu++17', '-O1', '-w',
+                        '-I' + str(FW / 'src/runtime'), '-I' + str(FW / 'src'), '-I' + str(FW / 'src/arena'),
+                        '-I' + str(COMMON), '-I' + str(BUTTONS / 'src'), '-I' + str(FW / 'tests'),
+                        str(payload), '-o', str(binary), '-lcrypto', '-lpthread']
+            build = subprocess.run(compile_, cwd=FW, text=True, capture_output=True, timeout=300)
+            log = build.stdout + build.stderr
+            if build.returncode:
+                raise RuntimeError('compilation failed')
+            command = [str(binary)] + ([str(ROOT)] if name == 'scenario_package_store_test' else [])
+            cwd = FW
+        else:
+            command, cwd = payload, FW
+        if serial:
+            port[0] += 1
+            env['BR_OG_TEST_PORT'] = env['BR_SIM_PORT'] = str(port[0])
+        result = subprocess.run(command, cwd=cwd, env=env, text=True, capture_output=True,
+                                stdin=subprocess.DEVNULL, timeout=900)
+        log += result.stdout + result.stderr
+        passed = result.returncode == 0
+        if not passed:
+            log += '\nEXIT %d' % result.returncode
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+        passed = False
+        log += '\n' + str(error)
+    (out / (group + '.' + name + '.log')).write_text(log, encoding='utf-8')
+    return {'group': group, 'test': name, 'passed': passed, 'seconds': round(time.monotonic() - start, 1), 'log': log}
+
+
+if any(g in groups for g in ('web', 'browser', 'lamp')):
+    prepare_web()
+if 'browser' in groups:
+    prepare_browser()
+
+known = known_failing()
+results = []
+parallel = [c for c in checks if not c[4]]
+serial = [c for c in checks if c[4]]
+with ThreadPoolExecutor(max_workers=max(1, min(args.jobs, 8))) as pool:
+    futures = [pool.submit(run, c) for c in parallel]
+    for future in as_completed(futures):
+        results.append(future.result())
+for c in serial:
+    result = run(c)
+    if not result['passed']:
+        # Browser scenarios run against real timers; one retry separates a flaky race
+        # from a real failure. A pass on retry is reported as FLAKY, never as PASS.
+        retry = run(c)
+        if retry['passed']:
+            retry['flaky'] = True
+            retry['log'] = result['log'] + '\n--- retry ---\n' + retry['log']
+            result = retry
+    results.append(result)
+
+broken = []
+for r in sorted(results, key=lambda r: (r['group'], r['test'])):
+    key = r['group'] + '/' + r['test']
+    if key in known:
+        r['status'] = 'XPASS' if r['passed'] else 'XFAIL'
+    else:
+        r['status'] = ('FLAKY' if r.get('flaky') else 'PASS') if r['passed'] else 'FAIL'
+    if r['status'] in ('FAIL', 'XPASS'):
+        broken.append(key)
+    note = ''
+    if r['status'] == 'XFAIL':
+        note = '  (known: %s, owner %s)' % (known[key][1], known[key][0])
+    elif r['status'] == 'FLAKY':
+        note = '  (failed once, passed on retry: a timing race to fix)'
+    elif r['status'] == 'XPASS':
+        note = '  (now passes: remove it from scripts/known-failing.txt)'
+    print('%-5s %s%s' % (r['status'], key, note), flush=True)
+    if r['status'] == 'FAIL':
+        tail = [l for l in r['log'].strip().splitlines() if l.strip()][-12:]
+        print('      ' + '\n      '.join(tail))
+
+summary = {s: sum(1 for r in results if r['status'] == s) for s in ('PASS', 'FLAKY', 'FAIL', 'XFAIL', 'XPASS')}
+(out / 'results.json').write_text(json.dumps(
+    {'tree': str(TREE.relative_to(ROOT)), 'groups': list(groups), 'summary': summary,
+     'results': [{k: v for k, v in r.items() if k != 'log'} for r in results]},
+    indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+shutil.rmtree(bins, ignore_errors=True)
+print('\n%d passed, %d flaky, %d failed, %d known failures, %d unexpectedly passed. Tree: %s. Logs: %s' % (
+    summary['PASS'], summary['FLAKY'], summary['FAIL'], summary['XFAIL'], summary['XPASS'], TREE.relative_to(ROOT), out))
+print('Host tests and simulators only: not a test on real lamps, buttons or phones.')
+if broken:
+    print('Broken:', ', '.join(broken))
+    sys.exit(1)

@@ -1,0 +1,4 @@
+import com.quizbuzzer.kolyademo.BlePolicy;
+public class BlePolicyTest {
+ public static void main(String[] args){for(int code:new int[]{0,8,19,22,62,133,143,147,257}){if(!BlePolicy.retry(code,0)||!BlePolicy.retry(code,1)||BlePolicy.retry(code,2))throw new AssertionError("Retry bound "+code);}for(int code:new int[]{5,15,6})if(BlePolicy.retry(code,0))throw new AssertionError("Authentication/protocol retry");if(BlePolicy.lastRead(false)!=5||BlePolicy.lastRead(true)!=9)throw new AssertionError("Legacy handshake");String first=BlePolicy.failure(false,133,"з’єднання"),lost=BlePolicy.failure(true,8,"читання");if(!first.equals("Не вдалося підключитися")||!lost.equals("Зв’язок перервано"))throw new AssertionError("Diagnostic reason");System.out.println("PASS bounded transport retry, legacy handshake and diagnostic regressions");}
+}

@@ -21,3 +21,9 @@ node_modules/
 # Built from canonical firmware web sources by export-operator-assets.py.
 /source/arena02/android/assets/operator/
 /source/arena02/android/assets/scenarios/
+# Generated from web/ sources by operator_web_build.py and arena_web_build.py (scripts/check.py, scripts/build-all.sh).
+/source/588-2160063/arena02/firmware/BrainRing/src/adapters/OperatorPages.h
+/source/588-2160063/arena02/firmware/BrainRing/src/adapters/OperatorPages.cpp
+/source/588-2160063/arena02/firmware/BrainRing/src/arena/ArenaAssets.h
+/source/588-2160063/arena02/firmware/BrainRing/src/arena/ArenaAssets.cpp
+/dist/

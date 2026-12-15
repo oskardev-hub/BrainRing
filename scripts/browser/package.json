@@ -1,0 +1,8 @@
+{
+  "name": "brainring-browser-checks",
+  "private": true,
+  "description": "Pinned Playwright for scripts/check.py browser (lamp simulator e2e)",
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}

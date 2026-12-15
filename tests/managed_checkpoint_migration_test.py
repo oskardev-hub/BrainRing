@@ -16,8 +16,9 @@ import tempfile
 import managed_runtime_fixture as managed
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNTIME = ROOT / 'source/arena02/firmware/BrainRing/src/runtime'
-COMMON = ROOT / 'source/arena02/firmware/WirelessCommon'
+TREE = ROOT / (ROOT / 'source/CURRENT').read_text().strip()  # maintained tree, see scripts/brtree.py
+RUNTIME = TREE / 'firmware/BrainRing/src/runtime'
+COMMON = TREE / 'firmware/WirelessCommon'
 FROZEN_530 = 'H4sIAAAAAAACA+2Xq04DURCG53SLKCEBJKaBFNWkSXe21wfgEdaBW4fDVCC6D1CJQiGRTUACweJOUAgEBgHUYDHD7LblZpqQ/RNC5mtOLzOn+U6T+Tfdsj/2V/7Cj/2lP/fjzZCK5oeA0YIILWihBW20oIMWdNGCHlrQRwvCJloQogWMFkRoQQstaKMFHbSgixb00II+WMDoJDM6yYxOMqOTzOgkMzrJjE4yo5PM6CQzOskROskROslR8X+vDcMwDMMwDMMwCmJvMCBHlUatSvtnQrJ7kJeDUqLPrqk3rW41ryQ1Gs6/5PRBJCNdj0Q3W0I0FoolJolPSUTfxwLvL1d29Bwb5FZklMxOpr2U0nSNrPSnSl9JGuSyCcrmqppXDnWl7nOH0/7084luOlr/PrKSDcACFu95vZMhpbfl3wanTpXZ+bKDTgLNjL4+BfPu/ZL+CHoOprU6bb85db189K8fSqX/dzl5B/U3Wo3QHAAA'
 
 CONTEXT = r'''

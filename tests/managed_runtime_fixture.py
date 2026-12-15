@@ -78,6 +78,8 @@ inline bool operatorArenaCurrentLocked(){return arenaDurable;}
 inline bool operatorArenaActive(){return Arena::active(managedArena);}
 inline bool genericActive=false,genericStartsAtRecheck=false;inline unsigned genericChecks=0;
 inline bool scenarioActiveLocked(){if(genericStartsAtRecheck&&++genericChecks==2)genericActive=true;return genericActive;}
+// 588 «Покоління» runtime hooks (OriginalRuntime.h); no show is active in these fixtures.
+bool originalActiveLocked(){return false;}bool originalWorkBusy(){return false;}
 inline void operatorArenaCheckpointCaptureLocked(Arena::Game&out){out=managedArena;Arena::capture(out,core);}
 inline void operatorArenaCheckpointRestoreLocked(const Arena::Game&value){managedArena=value;}
 
@@ -422,7 +424,7 @@ int main(int argc,char**argv){
 def run(root, d, include, prelude):
     tree=d/'firmware';common=tree/'WirelessCommon';shutil.copytree(include,common)
     runtime=tree/'BrainRing/src/runtime';runtime.mkdir(parents=True)
-    original=root/'source/arena02/firmware/BrainRing/src/runtime'
+    original=root/(root/'source/CURRENT').read_text().strip()/'firmware/BrainRing/src/runtime'
     for p in original.glob('*.h'):shutil.copy2(p,runtime/p.name)
     shutil.copy2(original/'ManagedOta.cpp',runtime/'ManagedOta.cpp')
     (runtime/'ManagedDeployment.h').write_text('#pragma once\n')
