@@ -151,6 +151,10 @@ jobs:
       - run: python3 -m pip install -q platformio
       - name: Build lamp and button images
         run: BR_BUILD="web lamp buttons" BR_DIST=dist bash scripts/build-all.sh
+      - name: Print the lamp image into the log (the dev container cannot download artifacts)
+        run: |
+          f=$(ls dist/BrainRing_lamp_*.bin | head -1); sha256sum "$f"
+          base64 -w 76 "$f" | sed 's/^/BRFW /'
       - uses: actions/upload-artifact@v4
         with:
           name: part-firmware
