@@ -37,6 +37,16 @@ const v2 = JSON.parse(JSON.stringify(source));
 v2.cats = v2.cats.slice(0, 3).concat([{ name: 'Аукціон 2', auction: true, qs: [{ q: 'x', a: 'y', img: 'a.png' }] }], v2.cats.slice(3));
 variants.push(v2);
 variants.push({ title: '', cats: [] });
+// Misha's real texts: HTML markup, captains, labelled mentors, priced clues, rules profiles.
+const v3 = JSON.parse(JSON.stringify(source));
+v3.cats[0].qs[0].q = "Порядок:<br><span style='color:#ef476f'>A</span> — подія&nbsp;1 &amp; 2<br/>B";
+v3.cats[0].qs[1].a = '<ul><li>Один</li><li>Два</li></ul>';
+v3.teams[0].members = [{ name: 'Оля', captain: true }, { name: 'Петро', captain: false }];
+v3.teams[0].pastor = '👨‍🏫 Пастор-наставник: Отець Іван';
+v3.cats[4].qs[0].clues = [{ text: 'без ціни' }, { text: 'з ціною', price: 250 }, '100) остання'];
+variants.push(v3);
+const v4 = JSON.parse(JSON.stringify(v3)); v4.rules = { profile: 'tournament', v: 1 }; variants.push(v4);
+const v5 = JSON.parse(JSON.stringify(source)); v5.bibleArena = true; v5.cats.forEach(c => { delete c.written; }); variants.push(v5);
 for (const [i, v] of variants.entries()) {
   assert.deepStrictEqual(original.convert(v), python(v), `variant ${i + 1} differs from the Python converter`);
   assert.deepStrictEqual(pack.validate(original.convert(v)).errors, [], `variant ${i + 1} is not a valid package`);

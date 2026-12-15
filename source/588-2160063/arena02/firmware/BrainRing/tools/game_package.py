@@ -302,6 +302,7 @@ def replace_ref(g, old, new):
 
 # ------------------------------------------------------------------- media
 def probe(path):
+    if not shutil.which('ffprobe'): return None  # no ffmpeg: videos go in unchanged, with a note
     out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height',
                           '-show_entries', 'format=format_name', '-of', 'json', str(path)], capture_output=True, text=True)
     if out.returncode: return None

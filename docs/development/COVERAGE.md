@@ -96,11 +96,8 @@
 | `runtime/OperatorApi.h` | 787 | 8 |
 | `runtime/OperatorWeb.cpp` | 265 | 0 |
 | `runtime/OperatorWeb.h` | 47 | 0 |
-| `runtime/OriginalCopy.h` | 80 | 3 |
-| `runtime/OriginalProjection.h` | 91 | 3 |
-| `runtime/OriginalRuntime.cpp` | 507 | 1 |
+| `runtime/OriginalRuntime.cpp` | 54 | 0 (заглушка: 410, удаление старого сохранения) |
 | `runtime/OriginalRuntime.h` | 13 | 1 |
-| `runtime/OriginalShow.h` | 601 | 5 |
 | `runtime/PublicProjection.h` | 55 | 1 |
 | `runtime/RadioCoordinator.h` | 37 | 3 |
 | `runtime/RoundInputGuard.h` | 16 | 1 |

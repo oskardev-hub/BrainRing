@@ -13,6 +13,11 @@
   const NOT_AUCTION = ['buzzer', 'cascade', 'written', 'numeric', 'manual'];
   const NUMBER = /^\s*-?\d+(?:[.,]\d+)?\s*$/;
   const WRITTEN = /числ|цифр|машин.*час|машин.*врем|порядок подій/i;
+  // Rules profiles as decided in docs/development/RULES-DECISIONS.md.
+  const PROFILES = ['original', 'tournament', 'classic'];
+  const CLUE_PRICE = /^\s*(\d{1,4})\s*[:.)]\s*([\s\S]*)$/;
+  const MENTOR_LABEL = /^[^\p{L}\p{N}_]*(?:пастор|наставник)[^:]*:\s*/iu;
+  const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const cut = (s, n) => [...s].slice(0, n).join('');
   const get = (o, k) => (isObj(o) ? o[k] : undefined);
@@ -22,24 +27,22 @@
     if (value === true) return 'True';
     if (value === false) return 'False';
     let s = String(value);
-    // Misha's game.html writes some texts as HTML: screens show plain text.
+    // Misha's game.html writes some texts as HTML; screens show plain text.
     if (s.includes('<') || s.includes('&')) {
-      s = s.replace(/<br\s*\/?>|<\/p\s*>|<\/div\s*>/gi, '\n').replace(/<li[^>]*>/gi, '\n• ').replace(/<[^>]*>/g, '');
-      s = unescape(s).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n');
+      s = s.replace(/<br\s*\/?>|<\/p\s*>|<\/div\s*>/gi, '\n');
+      s = s.replace(/<li[^>]*>/gi, '\n• ');
+      s = s.replace(/<[^>]*>/g, '');
+      s = s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] === '#'
+        ? String.fromCodePoint(parseInt(e[1] === 'x' || e[1] === 'X' ? e.slice(2) : e.slice(1), e[1] === 'x' || e[1] === 'X' ? 16 : 10))
+        : (ENTITIES[e.toLowerCase()] !== undefined ? ENTITIES[e.toLowerCase()] : m));
+      s = s.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n');
     }
     return s.trim();
   }
-  const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', laquo: '«', raquo: '»', mdash: '—', ndash: '–', hellip: '…' };
-  function unescape(s) {
-    return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(parseInt(e[1] === 'x' || e[1] === 'X' ? e.slice(2) : e.slice(1), e[1] === 'x' || e[1] === 'X' ? 16 : 10)) : ENTITIES[e.toLowerCase()] ?? m);
-  }
-  const MENTOR_LABEL = /^[^\p{L}\p{N}_]*(?:пастор|наставник)[^:]*:\s*/iu;
-  const CLUE_PRICE = /^\s*(\d{1,4})\s*[:.)]\s*([\s\S]*)$/;
-  // Rules profiles (docs/development/RULES-DECISIONS.md): «original» is Misha's game as played.
   function profileOf(game, chosen) {
     let profile = chosen || (isObj(game.rules) ? game.rules.profile : undefined);
     if (game.bibleArena === true && !profile) profile = 'tournament';
-    return ['original', 'tournament', 'classic'].includes(profile) ? profile : 'original';
+    return PROFILES.includes(profile) ? profile : 'original';
   }
   function price(value, fallback) {
     if (typeof value === 'boolean') return value ? 1 : 0;
@@ -55,8 +58,8 @@
 
   // hashOf(src) -> sha256 hex of the media file next to game.json, or null.
   function convert(game, packageId, hashOf, chosenProfile) {
-    const profile = profileOf(game, chosenProfile);
     packageId = packageId || 'bible-arena';
+    const profile = profileOf(game, chosenProfile);
     const media = (kind, src, show) => {
       if (!src) return null;
       const ref = { type: kind, src: String(src) };
@@ -80,8 +83,9 @@
         const ref = media(kind, get(t, src));
         if (ref) team[key] = ref;
       }
-      const lead = (get(t, 'members') || []).find(m => isObj(m) && m.captain && text(m.name));
-      if (lead) team.captain = cut(text(lead.name), 96);
+      const lead = (get(t, 'members') || []).find(m => isObj(m) && m.captain);
+      const captain = lead ? text(lead.name) : '';
+      if (captain) team.captain = cut(captain, 96);
       const members = [];
       for (const m of (get(t, 'members') || []).slice(0, 16)) {
         const person = { name: cut(text(isObj(m) ? m.name : m), 96) };
@@ -91,7 +95,7 @@
       }
       if (members.length) team.members = members;
       if (text(get(t, 'pastor')) || get(t, 'pastorImg')) {
-        const mentor = { name: cut(text(t.pastor).replace(MENTOR_LABEL, ''), 96) };
+        const mentor = { name: cut(text(t.pastor).replace(MENTOR_LABEL, ''), 96) };  // «👨‍🏫 Пастор-наставник: Ім'я»
         const ref = media('image', t.pastorImg);
         if (ref) mentor.photo = ref;
         team.mentor = mentor;
@@ -135,14 +139,16 @@
       const value = price(get(q, 'pts'), rows[row]);
       if (value !== rows[row]) item.price = value;
       const clues = get(q, 'clues');
-      const written = cat.written !== undefined && cat.written !== null ? !!cat.written : profile !== 'original' && WRITTEN.test(text(cat.name));
+      // Original: everything on the buttons unless the editor marked the category written.
+      const written = cat.written !== undefined && cat.written !== null ? !!cat.written
+        : profile !== 'original' && WRITTEN.test(text(cat.name));
       if (Array.isArray(clues) && clues.length >= 2) {
         item.type = 'cascade';
         item.clues = clues.slice(0, 8).map(c => {
           const clue = { text: text(isObj(c) ? c.text : c) };
           const m = CLUE_PRICE.exec(clue.text);
           if (isObj(c) && Number.isInteger(c.price)) clue.price = c.price;
-          else if (m) { clue.price = parseInt(m[1], 10); clue.text = m[2].trim(); }
+          else if (m) { clue.price = parseInt(m[1], 10); clue.text = m[2].trim(); }  // «400: підказка»
           return clue;
         });
       } else if (written && NUMBER.test(text(get(q, 'a')))) {
@@ -177,7 +183,9 @@
     auctions.forEach((cat, i) => {
       const qs = [];
       for (const q of cat.qs || []) {
-        const item = { id: qid('a'), type: 'auction', price: 0, auction: profile === 'original' ? { stake: 'points', win: 'bid', judge: 'each', step: 1 } : { stake: 'points', win: 'bid', step: 50 } };
+        // Original: each team bids 0..score or passes, each bid judged on its own.
+        const rules = profile === 'original' ? { stake: 'points', win: 'bid', judge: 'each', step: 1 } : { stake: 'points', win: 'bid', step: 50 };
+        const item = { id: qid('a'), type: 'auction', price: 0, auction: rules };
         if (text(get(q, 'q'))) item.text = text(q.q);
         if (text(get(q, 'a'))) item.answer = text(q.a);
         const ref = media('image', get(q, 'img'), 'question');
