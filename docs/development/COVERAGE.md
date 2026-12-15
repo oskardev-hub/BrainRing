@@ -36,11 +36,11 @@
 | `adapters/WledLighting.cpp` | 52 | 0 |
 | `app/Application.h` | 34 | 0 |
 | `arena/ScenarioCheckpoint.h` | 119 | 2 |
-| `arena/ScenarioEngine.h` | 835 | 2 |
+| `arena/ScenarioEngine.h` | 869 | 2 |
 | `arena/ScenarioHostGesture.h` | 64 | 1 |
 | `arena/ScenarioJournal.h` | 127 | 0 |
 | `arena/ScenarioPackage.h` | 344 | 1 |
-| `arena/ScenarioProjection.h` | 305 | 2 |
+| `arena/ScenarioProjection.h` | 312 | 2 |
 | `arena/ScenarioService.h` | 328 | 4 |
 | `arena/ScenarioStore.h` | 107 | 1 |
 | `main.cpp` | 12 | 0 |

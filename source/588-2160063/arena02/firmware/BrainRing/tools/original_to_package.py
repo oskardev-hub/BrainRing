@@ -3,14 +3,20 @@
 web/original reads from Misha's game.html folder) into a universal BrainRing
 game package (format brainring.arena v1, see docs/arena/GAME-PACKAGE.md).
 
-    python3 original_to_package.py game.json out.json [--id bible-arena]
+    python3 original_to_package.py SOURCE OUTPUT [--id bible-arena]
 
-Media files keep their relative names in `src`; with --media-root DIR the
-SHA-256 of every existing file is added, so any device can match the bytes.
+SOURCE is the original game.json, a folder or ZIP that holds one (the game ZIP
+of tools/game_package.py), or Misha's own set: the game.html folder, its 7z or
+ZIP parts (several SOURCE arguments), read through game_package.py. OUTPUT
+ending in .brainring (or .zip) is the file a person loads: game.json plus
+every named file under media/; any other OUTPUT gets the bare package JSON.
+Media references keep their names; whenever the bytes are at hand (folder,
+ZIP or --media-root DIR) the SHA-256 of each file is added, so any device can
+match the bytes.
 This script is the reference mapping; the web importer must produce the same
 JSON for the same input (tests/original_package_test.py checks this file).
 """
-import argparse, hashlib, json, os, re, sys
+import argparse, hashlib, html, json, os, re, shutil, sys, tempfile, zipfile
 
 # Original cards, in the order and meaning of the original game page.
 CARDS = {
@@ -20,6 +26,10 @@ CARDS = {
     4: dict(id='second', effect='extraAttempt'),                          # Другий шанс
 }
 NOT_AUCTION = ['buzzer', 'cascade', 'written', 'numeric', 'manual']
+# Rules profiles as decided in docs/development/RULES-DECISIONS.md (owner's
+# 591 work): «original» is Misha's game as played, «tournament» is 588.
+PROFILES = ('original', 'tournament', 'classic')
+CLUE_PRICE = re.compile(r'^\s*(\d{1,4})\s*[:.)]\s*(.*)$', re.S)
 NUMBER = re.compile(r'^\s*-?\d+(?:[.,]\d+)?\s*$')
 WRITTEN = re.compile(r'числ|цифр|машин.*час|машин.*врем|порядок подій', re.I)
 
@@ -32,16 +42,34 @@ def media(kind, src, root, alt=None, show=None):
         ref['show'] = show
     if alt:
         ref['alt'] = alt[:200]
-    if root:
+    data = root(src) if callable(root) else None
+    if root and not callable(root):
         path = os.path.join(root, src)
         if os.path.isfile(path):
             with open(path, 'rb') as f:
-                ref['sha256'] = hashlib.sha256(f.read()).hexdigest()
+                data = f.read()
+    if data is not None:
+        ref['sha256'] = hashlib.sha256(data).hexdigest()
     return ref
 
 
 def text(value):
-    return '' if value is None else str(value).strip()
+    """Plain text: Misha's game.html writes some questions and answers as HTML
+    (<br>, coloured <span>, <ul><li>). Screens show text, never markup."""
+    if value is None:
+        return ''
+    s = str(value)
+    if '<' in s or '&' in s:
+        s = re.sub(r'(?i)<br\s*/?>|</p\s*>|</div\s*>', '\n', s)
+        s = re.sub(r'(?i)<li[^>]*>', '\n• ', s)
+        s = re.sub(r'<[^>]*>', '', s)
+        s = html.unescape(s)
+        s = re.sub(r'[ \t]+\n', '\n', s)
+        s = re.sub(r'\n{3,}', '\n\n', s)
+    return s.strip()
+
+
+MENTOR_LABEL = re.compile(r'^\W*(?:пастор|наставник)[^:]*:\s*', re.I)
 
 
 def price(value, fallback):
@@ -51,7 +79,15 @@ def price(value, fallback):
         return fallback
 
 
-def convert(game, package_id='bible-arena', root=None):
+def profile_of(game, chosen=None):
+    profile = chosen or ((game.get('rules') or {}).get('profile') if isinstance(game.get('rules'), dict) else None)
+    if game.get('bibleArena') is True and not profile:
+        profile = 'tournament'
+    return profile if profile in PROFILES else 'original'
+
+
+def convert(game, package_id='bible-arena', root=None, profile=None):
+    profile = profile_of(game, profile)
     out = {'format': 'brainring.arena', 'version': 1, 'id': package_id,
            'title': text(game.get('title')) or 'Bible Arena', 'language': 'uk'}
     if text(game.get('subtitle')):
@@ -74,6 +110,10 @@ def convert(game, package_id='bible-arena', root=None):
             ref = media(kind, t.get(src), root)
             if ref:
                 team[key] = ref
+        captain = next((text(m.get('name')) for m in t.get('members') or []
+                        if isinstance(m, dict) and m.get('captain')), '')
+        if captain:
+            team['captain'] = captain[:96]
         members = []
         for m in (t.get('members') or [])[:16]:
             person = {'name': text(m.get('name') if isinstance(m, dict) else m)[:96]}
@@ -85,7 +125,7 @@ def convert(game, package_id='bible-arena', root=None):
         if members:
             team['members'] = members
         if text(t.get('pastor')) or t.get('pastorImg'):
-            mentor = {'name': text(t.get('pastor'))[:96]}
+            mentor = {'name': MENTOR_LABEL.sub('', text(t.get('pastor')))[:96]}  # «👨‍🏫 Пастор-наставник: Ім'я»
             ref = media('image', t.get('pastorImg'), root)
             if ref:
                 mentor['photo'] = ref
@@ -138,10 +178,22 @@ def convert(game, package_id='bible-arena', root=None):
         if value != rows[row]:
             item['price'] = value
         clues = q.get('clues')
-        written = cat.get('written') if cat.get('written') is not None else bool(WRITTEN.search(text(cat.get('name'))))
+        # Original: everything is on the buttons unless the editor marked the
+        # category written. 588/tournament also guessed it from the name.
+        written = cat.get('written')
+        if written is None:
+            written = profile != 'original' and bool(WRITTEN.search(text(cat.get('name'))))
         if isinstance(clues, list) and len(clues) >= 2:
             item['type'] = 'cascade'
-            item['clues'] = [{'text': text(c.get('text') if isinstance(c, dict) else c)} for c in clues[:8]]
+            item['clues'] = []
+            for c in clues[:8]:
+                clue = {'text': text(c.get('text') if isinstance(c, dict) else c)}
+                m = CLUE_PRICE.match(clue['text'])
+                if isinstance(c, dict) and isinstance(c.get('price'), int):
+                    clue['price'] = c['price']
+                elif m:  # «400: підказка» -> the price follows the open clue
+                    clue['price'], clue['text'] = int(m.group(1)), m.group(2).strip()
+                item['clues'].append(clue)
         elif written and NUMBER.match(text(q.get('a'))):
             item['type'] = 'numeric'
             item['target'] = float(text(q['a']).replace(',', '.'))
@@ -188,8 +240,11 @@ def convert(game, package_id='bible-arena', root=None):
     for i, cat in enumerate(auctions):
         qs = []
         for q in cat.get('qs') or []:
-            item = {'id': qid('a'), 'type': 'auction', 'price': 0,
-                    'auction': {'stake': 'points', 'win': 'bid', 'step': 50}}
+            # Original: every team bids 0..score or passes, each bid is
+            # judged on its own (+bid / -bid). Tournament: highest bid, step 50.
+            rules = ({'stake': 'points', 'win': 'bid', 'judge': 'each', 'step': 1} if profile == 'original'
+                     else {'stake': 'points', 'win': 'bid', 'step': 50})
+            item = {'id': qid('a'), 'type': 'auction', 'price': 0, 'auction': rules}
             if text(q.get('q')):
                 item['text'] = text(q['q'])
             if text(q.get('a')):
@@ -205,21 +260,111 @@ def convert(game, package_id='bible-arena', root=None):
     return out
 
 
+def source(paths, workdir):
+    """(game dict, reader) for a game.json, a folder or ZIP with one, or
+    Misha's game.html set. reader(name) returns media bytes or None."""
+    path = paths[0]
+    if len(paths) == 1 and zipfile.is_zipfile(path):
+        z = zipfile.ZipFile(path)
+        names = set(z.namelist())
+        if 'game.json' in names:
+            game = json.loads(z.read('game.json').decode('utf-8-sig'))
+            return game, lambda n: z.read(n) if n in names else None
+    elif len(paths) == 1 and (os.path.isfile(path) or os.path.isfile(os.path.join(path, 'game.json'))):
+        folder = path if os.path.isdir(path) else None
+        with open(os.path.join(path, 'game.json') if folder else path, encoding='utf-8-sig') as f:
+            return json.load(f), folder
+    # Misha's set: game.html + media. game_package.py checks every named file
+    # (refuses on a missing one) and prepares playable videos.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('game_package', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'game_package.py'))
+    gp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gp)
+    out = os.path.join(workdir, 'game.zip')
+    try:
+        _, report, _ = gp.build(paths, out, None, True, log=lambda *a: None)
+    except gp.Refused as e:
+        raise SystemExit(f'refused: {e}')
+    for d in report.get('derived', []):
+        print('compatible video: %(from)s -> %(to)s' % d)
+    for n in report.get('notes', []) + [f'other edition {k}: {d}' for k, v in report.get('editions', {}).items() for d in v]:
+        print('note:', n)
+    return source([out], workdir)
+
+
+def refs(node):
+    if isinstance(node, dict):
+        if isinstance(node.get('src'), str) and node.get('type') in ('image', 'audio', 'video', 'text'):
+            yield node
+        for v in node.values():
+            yield from refs(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from refs(v)
+
+
+def write_game_file(package, reader, output):
+    """game.json + media/<name>; every reference must resolve to bytes."""
+    read = reader if callable(reader) else (
+        lambda n: open(os.path.join(reader, n), 'rb').read() if reader and os.path.isfile(os.path.join(reader, n)) else None)
+    files, missing = {}, []
+    for ref in refs(package):
+        name = ref['src'][len('media/'):] if ref['src'].startswith('media/') else ref['src']
+        if '..' in name.split('/') or name.startswith('/'):
+            raise SystemExit(f'unsafe media name: {name}')
+        data = files.get(name)
+        if data is None:
+            data = read(name)
+            if data is None:
+                missing.append(name)
+                continue
+            files[name] = data
+        ref['src'] = 'media/' + name
+        ref['sha256'] = hashlib.sha256(data).hexdigest()
+    if missing:
+        raise SystemExit('missing media: ' + ', '.join(sorted(set(missing))))
+    stamp = (2026, 1, 1, 0, 0, 0)
+    part = output + '.part'
+    with zipfile.ZipFile(part, 'w') as z:
+        z.writestr(zipfile.ZipInfo('game.json', stamp),
+                   json.dumps(package, ensure_ascii=False, indent=1) + '\n', zipfile.ZIP_DEFLATED)
+        for name in sorted(files):
+            info = zipfile.ZipInfo('media/' + name, stamp)
+            info.flag_bits |= 0x800
+            z.writestr(info, files[name], zipfile.ZIP_STORED)
+    os.replace(part, output)
+    return len(files)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('source')
-    ap.add_argument('output')
+    ap.add_argument('source', nargs='+', help="game.json, game.zip, or Misha's game.html folder / 7z / ZIP parts")
+    ap.add_argument('output', help='*.brainring for the loadable game file, else bare JSON')
     ap.add_argument('--id', default='bible-arena')
     ap.add_argument('--media-root')
+    ap.add_argument('--rules', choices=PROFILES, help='rules profile (default: the one saved in the game, else original)')
     args = ap.parse_args()
-    with open(args.source, encoding='utf-8-sig') as f:
-        game = json.load(f)
-    package = convert(game, args.id, args.media_root)
-    with open(args.output, 'w', encoding='utf-8') as f:
-        json.dump(package, f, ensure_ascii=False, indent=1)
-        f.write('\n')
+    workdir = tempfile.mkdtemp(prefix='brainring-')
+    try:
+        return run(args, workdir)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def run(args, workdir):
+    game, reader = source(args.source, workdir)
+    if args.media_root:
+        reader = args.media_root
+    package = convert(game, args.id, reader, args.rules)
+    extra = ''
+    if args.output.lower().endswith(('.brainring', '.zip')):
+        extra = f', {write_game_file(package, reader, args.output)} media files'
+    else:
+        with open(args.output, 'w', encoding='utf-8') as f:
+            json.dump(package, f, ensure_ascii=False, indent=1)
+            f.write('\n')
     print(f"{args.output}: {sum(len(b.get('questions', [])) for b in package['blocks'])} questions, "
-          f"{len(package['blocks'])} blocks, {len(package.get('teams', []))} teams")
+          f"{len(package['blocks'])} blocks, {len(package.get('teams', []))} teams{extra}")
 
 
 if __name__ == '__main__':
