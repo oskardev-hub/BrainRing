@@ -2,7 +2,7 @@
 <p align="center"><strong>Командная викторина с беспроводными кнопками и экраном для зала</strong></p>
 
 <p align="center">
-  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing_Android_0.6.2_592_RELEASE_KEY_d0b3db5ce3.apk"><strong>Скачать APK · 592</strong></a> ·
+  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.apk"><strong>Скачать APK · 592</strong></a> ·
   <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.zip"><strong>Полный комплект · 592</strong></a> ·
   <a href="#быстрый-старт">Быстрый старт</a>
 </p>
@@ -17,11 +17,11 @@
 
 | Что нужно | Скачать |
 | --- | --- |
-| Приложение для Android | [APK 592](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing_Android_0.6.2_592_RELEASE_KEY_d0b3db5ce3.apk) |
+| Приложение для Android | [APK 592](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.apk) |
 | Приложение, прошивки для USB и инструкция | [Комплект 592 · ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/BrainRing-592.zip) |
 | Прочитать инструкцию отдельно | [Инструкция 592](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/INSTALL-RU.txt) |
 
-[Страница релиза 592](https://github.com/oskardev-hub/BrainRing/releases/tag/build-592-d0b3db5c) · [Контрольные суммы](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/SHA256SUMS.txt)
+[Страница релиза 592](https://github.com/oskardev-hub/BrainRing/releases/tag/build-592-d0b3db5c) · [Контрольные суммы](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/SHA256-592.txt)
 
 BIN-файлы из комплекта предназначены для установки по USB. Не загружайте их как OTA. Автотесты и симулятор прошли; перед игрой проверьте свою лампу, кнопки и проектор.
 
