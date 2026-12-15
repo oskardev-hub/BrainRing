@@ -2,6 +2,7 @@
 #include "ScenarioCheckpoint.h"
 #include "ScenarioJournal.h"
 #include "ScenarioProjection.h"
+#include "LegacyOriginal.h"
 #include "../runtime/OperatorApi.h"
 
 namespace Scenario {
@@ -230,7 +231,7 @@ struct Service {
       uint32_t file=0,offset=0;char fileText[16]={};const bool specific=queryText(r.query,"file",fileText,sizeof fileText);
       if(specific&&(!queryNumber(r.query,"file",file)||!file||!queryNumber(r.query,"offset",offset,true)))return error("bad_arg");
       if(specific){Guard guard(*this);if(!guard.held)return error("busy",503);if(active()&&game->sessionId==file&&(del||game->state!=Finished))return error("locked",409);guard.drop();
-        if(get)return history(file,offset);if(del){if(!files.remove(summaryPath(file)))return error("not_found",404);files.remove(journalPath(file));files.remove(sourcePath(file));freeBytes=files.free();return success();}}
+        if(get)return history(file,offset);if(del){if(file==LegacyOriginal::Session)LegacyOriginal::forget(files);if(!files.remove(summaryPath(file)))return error("not_found",404);files.remove(journalPath(file));files.remove(sourcePath(file));freeBytes=files.free();return success();}}
       else if(get){uint32_t limit=16;if(!queryNumber(r.query,"offset",offset,true)||!queryNumber(r.query,"limit",limit,true)||!limit||limit>16)return error("bad_arg");Document d(128*1024);auto list=d.createNestedArray("games");uint32_t currentSession=0;{Guard guard(*this);if(!guard.held)return error("busy",503);if(active()&&game->state!=Finished)currentSession=game->sessionId;}
         auto paths=files.list("/sg-");std::sort(paths.begin(),paths.end());uint32_t seen=0;
         for(const auto &path:paths){if(path.size()<10||path.compare(path.size()-5,5,".json"))continue;size_t n=files.size(path);if(n>MaxProjection)continue;auto raw=TaskMemory::buffer(n+1);if(!raw)return error("memory",503);if(!files.read(path,0,raw.get(),n))continue;Document item(24*1024);if(deserializeJson(item,static_cast<const char*>(raw.get()),n)||item["session"].as<uint32_t>()==currentSession||(item["rehearsal"]|false))continue;

@@ -56,6 +56,11 @@ public:
   }
 } scenarioFiles;
 SemaphoreHandle_t scenarioFilesLock=nullptr;
+} // namespace
+// Once per boot, before any game starts: keep the score of a game the retired
+// «Покоління» mode of 588 left unfinished (see arena/LegacyOriginal.h).
+uint8_t scenarioMigrateLegacyOriginal(){return Scenario::LegacyOriginal::migrate(scenarioFiles);}
+namespace {
 TaskMemory::Object<Scenario::Service> scenario;
 bool takeGame(void *){return lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(30))==pdTRUE;}
 void releaseGame(void *){xSemaphoreGive(lock);}

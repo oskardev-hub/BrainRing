@@ -1226,7 +1226,7 @@ async function renderHistory() {
     const s = g.summary || {};
     const ranking = (s.teams || []).slice().sort((x, y) => y.score - x.score);
     list.append(el('div', { class: 'item' },
-      el('div', { class: 'grow' }, el('b', {}, s.title || s.scenario), el('div', { class: 'muted', style: { fontSize: '.86em' } }, `${s.epoch ? new Date(s.epoch * 1000).toLocaleString('uk-UA') : ''} · зіграно ${s.played}/${s.questions}${s.cancelled ? `, анульовано ${s.cancelled}` : ''}`),
+      el('div', { class: 'grow' }, el('b', {}, s.title || s.scenario), el('div', { class: 'muted', style: { fontSize: '.86em' } }, s.legacy ? 'Перенесено з версії 588: рахунок на момент оновлення лампи, гру не завершено' : `${s.epoch ? new Date(s.epoch * 1000).toLocaleString('uk-UA') : ''} · зіграно ${s.played}/${s.questions}${s.cancelled ? `, анульовано ${s.cancelled}` : ''}`),
         el('div', { style: { marginTop: '4px' } }, ranking.map((t, i) => el('span', { class: 'pill' + (i === 0 ? ' accent' : ''), style: { marginRight: '6px' } }, `${i + 1}. ${t.name} — ${t.score}`)))),
       el('button', { class: 'ghost', onclick: () => fileAction(async () => saveText(`brainring-${g.file.replace(/\.jsonl?$/, '')}.jsonl`, await BR.download(`history?file=${encodeURIComponent(g.file)}`, 4 * 1024 * 1024), 'application/x-ndjson')) }, 'JSONL'),
       el('button', { class: 'ghost', onclick: () => fileAction(async () => saveText(`brainring-${g.file.replace(/\.jsonl?$/, '')}.csv`, historyCsv(await BR.download(`history?file=${encodeURIComponent(g.file)}`, 4 * 1024 * 1024)), 'text/csv')) }, 'CSV (Excel)'),
