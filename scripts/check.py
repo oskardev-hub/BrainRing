@@ -97,6 +97,7 @@ if 'radio' in groups:
 
 if 'shared' in groups:
     checks.append(('shared', 'signed-ota-checkpoint', 'cmd', py(ROOT / 'tests/run_native.py'), False))
+    checks.append(('shared', 'release-gate', 'cmd', py(ROOT / 'tests/release_gate_test.py'), False))
     if (COMMON / 'tests').is_dir():  # both reuse the radio test fixtures
         checks.append(('shared', 'checkpoint-migrations', 'cmd', py(ROOT / 'tests/managed_checkpoint_migration_test.py'), False))
         checks.append(('shared', 'native-ui-bridge', 'cmd', py(ROOT / 'tests/native_ui_bridge_test.py'), False))
@@ -111,8 +112,16 @@ if 'browser' in groups:
                  'operator_poll_race.cjs', 'network_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, operator), True))
     # The one web app (web/arena): laptop console, hall screen, editor.
-    for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs'):
+    for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, FW, out / 'screens' / Path(name).stem), True))
+    # The lamp's real login (request -> phone approves -> claim, BrowserAccess.h) end to end,
+    # and the main games again under that login instead of the 4-digit code (audit: both modes).
+    checks.append(('browser', 'web_login_e2e', 'cmd', node(sim / 'web_login_e2e.cjs', simulator, FW, out / 'screens/web_login_e2e'), True))
+    # Long game: pult + hall + phone, lamp restart mid-question, no lost or doubled points, latency.
+    checks.append(('browser', 'web_long_run', 'cmd', node(sim / 'web_long_run.cjs', simulator, FW, 60), True))
+    for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs'):
+        checks.append(('browser', Path(name).stem + '@phone-login', 'cmd',
+                       ['env', 'BR_WEB_LOGIN=browser', *node(sim / name, simulator, FW)], True))
     checks.append(('browser', 'usb_owner_page', 'cmd', node(sim / 'usb_owner_page.test.cjs', ANDROID / 'assets/owner.html'), True))
 
 if 'android' in groups:

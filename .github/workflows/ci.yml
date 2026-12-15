@@ -59,7 +59,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: sudo apt-get install -y -qq g++ libssl-dev
+      - name: System packages (retry; stale mirror index → update first)
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq --fix-missing g++ libssl-dev ffmpeg && exit 0
+            sleep $((i*15))
+          done
+          exit 1
       - run: bash scripts/setup.sh
       - name: Install pinned Playwright and Chromium
         run: |
@@ -104,6 +110,10 @@ jobs:
           yes | "$manager" --install "$platform" "$tools" > /dev/null
           echo "BR_COMPILE_API=$(ls -d "$sdk"/platforms/android-37*/android.jar | sort -V | tail -1)" >> "$GITHUB_ENV"
           echo "BR_BUILD_TOOLS=$sdk/build-tools/${tools#build-tools;}" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-android-tests-${{ hashFiles('source/**/android/test-tools/pom.xml') }}
       - run: bash scripts/setup.sh
       - name: Build APK (test-only key, marked LOCAL_KEY)
         run: BR_BUILD="web android" BR_THROWAWAY_KEY=1 BR_DIST=dist bash scripts/build-all.sh
@@ -112,11 +122,19 @@ jobs:
           name: part-android
           path: dist
           retention-days: 14
-      - name: Test dependencies from Maven Central
+      - name: Test dependencies from Maven Central (cached; bounded retries on 429/5xx)
         run: |
           deps="$RUNNER_TEMP/android-test-deps"; mkdir -p "$deps"
-          mvn -q -B -f "$(cat source/CURRENT)/android/test-tools/pom.xml" dependency:copy-dependencies -DoutputDirectory="$deps"
-          curl -sSfL -o "$deps/json.jar" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          # Maven Central rate-limits shared runners (HTTP 429 in build 593). Retry a
+          # temporary refusal a few times with growing pauses; a lasting one fails the job,
+          # and a failed Android job blocks publishing (see the release job).
+          for attempt in 1 2 3 4; do
+            if mvn -q -B -Dmaven.wagon.http.retryHandler.count=3 -Daether.connector.http.retryHandler.count=3 \
+                 -f "$(cat source/CURRENT)/android/test-tools/pom.xml" dependency:copy-dependencies -DoutputDirectory="$deps"; then break; fi
+            [ "$attempt" = 4 ] && { echo "::error::Maven Central did not deliver the Android test dependencies"; exit 1; }
+            echo "Maven attempt $attempt failed; retrying in $((attempt * 30)) s"; sleep $((attempt * 30))
+          done
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$deps/json.jar" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
           echo "BR_TEST_DEPS=$deps" >> "$GITHUB_ENV"
       - name: JVM model tests (Bluetooth state machine, protocol, storage)
         run: bash "$(cat source/CURRENT)/android/run-jvm-model-tests.sh"
@@ -162,9 +180,11 @@ jobs:
           retention-days: 14
 
   bundle:
+    # A test download as soon as the host checks pass and both builds exist. Publishing
+    # is a separate, stricter gate (release job).
     name: One download with everything
     needs: [checks, android, firmware]
-    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.firmware.result == 'success' }}
+    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.firmware.result == 'success' && needs.android.result != 'skipped' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -190,9 +210,11 @@ jobs:
           retention-days: 30
 
   release:
+    # Latest only when every required check passed: host, browser, Android (APK, JVM and
+    # UI tests) and both firmware builds. A skipped or failed test job blocks it.
     name: Latest release (manual, owner-approved)
-    needs: [bundle]
-    if: ${{ !cancelled() && needs.bundle.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
+    needs: [checks, browser, android, firmware, bundle]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.browser.result == 'success' && needs.android.result == 'success' && needs.firmware.result == 'success' && needs.bundle.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -201,12 +223,25 @@ jobs:
         with:
           name: BrainRing-build-${{ github.sha }}
           path: dist
+      - name: Record which checks this release passed
+        run: |
+          {
+            echo "BrainRing ${GITHUB_SHA}"
+            echo "host checks: ${{ needs.checks.result }}"
+            echo "browser scenarios: ${{ needs.browser.result }}"
+            echo "android apk + jvm + ui tests: ${{ needs.android.result }}"
+            echo "lamp and button firmware: ${{ needs.firmware.result }}"
+            echo "Automated checks and simulators only; not a test on real lamps, buttons or phones."
+          } > dist/CHECKS.txt
+          cat dist/CHECKS.txt
       - name: Create the release (APK unsigned here; the owner's key is never in CI)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
           rm -f ./*_LOCAL_KEY_*.apk
+          # Checksums of exactly what is published (CHECKS.txt included, the test-key APK not).
+          sha256sum -- $(ls | grep -vx SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt
           code=$(ls ./*_UNSIGNED_*.apk | sed -E 's/.*_([0-9]+)_UNSIGNED_.*/\1/')
           tag="build-${code}-$(echo "$GITHUB_SHA" | cut -c1-8)"
           gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \

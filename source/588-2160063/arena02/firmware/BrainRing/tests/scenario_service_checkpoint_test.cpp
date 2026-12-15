@@ -227,4 +227,30 @@ static void recoveryFaultAdmission(){
   puts("PASS missing-source safe finish vs damaged-journal recovery admission; failed records remain untouched before explicit replacement");
 }
 
-int main(){commandsSourceAndReplay();transactionalUploadAndFaults();combinedCheckpointRecovery();compactJournalAndCapacity();rehearsalsHistoryAndPages();recoveryFaultAdmission();}
+// Audit 588->593 risk 1: a confirmation decided on game A must never act on
+// game B that replaced it (other pult, phone, restart). Only A's scope is sent.
+static Reply scoped(Harness &h,const char *op,uint32_t boot,uint32_t session,uint32_t rev,const char *extra=""){
+  std::string body=std::string("{\"cid\":\"phone\",\"n\":")+std::to_string(++h.n)+",\"op\":\""+op+"\",\"boot\":"+std::to_string(boot)+
+    ",\"session\":"+std::to_string(session)+",\"expectedRev\":"+std::to_string(rev)+extra+"}";
+  h.last=body;return h.raw(body,12);
+}
+static void lateConfirmationOnReplacedGame(){
+  Harness h;h.begin();h.ok("{\"op\":\"score.adjust\",\"team\":0,\"delta\":30}");
+  const uint32_t boot=h.svc.boot,a=h.svc.game->sessionId,aRev=h.svc.game->rev;
+  h.ok("{\"op\":\"session.start\",\"scenario\":\"demo\",\"epoch\":2000,\"rehearsal\":false,\"replace\":true}");
+  const uint32_t b=h.svc.game->sessionId,bRev=h.svc.game->rev;assert(a!=b&&h.core.scores[0]==0);
+  auto finish=scoped(h,"session.finish",boot,a,aRev);assert(finish.status==409&&finish.error=="stale");
+  auto adjust=scoped(h,"score.adjust",boot,a,aRev,",\"team\":0,\"delta\":100,\"q\":-1");assert(adjust.error=="stale");
+  assert(h.svc.game->state==Running&&h.svc.game->sessionId==b&&h.svc.game->rev==bRev&&h.core.scores[0]==0);
+  // A revision older than B's latest is stale too (late reply, second pult acted).
+  h.ok("{\"op\":\"score.adjust\",\"team\":1,\"delta\":5}");
+  assert(scoped(h,"score.adjust",boot,b,bRev,",\"team\":0,\"delta\":100,\"q\":-1").error=="stale"&&h.core.scores[0]==0);
+  // A restarted lamp (new boot) refuses the old boot even for the same session.
+  assert(scoped(h,"session.finish",boot+1,b,h.svc.game->rev).error=="stale"&&h.svc.game->state==Running);
+  // The current scope works, once; the repeated identical body is a duplicate, not a second action.
+  auto now=scoped(h,"score.adjust",boot,b,h.svc.game->rev,",\"team\":0,\"delta\":7,\"q\":-1");assert(now.ok&&h.core.scores[0]==7);
+  auto again=h.raw(h.last,12);assert(again.ok&&again.duplicate&&h.core.scores[0]==7);
+  puts("PASS late confirmation: replaced game, old revision and old boot refused; current scope accepted once");
+}
+
+int main(){lateConfirmationOnReplacedGame();commandsSourceAndReplay();transactionalUploadAndFaults();combinedCheckpointRecovery();compactJournalAndCapacity();rehearsalsHistoryAndPages();recoveryFaultAdmission();}

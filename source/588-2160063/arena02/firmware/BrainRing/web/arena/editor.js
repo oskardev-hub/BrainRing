@@ -225,10 +225,51 @@ const Editor = {
       if (m) Media.url(m).then(u => { if (u) thumb.replaceChildren(el('img', { src: u, alt: '' })); else thumb.title = 'Файлу немає на цьому комп\'ютері'; }).catch(() => {});
       box.replaceChildren(thumb, el('div', { class: 'grow' }, el('b', {}, label), el('div', { class: 'muted small-text' }, m ? (m.src || '').split('/').pop() || 'файл' : 'Не вибрано')),
         this.mediaPicker(f => this.storeMedia(f).then(ref => { if (ref) { delete ref.show; obj[key] = ref; this.changed(false); draw(); } }), 'image/*', m ? 'Замінити' : 'Вибрати'),
-        m ? el('button', { class: 'small ghost', onclick: () => { delete obj[key]; this.changed(false); draw(); } }, 'Прибрати') : null);
+        m ? el('button', { class: 'small ghost', onclick: () => { delete obj[key]; this.changed(false); draw(); } }, 'Прибрати') : '');
     };
     draw();
     return box;
+  },
+  // The team's video for the hall: always visible on the team card. Shows the
+  // file name, length and a silent preview; replace and remove in place.
+  teamVideo(team, i) {
+    const box = el('div', { class: 'video-field' });
+    let url = null;
+    const draw = (busy) => {
+      if (url) { URL.revokeObjectURL(url); url = null; }
+      const m = team.video && typeof team.video === 'object' && team.video.type === 'video' ? team.video : null;
+      const pick = label => this.mediaPicker(async f => {
+        draw('Зберігаємо відео на цьому комп’ютері…');
+        const ref = await this.storeVideo(f);
+        if (ref) { team.video = ref; this.changed(false); }
+        draw();
+      }, 'video/*,.mp4,.webm,.mov,.m4v', label);
+      if (busy) { box.replaceChildren(el('span', { class: 'spinner' }), el('div', { class: 'grow muted small-text' }, busy)); return; }
+      if (!m) { box.replaceChildren(el('div', { class: 'grow muted small-text' }, 'Відео-представлення команди для екрана залу (необов’язково)'), pick('🎬 Завантажити відео')); return; }
+      const name = Media.filename(m.src) || 'відео';
+      const preview = el('video', { class: 'thumb', muted: '', preload: 'metadata', playsinline: '', 'aria-label': `Відео команди ${i + 1}` });
+      const info = el('div', { class: 'muted small-text' }, name);
+      preview.addEventListener('loadedmetadata', () => { if (isFinite(preview.duration)) info.textContent = `${name} · ${clockText(preview.duration)}`; });
+      preview.addEventListener('error', () => { info.textContent = `${name} · не відтворюється в цьому браузері`; info.classList.add('bad'); });
+      preview.addEventListener('click', () => { if (preview.paused) preview.play().catch(() => {}); else preview.pause(); });
+      Media.url(m).then(u => {
+        if (!u) { info.textContent = `${name} · файлу немає на цьому комп’ютері`; info.classList.add('bad'); return; }
+        url = u; preview.src = u;
+      }).catch(() => {});
+      box.replaceChildren(preview, el('div', { class: 'grow' }, el('b', {}, 'Відео команди'), info), pick('Замінити'),
+        el('button', { class: 'small ghost', onclick: () => { delete team.video; this.changed(false); draw(); } }, 'Видалити'));
+    };
+    draw();
+    return box;
+  },
+  // A video is accepted only if this browser can play it: the hall screen runs in the same browser.
+  async storeVideo(file) {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const type = file.type || { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska' }[ext] || '';
+    if (!/^video\//.test(type)) { notify('Це не відео', 'Виберіть відеофайл MP4, WebM або MOV.'); return null; }
+    if (file.type !== type) file = new File([file], file.name, { type });
+    if (!await playableVideo(file)) { notify('Відео не відтворюється', `Браузер не може відтворити «${file.name}». Збережіть відео у форматі MP4 (H.264 і AAC) або WebM і виберіть його знову.`); return null; }
+    return this.storeMedia(file);
   },
   mediaPicker(onFile, accept, label) {
     const input = el('input', { type: 'file', accept, class: 'hidden-file' });
@@ -272,7 +313,7 @@ const Editor = {
       list.append(el('div', { class: 'team-edit', style: { '--c': team.color || TEAM_PALETTE[i % TEAM_PALETTE.length] } },
         el('div', { class: 'row' }, color, el('div', { class: 'grow' }, this.text(team, 'name', `Команда ${i + 1}`, { tree: false })),
           el('button', { class: 'small ghost', 'aria-label': `Видалити команду ${i + 1}`, onclick: () => { teams.splice(i, 1); if (!teams.length) delete p.teams; this.changed(false); this.renderForm(); } }, '×')),
-        more));
+        this.teamVideo(team, i), more));
     });
     return el('div', { class: 'section' }, el('h3', {}, 'Команди'),
       el('p', { class: 'muted' }, teams.length ? 'Ці команди гратимуть, коли ви запустите гру (їх можна змінити й перед стартом).' : 'Команд у грі немає — гратимуть ті, що вказані на головному екрані перед стартом.'),
@@ -554,3 +595,18 @@ async function shrinkImage(file) {
 window.Editor = Editor;
 window.addEventListener('pagehide', () => { if (Editor.dirty) Editor.persistDraft(); });
 window.addEventListener('beforeunload', e => { if (Editor.dirty) { Editor.persistDraft(); e.preventDefault(); e.returnValue = ''; } });
+
+// Length of a video as m:ss for the editor.
+function clockText(sec) { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; }
+// Loads only the metadata of a local video: true when this browser can open it.
+function playableVideo(file) {
+  return new Promise(done => {
+    const v = document.createElement('video'), u = URL.createObjectURL(file);
+    const finish = ok => { clearTimeout(timer); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(u); done(ok); };
+    const timer = setTimeout(() => finish(true), 10000); // slow disk: do not refuse a file we could not judge
+    v.preload = 'metadata'; v.muted = true;
+    v.addEventListener('loadedmetadata', () => finish(true), { once: true });
+    v.addEventListener('error', () => finish(false), { once: true });
+    v.src = u;
+  });
+}

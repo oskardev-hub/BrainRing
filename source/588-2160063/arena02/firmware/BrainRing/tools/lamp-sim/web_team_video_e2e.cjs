@@ -1,0 +1,203 @@
+'use strict';
+// Browser test of team videos, from the editor to the hall screen:
+//  * editor: two teams get different videos, the third none; a broken file is refused
+//    with a plain message; name and length are shown; one video replaced, one removed;
+//  * pult + hall: present, pause, continue, restart, skip, next team; the pult never
+//    plays the sound itself; the hall window is closed and reopened and continues;
+//    a missing file and a damaged file show the team photo and a message on the pult,
+//    and the game goes on; the sound check reports the hall's permission;
+//  * the game file (.brainring) carries the videos to another computer (a fresh
+//    browser profile) and plays there; nothing is fetched from the internet.
+// Needs ffmpeg (WebM test clips). Usage: node web_team_video_e2e.cjs <lamp-sim> <firmware/BrainRing> [shots]
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { chromium } = require('playwright');
+const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
+const [bin, fw, shotDir] = process.argv.slice(2);
+if (!bin || !fw) { console.error('usage: web_team_video_e2e.cjs <lamp-sim> <firmware/BrainRing> [shots]'); process.exit(2); }
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'br-tv-'));
+function clip(name, seconds, color, freq) {
+  const out = path.join(tmp, name);
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:size=320x180:rate=25:duration=${seconds}`,
+    '-f', 'lavfi', '-i', `sine=frequency=${freq}:duration=${seconds}`, '-c:v', 'libvpx', '-b:v', '150k', '-c:a', 'libopus', '-shortest', out]);
+  return { name, mimeType: 'video/webm', buffer: fs.readFileSync(out) };
+}
+const errors = [], external = [];
+async function context(browser) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  // Offline proof: everything comes from the lamp (127.0.0.1) or this computer.
+  await ctx.route('**/*', route => { const u = new URL(route.request().url()); if (['127.0.0.1', 'localhost'].includes(u.hostname) || u.protocol === 'blob:' || u.protocol === 'data:') return route.continue(); external.push(u.href); return route.abort(); });
+  return ctx;
+}
+async function openHall(ctx, sim, place) {
+  const hall = await ctx.newPage(); watch(hall, errors, 'hall');
+  await hall.setViewportSize({ width: 1280, height: 720 });
+  await hall.goto(sim.base + '/arena/scenarios/public');
+  await hall.locator('#screen').waitFor();
+  if (place) await clickHall(hall);
+  return hall;
+}
+// The host's one click on the hall window (placement button when shown, else the picture).
+async function clickHall(hall) {
+  const skip = hall.locator('#place button', { hasText: 'Залишити у вікні' });
+  if (await skip.isVisible().catch(() => false)) await skip.click(); else await hall.mouse.click(640, 360);
+}
+const hallVideo = hall => hall.evaluate(() => { const v = document.querySelector('.team-scene.has-video video'); return v ? { paused: v.paused, time: v.currentTime, duration: v.duration, muted: v.muted } : null; });
+const tvLine = pult => pult.locator('#tvLine').innerText();
+async function until(fn, what, ms = 8000) { const end = Date.now() + ms; let last; while (Date.now() < end) { last = await fn(); if (last) return last; await sleep(150); } throw Error('timeout: ' + what + ' (last ' + JSON.stringify(last) + ')'); }
+
+(async () => {
+  const lions = clip('lions.webm', 6, 'red', 440), tigers = clip('tigers.webm', 4, 'blue', 660), lions2 = clip('lions-2.webm', 5, 'green', 550);
+  const broken = { name: 'broken.webm', mimeType: 'video/webm', buffer: Buffer.from('this is not a video'.repeat(50)) };
+  const sim = await startSim(bin, fw, 'teams=3');
+  const browser = await chromium.launch();
+  const shot = shots(shotDir);
+  try {
+    const ctx = await context(browser);
+    const pult = await ctx.newPage(); watch(pult, errors, 'pult');
+    await login(pult, sim);
+
+    // ---- editor: a game with three teams, two videos, one broken file refused
+    await pult.getByRole('button', { name: 'Створити нову' }).first().click();
+    await pult.locator('#edTree button', { hasText: 'Раунд 1' }).click();
+    await pult.getByRole('button', { name: '+ Питання' }).click();
+    await pult.locator('#edForm [aria-label="Питання"]').fill('Скільки днів тривав потоп?');
+    await pult.locator('#edForm [aria-label="Правильна відповідь"]').fill('40');
+    await pult.locator('#edTree button', { hasText: 'Гра й команди' }).click();
+    for (let i = 0; i < 3; i++) await pult.getByRole('button', { name: '+ Команда' }).click();
+    const team = i => pult.locator('.team-edit').nth(i);
+    for (let i = 0; i < 3; i++) assert.match(await team(i).locator('.video-field').innerText(), /Завантажити відео/, 'visible upload action on every team card');
+    await team(0).locator('.video-field input[type=file]').setInputFiles(lions);
+    await team(0).locator('.video-field', { hasText: 'lions.webm · 0:06' }).waitFor({ timeout: 10000 });
+    await team(1).locator('.video-field input[type=file]').setInputFiles(tigers);
+    await team(1).locator('.video-field', { hasText: 'tigers.webm · 0:04' }).waitFor({ timeout: 10000 });
+    await team(2).locator('.video-field input[type=file]').setInputFiles(broken);
+    await pult.locator('.modal', { hasText: 'Відео не відтворюється' }).waitFor({ timeout: 10000 });
+    await shot(pult, '01_editor_broken_refused');
+    await pult.locator('.modal button', { hasText: 'Зрозуміло' }).click();
+    assert.match(await team(2).locator('.video-field').innerText(), /Завантажити відео/, 'broken file not attached');
+    await shot(pult, '02_editor_videos');
+    await pult.locator('#edSave').click();
+    await pult.locator('#edStatus', { hasText: /^Збережено$/ }).waitFor({ timeout: 10000 });
+
+    // ---- sound check before the game: hall closed, then open (no click yet), then clicked
+    await pult.locator('[data-tab=game]').click();
+    await pult.locator('#hallSound button').click();
+    await pult.locator('#hallSound', { hasText: 'екран залу не відкрито' }).waitFor({ timeout: 5000 });
+    let hall = await openHall(ctx, sim, false);
+    await pult.locator('#hallSound button').click();
+    const before = await until(async () => { const t = await pult.locator('#hallSound').innerText(); return /працює|клацніть/.test(t) && t; }, 'sound check answer');
+    await clickHall(hall); // one click on the hall window
+    await pult.locator('#hallSound button').click();
+    await pult.locator('#hallSound', { hasText: 'працює' }).waitFor({ timeout: 5000 });
+
+    // ---- start and present team 1
+    const card = pult.locator('.game-card', { hasText: 'Нова гра' }).first();
+    await card.locator('button.primary').click();
+    const panel = pult.locator('.hall-panel'); await panel.waitFor({ timeout: 10000 });
+    await panel.locator('select').first().selectOption({ index: 0 });
+    await panel.getByRole('button', { name: 'Представити' }).click();
+    await until(async () => { const v = await hallVideo(hall); return v && !v.paused && v.time > 0.4 && v; }, 'team 1 video plays');
+    await until(async () => /▶ lions\.webm · 0:0\d \/ 0:06/.test(await tvLine(pult)), 'pult shows the playing video');
+    assert.equal(await pult.evaluate(() => [...document.querySelectorAll('video,audio')].filter(m => !m.paused).length), 0, 'no sound on the pult');
+    await shot(hall, '03_hall_video');
+    await shot(pult, '04_pult_video');
+
+    await pult.locator('#tvToggle').click();
+    const paused = await until(async () => { const v = await hallVideo(hall); return v && v.paused && v; }, 'pause');
+    await sleep(800);
+    assert.ok(Math.abs((await hallVideo(hall)).time - paused.time) < 0.05, 'stays paused');
+    await until(async () => /Пауза/.test(await tvLine(pult)), 'pult shows pause');
+    await pult.locator('#tvToggle').click();
+    await until(async () => { const v = await hallVideo(hall); return v && !v.paused && v.time > paused.time + 0.2; }, 'continue');
+    await pult.getByRole('button', { name: '↺ Спочатку' }).click();
+    await until(async () => { const v = await hallVideo(hall); return v && !v.paused && v.time < 1; }, 'restart');
+
+    // ---- close and reopen the hall window: it continues the same video
+    await sleep(1200);
+    const was = (await hallVideo(hall)).time;
+    await hall.close();
+    await sleep(500);
+    hall = await openHall(ctx, sim, true);
+    const again = await until(async () => { const v = await hallVideo(hall); return v && !v.paused && v; }, 'reopened hall plays');
+    assert.ok(again.time >= was - 0.3, `reopened hall continues (${again.time} >= ${was})`);
+
+    // ---- skip, then next team (other video), then the team without video
+    await pult.getByRole('button', { name: '⏭ Пропустити' }).click();
+    await hall.locator('.team-scene:not(.has-video) .hero').waitFor({ timeout: 5000 });
+    await until(async () => /пропущено/.test(await tvLine(pult)), 'skip message');
+    await shot(hall, '05_hall_skipped_photo');
+    await panel.getByRole('button', { name: /Далі: Команда 2/ }).click();
+    await until(async () => { const v = await hallVideo(hall); return v && !v.paused && Math.round(v.duration) === 4; }, 'team 2 video plays');
+    await until(async () => /tigers\.webm/.test(await tvLine(pult)), 'pult shows team 2 video');
+    await panel.getByRole('button', { name: /Далі: Команда 3/ }).click();
+    await hall.locator('.team-scene:not(.has-video) .hero-mark').waitFor({ timeout: 5000 });
+    await until(async () => /немає відео/.test(await tvLine(pult)), 'no-video message');
+
+    // ---- a missing and a damaged file: photo on the hall, plain message on the pult, game goes on
+    const shaOf = i => pult.evaluate(async i => { const pkg = BRPack.fromJsonl(await BR.download('scenario?id=' + encodeURIComponent(App.state.arena.scenario), 96 * 1024)); return pkg.teams[i].video.sha256; }, i);
+    const [sha1, sha2] = [await shaOf(0), await shaOf(1)];
+    await pult.evaluate(async ([a, b]) => { const db = await Media.open(); await new Promise(ok => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').delete(a); t.objectStore('files').put(new Blob(['damaged'], { type: 'video/webm' }), b); t.oncomplete = ok; }); }, [sha1, sha2]);
+    await hall.evaluate(() => BR.channel && BR.channel.postMessage({ media: Date.now() }));
+    await panel.locator('select').first().selectOption({ index: 0 });
+    await panel.getByRole('button', { name: 'Представити' }).click();
+    await until(async () => /Файлу відео немає/.test(await tvLine(pult)), 'missing-file message');
+    await hall.locator('.team-scene:not(.has-video) .hero').waitFor({ timeout: 5000 });
+    await shot(pult, '06_pult_missing');
+    await panel.getByRole('button', { name: /Далі: Команда 2/ }).click();
+    await until(async () => /пошкоджено|не відтворює/.test(await tvLine(pult)), 'damaged-file message');
+    await hall.locator('.team-scene:not(.has-video) .hero').waitFor({ timeout: 5000 });
+    await pult.locator('#dock button.primary').click(); // the game goes on
+    await hall.locator('.team-scene').waitFor({ state: 'detached', timeout: 8000 });
+
+    // ---- editor again: replace team 1 video, remove team 2 video; export the game file
+    await pult.locator('[data-tab=library]').click().catch(() => {});
+    await pult.evaluate(() => showTab('library'));
+    const libCard = pult.locator('.item, .game-card', { hasText: 'Нова гра' }).first();
+    await libCard.getByRole('button', { name: 'Змінити' }).click();
+    await pult.locator('#edTree button', { hasText: 'Гра й команди' }).click();
+    await team(0).locator('.video-field input[type=file]').setInputFiles(lions2);
+    await team(0).locator('.video-field', { hasText: 'lions-2.webm · 0:05' }).waitFor({ timeout: 10000 });
+    await team(1).locator('.video-field button', { hasText: 'Видалити' }).click();
+    assert.match(await team(1).locator('.video-field').innerText(), /Завантажити відео/);
+    await pult.locator('#edSave').click();
+    const confirm = pult.locator('.modal button.primary');
+    if (await confirm.isVisible().catch(() => false)) await confirm.click();
+    await pult.locator('#edStatus', { hasText: /^Збережено$/ }).waitFor({ timeout: 10000 });
+    await pult.evaluate(() => showTab('library'));
+    const [download] = await Promise.all([pult.waitForEvent('download'), pult.locator('.item, .game-card', { hasText: 'Нова гра' }).first().getByRole('button', { name: 'Файл гри' }).click()]);
+    // (headless Chromium may name blob downloads "download"; the browser's own name is checked in the app)
+    const file = path.join(tmp, 'exported.brainring'); await download.saveAs(file);
+    assert.equal(fs.readFileSync(file).subarray(0, 2).toString(), 'PK', 'a ZIP game file');
+    assert.ok(fs.statSync(file).size > lions2.buffer.length, 'the game file carries the video');
+
+    // ---- another computer: fresh browser profile, open the game file, play the video
+    const ctx2 = await context(browser);
+    const pult2 = await ctx2.newPage(); watch(pult2, errors, 'pult2');
+    // A game is running on the lamp, so the second computer lands on the game tab.
+    await login(pult2, sim, '#tabs');
+    await pult2.evaluate(() => showTab('library'));
+    await pult2.locator('input[type=file][accept*=".brainring"]').first().setInputFiles(file);
+    const replace = pult2.locator('.modal button.primary');
+    await sleep(800); if (await replace.isVisible().catch(() => false)) await replace.click();
+    await sleep(800);
+    const hall2 = await openHall(ctx2, sim, true);
+    await pult2.evaluate(() => showTab('library'));
+    await pult2.locator('.game-row', { hasText: 'Нова гра' }).first().getByRole('button', { name: 'Грати' }).click();
+    await pult2.locator('.modal', { hasText: 'Замінити поточну гру?' }).waitFor({ timeout: 8000 });
+    await pult2.locator('.modal button', { hasText: 'Закрити й почати' }).click();
+    const panel2 = pult2.locator('.hall-panel'); await panel2.waitFor({ timeout: 10000 });
+    await panel2.locator('select').first().selectOption({ index: 0 });
+    await panel2.getByRole('button', { name: 'Представити' }).click();
+    await until(async () => { const v = await hallVideo(hall2); return v && !v.paused && Math.round(v.duration) === 5; }, 'replaced video plays on the other computer');
+    await shot(hall2, '07_other_computer_video');
+    await panel2.getByRole('button', { name: /Далі: Команда 2/ }).click();
+    await until(async () => /немає відео/.test(await pult2.locator('#tvLine').innerText()), 'removed video stays removed');
+
+    assert.deepEqual(external, [], 'no internet requests');
+    assert.deepEqual(errors, []);
+    console.log(`PASS web team video: editor upload/refuse/replace/remove, present/pause/continue/restart/skip/next, hall reopen continues, missing+damaged file fall back to photo, sound check (before a click: ${before.split('\n')[1]}), .brainring to a fresh profile, offline`);
+  } catch (e) { if (shotDir) for (const c of browser.contexts()) for (const pg of c.pages()) await pg.screenshot({ path: path.join(shotDir, 'fail-' + Math.random().toString(36).slice(2, 6) + '.png') }).catch(() => {}); throw e; } finally { await browser.close(); sim.stop(); fs.rmSync(tmp, { recursive: true, force: true }); }
+})().catch(e => { console.error(e); if (errors.length) console.error(errors.join('\n')); process.exit(1); });

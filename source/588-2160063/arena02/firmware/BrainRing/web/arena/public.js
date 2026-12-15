@@ -11,7 +11,15 @@
   const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleTimer); idleTimer = setTimeout(() => document.body.classList.add('idle'), 3000); };
   document.addEventListener('mousemove', wake); wake();
   const channel = BR.channel;
-  if (channel) channel.onmessage = event => { if (event.data && event.data.media) { freeMedia(); lastKey = ''; rev = -1; } poll(); };
+  if (channel) channel.onmessage = event => {
+    const d = event.data || {};
+    if (d.tv) { tvCommand(d.tv); return; }
+    if (d.tvAsk) { tvReport(); return; }
+    if (d.soundCheck) { soundCheck(); return; }
+    if (d.tvStatus || d.sound) return; // another hall window talking to the pult
+    if (d.media) { freeMedia(); lastKey = ''; rev = -1; }
+    poll();
+  };
   const fsButton = document.getElementById('fullscreen');
   const prepareInput = document.getElementById('prepareMedia'), mediaStatus = document.getElementById('mediaStatus');
   prepareInput.addEventListener('change', async () => {
@@ -187,6 +195,7 @@
     const key = JSON.stringify([s.boot, s.session, s.title, s.subtitle, s.logo, s.stage, s.scenario, s.mode, s.view, s.phase, s.question, s.teams, s.cells, s.ranking, s.block, s.team, s.bids, consult, s.technical, s.used, s.bid, s.buzzer, t && t.total, t && t.running, c && [c.phase, c.q, c.team, c.screen, c.scores]]);
     if (key === lastKey) { refreshTimer(t); return; }
     if (s.view !== 'question' || !s.question) freeMedia();
+    if (c || s.view !== 'team') tvStop();
     freeScene();
     timerEl = barEl = null;
     const parts = c ? classicView(s, c) : view(s);
@@ -348,13 +357,129 @@
   function teamScene(s) {
     const t = (s.stage && s.stage.team) || {};
     const members = t.members || [];
-    const media = [t.video, t.photo];
-    return [top(s, h('b', {}, 'Знайомтеся')), h('div', { class: 'team-scene enter', style: { '--c': t.color || '#ffb224' } },
-      h('div', { class: 'team-hero' }, pic(media, 'hero', h('div', { class: 'hero-mark' }, initials(t.name))),
+    const scene = h('div', { class: 'team-scene enter', style: { '--c': t.color || '#ffb224' } });
+    const video = tvAttach(s, t, scene);
+    scene.append(...[video,
+      h('div', { class: 'team-hero' }, pic(t.photo, 'hero', h('div', { class: 'hero-mark' }, initials(t.name))),
         h('div', { class: 'team-title' }, h('small', {}, 'Команда'), h('h1', {}, t.name || ''), t.captain ? h('div', { class: 'sub' }, 'Капітан: ', h('b', {}, t.captain)) : null)),
       members.length || t.mentor ? h('div', { class: 'members' + (members.length > 8 ? ' many' : '') },
-        members.map(m => person(m)), t.mentor ? person(t.mentor, 'mentor', 'Наставник') : null) : null)];
+        members.map(m => person(m)), t.mentor ? person(t.mentor, 'mentor', 'Наставник') : null) : null].filter(Boolean));
+    return [top(s, h('b', {}, 'Знайомтеся')), scene];
   }
+  // ---- team videos. They play only on this computer (never through the lamp);
+  // the pult steers them over BroadcastChannel and sees their state. One video
+  // element lives across re-renders (a score change or a Wi‑Fi gap must not
+  // restart it). Position survives closing the hall window (localStorage), so a
+  // reopened hall continues the same video. Any failure shows the team photo.
+  const TV = { key: '', wrap: null, node: null, url: '', team: -1, session: 0, state: 'none', reason: '', name: '', scene: null, sent: 0 };
+  function tvSaved() { try { return JSON.parse(localStorage.getItem('br.tv') || 'null'); } catch (e) { return null; } }
+  function tvRemember() {
+    const v = TV.node;
+    if (!TV.key || !v) return; // nothing played yet: keep what a closed hall window left
+    try { localStorage.setItem('br.tv', JSON.stringify({ key: TV.key, time: v ? v.currentTime : 0, paused: !v || v.paused, done: TV.state === 'ended' || TV.state === 'skipped', at: Date.now() })); } catch (e) { /* private mode */ }
+  }
+  function tvReport() {
+    if (!channel) return;
+    const v = TV.node;
+    channel.postMessage({ tvStatus: { session: TV.session, team: TV.team, state: TV.state, reason: TV.reason, name: TV.name,
+      time: v ? v.currentTime : 0, duration: v && isFinite(v.duration) ? v.duration : 0, muted: !!(v && v.muted) } });
+  }
+  function tvSet(state, reason) {
+    TV.state = state; TV.reason = reason || '';
+    if (TV.scene) TV.scene.classList.toggle('has-video', ['loading', 'playing', 'paused'].includes(state));
+    tvRemember(); tvReport();
+  }
+  function tvStop() {
+    const v = TV.node;
+    if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+    if (TV.url) URL.revokeObjectURL(TV.url);
+    Object.assign(TV, { key: '', wrap: null, node: null, url: '', state: 'none', reason: '', name: '', scene: null });
+    soundGate(false);
+  }
+  function tvAttach(s, t, scene) {
+    const m = t.video && t.video.type === 'video' ? t.video : null;
+    const team = Number.isInteger(t.index) ? t.index : -1;
+    const key = m ? [s.boot, s.session, team, m.sha256 || m.src].join(':') : '';
+    if (key !== TV.key) tvStop();
+    TV.team = team; TV.session = s.session; TV.scene = scene;
+    if (!m) { tvSet('none'); return null; }
+    TV.name = Media.filename(m.src) || 'відео';
+    if (TV.wrap) { tvSet(TV.state); return TV.wrap; }
+    const wrap = TV.wrap = h('div', { class: 'team-video' });
+    TV.key = key; tvSet('loading');
+    Media.url(m).then(u => {
+      if (TV.key !== key) { if (u) URL.revokeObjectURL(u); return; }
+      if (!u) { tvSet('missing'); return; }
+      TV.url = u;
+      const v = TV.node = h('video', { playsinline: '', preload: 'auto' });
+      v.addEventListener('playing', () => tvSet('playing'));
+      v.addEventListener('pause', () => { if (!v.ended && TV.state !== 'skipped' && TV.node === v) tvSet('paused'); });
+      v.addEventListener('ended', () => tvSet('ended'));
+      v.addEventListener('error', () => { if (TV.node !== v) return; const code = v.error ? v.error.code : 0; tvSet('error', code === 4 ? 'format' : code === 3 ? 'decode' : 'file'); });
+      v.addEventListener('loadedmetadata', tvReport);
+      v.addEventListener('timeupdate', () => { const now = Date.now(); if (now - TV.sent > 900) { TV.sent = now; tvRemember(); tvReport(); } });
+      v.src = u; wrap.append(v);
+      // A reopened hall continues where the same video was; a new game or team starts fresh.
+      const saved = tvSaved();
+      if (saved && saved.key === key) {
+        if (saved.done) { tvSet('ended'); return; }
+        const at = saved.time + (saved.paused ? 0 : (Date.now() - saved.at) / 1000);
+        v.addEventListener('loadedmetadata', () => {
+          if (isFinite(v.duration) && at >= v.duration) { tvSet('ended'); return; }
+          v.currentTime = Math.max(0, at);
+          if (saved.paused) tvSet('paused'); else tvPlay();
+        }, { once: true });
+      } else tvPlay();
+    }).catch(() => { if (TV.key === key) tvSet('missing'); });
+    return wrap;
+  }
+  function tvPlay() {
+    const v = TV.node; if (!v) return;
+    v.muted = false;
+    v.play().then(() => soundGate(false)).catch(error => {
+      if (TV.node !== v) return;
+      if (error && error.name === 'NotAllowedError') {
+        // The browser wants one click on this window before sound: play muted, ask for the click.
+        v.muted = true; v.play().catch(() => {}); soundGate(true); tvReport();
+      } else if (!v.error) tvSet('error', 'play');
+    });
+  }
+  function tvCommand(c) {
+    const v = TV.node;
+    if (!v || c.session !== TV.session || c.team !== TV.team) { tvReport(); return; }
+    if (c.cmd === 'pause') v.pause();
+    else if (c.cmd === 'play') { if (TV.state === 'ended' || TV.state === 'skipped') v.currentTime = 0; tvSet('loading'); tvPlay(); }
+    else if (c.cmd === 'restart') { v.currentTime = 0; tvPlay(); }
+    else if (c.cmd === 'skip') { TV.state = 'skipped'; v.pause(); tvSet('skipped'); soundGate(false); }
+  }
+  // One click on the hall window (or its full-screen button) lets the browser play sound.
+  let gate = null, audio = null;
+  function soundGate(on) {
+    if (!on) { if (gate) gate.remove(); gate = null; return; }
+    if (gate) return;
+    gate = h('button', { class: 'sound-gate', type: 'button' }, '🔊 Натисніть тут, щоб увімкнути звук');
+    document.body.append(gate);
+  }
+  document.addEventListener('pointerdown', () => {
+    if (gate) { soundGate(false); if (TV.node && TV.node.muted) { TV.node.muted = false; TV.node.play().catch(() => {}); tvReport(); } }
+  }, true);
+  function soundCheck() {
+    const allowed = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!allowed || !C) { soundGate(true); if (channel) channel.postMessage({ sound: 'blocked' }); return; }
+    try {
+      audio = audio || new C();
+      const go = () => {
+        const o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime;
+        o.frequency.value = 660; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.3, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.8);
+        o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + 0.85);
+        if (channel) channel.postMessage({ sound: 'ok' });
+      };
+      if (audio.state === 'running') go(); else audio.resume().then(go).catch(() => { soundGate(true); if (channel) channel.postMessage({ sound: 'blocked' }); });
+    } catch (e) { if (channel) channel.postMessage({ sound: 'blocked' }); }
+  }
+  addEventListener('pagehide', () => { tvRemember(); });
+  setInterval(() => { if (TV.scene && TV.scene.isConnected) tvReport(); }, 1500); // the pult knows the hall is there, also while paused
   function introScene(s) {
     const m = s.stage && s.stage.intro;
     if (!m) return [splash(s)];

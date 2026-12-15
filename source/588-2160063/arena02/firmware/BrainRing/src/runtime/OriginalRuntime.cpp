@@ -3,6 +3,7 @@
 #include "../adapters/WebAssetPack.h"
 #endif
 #include "OriginalRuntime.h"
+#include "ScenarioRuntime.h"
 #include "../arena/ScenarioService.h"
 
 // The hard-coded «Покоління 12–18» mode was retired in Dec 2026: Bible Arena
@@ -12,7 +13,6 @@
 // routes answer 410 so an old console says why it stopped instead of hanging.
 namespace BrainRingRuntime {
 namespace {
-constexpr char SavePath[]="/brainring-og.bin",TempPath[]="/brainring-og.new",CopyPath[]="/brainring-ogc.bin",CopyTemp[]="/brainring-ogc.new";
 bool retired=false;
 }
 bool originalActiveLocked(){return false;}
@@ -37,14 +37,19 @@ void runOriginalWork(){
 }
 void originalServiceLocked(uint32_t){}
 // While the old mode ran, the ordinary session checkpoint kept the Classic
-// state from before it, so removing the mode's own files restores exactly
-// that. Scores of an unfinished old-mode game are not carried over.
+// state from before it, so Classic resumes exactly there. The old mode's own
+// files are never removed here: their team names and scores become a history
+// record («Історія»), and a return to 588 still finds the game. They go only
+// when the host deletes that record (arena/LegacyOriginal.h).
 void restoreOriginalProgress(uint32_t){
   if(retired||!quizFilesystemReady())return;
   retired=true;
-  bool found=false;
-  for(const char *path:{SavePath,TempPath,CopyPath,CopyTemp})if(LittleFS.exists(path)){found=true;LittleFS.remove(path);}
-  if(found)quizLog("OG mode retired: old checkpoint removed");
+  switch(scenarioMigrateLegacyOriginal()){
+    case Scenario::LegacyOriginal::Converted:quizLog("OG 588 game kept in history");break;
+    case Scenario::LegacyOriginal::Unreadable:quizLog("OG 588 checkpoint unreadable; left untouched");break;
+    case Scenario::LegacyOriginal::StorageFailed:retired=false;quizLog("OG 588 history record not written; retry next boot");break;
+    default:break;
+  }
 }
 Scenario::Response originalWeb(const Scenario::Request &,const char *,bool,OperatorWeb::Peer,const char *,const char *){
   Scenario::Response out;out.status=410;

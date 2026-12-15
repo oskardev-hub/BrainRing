@@ -159,13 +159,14 @@ final class ArenaScreen {
  /** The remote console on this phone filed a request with this code: approve it when it shows up. */
  void approveOwn(int comparison){
   if(comparison<1000||comparison>9999)return;
-  ownCode=comparison;ownUntil=SystemClock.elapsedRealtime()+60000;tapRequested=true;nextAt=0;
+  ownCode=comparison;ownUntil=SystemClock.elapsedRealtime()+15000;tapRequested=true;nextAt=0;
  }
  void pollAccessSoon(){tapRequested=true;nextAt=0;}
  void revokeQuietly(long id){pendingRevoke=id;nextAt=0;}
  void linkChanged(){
   if(host.mini==null||host.mini.linkEstablished())return;
-  quiet=false;pendingRevoke=0;
+  // A self-approval remembered for the old link must not approve a request on the next lamp.
+  quiet=false;pendingRevoke=0;ownCode=0;ownUntil=0;
   pending=null;approvedFlow=https=false;legacyCode=-1;action=0;nextRead=0;nextAt=0;lastNetworkStatus=0;
   java.util.Arrays.fill(devices,null);
   closeRequest();renderNetwork();renderPending();renderDevices();

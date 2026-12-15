@@ -6,6 +6,7 @@ struct ControllerCore;
 namespace Scenario {struct Game;struct CommandLedger;struct Request;struct Response;}
 namespace BrainRingRuntime {
 void scenarioBegin();
+uint8_t scenarioMigrateLegacyOriginal();
 bool scenarioActiveLocked();
 uint32_t scenarioSessionLocked();
 bool scenarioCurrentLocked();
