@@ -1,22 +1,58 @@
-# Скрипты проверок
+# Проверки и сборка
 
-Запускать из корня репозитория:
+Всё работает с действующим деревом исходников, которое названо в одном файле: [`source/CURRENT`](../source/CURRENT) (сейчас `source/588-2160063/arena02`). Чтобы перенести дерево, достаточно поменять эту строку.
+
+## Один раз: инструменты
 
 ```bash
-bash scripts/check-architecture.sh
-bash scripts/check-web-public.sh
-bash scripts/check-session-repository.sh
-bash scripts/check-session-activity.sh
+bash scripts/setup.sh        # закреплённые minifier/zopfli (npm) и Python-пакеты
 ```
 
-Часть проверок использует существующие серверные зависимости Android SDK/JDK и тестового окружения. Сборочные скрипты компонентов находятся рядом с соответствующими исходниками в [source/](../source/README.md). Старый скрипт сборки Android 501 не используется для новых версий и сохранён в [архиве](../docs/history/README.md).
+Нужны Python 3.10+, Node.js 20+, npm, g++ с C++17 и `libssl-dev`.
 
-## Турнирный регрессионный набор 533
+## Проверки
 
-`python3 scripts/check-tournament.py` запускает C++/runtime-проверки лампы, сохранения, страницы пульта, радио и подписанные OTA/миграции. Требования: Python 3, g++ с C++17, OpenSSL development headers, Python cryptography, Node.js20+ и npm. До проверки выполнить `npm ci --ignore-scripts --prefix source/arena02/firmware/BrainRing` и `python3 -m pip install -r source/arena02/firmware/BrainRing/tools/requirements-web.txt`. Закреплённые версии minifier и Zopfli нужны для проверки точных встроенных страниц. Используйте тот же Python или его virtualenv, которым запускаете проверки. Можно выбрать `--group host|web|radio|native`, `--jobs 4`, `--output PATH`. Каждый тест сохраняет журнал и итоговый `results.json`; любой отказ завершает проверку ненулевым кодом.
+```bash
+python3 scripts/check.py                 # лампа, веб, радио, общие (OTA, сохранения, мост)
+python3 scripts/check.py browser         # симулятор лампы + Chromium (нужен Playwright)
+python3 scripts/check.py android         # JVM-тесты Android (после сборки APK)
+python3 scripts/check.py all --list      # список всех проверок
+```
 
-Настоящие браузерные сценарии запускаются отдельно: `--group browser`. Нужны собранные из текущего кода `BR_LAMP_SIM` (с OpenSSL `-lcrypto`) и `BR_LOCAL_HELPER`, Playwright и совместимый исполняемый Chromium (`BR_CHROMIUM`). Двенадцать сценариев включают полный fixed турнир с двумя ведущими, экраном зала, помощником ПК, настоящий generic editor→controller→history, регрессии533 и переходы «поле → вопрос → ответ → то же поле». Страницы экспортируются тем же minifier, что firmware и Android. Базовые команды приведены в [TOURNAMENT-CHECKS.md](../docs/development/TOURNAMENT-CHECKS.md), результаты базового выпуска — [533-BUILD.md](../docs/tournament/533-BUILD.md).
+| Группа | Что проверяет |
+| --- | --- |
+| `lamp` | Нативные C++ и Python тесты прошивки лампы (`firmware/BrainRing/tests`) |
+| `web` | Встроенные страницы пульта и экрана зала: генерация детерминирована, юнит-тесты Node |
+| `radio` | Кнопки и радио: `firmware/WirelessCommon/tests/run_all.py` |
+| `shared` | Подписанные обновления, миграции сохранений, мост радио для Android (`tests/`) |
+| `browser` | Сценарии в Chromium против симулятора лампы. Перед запуском: `npm ci --prefix scripts/browser && npx --prefix scripts/browser playwright install chromium`, `NODE_PATH=scripts/browser/node_modules` |
+| `android` | JVM-модели Bluetooth, протокола и хранения (`android/run-jvm-model-tests.sh`) |
 
-Android: `source/arena02/android/build-arena-apk.sh`, затем `run-jvm-model-tests.sh` с `BR_TEST_DEPS` и `BR_R_JAVA_DIR`; полный список UI — `run-ui-checks.py --list`, запуск всех классов — `--all`. Подмножества SDK задаются `--sdks`, отдельные каталоги сборки — `BR_UI_BUILD_DIR`. Robolectric 4.16.1 покрывает SDK23/26/32/35/36; SDK37 требует отдельного набора 4.18.1, который уже не поддерживает SDK23. Runtime/dependencies должны соответствовать выбранному набору; неподдерживаемая версия не считается успешной проверкой. Сборка требует установленного Android SDK. Для выпуска используется существующий утверждённый ключ; новый ключ не создаётся автоматически для обхода несовместимости подписи.
+Журналы каждой проверки и `results.json` пишутся в `reports/checks/`.
 
-CI запускает переносимый набор на main. Он не прошивает устройства и не разрешает production OTA. Перед турниром выполните [аппаратную приёмку](../docs/tournament/533-TOURNAMENT.md).
+**Известные отказы** записаны в [`known-failing.txt`](known-failing.txt) (и для Android в `android/test/KNOWN-FAILING.txt`) с владельцем и причиной. Они всё равно запускаются: падение не ломает CI, а если такая проверка начала проходить, CI падает, чтобы строку убрали. Новую поломку туда не прячут.
+
+## Сборка всего, что ставится на устройства
+
+```bash
+BR_THROWAWAY_KEY=1 bash scripts/build-all.sh     # или BR_SIGNING_KEYSTORE=... для своего ключа
+```
+
+Результат в `dist/`: образ лампы, образ кнопки (оба APP, прошивать по USB с адреса 0x10000), APK, `SHA256SUMS.txt`, `BUILD-INFO.txt`. Нужны PlatformIO, JDK 17+ и Android SDK (platform android-37). Части можно выбрать: `BR_BUILD="web lamp buttons android"`.
+
+- Боевой ключ подписи в репозитории не хранится и не создаётся. APK с тестовым ключом помечен `LOCAL_KEY`: ставится только на телефон без официального приложения и не обновляет его.
+- Образы прошивок из этой сборки — для разработки и USB. Через OTA их не рассылают (см. `AGENTS.md`).
+
+`scripts/prepare-588.sh BrainRing.apk` — отдельная сверка: доказывает, что дерево 588 воспроизводит встроенные страницы опубликованного APK 588 байт в байт.
+
+## CI
+
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) на каждый PR и на `main`:
+
+1. проверки `lamp web radio shared`;
+2. браузерные сценарии;
+3. сборка APK с одноразовым ключом, JVM- и Robolectric-тесты Android;
+4. сборка лампы и кнопок PlatformIO;
+5. общий архив `BrainRing-build-<commit>` со всеми файлами и контрольными суммами (вкладка Actions → запуск → Artifacts).
+
+Зелёный CI означает «собирается и проходит тесты на компьютере». Это не испытание на настоящих лампе, кнопках и телефоне.

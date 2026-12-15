@@ -17,7 +17,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 import release_gate as gate
 
 ROOT=Path(__file__).resolve().parents[1]
-COMMON=ROOT/'source/arena02/firmware/WirelessCommon'
+TREE=ROOT/(ROOT/'source/CURRENT').read_text().strip()  # maintained tree, see scripts/brtree.py
+COMMON=TREE/'firmware/WirelessCommon'
 
 SHA=r'''
 #pragma once
@@ -209,7 +210,7 @@ int main(int argc,char**argv){
 def run():
     with tempfile.TemporaryDirectory(prefix='br-ota-native-') as directory:
         d=Path(directory);inc=d/'include';shutil.copytree(COMMON,inc,ignore=shutil.ignore_patterns('tests'))
-        (inc/'ButtonOta.h').write_bytes((ROOT/'source/arena02/firmware/WirelessButtons/src/ButtonOta.h').read_bytes())
+        (inc/'ButtonOta.h').write_bytes((TREE/'firmware/WirelessButtons/src/ButtonOta.h').read_bytes())
         legacy=ROOT/'tests/fixtures/ButtonOta-0.2.15.20.h'
         (inc/'LegacyButtonOta.h').write_text(legacy.read_text().replace('namespace ButtonOta','namespace LegacyButtonOta'))
         (inc/'mbedtls').mkdir();(inc/'mbedtls/sha256.h').write_text(SHA);(inc/'mbedtls/pk.h').write_text(PK)
@@ -222,7 +223,7 @@ def run():
         for role in ('LAMP','BUTTON'):
             b=bytearray(65536);b[0]=0xe9;b[12]=9;b[32:36]=bytes.fromhex('3254cdab');marker=('BRAINRING_ROLE_'+role+'_S3_V1').encode();b[1000:1000+len(marker)]=marker;p=d/(role+'.bin');
             if role=='LAMP':
-                abi=re.search(r'BRAINRING_CHECKPOINT_ABI \"([^\"]+)',(ROOT/'source/arena02/firmware/BrainRing/src/runtime/CheckpointAbi.h').read_text())[1]
+                abi=re.search(r'BRAINRING_CHECKPOINT_ABI \"([^\"]+)',(TREE/'firmware/BrainRing/src/runtime/CheckpointAbi.h').read_text())[1]
                 marker=('BR_CHECKPOINT_ABI:'+abi).encode();b[1100:1100+len(marker)]=marker
             p.write_bytes(b);images.append(p)
         proof=d/'proof.json';proof.write_text(json.dumps(dict(schema=1,decision='device-tested',tester='native fixture',lamp_device='SIMULATED',button_device='SIMULATED',tested_at='fixture',notes='Not hardware evidence; isolated key never enters production',checks={x:True for x in gate.REQUIRED_TESTS},**gate.inspect(source,*images))))

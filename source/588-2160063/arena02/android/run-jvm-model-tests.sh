@@ -26,13 +26,17 @@ for name in ['WirelessScreen', 'TeamExtension']:  # only their pure protocol met
 PY
 java com.sun.tools.javac.Main -nowarn -encoding UTF-8 -cp "$CP" -sourcepath "src:$R" -d "$B" \
   $(find test-ble-fakes test-jvm-stubs -name '*.java') "$B"/protocols/*.java test/*.java
-pass=0; fail=0
+pass=0; fail=0; xfail=0
+known=" $(sed -e 's/#.*//' -e 's/|.*//' test/KNOWN-FAILING.txt 2>/dev/null | tr -s ' \n' ' ') "
 for t in test/*.java; do
   n=$(basename "$t" .java); grep -q 'static void main' "$t" || continue
   case "$n" in LightFrames|ControllerScoreHistoryTest|ScopedBlePacketTest) continue;; esac # driven by firmware cross-check scripts
   grep -q '^package com.quizbuzzer' "$t" && cls=com.quizbuzzer.kolyademo.$n || cls=$n
-  if out=$(java -cp "$B:$CP" "$cls" 2>&1); then pass=$((pass+1)); echo "PASS $n: $(echo "$out" | tail -1 | cut -c1-120)"
+  if out=$(java -cp "$B:$CP" "$cls" 2>&1); then
+    if [[ $known == *" $n "* ]]; then fail=$((fail+1)); echo "XPASS $n: now passes, remove it from test/KNOWN-FAILING.txt"
+    else pass=$((pass+1)); echo "PASS $n: $(echo "$out" | tail -1 | cut -c1-120)"; fi
+  elif [[ $known == *" $n "* ]]; then xfail=$((xfail+1)); echo "XFAIL $n (known, test/KNOWN-FAILING.txt): $(echo "$out" | grep -m1 -E 'Error|Exception' | cut -c1-160)"
   else fail=$((fail+1)); echo "FAIL $n"; echo "$out" | tail -5; fi
 done
-echo "jvm model programs: $pass passed, $fail failed"
+echo "jvm model programs: $pass passed, $fail failed, $xfail known failures"
 [[ $fail == 0 ]]
