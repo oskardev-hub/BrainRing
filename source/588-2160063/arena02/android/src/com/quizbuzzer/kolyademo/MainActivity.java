@@ -166,6 +166,7 @@ public class MainActivity extends Activity {
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    LanRoute.start(this);
     Runnable storageFailure=new Runnable(){public void run(){handler.post(new Runnable(){public void run(){if(!destroyed)toast("Не вдалося зберегти стан гри");}});}};
     SharedPreferences preferences = getSharedPreferences("demo", MODE_PRIVATE);
     otaNotice.migratePreferences(preferences);

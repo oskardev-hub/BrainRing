@@ -26,16 +26,15 @@ final class ArenaScreen {
  private int legacyCode=-1;
  private boolean quiet;
  private long pendingRevoke;
- final WebPackProvisioner packs;
 
- ArenaScreen(MainActivity host){this.host=host;packs=new WebPackProvisioner(host);}
+ ArenaScreen(MainActivity host){this.host=host;}
 
  void tick(){
   if(host.destroyed||!host.foreground||host.mini==null||!host.mini.connected())return;
   final long now=SystemClock.elapsedRealtime();
   if(action!=0&&now>=actionUntil){
    snoozedId=actionId;snoozedUntil=now+4000;action=0;
-   if(quiet){quiet=false;packs.approvalFailed(0);}
+   if(quiet){quiet=false;}
    else host.toast("Не вдалося підтвердити дію. Повторіть її.");
   }
   if(now<nextAt||host.mini.busy||host.mini.awaitingAck||host.mini.pendingChanges())return;
@@ -86,12 +85,6 @@ final class ArenaScreen {
   if(host.mini==null||!host.mini.linkEstablished())return;
   approvedFlow=true;
   if(frame.index==BrowserAccessFrame.SUMMARY){
-   if(frame.id!=0&&packs.owns(frame)){
-    // This phone's own request for the screen upload: approve it silently, never ask the user.
-    if(action==0){quiet=true;packs.approving(frame.id);decide(BrowserAccessFrame.APPROVE,frame.id);if(action==0)quiet=false;}
-    else tapRequested=true;
-    return;
-   }
    pending=frame.id==0?null:frame;renderPending();
    if(shownId!=0&&(pending==null||shownId!=pending.id))closeRequest();
    if(pending!=null&&host.foreground&&action==0&&
@@ -102,7 +95,6 @@ final class ArenaScreen {
     action=0;nextRead=0;nextAt=0;
     if(quiet){
      quiet=false;
-     if(completed==BrowserAccessFrame.APPROVE&&frame.value!=BrowserAccessFrame.APPROVED)packs.approvalFailed(frame.value);
      return;
     }
     if(frame.value==BrowserAccessFrame.APPROVED)
@@ -157,7 +149,7 @@ final class ArenaScreen {
  void revokeQuietly(long id){pendingRevoke=id;nextAt=0;}
  void linkChanged(){
   if(host.mini==null||host.mini.linkEstablished())return;
-  packs.linkLost();quiet=false;pendingRevoke=0;
+  quiet=false;pendingRevoke=0;
   pending=null;approvedFlow=https=false;legacyCode=-1;action=0;nextRead=0;nextAt=0;lastNetworkStatus=0;
   java.util.Arrays.fill(devices,null);
   closeRequest();renderNetwork();renderPending();renderDevices();

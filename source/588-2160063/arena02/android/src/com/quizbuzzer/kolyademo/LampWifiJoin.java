@@ -8,15 +8,13 @@ import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import javax.net.SocketFactory;
 
 /**
  * Joins the lamp's own Wi‑Fi network for this app only (Android 10+), so the
  * phone keeps its mobile internet and other apps are not affected. Android asks
  * the user once to confirm the network; after that it reconnects silently.
  *
- * Lamp requests use {@link #socketFactory(String)}: sockets to 192.168.4.1 are
- * bound to the joined network, everything else uses the default route.
+ * {@link LanRoute} binds sockets to 192.168.4.1 to the joined network.
  */
 final class LampWifiJoin {
   interface Result { void done(boolean joined, String problem); }
@@ -29,50 +27,8 @@ final class LampWifiJoin {
 
   static boolean joined(String ssid) { return network != null && joinedSsid.equals(ssid); }
 
-  private static Context app;
-  static void init(Context context) { if (app == null && context != null) app = context.getApplicationContext(); }
-
-  /**
-   * Sockets to the lamp must go through the Wi‑Fi that holds the lamp. When that
-   * Wi‑Fi has no internet, Android makes mobile data the default network and an
-   * unbound socket to 192.168.x.x leaves through the mobile network and times out.
-   */
-  static SocketFactory socketFactory(String address) {
-    Network current = network;
-    if (current != null && LampHotspot.ADDRESS.equals(address)) return current.getSocketFactory();
-    Network local = localNetworkFor(address);
-    return local != null ? local.getSocketFactory() : SocketFactory.getDefault();
-  }
-
-  @SuppressWarnings("deprecation")
-  static Network localNetworkFor(String address) {
-    Context context = app;
-    if (context == null || Build.VERSION.SDK_INT < 23) return null;
-    ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-    if (cm == null) return null;
-    try {
-      java.net.InetAddress target = java.net.InetAddress.getByName(address);
-      for (Network n : cm.getAllNetworks()) {
-        NetworkCapabilities caps = cm.getNetworkCapabilities(n);
-        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
-        android.net.LinkProperties props = cm.getLinkProperties(n);
-        if (props == null) continue;
-        for (android.net.LinkAddress link : props.getLinkAddresses())
-          if (sameSubnet(link.getAddress(), target, link.getPrefixLength())) return n;
-      }
-    } catch (java.io.IOException | RuntimeException ignored) {}
-    return null;
-  }
-
-  static boolean sameSubnet(java.net.InetAddress a, java.net.InetAddress b, int prefix) {
-    byte[] x = a.getAddress(), y = b.getAddress();
-    if (x.length != y.length || prefix < 0 || prefix > x.length * 8) return false;
-    for (int bit = 0; bit < prefix; bit++) {
-      int mask = 0x80 >> (bit % 8);
-      if ((x[bit / 8] & mask) != (y[bit / 8] & mask)) return false;
-    }
-    return true;
-  }
+  /** The joined lamp network, or null. */
+  static Network network() { return network; }
 
   /** Requests the lamp network; the result arrives on the main thread exactly once. */
   static void join(Context context, String ssid, String password, Result result) {

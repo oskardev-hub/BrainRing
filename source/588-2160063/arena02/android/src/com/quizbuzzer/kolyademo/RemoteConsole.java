@@ -64,7 +64,7 @@ final class RemoteConsole {
   private TextView link, gameTitle, meta, questionText, answerText, phaseTitle, phaseNote, timer, primary, ok, bad, notice;
   private LinearLayout phasePanel, verdictRow, secondaryRow, scores, picker, answerRow;
 
-  RemoteConsole(MainActivity host) { this.host = host; io.allowCoreThreadTimeOut(true); LampWifiJoin.init(host); }
+  RemoteConsole(MainActivity host) { this.host = host; io.allowCoreThreadTimeOut(true); }
 
   boolean visible() { return looking || connectDialog != null || dialog != null; }
   boolean remembered() { return ArenaOperatorLan.privateAddress(lastAddress()); }

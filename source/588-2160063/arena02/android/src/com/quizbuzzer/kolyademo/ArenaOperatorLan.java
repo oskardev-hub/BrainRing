@@ -9,8 +9,6 @@ import java.util.Locale;
 final class ArenaOperatorLan {
  static final String API="/arena/api/v2/";
  static final String ORIGINAL="/arena/og/api/";
- static final String WEB_PACK=ORIGINAL+"webpack";
- static final int WEB_PACK_LIMIT=65536;
  static final int ORIGINAL_DOC_LIMIT=12288,ORIGINAL_CMD_LIMIT=3072,ORIGINAL_GAME_LIMIT=40*1024;
  static final java.util.regex.Pattern ORIGINAL_TX=java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(ORIGINAL)+
      "tx\\?rev=[0-9]{1,10}&tx=[0-9]{1,10}(&score=1(&d[1-8]=-?[0-9]{1,6}){0,8})?"+
@@ -27,6 +25,33 @@ final class ArenaOperatorLan {
   Reply(int status,byte[] body){this(status,body,null);}
   Reply(int status,byte[] body,String cookie){this(status,body,cookie,new java.util.HashMap<String,String>());}
   Reply(int status,byte[] body,String cookie,java.util.Map<String,String> headers){this.status=status;this.body=body;this.cookie=cookie;this.headers=java.util.Collections.unmodifiableMap(new java.util.HashMap<>(headers));}
+ }
+ /** Creates the socket for a lamp address; Android replaces it with a Wi-Fi-bound one (LanRoute). */
+ interface Route{Socket open(InetAddress address)throws IOException;}
+ static volatile Route route=address->new Socket();
+ static Socket socket(String ip)throws IOException{return route.open(InetAddress.getByAddress(literal(ip)));}
+ static Socket socket(InetAddress address)throws IOException{return route.open(address);}
+ private static byte[] literal(String ip)throws IOException{
+  if(!privateAddress(ip))throw new IOException("invalid lamp address");
+  String[] p=ip.split("\\.");byte[] b=new byte[4];for(int i=0;i<4;i++)b[i]=(byte)Integer.parseInt(p[i]);return b;
+ }
+ /** Route of the last lamp socket: "wifi" (bound to the lamp's Wi-Fi) or "default". */
+ static volatile String lastRoute="default";
+ /** Short reason for the console; never an address, token or stack. */
+ static String why(IOException e){
+  String m=String.valueOf(e.getMessage());
+  if(e instanceof SocketTimeoutException)return "timeout";
+  if(e instanceof NoRouteToHostException||m.contains("ENETUNREACH")||m.contains("EHOSTUNREACH")||m.contains("unreachable"))return "unreachable";
+  if(e instanceof ConnectException)return "refused";
+  if(e instanceof EOFException||m.contains("reset")||m.contains("EPIPE"))return "reset";
+  if(e instanceof SocketException)return "socket";
+  return "io";
+ }
+ /** True when both IPv4 addresses lie in the same prefix (an IPv6 link never matches). */
+ static boolean sameSubnet(byte[] a,byte[] b,int prefix){
+  if(a==null||b==null||a.length!=4||b.length!=4||prefix<8||prefix>32)return false;
+  for(int bit=0;bit<prefix;bit++){int m=0x80>>(bit&7);if((a[bit>>3]&m)!=(b[bit>>3]&m))return false;}
+  return true;
  }
  static boolean privateAddress(String ip) {
   if(ip==null||!ip.matches("(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,2})){3}"))return false;
@@ -52,7 +77,7 @@ final class ArenaOperatorLan {
  static Reply call(String ip,boolean audience,String method,String path,String token,String body,String cookie)throws IOException {
   if(!privateAddress(ip)||!allowed(audience,method,path,token,body)||!cookie.matches("([0-9a-f]{32})?"))throw new IOException("invalid operator request");
   byte[] bytes=body.getBytes(StandardCharsets.US_ASCII);
-  try(Socket socket=LampWifiJoin.socketFactory(ip).createSocket()){
+  try(Socket socket=socket(ip)){
    socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(3500);
    OutputStream out=socket.getOutputStream();
    String head=method+" "+path+" HTTP/1.1\r\nHost: "+ip+"\r\nX-BrainRing: 1\r\nConnection: close\r\n";
@@ -77,7 +102,7 @@ final class ArenaOperatorLan {
  }
  static Reply callScenario(String ip,boolean audience,String method,String path,String token,String contentType,byte[] bytes,String cookie)throws IOException{
   if(!privateAddress(ip)||!scenarioAllowed(audience,method,path,token,contentType,bytes)||cookie==null||!cookie.matches("([0-9a-f]{32})?"))throw new IOException("invalid scenario request");
-  try(Socket socket=LampWifiJoin.socketFactory(ip).createSocket()){
+  try(Socket socket=socket(ip)){
    socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(5000);
    String head=method+" "+path+" HTTP/1.1\r\nHost: "+ip+"\r\nX-BrainRing: 1\r\nConnection: close\r\n";
    if(!audience&&!token.isEmpty())head+="X-BR-Token: "+token+"\r\n";
@@ -110,34 +135,13 @@ final class ArenaOperatorLan {
  }
  static Reply callOriginal(String ip,boolean audience,String method,String path,String contentType,byte[] bytes,String cookie)throws IOException{
   if(!privateAddress(ip)||!originalAllowed(audience,method,path,contentType,bytes)||cookie==null||!cookie.matches("([0-9a-f]{32})?"))throw new IOException("invalid Original Show request");
-  try(Socket socket=LampWifiJoin.socketFactory(ip).createSocket()){
+  try(Socket socket=socket(ip)){
    socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(3500);
    String head=method+" "+path+" HTTP/1.1\r\nHost: "+ip+"\r\nX-BrainRing: 1\r\nConnection: close\r\n";
    if(!audience&&!cookie.isEmpty())head+="Cookie: br_web_http="+cookie+"\r\n";
    if("POST".equals(method))head+="Content-Type: "+contentType+"\r\nContent-Length: "+bytes.length+"\r\n";
    OutputStream out=socket.getOutputStream();out.write((head+"\r\n").getBytes(StandardCharsets.US_ASCII));out.write(bytes);out.flush();
    return parse(new BufferedInputStream(socket.getInputStream()),path.startsWith(ORIGINAL+"game")?ORIGINAL_GAME_LIMIT+4096:ORIGINAL_DOC_LIMIT+8192);
-  }
- }
- // Native-only maintenance action: none of the JavaScript allowlists accept this route.
- static Reply webPackStatus(String ip)throws IOException{return callWebPack(ip,null,null);}
- static Reply uploadWebPack(String ip,String cookie,byte[] pack)throws IOException{
-  if(cookie==null||!cookie.matches("[0-9a-f]{32}")||pack==null||pack.length==0||pack.length>WEB_PACK_LIMIT)
-   throw new IOException("invalid web pack upload");
-  return callWebPack(ip,cookie,pack);
- }
- private static Reply callWebPack(String ip,String cookie,byte[] pack)throws IOException{
-  if(!privateAddress(ip))throw new IOException("invalid lamp address");
-  boolean upload=pack!=null;
-  try(Socket socket=LampWifiJoin.socketFactory(ip).createSocket()){
-   socket.connect(new InetSocketAddress(ip,80),1500);socket.setSoTimeout(upload?12000:3500);
-   String head=(upload?"POST":"GET")+" "+WEB_PACK+"?v=2&p=3 HTTP/1.1\r\nHost: "+ip+
-       "\r\nX-BrainRing: 1\r\nConnection: close\r\n";
-   if(upload)head+="Cookie: br_web_http="+cookie+"\r\nContent-Type: application/octet-stream\r\nContent-Length: "+pack.length+"\r\n";
-   OutputStream out=socket.getOutputStream();out.write((head+"\r\n").getBytes(StandardCharsets.US_ASCII));
-   if(upload)out.write(pack);
-   out.flush();
-   return parse(new BufferedInputStream(socket.getInputStream()),1024);
   }
  }
  static Reply parse(InputStream in)throws IOException {
