@@ -96,8 +96,16 @@ def launch(extras=None):
     time.sleep(4)
 
 def dump():
-    adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
-    xml = adb('shell', 'cat', '/sdcard/ui.xml').decode('utf-8', errors='replace')
+    # A failed dump (UI never idle) leaves the previous file behind; that stale screen made taps
+    # miss. Delete it first and retry, so a dump always describes the current screen.
+    for attempt in range(4):
+        adb('shell', 'rm', '-f', '/sdcard/ui.xml')
+        out = adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml').decode(errors='replace')
+        xml = adb('shell', 'cat', '/sdcard/ui.xml').decode('utf-8', errors='replace')
+        if '<?xml' in xml:
+            break
+        print('dump retry', attempt + 1, out.strip()[:160], flush=True)
+        time.sleep(1.5)
     xml = xml[xml.find('<?xml'):] if '<?xml' in xml else xml
     try:
         return ET.fromstring(xml)
@@ -177,6 +185,8 @@ def main():
         elif 'tapxy' in step: adb('shell', 'input', 'tap', *map(str, step['tapxy'])); time.sleep(1.5)
         elif 'tap' in step:
             hit = find(step['tap'])
+            if hit is None:
+                time.sleep(2); hit = find(step['tap'])
             if hit is None:
                 print('MISSING', step['tap'], '| visible:', visible_texts()[:40], flush=True)
             else:
