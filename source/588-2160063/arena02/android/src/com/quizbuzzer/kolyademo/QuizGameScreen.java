@@ -56,6 +56,7 @@ final class QuizGameScreen {
 
   void roundView() {
     returnHint=returnButton=null;secondaryRow=null;
+    if(BuildInfo.TOUR&&GameHub.tourPreview){host.gameHub.render();return;}
     if (!host.mini.connected() && !host.localMode) {
       host.connectionView();
       return;

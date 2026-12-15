@@ -166,8 +166,8 @@ final class ArenaModernConsole {
  private void selectAddress(String address,int code){
   switchTarget(address);
   if(!address.isEmpty())host.getSharedPreferences(PREF,0).edit().putString("ip",address).apply();
-  if(networkLabel!=null)networkLabel.setText(address.isEmpty()?"Лампа поза Wi‑Fi · відновлюємо зв’язок…":
-      host.mini!=null&&host.mini.connected()?"Лампа на зв’язку":"Wi‑Fi · Bluetooth відновлюється");
+  if(networkLabel!=null)networkLabel.setText(address.isEmpty()?"Лампа поза Wi‑Fi · чекаємо на зв’язок…":
+      "Пульт гри · лампа на зв’язку через Wi‑Fi");
   scheduleWebPackSync();
  }
  void foregrounded(){
@@ -219,9 +219,7 @@ final class ArenaModernConsole {
   networkLabel.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
   networkLabel.setOnClickListener(v->{d.dismiss();addressPrompt();});
   bar.addView(networkLabel,new LinearLayout.LayoutParams(0,-2,1));
-  TextView hall=host.button("Екран залу",host.ACC,host.ON_ACC,v->openAudience());
-  hall.setMinHeight(host.dp(44));hall.setPadding(host.dp(14),0,host.dp(14),0);
-  bar.addView(hall,new LinearLayout.LayoutParams(-2,-2));
+  // The hall screen button lives in the web console itself (it calls showPublic on this bridge).
   selectAddress(address,code);
   column.addView(bar);
   operator=page(host,false);

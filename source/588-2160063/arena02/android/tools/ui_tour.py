@@ -115,7 +115,10 @@ def main():
                  'android.permission.POST_NOTIFICATIONS', 'android.permission.ACCESS_FINE_LOCATION'):
         adb('shell', 'pm', 'grant', PKG, perm)
     adb('logcat', '-c')
-    time.sleep(20)  # let System UI settle after boot, avoids "isn't responding" dialogs
+    # Slow software-rendered emulators raise launcher/System UI ANR dialogs; hide them.
+    adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1')
+    adb('shell', 'pm', 'disable-user', '--user', '0', 'com.google.android.apps.nexuslauncher')
+    time.sleep(20)
     for step in tour:
         print('STEP', json.dumps(step, ensure_ascii=False), flush=True)
         dismiss_anr()
