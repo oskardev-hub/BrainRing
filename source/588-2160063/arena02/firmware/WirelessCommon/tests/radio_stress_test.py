@@ -52,7 +52,7 @@ sender = swap(sender,
 sender = swap(sender, ' replies.push_back({tick+uint32_t(ackDelay),p,lampChannel});',
               ' ++downSent;if(roll()<lossDown){++downLost;return;}\n'
               ' replies.push_back({tick+uint32_t(ackDelay)+spread(),p,lampChannel});')
-sender = swap(sender, 'unsigned receiverPresses();', 'void receiverReboot(uint32_t);uint32_t receiverBootId();uint32_t receiverLastDownAt();int receiverShownLinked(uint32_t);unsigned receiverPresses();')
+sender = swap(sender, 'unsigned receiverPresses();', 'void receiverReboot(uint32_t);uint32_t receiverBootId();uint32_t receiverLastDownAt();int receiverShownLinked(uint32_t);void receiverPressAge(bool);unsigned receiverPresses();')
 
 receiver_text = swap(receiver_text,
                      ' for(int i=0;i<n;i++){if(edges[i].id==0){if(edges[i].down)++accepted;else ++ups;}}',
@@ -67,6 +67,7 @@ void receiverReboot(uint32_t now){
 }
 uint32_t receiverBootId(){return bootId;}
 uint32_t receiverLastDownAt(){return lastDownAt;}
+void receiverPressAge(bool on){pressAgeEnabled=on;}
 // What the operator console shows for slot 0: 1 on air, 0 not, -1 unknown.
 int receiverShownLinked(uint32_t now){ButtonHealth h[4];unsigned n=buttonHealth(h,4,now);return n?int(h[0].linked):-1;}
 '''
@@ -121,6 +122,18 @@ int main(int argc,char**argv){
  assert(uplink.delivered*100>=uplink.taps*80);
  auto storm=scenario("40% loss both ways, 15 ms jitter",40,40,15,80);
  (void)storm; // only the safety invariants are promised here
+ // Lamp-gated press age: contact time survives radio retries. Debounce is
+ // 2 ms on every button, so the compensated delay must be flat at about 2 ms.
+ receiverPressAge(true);runFor(300);
+ for(unsigned loss:{0u,15u,40u}){
+  lossUp=lossDown=loss;jitter=loss?8:0;Stats s;
+  for(int i=0;i<60;i++){if(!joined)assert(waitJoined(6000));tapOnce(s);}
+  lossUp=lossDown=jitter=0;runFor(500);
+  char name[48];snprintf(name,sizeof name,"press age on, %u%% loss",loss);report(name,s);
+  assert(s.duplicates==0&&s.stuck==0&&!s.latency.empty());
+  for(unsigned v:s.latency)assert(v>=1&&v<=3);
+ }
+ receiverPressAge(false);runFor(300);
  // Lamp reboots mid-game: the button must notice and rejoin by itself.
  for(int round=0;round<5;round++){
   receiverReboot(tick);uint32_t start=tick;

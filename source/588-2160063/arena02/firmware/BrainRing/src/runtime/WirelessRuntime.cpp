@@ -93,6 +93,9 @@ uint16_t shownBattery(unsigned i,uint32_t now){
  const bool fresh=roster.entries[i][6]&&batteryMv[i]&&uint32_t(now-batteryAt[i])<900000;
  return batteryShown[i].update(fresh?batteryMv[i]:0);
 }
+// Off until the game core arbitrates by contact time (see RadioProtocol.h).
+// When on, beacons ask buttons for press age and team edges carry contact time.
+bool pressAgeEnabled=false;
 uint8_t lastClaimMac[6]={};uint32_t lastClaimToken=0,lastClaimBoot=0,lastClaimSeq=0;uint8_t lastClaimRole=255;
 const uint8_t broadcast[6]={255,255,255,255,255,255};
 uint8_t channel(){uint8_t c=6;wifi_second_chan_t s;esp_wifi_get_channel(&c,&s);return c;}
@@ -129,7 +132,7 @@ void sendWakeContext(const uint8_t*m){
  const uint32_t generation=core.generation;const uint8_t phase=core.live.phase;const uint16_t round=core.inputRound;
  xSemaphoreGive(lock);
  Packet p=make(BEACON,bootId,generation,0,false,channel(),game&&(!memcmp(m,broadcast,6)||managedGameplayAllowed(m)));
- p.token=pairToken;p.flags=pairRole;p.phase=phase;p.color=WAKE_BEACON_MAGIC;markRoundBeacon(p,round);send(m,p);
+ p.token=pairToken;p.flags=pairRole;p.phase=phase;p.color=WAKE_BEACON_MAGIC;if(pressAgeEnabled)p.id=BEACON_PRESS_AGE;markRoundBeacon(p,round);send(m,p);
 }
 // Pull mode is associated with the physical MAC, not a reused team slot.
 void pullKey(char* key,const uint8_t* mac){snprintf(key,14,"p%02x%02x%02x%02x%02x%02x",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);}
@@ -450,7 +453,7 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
   if(changed==2)quizDiag(BrDiag::RadioEdge,r.p.boot,r.p.sequence,role,r.p.down,edge);
   if(changed==2&&r.p.down)quizLog("RADIO DOWN slot=%d role=%u edge=%u input=%u pairing=%u updating=%u release=%u admitted=%u",slot,unsigned(role),unsigned(edge),unsigned(inputMode),unsigned(pairToken!=0),unsigned(updating),unsigned(releaseRequired[slot]),unsigned(managedGameplayAllowed(r.mac)));
   if(edge&&role<ControllerCore::TEAMS&&hostCount<64)
-   hostEdges[hostCount++]={role,bool(r.p.down),r.at};
+   hostEdges[hostCount++]={role,bool(r.p.down),r.at-(pressAgeEnabled?pressAge(r.p):0)};
   if(uint32_t(now-lastOptions[slot])>=1000){lastOptions[slot]=now;sendOptions(slot);}
   if(role==HOST_ROLE&&edge){const bool after=anyHostDown();if(beforeHost!=after&&hostCount<64)hostEdges[hostCount++]={HOST_ROLE,after,r.at};}
   if(edge&&r.p.down){

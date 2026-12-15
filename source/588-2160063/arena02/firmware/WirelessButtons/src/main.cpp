@@ -648,6 +648,11 @@ void serviceTransmit(uint32_t now){
   }
   if(uint32_t(now-delivery.pending.last)>=4){
     delivery.pending.last=now;
+    // Lamp-gated press age (RadioProtocol.h): refreshed on every retry.
+    if(delivery.pending.edge&&delivery.count()&&delivery.pending.p.down&&roundState(delivery.pending.p)&&
+       beaconPressAge(delivery.front().roundContext)){
+      delivery.pending.p.brightness=pressAgeByte(now-delivery.front().at);seal(delivery.pending.p);
+    }
     if(!peer(receiver)){dropLink(now,"peer_error");return;}
     esp_err_t result=submit(receiver,delivery.pending.p,now);
     if(result==ESP_ERR_ESPNOW_NOT_INIT){
