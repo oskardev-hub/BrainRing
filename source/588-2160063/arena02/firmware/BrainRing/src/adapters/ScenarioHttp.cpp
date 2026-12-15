@@ -1,6 +1,5 @@
 #include "wled.h"
 #include "ScenarioHttp.h"
-#include "WebAssetPack.h"
 #include "../arena/ArenaAssets.h"
 #include "../arena/ScenarioService.h"
 #include "../runtime/ScenarioRuntime.h"
@@ -8,18 +7,11 @@
 namespace ScenarioHttp {
 namespace {
 struct Body {size_t received=0,total=0;bool valid=true;};
-bool packAuth(AsyncWebServerRequest *r) {
-  const String origin=r->header("Origin"),host=r->host(),cookie=r->header("Cookie"),token=r->header("X-BR-Token");
-  return WebAssetPack::allowed(token.c_str(),r->header("X-BrainRing")=="1",
-      {false,uint32_t(r->client()->remoteIP()),cookie.c_str()},origin.c_str(),host.c_str());
-}
 void chunk(AsyncWebServerRequest *request,uint8_t *data,size_t length,size_t index,size_t total) {
-  const bool pack=request->url()==WebAssetPack::Route;
-  if(pack&&(!index&&(!WebAssetPack::supportsSize(total)||request->contentType()!="application/octet-stream"||!packAuth(request))))return;
-  const size_t max=pack?total:request->url()=="/arena/og/api/game"?BrainRingRuntime::OriginalGameMax:request->url().startsWith("/arena/og/")?BrainRingRuntime::OriginalDocMax:Scenario::ChunkSize;
+  const size_t max=request->url()=="/arena/og/api/game"?BrainRingRuntime::OriginalGameMax:request->url().startsWith("/arena/og/")?BrainRingRuntime::OriginalDocMax:Scenario::ChunkSize;
   if(!total||total>max||index>total||length>total-index)return;
   if(!index&&!request->_tempObject){
-    void *memory=pack?heap_caps_malloc(sizeof(Body)+total+1,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT):TaskMemory::allocate(sizeof(Body)+total+1);
+    void *memory=TaskMemory::allocate(sizeof(Body)+total+1);
     if(!memory)return;
     auto *body=new(memory) Body();body->total=total;request->_tempObject=body;
   }
@@ -30,32 +22,10 @@ void chunk(AsyncWebServerRequest *request,uint8_t *data,size_t length,size_t ind
 String escaped(const String &in){String out;static const char hex[]="0123456789ABCDEF";for(unsigned i=0;i<in.length();++i){uint8_t c=in[i];if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.')out+=char(c);else{out+='%';out+=hex[c>>4];out+=hex[c&15];}}return out;}
 void handle(AsyncWebServerRequest *request) {
   const String path=request->url();const bool get=request->method()==HTTP_GET;
-  if(path==WebAssetPack::Route){
-    int status=200;
-    if(!get){
-      if(request->method()!=HTTP_POST)status=405;
-      else if(!packAuth(request))status=403;
-      else if(request->contentType()!="application/octet-stream"||!WebAssetPack::supportsSize(request->contentLength()))status=400;
-      else {
-        const auto *body=static_cast<const Body*>(request->_tempObject);
-        status=body&&body->valid&&body->received==request->contentLength()?
-            WebAssetPack::accept(reinterpret_cast<const char*>(body+1),body->received):503;
-      }
-    }
-    const auto *version=request->getParam("v");
-    const auto *packLevel=request->getParam("p");
-    char json[WebAssetPack::StatusCapacity];
-    WebAssetPack::statusJson(json,sizeof json,WebAssetPack::statusClient(
-        version?version->value().c_str():nullptr,packLevel?packLevel->value().c_str():nullptr));
-    auto *out=request->beginResponse(status,"application/json",json);
-    out->addHeader("Cache-Control","no-store");request->send(out);return;
-  }
   if(get){if(const auto *asset=Arena::findAsset(path.c_str())){
-    const auto body=WebAssetPack::content(*asset);
     // The pages are embedded in the firmware; no phone has to provision them.
-    auto *out=body.bytes?request->beginResponse_P(200,asset->type,body.bytes,body.length):
-        request->beginResponse(503,"text/html; charset=utf-8",WebAssetPack::Unavailable);
-    if(body.bytes)out->addHeader("Content-Encoding","gzip");
+    auto *out=request->beginResponse_P(200,asset->type,asset->data,asset->length);
+    out->addHeader("Content-Encoding","gzip");
     out->addHeader("Cache-Control","no-store");out->addHeader("X-Content-Type-Options","nosniff");
     out->addHeader("Content-Security-Policy",Policy);out->addHeader("Referrer-Policy","no-referrer");request->send(out);return;}}
   const bool original=path.startsWith("/arena/og/api/");
