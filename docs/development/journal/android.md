@@ -59,3 +59,9 @@ Open:
 - From thread B: engine on claude/project-thread-g83yhs adds Misha's auction with `auction.judge:"each"`
   (per-team mark, then `entries.commit`). The phone remote has no per-team ✅/❌ for that yet;
   to do once that engine is merged.
+- Merged main (PR 7 CI). Removed tests of code this branch deleted: OperatorTextDocumentTest,
+  test-ui/ArenaModernConsoleTest, operator-bridge533.test.cjs and the browser check
+  original_reconnect_e2e (it injected assets/operator-android-local.js, the WebView bridge).
+- The 4 known-failing BLE model tests stay XFAIL in test/KNOWN-FAILING.txt (owner D). MiniBleRecoveryTest's
+  gap (MiniBle stops after ~85 s) is covered in practice by the 10 s remembered-lamp retry while the app is open;
+  needs a real-lamp power-cycle test.

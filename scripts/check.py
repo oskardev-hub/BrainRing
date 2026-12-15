@@ -111,8 +111,10 @@ if 'browser' in groups:
     for name in ('classic_flow_e2e.cjs', 'operator_533_regressions.cjs', 'operator_confirmation_scope.cjs',
                  'operator_poll_race.cjs', 'network_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, operator), True))
+    # original_reconnect_e2e drove «Покоління» through the Android WebView bridge
+    # (assets/operator-android-local.js); the app no longer embeds web consoles, so it is gone.
     for name in ('original_smoke.cjs', 'original_r5_e2e.cjs', 'original_scoring_e2e.cjs', 'original_takeover_e2e.cjs',
-                 'original_reconnect_e2e.cjs', 'original_mobile_e2e.cjs', 'original_edition_e2e.cjs',
+                 'original_mobile_e2e.cjs', 'original_edition_e2e.cjs',
                  'original_editor_features.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, original), True))
     checks.append(('browser', 'original_zip_e2e', 'cmd', node(sim / 'original_zip_e2e.cjs', simulator, original, demo), True))
