@@ -65,3 +65,8 @@ Open:
 - The 4 known-failing BLE model tests stay XFAIL in test/KNOWN-FAILING.txt (owner D). MiniBleRecoveryTest's
   gap (MiniBle stops after ~85 s) is covered in practice by the 10 s remembered-lamp retry while the app is open;
   needs a real-lamp power-cycle test.
+- Real bug found by the tour: 588 lamps never answer `{"same":true}`, so the remote replaced its state
+  and rebuilt the whole screen on every 0.7 s poll. The emulator slowed to ~50 s per step and
+  UI automation never saw an idle screen (earlier "passing" taps used a stale dump). Now the state is
+  compared without running countdowns (`left`); the screen redraws only on a real change.
+  Expect lower CPU/battery on a real phone and stable TalkBack focus (not measured on hardware).
