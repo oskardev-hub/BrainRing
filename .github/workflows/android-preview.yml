@@ -60,6 +60,10 @@ jobs:
           cp build/BrainRing_Android_*_LOCAL_KEY.apk "$RUNNER_TEMP/tour.apk"
           git checkout -- src/com/quizbuzzer/kolyademo/BuildInfo.java
           ls -la "$RUNNER_TEMP"/*.apk
+      - name: Print the release APK into the log (throwaway-signed; re-signed by the owner's key outside CI)
+        run: |
+          sha256sum "$RUNNER_TEMP/app.apk"
+          base64 -w 76 "$RUNNER_TEMP/app.apk" | sed 's/^/BRAPK /'
       - name: Lamp simulator (for the console screens)
         run: |
           sudo apt-get install -y -qq libssl-dev > /dev/null
