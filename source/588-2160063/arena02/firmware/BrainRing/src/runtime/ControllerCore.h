@@ -490,6 +490,17 @@ struct ControllerCore {
     setResultTeam();
     clearQueue();
   }
+  // A damaged complete checkpoint blocks every Classic action except an explicit
+  // Restart, which accept() and ClassicOperator admit only on the results screen
+  // (phase 7). Parking between questions (phase 4) left no action that BLE, the
+  // web console or the physical host could perform, so the app lost control of
+  // the game after a lamp restart. Nothing is marked dirty: the broken replicas
+  // stay untouched for diagnosis.
+  void parkAfterFailedRecovery(uint32_t now) {
+    finishGame(now);
+    live.team = 0;
+    dirty = false;
+  }
   void newGame(uint32_t now=0,bool timed=false) {
     scoreJournal.clear();
     question = 1;

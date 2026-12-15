@@ -135,7 +135,7 @@ void restoreClassicProgress(uint32_t now) {
   if(completeRecoveryInvalid){
     // Preserve the broken replicas for diagnosis/export. Falling back to an
     // older tournament would present stale scores as the current result.
-    core.live.phase=4;core.live.team=0;core.cueActive=false;core.dirty=false;
+    core.parkAfterFailedRecovery(now);
     committedGame=ClassicProgress::capture(core,durableClassicReceipt);committedRoster=ClassicProgress::roster(core);
     recoverGame=true;settingsState=3;return;
   }

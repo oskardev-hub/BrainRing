@@ -624,3 +624,26 @@ remain unverified; no hardware fix or new installable release is claimed.
 ## 2026-12-15 — Android 588 and firmware 2160063 source snapshot
 
 The source/588-2160063 directory preserves 741 files from the source subtree of BrainRing_2160063_source.zip. All 741 Git blob IDs matched the archive. Android sources match BrainRing_588_source.zip. The tested scripts/prepare-588.sh regenerates four web files from the pinned dependencies and restores three legacy web packs from the SHA-256 checked release APK. All seven matched the archived files. Existing development paths remain intact. No APK or firmware rebuild, physical test, signing change or OTA deployment was performed.
+
+## 2026-12-15 — Lamp restart: failed session recovery no longer locks out the app
+
+Cause (source/588-2160063, firmware 2160063): when the complete session checkpoint
+cannot be restored at boot (`SESSION 533 recovery: no valid complete replica` or a
+failed scenario/Arena restore), `restoreClassicProgress` parked the game in phase 4
+and set the recovery block. While blocked, BLE admits only Restart (op 3), and both
+`ControllerCore::accept` and `ClassicOperator::apply` admit Restart only in phase 7.
+In phase 4 no action from Android, the web console or the physical host could be
+accepted, so the game could not be ended or restarted after a lamp restart.
+
+Fix: `ControllerCore::parkAfterFailedRecovery` parks on the results screen
+(phase 7, team 0, nothing marked dirty). The Android app then offers "Нова гра",
+whose op 3 is accepted and clears the block, exactly as the web restart does.
+Broken replicas are still preserved for diagnosis.
+
+Evidence: tests/arena_ble_runtime_test.py now parks through the production
+function and asserts that verdict/finish/skip are rejected and Restart is accepted;
+the assertion fails with the old phase-4 parking. Session, classic recovery, Arena
+host, wide score, Original runtime, quiz entry, R6, score history, tournament
+integrity and session progress host checks pass. No firmware BIN was built
+(PlatformIO unavailable in this environment), nothing was flashed or published,
+and the fix is not verified on a physical lamp.
