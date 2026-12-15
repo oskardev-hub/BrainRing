@@ -1,0 +1,43 @@
+name: Attach owner-signed APK to a release
+# The official key never comes to GitHub. The APK is signed elsewhere, pushed to a
+# branch under release-upload/, and this manual job attaches it to an existing release
+# after checking it carries the official certificate. Owner-approved runs only.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. build-592-d0b3db5c"
+        required: true
+      branch:
+        description: "Branch holding release-upload/ with the signed APK and notes"
+        required: true
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.branch }}
+          persist-credentials: false
+      - name: Check the official certificate and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          official=$(sed -n 's/^OFFICIAL_CERT=//p' tools/release/sign-apk.sh)
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          cd release-upload
+          apk=$(ls ./*_RELEASE_KEY_*.apk)
+          "$bt/apksigner" verify --print-certs "$apk" | grep -Fq "SHA-256 digest: $official"
+          echo "Official certificate confirmed for $apk"
+          gh release upload "$TAG" ./* --clobber --repo "$GITHUB_REPOSITORY"
+          for old in $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -E '_UNSIGNED_|^sign-apk\.sh$|^README\.txt$' || true); do
+            gh release delete-asset "$TAG" "$old" --yes --repo "$GITHUB_REPOSITORY"
+          done
+          mkdir ../all && cd ../all
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --skip-existing
+          rm -f SHA256SUMS.txt && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
