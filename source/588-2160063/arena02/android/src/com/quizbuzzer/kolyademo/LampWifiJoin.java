@@ -29,9 +29,49 @@ final class LampWifiJoin {
 
   static boolean joined(String ssid) { return network != null && joinedSsid.equals(ssid); }
 
+  private static Context app;
+  static void init(Context context) { if (app == null && context != null) app = context.getApplicationContext(); }
+
+  /**
+   * Sockets to the lamp must go through the Wi‑Fi that holds the lamp. When that
+   * Wi‑Fi has no internet, Android makes mobile data the default network and an
+   * unbound socket to 192.168.x.x leaves through the mobile network and times out.
+   */
   static SocketFactory socketFactory(String address) {
     Network current = network;
-    return current != null && LampHotspot.ADDRESS.equals(address) ? current.getSocketFactory() : SocketFactory.getDefault();
+    if (current != null && LampHotspot.ADDRESS.equals(address)) return current.getSocketFactory();
+    Network local = localNetworkFor(address);
+    return local != null ? local.getSocketFactory() : SocketFactory.getDefault();
+  }
+
+  @SuppressWarnings("deprecation")
+  static Network localNetworkFor(String address) {
+    Context context = app;
+    if (context == null || Build.VERSION.SDK_INT < 23) return null;
+    ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+    if (cm == null) return null;
+    try {
+      java.net.InetAddress target = java.net.InetAddress.getByName(address);
+      for (Network n : cm.getAllNetworks()) {
+        NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+        android.net.LinkProperties props = cm.getLinkProperties(n);
+        if (props == null) continue;
+        for (android.net.LinkAddress link : props.getLinkAddresses())
+          if (sameSubnet(link.getAddress(), target, link.getPrefixLength())) return n;
+      }
+    } catch (java.io.IOException | RuntimeException ignored) {}
+    return null;
+  }
+
+  static boolean sameSubnet(java.net.InetAddress a, java.net.InetAddress b, int prefix) {
+    byte[] x = a.getAddress(), y = b.getAddress();
+    if (x.length != y.length || prefix < 0 || prefix > x.length * 8) return false;
+    for (int bit = 0; bit < prefix; bit++) {
+      int mask = 0x80 >> (bit % 8);
+      if ((x[bit / 8] & mask) != (y[bit / 8] & mask)) return false;
+    }
+    return true;
   }
 
   /** Requests the lamp network; the result arrives on the main thread exactly once. */

@@ -11,7 +11,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.EditText;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -65,7 +64,7 @@ final class RemoteConsole {
   private TextView link, gameTitle, meta, questionText, answerText, phaseTitle, phaseNote, timer, primary, ok, bad, notice;
   private LinearLayout phasePanel, verdictRow, secondaryRow, scores, picker, answerRow;
 
-  RemoteConsole(MainActivity host) { this.host = host; io.allowCoreThreadTimeOut(true); }
+  RemoteConsole(MainActivity host) { this.host = host; io.allowCoreThreadTimeOut(true); LampWifiJoin.init(host); }
 
   boolean visible() { return looking || connectDialog != null || dialog != null; }
   boolean remembered() { return ArenaOperatorLan.privateAddress(lastAddress()); }
@@ -252,7 +251,9 @@ final class RemoteConsole {
 
   private void open(String address, int lampCode) {
     if (host.destroyed || dialog != null || !ArenaOperatorLan.privateAddress(address)) return;
-    target = address; code = lampCode; token = ""; state = null; lastOk = 0; question = null; questionKey = "";
+    target = address; code = lampCode; state = null; lastOk = 0; question = null; questionKey = ""; problem = "";
+    // Access survives the app being closed by Android: reuse the last token for this lamp address.
+    token = host.getSharedPreferences(PREF, 0).getString("token:" + address, "");
     host.getSharedPreferences(PREF, 0).edit().putString("ip", address).apply();
     Dialog d = new Dialog(host, android.R.style.Theme_Material_NoActionBar);
     dialog = d;
@@ -264,6 +265,7 @@ final class RemoteConsole {
     d.setContentView(buildScreen(), new ViewGroup.LayoutParams(-1, -1));
     d.setOnDismissListener(x -> { if (dialog != d) return; dialog = null; host.handler.removeCallbacks(pollTick); host.handler.removeCallbacks(clock); target = ""; });
     d.show();
+    openedAt = SystemClock.elapsedRealtime();
     render();
     host.handler.post(pollTick);
   }
@@ -300,6 +302,7 @@ final class RemoteConsole {
     notice.setPadding(host.dp(14), host.dp(12), host.dp(14), host.dp(12));
     notice.setBackground(host.shape(UiPalette.DANGER_SOFT, 16, 0));
     notice.setVisibility(View.GONE);
+    notice.setOnClickListener(v -> retry());
     body.addView(notice); host.gap(body, 10);
 
     LinearLayout card = host.card();
@@ -317,7 +320,7 @@ final class RemoteConsole {
     phasePanel.setPadding(host.dp(16), host.dp(18), host.dp(16), host.dp(18));
     phaseTitle = host.text("", 24, host.INK); phaseTitle.setTypeface(UiType.display(host)); phaseTitle.setGravity(Gravity.CENTER);
     phasePanel.addView(phaseTitle);
-    timer = host.text("", 40, host.INK); timer.setTypeface(UiType.display(host)); timer.setGravity(Gravity.CENTER);
+    timer = host.text("", 44, host.INK); timer.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); timer.setFontFeatureSettings("tnum"); timer.setGravity(Gravity.CENTER);
     phasePanel.addView(timer);
     phaseNote = host.text("", 14, host.MUTED); phaseNote.setGravity(Gravity.CENTER); phasePanel.addView(phaseNote);
     body.addView(phasePanel); host.gap(body, 12);
@@ -326,9 +329,8 @@ final class RemoteConsole {
 
     TextView scoresTitle = host.text("РАХУНОК · торкніться команди, щоб змінити", 11, host.MUTED); host.bold(scoresTitle); scoresTitle.setLetterSpacing(.06f);
     body.addView(scoresTitle); host.gap(body, 6);
-    HorizontalScrollView strip = new HorizontalScrollView(host); strip.setHorizontalScrollBarEnabled(false);
-    scores = host.row(); strip.addView(scores);
-    body.addView(strip);
+    scores = host.col();
+    body.addView(scores);
     root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
     // Thumb zone: the one action that matters now.
@@ -356,6 +358,7 @@ final class RemoteConsole {
     if (dialog == null || host.destroyed) return;
     if (!host.foreground) return;
     poll();
+    renderIfChanged();
     host.handler.postDelayed(this, 700);
   }};
 
@@ -367,26 +370,33 @@ final class RemoteConsole {
     final long boot = state == null ? 0 : state.optLong("boot", 0);
     try {
       io.execute(() -> {
-        JSONObject next = null; int status = 0;
+        JSONObject next = null; int status = 0; String why = "";
         try {
           ensureSignedIn(address);
           ArenaOperatorLan.Reply r = call(address, "GET", "state" + (rev >= 0 ? "?rev=" + rev + "&boot=" + boot : ""), null);
           status = r.status;
           if (r.status == 200) next = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
           if (r.status == 401) token = "";
-        } catch (IOException | org.json.JSONException ignored) {}
-        final JSONObject result = next; final int code = status;
+        } catch (java.net.SocketTimeoutException e) { why = "лампа не відповідає";
+        } catch (java.net.ConnectException e) { why = "лампа відхилила з’єднання";
+        } catch (java.net.NoRouteToHostException e) { why = "телефон не бачить мережу лампи";
+        } catch (IOException e) { why = "мережа недоступна";
+        } catch (org.json.JSONException e) { why = "незрозуміла відповідь лампи"; }
+        final JSONObject result = next; final int code = status; final String reason = why;
         host.runOnUiThread(() -> {
           polling = false;
           if (dialog == null || !address.equals(target)) return;
+          if (result == null && !reason.isEmpty()) problem = reason;
           if (result != null) {
+            problem = "";
             lastOk = SystemClock.elapsedRealtime();
             if (!result.optBoolean("same", false)) { state = result; stateAt = lastOk; }
             fetchQuestion();
-          } else if (code == 401 && !askingCode) {
+          } else if (code == 401) token = "";
+          if (code == 401 && !askingCode && (this.code < 1000)) {
             askCode();
           }
-          render();
+          renderIfChanged();
         });
       });
     } catch (java.util.concurrent.RejectedExecutionException e) { polling = false; }
@@ -402,6 +412,7 @@ final class RemoteConsole {
       if (t.matches("[0-9a-f]{32}")) token = t;
     } catch (org.json.JSONException ignored) {}
     if (token.isEmpty() && r.cookie != null && r.cookie.matches("[0-9a-f]{32}")) token = r.cookie;
+    if (!token.isEmpty()) host.getSharedPreferences(PREF, 0).edit().putString("token:" + address, token).apply();
   }
 
   private ArenaOperatorLan.Reply call(String address, String method, String path, byte[] body) throws IOException {
@@ -552,7 +563,24 @@ final class RemoteConsole {
   }
 
   // ---- rendering
+  private String shown = "";
+  /** Rebuilding the screen on every poll steals TalkBack focus and keeps the UI from ever going idle; redraw only on change. */
+  private void renderIfChanged() {
+    long now = SystemClock.elapsedRealtime();
+    boolean fresh = state != null && now - lastOk < 3500;
+    boolean trouble = !(state != null && now - lastOk < 3500 || (lastOk == 0 ? now - openedAt : now - lastOk) < 8000);
+    String key = System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" + busy + ":" + fresh + ":" + trouble + ":" + problem + ":" + (lastOk == 0);
+    if (key.equals(shown)) return;
+    render();
+  }
+
   private void render() {
+    if (dialog == null || link == null) return;
+    {
+      long n0 = SystemClock.elapsedRealtime();
+      shown = System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" + busy + ":" + (state != null && n0 - lastOk < 3500) + ":"
+          + !(state != null && n0 - lastOk < 3500 || (lastOk == 0 ? n0 - openedAt : n0 - lastOk) < 8000) + ":" + problem + ":" + (lastOk == 0);
+    }
     if (dialog == null || link == null) return;
     long now = SystemClock.elapsedRealtime();
     boolean fresh = state != null && now - lastOk < 3500;
@@ -645,7 +673,17 @@ final class RemoteConsole {
         });
     }
     secondaryRow.setVisibility(secondaryRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-    if (fresh) hideNotice();
+    renderTrouble(now);
+  }
+
+  private String problem = "";
+  private long openedAt;
+  /** After 8 s without the lamp say so, with the reason and one action; never fail silently. */
+  private void renderTrouble(long now) {
+    long since = lastOk == 0 ? now - openedAt : now - lastOk;
+    if (state != null && now - lastOk < 3500 || since < 8000) { hideNotice(); return; }
+    String where = LampHotspot.ADDRESS.equals(target) ? "мережі лампи" : "тій самій мережі Wi‑Fi, що й лампа";
+    showNotice("Немає зв’язку з лампою" + (problem.isEmpty() ? "" : ": " + problem) + ". Телефон має бути в " + where + ". Торкніться, щоб спробувати ще раз.");
   }
 
   private final Runnable clock = new Runnable() { public void run() {
@@ -655,7 +693,8 @@ final class RemoteConsole {
     timer.setVisibility(View.VISIBLE);
     long s = (left + 999) / 1000;
     timer.setText(s >= 60 ? (s / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", s % 60) : String.valueOf(s));
-    if (left > 0) host.handler.postDelayed(this, 250);
+    // Wake once per shown second, not four times: fewer redraws, idle UI for accessibility.
+    if (left > 0) host.handler.postDelayed(this, Math.max(50, left - (s - 1) * 1000));
   }};
 
   private void setPhase(String title, String clockText, String note, int fill, int ink) {
@@ -678,27 +717,39 @@ final class RemoteConsole {
     scores.removeAllViews();
     if (teams == null) return;
     int answering = a != null && "answer".equals(a.optString("phase")) ? a.optInt("player", -1) : -1;
+    int shownTeams = 0;
+    for (int i = 0; i < teams.length(); i++) { JSONObject t = teams.optJSONObject(i); if (t != null && t.optBoolean("active", true)) shownTeams++; }
+    int perRow = shownTeams <= 4 ? Math.max(1, shownTeams) : (shownTeams + 1) / 2;
+    LinearLayout line = null; int inLine = 0;
     for (int i = 0; i < teams.length(); i++) {
       JSONObject t = teams.optJSONObject(i); if (t == null || !t.optBoolean("active", true)) continue;
+      if (line == null || inLine == perRow) {
+        line = host.row(); inLine = 0;
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
+        if (scores.getChildCount() > 0) rl.topMargin = host.dp(8);
+        scores.addView(line, rl);
+      }
       final int index = i; final String name = t.optString("name");
       LinearLayout chip = host.col(); chip.setPadding(host.dp(14), host.dp(10), host.dp(14), host.dp(10));
       int color = teamColor(t);
       chip.setBackground(host.shape(i == answering ? blend(color) : host.WHITE, 18, color));
-      TextView label = host.text(name, 13, host.INK); label.setSingleLine(true); chip.addView(label);
-      TextView score = host.text(String.valueOf(t.optInt("score")), 22, host.INK); score.setTypeface(UiType.display(host)); chip.addView(score);
+      TextView label = host.text(name, 13, host.INK); label.setSingleLine(true); label.setEllipsize(android.text.TextUtils.TruncateAt.END); chip.addView(label);
+      // Plain bold digits: the display face draws 0 like the letter O.
+      TextView score = host.text(String.valueOf(t.optInt("score")), 24, host.INK); score.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); score.setFontFeatureSettings("tnum"); chip.addView(score);
       chip.setContentDescription(name + ", " + t.optInt("score") + " " + points(t.optInt("score")) + ". Змінити рахунок");
       chip.setOnClickListener(v -> adjustScore(index, name));
-      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.rightMargin = host.dp(8);
-      scores.addView(chip, lp);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1); if (inLine > 0) lp.leftMargin = host.dp(8);
+      line.addView(chip, lp); inLine++;
     }
+    if (line != null) while (inLine < perRow) { line.addView(new View(host), new LinearLayout.LayoutParams(0, 1, 1)); inLine++; }
   }
 
   private void adjustScore(int team, String name) {
     JSONObject a = arena();
     if (a == null || !"arena".equals(state.optString("mode"))) return;
     int step = Math.max(1, Math.abs(a.optInt("price", 1)));
-    String[] items = {"+" + step, "−" + step, "+1", "−1"};
-    int[] deltas = {step, -step, 1, -1};
+    String[] items = step == 1 ? new String[]{"+1 бал", "−1 бал"} : new String[]{"+" + step + " " + points(step), "−" + step + " " + points(step), "+1 бал", "−1 бал"};
+    int[] deltas = step == 1 ? new int[]{1, -1} : new int[]{step, -step, 1, -1};
     new ProductDialog.Builder(host, R.style.ProductDialog).setTitle(name)
         .setItems(items, (d, w) -> {
           try { command("score.adjust", new JSONObject().put("team", team).put("delta", deltas[w]).put("q", a.optInt("q", -1)), "Рахунок змінено"); }
@@ -777,6 +828,12 @@ final class RemoteConsole {
       if (!value.matches("[0-9]{4}")) { field.setError("Введіть 4 цифри"); return; }
       code = Integer.parseInt(value); token = ""; d.dismiss();
     });
+  }
+
+  /** «Ще раз»: forget the address and find the lamp again (it may have moved). */
+  private void retry() {
+    if (dialog != null) dialog.dismiss();
+    if (host.mini != null && host.mini.connected()) show(); else if (remembered()) open(lastAddress(), -1); else show();
   }
 
   private void showNotice(String text) { if (notice != null) { notice.setText(text); notice.setVisibility(View.VISIBLE); } }

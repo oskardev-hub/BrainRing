@@ -190,7 +190,8 @@ def main():
             time.sleep(2.5)
     log = adb('logcat', '-d', '-v', 'brief', 'AndroidRuntime:E', 'BrainRing:*', '*:S').decode(errors='replace')
     print('LOGCAT-BEGIN\n' + log[-20000:] + '\nLOGCAT-END', flush=True)
-    if 'FATAL EXCEPTION' in log:
+    # Only our own crashes count; the emulator's System UI sometimes crashes on its own.
+    if 'Process: com.quizbuzzer' in log:
         raise SystemExit('App crashed during the tour')
 
 if __name__ == '__main__':
