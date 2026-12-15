@@ -1,0 +1,67 @@
+name: Android preview (build + emulator screenshots)
+# Owned by the Android workstream (D). Builds the app with a throwaway key
+# (never the production key), runs it on an Android emulator and prints
+# downscaled screenshots into the job log between BRSHOT markers, so the
+# development container (which cannot download artifacts) can review them.
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'source/588-2160063/arena02/android/**'
+      - '.github/workflows/android-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-preview-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  APP: source/588-2160063/arena02/android
+  FW: source/588-2160063/arena02/firmware/BrainRing
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Web build dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$FW"
+          python3 -m pip install --quiet zopfli==0.4.0 pillow
+      - name: Android SDK packages
+        run: |
+          SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          PLATFORM=$("$SDKM" --list 2>/dev/null | grep -oE 'platforms;android-3[0-9](\.[0-9])?' | sort -V | tail -1)
+          echo "Installing $PLATFORM"
+          yes | "$SDKM" --install "$PLATFORM" "build-tools;35.0.0" > /dev/null
+          ls "$ANDROID_SDK_ROOT/platforms"
+      - name: Build APK (throwaway key)
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -alias ci -storepass cipass1 -keypass cipass1 \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=BrainRing CI preview" > /dev/null
+          cd "$APP"
+          BR_BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0" BR_SIGNING_KEYSTORE="$RUNNER_TEMP/ci.jks" \
+          BR_SIGNING_ALIAS=ci BR_SIGNING_STOREPASS=cipass1 ./build-arena-apk.sh
+          cp build/BrainRing_Android_*_LOCAL_KEY.apk "$RUNNER_TEMP/app.apk"
+          ls -la build/*.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Emulator tour and screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 "$APP/tools/ui_tour.py" "$RUNNER_TEMP/app.apk" "$APP/tools/ui_tour.json"

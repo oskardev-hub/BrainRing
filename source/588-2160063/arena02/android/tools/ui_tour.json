@@ -1,0 +1,10 @@
+[
+  {"launch": true},
+  {"wait": 3000},
+  {"shot": "01-start"},
+  {"tap": "Команди"}, {"shot": "02-teams"},
+  {"tap": "Правила"}, {"shot": "03-rules"},
+  {"tap": "Пристрої"}, {"shot": "04-devices"},
+  {"tap": "Гра"}, {"shot": "05-game"},
+  {"tap": "Довідка"}, {"shot": "06-help"}, {"back": true}
+]
