@@ -65,6 +65,19 @@ inline uint16_t beaconRound(const Packet&p){return uint16_t(p.brightness)|(uint1
 inline bool roundState(const Packet&p){return p.type==STATE&&p.down&&(p.flags&WAKE_STATE_FLAG)&&p.pressBrightness==0x58;}
 inline void markRoundState(Packet&p,const Packet&b){p.flags=WAKE_STATE_FLAG;p.pressBrightness=0x58;p.token=b.boot;p.color=beaconRound(b);p.phase=b.phase;p.quiz=b.quiz;seal(p);}
 inline bool roundStateMatches(const Packet&p,uint32_t boot,uint16_t round,bool game){return p.token==boot&&p.color==round&&p.quiz&&game;}
+// Optional press age, off unless the lamp asks for it (contract for arbitration
+// by contact time instead of radio arrival time):
+//  * A lamp that uses it sets BEACON_PRESS_AGE in beacon.id (beacon id is
+//    otherwise 0 and ignored by every button release, so old buttons are safe).
+//  * A button that saw that beacon when its contact closed puts, in each
+//    transmission of a round-state DOWN, brightness = whole milliseconds from
+//    its debounced contact to that transmission, clamped to 1..255.
+//  * 0 means "not reported": old button, old lamp, or any other packet kind.
+//  * Lamp: contact time = arrival time - age. Radio retries keep their place.
+static constexpr uint8_t BEACON_PRESS_AGE=1;
+inline bool beaconPressAge(const Packet&p){return p.type==BEACON&&(p.id&BEACON_PRESS_AGE);}
+inline uint8_t pressAgeByte(uint32_t ms){return ms<1?1:ms>255?255:uint8_t(ms);}
+inline uint32_t pressAge(const Packet&p){return roundState(p)&&p.down?p.brightness:0;}
 inline bool newer(uint32_t a, uint32_t b) { return int32_t(a-b) > 0; }
 // Remember recently retired boots without changing the radio packet or NVS.
 // Late packets from an old boot cannot move an established link backwards.

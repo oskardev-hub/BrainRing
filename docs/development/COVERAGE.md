@@ -12,7 +12,7 @@
 | --- | --- | --- | --- | --- |
 | Лампа: ядро игры (`firmware/BrainRing/src`) | 76 C++ + 15 Python | 15.12: 76/76 C++ проходят | `tools/lamp-sim` собирается, скриншоты сняты | Не проверялось |
 | Веб: пульт, зал, «Покоління», сценарии (`web/`) | ~40 сценариев Chromium в `tools/lamp-sim` | 13.12 (по журналу): 7 проверок «Покоління» устарели | Есть | Не проверялось |
-| Кнопки и радио (`WirelessButtons`, `WirelessCommon`) | 17 C++ + 8 Python, `WirelessCommon/tests/run_all.py` | 15.12: 24/24 проходят | Модель «настоящая кнопка `main.cpp` + настоящий приёмник лампы»: потери, задержки, перезапуск лампы, перенос на новую лампу | Не проверялось; сборка PlatformIO в облаке недоступна |
+| Кнопки и радио (`WirelessButtons`, `WirelessCommon`) | 17 C++ + 8 Python, `WirelessCommon/tests/run_all.py` | 15.12: 25/25 проходят | Модель «настоящая кнопка `main.cpp` + настоящий приёмник лампы»: потери, задержки, перезапуск лампы, перенос на новую лампу | Не проверялось; сборка PlatformIO в облаке недоступна |
 | Android (`android/`) | 65 файлов JVM-тестов (`test/`) + 82 UI Robolectric (`test-ui/`), возвращены 15.12 | 15.12: JVM 56 проходят, 4 известных отказа (`test/KNOWN-FAILING.txt`); APK и UI — только в CI на GitHub | `checks/LanCheck.java` | Не проверялось |
 | CI (`.github/workflows/ci.yml`) | Дерево из `source/CURRENT` (588): `scripts/check.py` все группы, APK, PlatformIO лампа и кнопка | 15.12: см. PR #7 | — | — |
 
