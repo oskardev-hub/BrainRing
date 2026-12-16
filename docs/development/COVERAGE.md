@@ -13,7 +13,7 @@
 | Лампа: ядро игры (`firmware/BrainRing/src`) | 78 C++ + 16 Python (+`legacy_original_test`: перенос игры 588; `lateConfirmationOnReplacedGame`) | 15.12 (единый движок): 77/77 C++, 15/15 Python; 16.12: загрузчик веб-пакета Android 588 удалён вместе с `web_asset_pack_test`; сборка CI 16.12: flash 1 658 989 Б (93,8 %), карта flash в логе CI | `tools/lamp-sim` собирается, скриншоты сняты | Не проверялось |
 | Веб: пульт, зал, редактор (`web/arena`); переход со старого `/arena/og` (`web/og`) | Chromium в `tools/lamp-sim`: `web_quick_e2e`, `web_bible_e2e`, `web_editor_e2e`, `web_team_video_e2e`, `web_login_e2e` (настоящий вход BrowserAccess), `web_long_run` (долгая игра, задержки, сбой flash), быстрая игра и Bible Arena в обоих режимах входа, старый пульт оператора | 15.12 вечер (PR 18): `check.py browser` 15 из 15 | Есть, скриншоты нового пульта и зала | Не проверялось |
 | Кнопки и радио (`WirelessButtons`, `WirelessCommon`) | 17 C++ + 8 Python, `WirelessCommon/tests/run_all.py` | 15.12: 25/25 проходят | Модель «настоящая кнопка `main.cpp` + настоящий приёмник лампы»: потери, задержки, перезапуск лампы, перенос на новую лампу | Не проверялось; сборка PlatformIO в облаке недоступна |
-| Android 595 | JVM и Robolectric, стандартный набор SDK 35 | 16.12 локально 60/60 JVM, 81/81 UI, без исключений | BLE с имитацией Android, ресурсы APK 593 | Требуется проверка на устройстве |
+| Android 595 | JVM и Robolectric, стандартный набор SDK 35 | 16.12 локально 60/60 JVM, 102/102 UI, без исключений | BLE с имитацией Android, ресурсы APK 593 | Требуется проверка на устройстве |
 | CI (`.github/workflows/ci.yml`) | Дерево из `source/CURRENT` (588): `scripts/check.py` все группы, APK, PlatformIO лампа и кнопка | 15.12: см. PR #7 | — | — |
 
 ## Модули прошивки лампы
