@@ -33,6 +33,25 @@ public final class StartupReadinessTest {
       } else super.dispatchReadyActivityResult(request,result,data);
     }
   }
+  @Test public void destroyingUnchangedStatePreservesTheOlderDurableRecoveryCopy() throws Exception {
+    Context app=RuntimeEnvironment.getApplication();
+    android.content.SharedPreferences prefs=app.getSharedPreferences("destroy-checkpoint",0);
+    GameRepository repository=new GameRepository(prefs);
+    try {
+      Game previous=new Game(), paused=new Game();
+      previous.scores[0]=5;paused.scores[0]=7;
+      assertTrue(repository.save(previous,0,true));
+      assertTrue(repository.save(paused,0,true));
+      assertTrue(repository.saveFinalLifecycle(paused,0));
+      assertEquals(5,GameStateJournal.decodeStored(prefs.getString("game_backup",""),0).scores[0]);
+      assertTrue(repository.save(paused,0,true));
+      assertEquals(7,GameStateJournal.decodeStored(prefs.getString("game_backup",""),0).scores[0]);
+      paused.scores[0]=8;
+      assertTrue(repository.saveFinalLifecycle(paused,0));
+      assertEquals(8,repository.restore(0).scores[0]);
+    } finally { repository.close(); }
+  }
+
   @Test public void openingDuringPendingWriteKeepsMainResponsiveAndRestoresBothDomains() throws Exception {
     Context app = RuntimeEnvironment.getApplication();
     Game live = new Game(), rehearsal = new Game();

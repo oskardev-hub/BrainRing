@@ -1276,11 +1276,14 @@ public class MainActivity extends Activity {
     Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
   }
 
-  boolean save(boolean synchronous) {
+  boolean save(boolean synchronous) { return save(synchronous,false); }
+
+  private boolean save(boolean synchronous,boolean finalLifecycle) {
     if(!startupReady)return false;
     if(mini!=null&&mini.receivingSettings())return true;
     if(persistence==null||!persistence.owns())return false;
-    boolean ok=persistence.save(game,localMode,now(),synchronous);
+    boolean ok=finalLifecycle ? persistence.saveFinalLifecycle(game,localMode,now()) :
+        persistence.save(game,localMode,now(),synchronous);
     if(ok)lastSaved=now();
     else toast("Не вдалося зберегти стан гри");
     return ok;
@@ -1480,7 +1483,7 @@ public class MainActivity extends Activity {
       return;
     }
     boolean ownsSession=sessionLease!=null&&sessionLease.repository.owns(sessionLease);
-    if(ownsSession||localMode)save(true);
+    if(ownsSession||localMode)save(true,true);
     destroyed = true;
     quizGameScreen.destroy();
     stopFrameDiagnostics();

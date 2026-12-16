@@ -462,8 +462,8 @@ function renderHome(s) {
     el('div', { class: 'layout' }, el('div', {},
       el('div', { class: 'home-head' }, el('h1', {}, 'Що граємо?'), el('p', { class: 'muted' }, 'Оберіть гру. Лампа веде рахунок, таймер і кнопки; глядачі бачать усе на екрані залу.')),
       el('nav', { class: 'home-setup-links', 'aria-label': 'Перевірка перед грою' },
-        el('button', { class: 'ghost', onclick: () => focusHomeCheck('home-button-check') }, 'Перевірка кнопок'),
-        el('button', { class: 'ghost', onclick: () => focusHomeCheck('home-hall-check') }, 'Екран залу та звук')),
+        el('button', { onclick: () => focusHomeCheck('home-button-check') }, 'Перевірка кнопок'),
+        el('button', { onclick: () => focusHomeCheck('home-hall-check') }, 'Екран залу та звук')),
       list),
       el('div', { class: 'side' }, teamsPanel(s), buttonCheckPanel(s), readinessPanel(s, homeTeams(s)),
         el('div', { class: 'panel', id: 'home-hall-check', tabindex: '-1' }, el('h2', {}, 'Екран залу'), el('p', { class: 'muted small-text' }, 'Відкрийте «Екран залу ↗», перенесіть вікно на проектор і перевірте звук: зал має почути короткий сигнал.'), hallSoundRow()))));
@@ -758,7 +758,7 @@ function dock(s) {
     const canFinish = !a.paused && lastBlock && !nextQuestion && ['idle', 'resolved'].includes(a.phase);
     const label = a.paused ? 'Продовжити' : boardResolved ? 'Назад на поле' : canFinish ? 'Завершити гру' : boardGrid ? null : block.kind === 'info' && q < 0 ? (a.block === 0 ? 'Почати гру' : 'Далі') : { idle: 'Наступне питання', ready: { buzzer: 'Відкрити кнопки', cascade: 'Відкрити кнопки', written: 'Почати відлік', numeric: 'Почати відлік', auction: 'Почати ставки', info: 'Далі', manual: 'Оцінити команди' }[a.type] || 'Далі', resolved: 'Наступне питання', writing: 'Зупинити час' }[a.phase];
     if (label) {
-      App.keys.primary = !a.paused && boardResolved ? () => goToBoard(s, a.block) : canFinish ? async () => { if (await ask('Завершити гру?', a.rehearsal ? 'Показати підсумки репетиції? Вона не записується в історію.' : 'Показати підсумки глядачам і зберегти повний журнал гри?', 'Завершити')) act('session.finish'); } : () => act(a.paused ? 'session.resume' : 'next');
+      App.keys.primary = !a.paused && boardResolved ? () => goToBoard(s, a.block) : canFinish ? async () => { const context = scopeOf(s); if (await ask('Завершити гру?', a.rehearsal ? 'Показати підсумки репетиції? Вона не записується в історію.' : 'Показати підсумки глядачам і зберегти повний журнал гри?', 'Завершити', { danger: true })) act('session.finish', null, null, context); } : () => act(a.paused ? 'session.resume' : 'next');
       items.push(el('button', { class: 'primary big', 'data-focus': `${scopeKey(s)}:${q}:primary`, onclick: App.keys.primary }, key(label, 'Пробіл')));
     }
     if (boardGrid && !a.paused && !canFinish) items.push(el('span', { class: 'muted board-instruction' }, nextQuestion ? 'Оберіть питання на полі' : 'Поле зіграно. Оберіть інше поле.'));
@@ -825,7 +825,7 @@ function publicPanel(s) {
     el('p', { class: 'muted hint' }, cur === 'auto' ? 'Зал бачить те, що відбувається в грі.' : SCENES.includes(a.view) ? 'Сцена зникне, коли оберете наступне питання.' : 'Натисніть «Гра», щоб зал знову стежив за грою.'),
     el('h3', {}, 'Шоу'), show, teamVideoControls(s), el('h3', {}, 'Фінал'), finalRow,
     finished ? el('button', { class: 'warn', onclick: () => act('session.close') }, 'Закрити гру') :
-      el('button', { class: 'warn', onclick: async () => { if (await ask('Завершити гру?', a.rehearsal ? 'Показати підсумки репетиції? Вона не записується в історію.' : 'Підсумки буде показано глядачам і збережено в історії. Продовжити цю гру потім не вийде.', 'Завершити гру')) act('session.finish'); } }, 'Завершити гру'));
+      el('button', { class: 'warn', onclick: async () => { const context = scopeOf(s); if (await ask('Завершити гру?', a.rehearsal ? 'Показати підсумки репетиції? Вона не записується в історію.' : 'Підсумки буде показано глядачам і збережено в історії. Продовжити цю гру потім не вийде.', 'Завершити гру', { danger: true })) act('session.finish', null, null, context); } }, 'Завершити гру'));
 }
 // ------------------------------------------------------------------ team video
 // Team videos play on this computer's hall window only (never through the lamp,

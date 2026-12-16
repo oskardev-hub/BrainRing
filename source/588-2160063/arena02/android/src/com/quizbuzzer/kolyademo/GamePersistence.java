@@ -45,6 +45,7 @@ final class GamePersistence {
    });
   }
   boolean save(Game game,boolean local,long now,boolean wait){return owns()&&repository.store(local).save(game,now,wait);}
+  boolean saveFinalLifecycle(Game game,boolean local,long now){return owns()&&repository.store(local).saveFinalLifecycle(game,now);}
   boolean saveRules(Game game,boolean local,long now){return owns()&&repository.store(local).saveRules(game,now);}
   boolean flush(boolean local){return owns()&&repository.store(local).flush();}
   void release(){if(owns())repository.owner=null;onFailure=null;}
