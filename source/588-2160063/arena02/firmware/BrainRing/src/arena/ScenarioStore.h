@@ -11,6 +11,7 @@ namespace Scenario {
 struct Files {
   virtual ~Files()=default;
   virtual size_t size(const std::string &path)=0;
+  virtual bool exists(const std::string &path){return size(path)!=SIZE_MAX;}
   virtual bool read(const std::string &path,size_t offset,void *out,size_t bytes)=0;
   virtual bool write(const std::string &path,const void *data,size_t bytes,bool append=false)=0;
   virtual bool replace(const std::string &from,const std::string &to)=0;
@@ -83,7 +84,9 @@ struct Library {
     if(!final)return {};
     // `base` is checked at commit, not when an editor initially opened. Two
     // operators can never accidentally replace one another's newer document.
-    const uint32_t current=revision(packagePath(id));
+    const auto destination=packagePath(id);
+    const uint32_t current=revision(destination);
+    if(!current&&files.exists(destination)){reset();return {"storage"};}
     if(current!=base){reset();return {"conflict",current};}
     auto p=TaskMemory::make<Package>();size_t count=0;auto input=bytes(Stage,count);
     if(!p||!input){reset();return {"memory"};}
@@ -92,7 +95,7 @@ struct Library {
     const uint32_t crc=revisionOf(input.get(),count);
     // LittleFS rename replaces the destination atomically. Never remove the
     // old source first: an interrupted upload must leave it playable.
-    if(!files.replace(Stage,packagePath(id))){reset();return {"storage"};}
+    if(!files.replace(Stage,destination)){reset();return {"storage"};}
     owner=updated=base=0;written=0;uploadId[0]=uploadKey[0]=0;
     return {nullptr,crc,questions};
   }

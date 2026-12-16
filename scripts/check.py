@@ -84,7 +84,7 @@ if 'web' in groups:
     checks.append(('web', 'arena-assets-up-to-date', 'cmd', py(FW / 'tools/arena_web_build.py', '--check'), False))
     sim = FW / 'tools/lamp-sim'
     for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs', 'scenario_client_test.cjs', 'public_sync_test.cjs',
-                 'original_import_test.cjs'):
+                 'original_import_test.cjs', 'auction_entry_render_test.cjs'):
         checks.append(('web', Path(name).stem, 'cmd', node(sim / name), False))
     checks.append(('web', 'stage_popup.test', 'cmd', ['node', '--test', str(sim / 'stage_popup.test.cjs')], False))
 
@@ -96,7 +96,7 @@ if 'radio' in groups:
         print('NOTE radio: %s is not in this tree yet; radio group skipped' % runner.relative_to(ROOT))
 
 if 'shared' in groups:
-    for test in ('diagnostic_replay_test', 'catalog_local_test'):
+    for test in ('diagnostic_replay_test', 'catalog_local_test', 'release_full_bundle_test'):
         checks.append(('shared', test, 'cmd', py(ROOT / 'tests' / (test + '.py')), False))
     checks.append(('shared', 'signed-ota-checkpoint', 'cmd', py(ROOT / 'tests/run_native.py'), False))
     checks.append(('shared', 'release-gate', 'cmd', py(ROOT / 'tests/release_gate_test.py'), False))
@@ -114,7 +114,8 @@ if 'browser' in groups:
                  'operator_poll_race.cjs', 'operator_media_test.cjs', 'network_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, operator), True))
     # The one web app (web/arena): laptop console, hall screen, editor.
-    for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs'):
+    for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs',
+                 'web_each_auction_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, FW, out / 'screens' / Path(name).stem), True))
     # The lamp's real login (request -> phone approves -> claim, BrowserAccess.h) end to end,
     # and the main games again under that login instead of the 4-digit code (audit: both modes).

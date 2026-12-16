@@ -38,7 +38,7 @@ final class ColorPad {
     final int c=PRESETS[r*6+i];
     View dot=new View(host);dot.setBackground(host.shape(c,16,0x33ffffff));dot.setClickable(true);dot.setFocusable(true);
     dot.setContentDescription(String.format(Locale.ROOT,"Колір #%06X",c&0xffffff));
-    dot.setOnClickListener(v->{wheel.setColor(c);color=wheel.color();refresh(true);});Motion.press(dot);
+    dot.setOnClickListener(v->{color=c;wheel.setColorSilently(c);refresh(true);});Motion.press(dot);
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,host.dp(36),1);lp.setMargins(host.dp(3),host.dp(3),host.dp(3),host.dp(3));
     row.addView(dot,lp);
    }
@@ -56,7 +56,7 @@ final class ColorPad {
    public void onTextChanged(CharSequence s,int a,int b,int c){}
    public void afterTextChanged(Editable e){
     if(syncing)return;String v=e.toString().trim();
-    if(v.matches("#?[0-9a-fA-F]{6}")){color=0xff000000|Integer.parseInt(v.replace("#",""),16);wheel.setColor(color);paint();}
+    if(v.matches("#?[0-9a-fA-F]{6}")){color=0xff000000|Integer.parseInt(v.replace("#",""),16);wheel.setColorSilently(color);paint();}
    }
   });
   hexRow.addView(hex,new LinearLayout.LayoutParams(0,-2,1));

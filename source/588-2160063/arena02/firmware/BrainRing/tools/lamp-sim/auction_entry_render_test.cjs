@@ -1,0 +1,35 @@
+const assert=require('node:assert/strict');
+function proof(code){
+ const actions=[];
+ const flatten=(a)=>a.flat(Infinity).filter(x=>x!=null);
+ const app={questionCache:{'scope:0':{text:'Fixture',auction:{judge:'each'}}},drafts:new Map()};
+ const el=(tag,attrs,...children)=>({tag,attrs,children:flatten(children),append(...u){this.children.push(...flatten(u));},value:attrs?.value??-1});
+ const act=async (op,args)=>{actions.push({op,...args});return {ok:true};};
+ const qp=new Function('App','el','scopeKey','actionFor','rememberSelect','draftInput',code+';return questionPanel;')(app,el,()=> 'scope',()=>act,x=>x,(k,p)=>el('input',p));
+ const tree=(x)=>typeof x==='string'?[x]:[x,...x.children.flatMap(tree)];
+ const a={type:'auction',phase:'entry',q:0,header:{blocks:[{kind:'list'}]},block:0,questions:[[]],entries:[{team:0,bid:10},{team:1,bid:13}]};
+ const state={arena:a,teams:[{name:'Alpha',active:true},{name:'Beta',active:true},{name:'Passing',active:true}]};
+ const entry=tree(qp(state));const buttons=entry.filter(x=>x.tag==='button');
+ const commit=buttons.find(x=>x.children.includes('Зафіксувати результати'));
+ if(!commit)return false;
+ assert(!entry.includes('Passing'));
+ buttons.find(x=>x.children.includes('Вірно')).attrs.onclick();
+ buttons.filter(x=>x.children.includes('Невірно'))[1].attrs.onclick();
+ commit.attrs.onclick();
+ const baseActions=[{op:'mark',q:0,team:0,mark:'correct'},{op:'mark',q:0,team:1,mark:'wrong'},{op:'entries.commit',q:0}];
+ assert.deepEqual(actions,baseActions);
+ a.phase='bidding';let nodes=tree(qp(state));assert(!nodes.includes('При нічиї грає'));
+ nodes.find(x=>x.tag==='button'&&x.children.includes('Закрити ставки')).attrs.onclick();
+ assert.deepEqual(actions.at(-1),{op:'bids.close',q:0,team:-1});
+ app.questionCache['scope:0'].auction.judge='best';
+ nodes=tree(qp(state));assert(nodes.includes('При нічиї грає'));nodes.find(x=>x.tag==='select').value=1;
+ nodes.find(x=>x.tag==='button'&&x.children.includes('Закрити ставки')).attrs.onclick();
+ assert.deepEqual(actions.at(-1),{op:'bids.close',q:0,team:1});
+ return true;
+}
+const fs=require('node:fs'),path=require('node:path');
+const source=fs.readFileSync(path.resolve(__dirname,'../../web/arena/console.js'),'utf8');
+const begin=source.indexOf('function questionPanel('),end=source.indexOf('function abilityLine(',begin);
+assert(begin>=0&&end>begin,'auction renderer fixture boundary');
+assert.equal(proof(source.slice(begin,end)),true);
+console.log('PASS each-auction row verdicts, passing team excluded, best-bid ties and commit');

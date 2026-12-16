@@ -35,7 +35,6 @@ public final class ColorWheel extends View {
     this.listener = listener;
     density = getResources().getDisplayMetrics().density;
     Color.colorToHSV(color, hsv);
-    hsv[2] = 1f;
     setFocusable(true);
     setContentDescription("Вибір кольору: червоний угорі, відтінки за годинниковою стрілкою; білий у центрі. Повна яскравість.");
   }
@@ -50,6 +49,11 @@ public final class ColorWheel extends View {
     Color.colorToHSV(color, hsv);
     hsv[2] = 1f;
     changed();
+  }
+
+  void setColorSilently(int color) {
+    Color.colorToHSV(color, hsv);
+    invalidate();
   }
 
   public int color() {
@@ -131,6 +135,7 @@ public final class ColorWheel extends View {
       if (Math.hypot(x, y) > .01f)
         hsv[0] = ColorWheelModel.hue(x, y);
       hsv[1] = ColorWheelModel.saturation(x, y, radius);
+      hsv[2] = 1f;
       changed();
       if (action == MotionEvent.ACTION_UP) {
         dragging = false;

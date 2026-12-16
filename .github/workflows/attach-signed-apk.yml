@@ -11,6 +11,9 @@ on:
         required: true
 permissions:
   contents: write
+concurrency:
+  group: official-brainring-release
+  cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-24.04
@@ -27,9 +30,14 @@ jobs:
           set -euo pipefail
           repo="$GITHUB_REPOSITORY"
           official=85b8d0700bac8d823403d4060d61a70f754279c4e423d0db92af60f988d498df
-          [[ "$TAG" =~ ^build-([0-9]+)-[a-f0-9]{8}$ ]]
+          [[ "$TAG" =~ ^build-([0-9]+)-([a-f0-9]{8})$ ]]
           code=${BASH_REMATCH[1]}
+          tag_sha=${BASH_REMATCH[2]}
           [[ $(gh release view "$TAG" --repo "$repo" --json isDraft -q .isDraft) == true ]]
+          if (( 10#$code >= 601 )); then
+            target_sha=$(gh release view "$TAG" --repo "$repo" --json targetCommitish -q .targetCommitish)
+            [[ "$target_sha" =~ ^[a-f0-9]{40}$ && "${target_sha:0:8}" == "$tag_sha" ]]
+          fi
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           apk="BrainRing-$code.apk"
           candidate="release-upload/$apk"
@@ -39,6 +47,7 @@ jobs:
             [[ "$cert" == "$official" ]]
             pkg=$("$bt/aapt2" dump badging "$1" | sed -n '1p')
             [[ "$pkg" == "package: name='com.quizbuzzer.kolyademo.brainring' versionCode='$code' "* ]]
+            if [[ "$code" == 601 ]]; then [[ "$pkg" == *" versionName='0.7.1'"* ]]; fi
           }
           verify "$candidate"
           tmp=$(mktemp -d)
@@ -56,6 +65,74 @@ jobs:
           if payload(sys.argv[1]) != payload(sys.argv[2]):
               raise ValueError("signed APK payload differs from CI")
           PY
+          if (( 10#$code >= 601 )); then
+            package=$(mktemp -d)
+            cp "$candidate" "$package/$apk"
+            for asset in "$tmp"/*; do
+              case "$(basename "$asset")" in *_UNSIGNED_*.apk|sign-apk.sh|SHA256SUMS.txt) ;; *) cp "$asset" "$package/" ;; esac
+            done
+            python3 - "$package" "$code" "$tag_sha" <<'PY_BUNDLE'
+          import hashlib, pathlib, re, shutil, sys, zipfile
+          work = pathlib.Path(sys.argv[1])
+          code, name = sys.argv[2:]
+          crc_name = "SHA256SUMS.txt"
+          apk = f"BrainRing-{code}.apk"
+          bundle = f"BrainRing-{code}.zip"
+          fixed = {apk, "INSTALL-RU.txt", "RELEASE-NOTES.md", "CHECKS.txt", "BUILD-INFO.txt", "README.txt"}
+          usb = re.compile(r"BrainRing_(lamp|button)_([0-9a-f]{10})_USB_ONLY_(APP_0x10000|FULL_0x0)\.bin")
+          source = re.compile(r"BrainRing-source-([0-9a-f]{10})\.zip")
+          members = {p.name for p in work.iterdir() if p.name != crc_name}
+          roles, revision = set(), set()
+          src = []
+          for name_ in sorted(members - fixed):
+              m = usb.fullmatch(name_)
+              if m:
+                  roles.add((m[1], m[3])); revision.add(m[2])
+                  continue
+              m = source.fullmatch(name_)
+              if m:
+                  src.append(name_); revision.add(m[1])
+                  continue
+              raise ValueError(f"unexpected bundle member: {name_}")
+          expected = {(role, form) for role in ("lamp","button") for form in ("APP_0x10000","FULL_0x0")}
+          if roles != expected or len(src) != 1 or len(revision) != 1 or next(iter(revision))[:8] != name:
+              raise ValueError("not one same-revision source plus four USB images")
+          if not fixed <= members or len(members) != len(fixed)+5:
+              raise ValueError("missing required release files")
+          with zipfile.ZipFile(work / src[0]) as invoice:
+              source_names = invoice.namelist()
+              if len(source_names)!=len(set(source_names)) or not source_names:
+                  raise ValueError("invalid source archive inventory")
+              for entry in source_names:
+                  entry_path = pathlib.PurePosixPath(entry)
+                  if entry_path.is_absolute() or ".." in entry_path.parts or "\\" in entry or entry_path.suffix.lower() in (".apk",".jks",".keystore",".p12",".pfx"):
+                      raise ValueError("unexpected source-archive member type")
+          def sha(stream):
+              h = hashlib.sha256()
+              for block in iter(lambda: stream.read(1 << 20), b""):
+                  h.update(block)
+              return h.hexdigest()
+          digits = {}
+          with zipfile.ZipFile(work / bundle, "w", zipfile.ZIP_DEFLATED) as z:
+              for name_ in sorted(members):
+                  p = work / name_
+                  if not p.is_file() or p.is_symlink() or not p.stat().st_size:
+                      raise ValueError(f"not a nonempty release file: {name_}")
+                  with p.open("rb") as f:
+                      digits[name_] = sha(f)
+                      f.seek(0)
+                      with z.open(name_, "w") as target:
+                          shutil.copyfileobj(f, target, length=1 << 20)
+              z.writestr(crc_name, "".join(f"{digits[n]}  {n}\n" for n in sorted(digits)))
+          with zipfile.ZipFile(work / bundle) as z:
+              if set(z.namelist()) != members | {crc_name} or len(z.namelist()) != len(members)+1:
+                  raise ValueError("bundle inventory mismatch")
+              for member, expected_sha in digits.items():
+                  with z.open(member) as f:
+                      if sha(f) != expected_sha:
+                          raise ValueError(f"bundle checksum mismatch: {member}")
+          PY_BUNDLE
+          fi
           gh release upload "$TAG" "$candidate" --clobber --repo "$repo"
           gh release delete-asset "$TAG" "$(basename "${unsigned[0]}")" --yes --repo "$repo"
           gh release delete-asset "$TAG" sign-apk.sh --yes --repo "$repo"
@@ -66,9 +143,24 @@ jobs:
           gh release download "$TAG" --repo "$repo"
           verify "$apk"
           [[ $(find . -name '*.apk' | wc -l) == 1 ]]
+          if (( 10#$code >= 601 )); then
+            while IFS= read -r -d '' asset; do
+              cmp "$(basename "$asset")" "$asset"
+            done < <(find "$package" -maxdepth 1 -type f ! -name "BrainRing-$code.zip" -print0)
+            diff -u <({ find "$package" -maxdepth 1 -type f ! -name "BrainRing-$code.zip" -printf '%f\n'; echo SHA256SUMS.txt; } | LC_ALL=C sort) <(find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
+            gh release upload "$TAG" "$package/BrainRing-$code.zip" --clobber --repo "$repo"
+            gh release download "$TAG" --repo "$repo" -p "BrainRing-$code.zip" --clobber
+            cmp "BrainRing-$code.zip" "$package/BrainRing-$code.zip"
+          fi
           rm SHA256SUMS.txt
           sha256sum -- * > SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$repo"
           gh release download "$TAG" --repo "$repo" -p SHA256SUMS.txt --clobber
+          if (( 10#$code >= 601 )); then
+            gh release download "$TAG" --repo "$repo" -p "BrainRing-$code.zip" --clobber
+            latest=$(gh release view --repo "$repo" --json tagName -q .tagName)
+            [[ "$latest" =~ ^build-([0-9]+)-[a-f0-9]{8}$ ]]
+            [[ 10#$code -gt 10#${BASH_REMATCH[1]} ]]
+          fi
           sha256sum --strict -c SHA256SUMS.txt
           gh release edit "$TAG" --draft=false --latest --repo "$repo"

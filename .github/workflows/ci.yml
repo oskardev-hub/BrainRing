@@ -211,7 +211,16 @@ jobs:
           cp parts/part-firmware/BUILD-INFO.txt dist/BUILD-INFO.txt
           cp scripts/dist-README.txt dist/README.txt
           cp tools/release/sign-apk.sh dist/
-          git archive --format=zip -o "dist/BrainRing-source-$(git rev-parse --short=10 HEAD).zip" HEAD
+          archive="dist/BrainRing-source-$(git rev-parse --short=10 HEAD).zip"
+          code=$(ls dist/*_UNSIGNED_*.apk | sed -E 's/.*_([0-9]+)_UNSIGNED_.*/\1/')
+          if (( 10#$code >= 601 )); then
+            # Keep the tracked source/server code, but not the bundled historical installers/images.
+            git archive --format=zip -o "$archive" HEAD -- . \
+              ':(exclude,glob)server/brainring-ota/bootstrap/*.apk' \
+              ':(exclude,glob)server/brainring-ota/repository/**/*.bin'
+          else
+            git archive --format=zip -o "$archive" HEAD
+          fi
           cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -229,6 +238,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/development
       - uses: actions/download-artifact@v4
         with:
           name: BrainRing-build-${{ github.sha }}
@@ -249,16 +262,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NAME: ${{ inputs.release_name }}
         run: |
+          set -euo pipefail
           cd dist
           rm -f ./*_LOCAL_KEY_*.apk
-          # Checksums of exactly what is published (CHECKS.txt included, the test-key APK not).
-          sha256sum -- $(ls | grep -vx SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt
           code=$(ls ./*_UNSIGNED_*.apk | sed -E 's/.*_([0-9]+)_UNSIGNED_.*/\1/')
           if [ -n "$RELEASE_NAME" ]; then
             [[ "$RELEASE_NAME" =~ ^[0-9]{3,5}$ ]] || { echo "release_name must be a number"; exit 1; }
             [[ "$code" == "$RELEASE_NAME" ]] || exit 1
           fi
           tag="build-${code}-$(echo "$GITHUB_SHA" | cut -c1-8)"
-          gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "BrainRing ${code} (тестова збірка)" --draft \
-            --notes "Перевірено лише автотестами та в симуляторі, не на справжньому обладнанні."
+          if (( 10#$code >= 601 )); then
+            cp ../docs/development/INSTALL-RELEASE-RU.txt INSTALL-RU.txt
+            cp "../docs/development/releases/$code.md" RELEASE-NOTES.md
+            notes=(--notes-file RELEASE-NOTES.md)
+          else
+            notes=(--notes "Перевірено лише автотестами та в симуляторі, не на справжньому обладнанні.")
+          fi
+          # Draft assertions cover build artifacts and human instructions, never test-key APK.
+          mapfile -t assets < <(find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | LC_ALL=C sort)
+          (( ${#assets[@]} > 0 ))
+          sha256sum -- "${assets[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release create "$tag" "${assets[@]}" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "BrainRing ${code}" --draft "${notes[@]}"

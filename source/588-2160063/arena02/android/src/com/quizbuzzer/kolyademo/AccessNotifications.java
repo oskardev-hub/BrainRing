@@ -14,6 +14,7 @@ final class AccessNotifications {
  static final String CHANNEL="brainring_arena_access";
  static final String OPEN="com.quizbuzzer.kolyademo.OPEN_BROWSER_REQUEST";
  static final int ID=432;
+ private static final String TAG="brainring.connected-browser-request";
  private final Context context;
  private long shown;
  AccessNotifications(Context context){this.context=context;}
@@ -44,12 +45,12 @@ final class AccessNotifications {
       .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_MESSAGE);
   if(Build.VERSION.SDK_INT<26)builder.setPriority(Notification.PRIORITY_HIGH)
       .setDefaults(Notification.DEFAULT_ALL);
-  try{manager.notify(ID,builder.build());shown=id;}catch(SecurityException ignored){}
+  try{manager.notify(TAG,ID,builder.build());shown=id;}catch(SecurityException ignored){}
  }
  void clear(){
   if(shown==0)return;
   NotificationManager manager=context.getSystemService(NotificationManager.class);
-  if(manager!=null)manager.cancel(ID);
+  if(manager!=null)manager.cancel(TAG,ID);
   shown=0;
  }
 }

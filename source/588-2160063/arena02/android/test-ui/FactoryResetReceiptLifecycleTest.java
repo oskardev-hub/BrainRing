@@ -34,6 +34,14 @@ public final class FactoryResetReceiptLifecycleTest {
   }
 
   @Test public void confirmedResetKeepsExclusiveAckLaneWhenActivityIsRecreated() {
+    runResetRecreation(false);
+  }
+
+  @Test public void refusedResetRehydratesRecreatedActivity() {
+    runResetRecreation(true);
+  }
+
+  private static void runResetRecreation(boolean refused) {
     ActivityController<MainActivity> first = StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
     MainActivity a = first.get();
     a.otaNotice.stop();
@@ -65,9 +73,20 @@ public final class FactoryResetReceiptLifecycleTest {
     try{
       b.otaNotice.stop();
       assertSame("new screen retains the original process lane",lane,b.mini.ota);
-      OtaCommandJournalTest.respond(b,FirmwareAck.FACTORY_RESET,0,0,0xfa);
+      assertTrue("fixture connected before the reset result", b.mini.ready);
+      if (refused) {
+        byte[] reply=OtaCommandJournalTest.status(0,0,0);
+        reply[4]=12;
+        OtaCommandJournalTest.respondFrame(b,FirmwareAck.FACTORY_RESET,reply);
+        assertTrue(receipt.getString("message","").contains("зайнята"));
+        assertSame(lane.session,b.mini.gatt);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertFalse("refusal must request full rehydration after retained resume",b.mini.ready);
+      } else {
+        OtaCommandJournalTest.respond(b,FirmwareAck.FACTORY_RESET,0,0,0xfa);
+        assertTrue(receipt.getString("message","").contains("прийняла команду"));
+      }
       assertEquals(operation,receipt.getString("id",""));
-      assertTrue(receipt.getString("message","").contains("прийняла команду"));
     }finally{second.pause().stop().destroy();}
   }
 }

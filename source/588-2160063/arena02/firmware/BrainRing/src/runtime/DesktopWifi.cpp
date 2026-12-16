@@ -196,7 +196,7 @@ void leave(){
  endControl(false); // A network outage preserves the physical question and score.
  standbyAfterDesktop=false;
  resumePending=wasControlling;resumeOwner=owner;resumeAt=millis();resumeSession=sid;
- active=false;sid=lastSeq=0;
+ active=false;sid=lastSeq=0;maintenanceConsent=false;
  xSemaphoreGive(lock);
  first=count=0;hostDown=false;powerAware=false;gameRunning=false;
 
@@ -252,7 +252,7 @@ void desktopLoop(uint32_t now){
   if(op!=0){reply(ip,port,3);continue;}
   xSemaphoreTake(lock,portMAX_DELAY);
   sid=session;owner=ip;ownerPort=port;lastSeq=0;classicReceipt=ClassicOperator::Receipt();active=true;
-  powerAware=false;gameRunning=false;standbyAfterDesktop=false;first=count=0;
+  powerAware=false;gameRunning=false;standbyAfterDesktop=false;maintenanceConsent=false;first=count=0;
   // Acquire only observes. A new app can discover a lamp during an autonomous game.
   xSemaphoreGive(lock);
  }
