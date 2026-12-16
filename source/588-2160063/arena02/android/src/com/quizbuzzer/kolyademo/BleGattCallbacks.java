@@ -12,8 +12,6 @@ final class BleGattCallbacks extends BluetoothGattCallback {
 
   private final MiniBle host;
   private static final UUID ACCESS = UUID.fromString("91510024-19aa-4410-b503-74da6065c010");
-  private BluetoothGatt pairing;
-  private BluetoothGattCharacteristic pendingStatus;
 
   BleGattCallbacks(MiniBle host) {
     this.host = host;
@@ -66,7 +64,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.ready = false;
         host.awaitingAck = false;
         host.status("Оновлюємо сервіси пристрою…");
-        if (!host.busy && !host.servicesRequested)
+        if (!host.busy && !host.servicesRequested && !host.readGate.pending())
           host.rediscoverServices(source);
       }
     });
@@ -171,23 +169,21 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             System.arraycopy(name, 0, frame, 2, name.length);
             host.initialSettings[6 + i] = frame;
           }
-        pairing=null;
-        pendingStatus=null;
         BluetoothGattCharacteristic gate=service.getCharacteristic(ACCESS);
         if(gate==null) {
           subscribe(source,tx);
           return;
         }
         try {
-          pairing=source;
-          pendingStatus=tx;
+          // The access read may wait for a PIN. Reserve the ATT read slot but
+          // retain the longer handshake deadline while the system dialog is up.
+          host.readGate.begin(ACCESS);
           host.step("перевірка доступу");
           host.status(source.getDevice().getBondState()==BluetoothDevice.BOND_BONDED
               ? "Перевіряємо доступ до лампи…"
               : "Введіть 6 цифр PIN лампи у вікні Bluetooth");
           if(!source.readCharacteristic(gate)) {
-            pairing=null;
-            pendingStatus=null;
+            host.readGate.cancel();
             host.connectionFailure(257);
           }
         } catch (SecurityException e) {
@@ -238,13 +234,24 @@ final class BleGattCallbacks extends BluetoothGattCallback {
 
       public void run() {
         if(ACCESS.equals(id)) {
-          if(source!=host.gatt || source!=pairing || pendingStatus==null) return;
-          BluetoothGattCharacteristic tx=pendingStatus;
-          pairing=null;
-          pendingStatus=null;
+          if (source != host.gatt || !host.readGate.complete(ACCESS)) return;
+          if (host.serviceRefresh || !host.foregroundAllowed) {
+            host.rediscoverServices(source);
+            return;
+          }
+          if (code == 133 || code == 147 || code == 257) {
+            host.gattFailure(code);
+            return;
+          }
           if(code!=BluetoothGatt.GATT_SUCCESS || value==null || value.length!=1 || value[0]!=1) {
             host.disconnect();
             host.status("Доступ не підтверджено. Перевірте PIN. Після зміни коду забудьте лампу в Bluetooth.");
+            return;
+          }
+          BluetoothGattService service = source.getService(MiniBle.SERVICE);
+          BluetoothGattCharacteristic tx = service == null ? null : service.getCharacteristic(host.readIds[0]);
+          if (tx == null) {
+            host.rediscoverServices(source);
             return;
           }
           subscribe(source,tx);

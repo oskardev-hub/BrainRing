@@ -4,7 +4,71 @@ import com.quizbuzzer.kolyademo.*;
 
 public class MiniBleForegroundTest {
  static void check(boolean condition,String why){MiniBleTransportTest.check(condition,why);}
+ private static void accessFailure(int code, boolean retry) {
+  MiniBleTransportTest.Env env = new MiniBleTransportTest.Env();
+  BluetoothDevice device = MiniBleTransportTest.device();
+  BluetoothGatt g = MiniBleTransportTest.open(env, device, true);
+  MiniBleTransportTest.finish(env, g);
+  BluetoothGattCharacteristic access = new BluetoothGattCharacteristic(MiniBleTransportTest.field(24));
+  g.service.add(access);
+  int subscriptions = g.subscriptions;
+  g.cb.onServiceChanged(g);
+  g.cb.onServicesDiscovered(g, 0);
+  Handler.advance(0);
+  check(g.reading == access, "access gate installed");
+  g.cb.onCharacteristicRead(g, access, new byte[] {0}, code);
+  Handler.advance(0);
+  check(g.disconnected && !env.ble.connected() && env.ble.active() == retry,
+      "transport errors recover but PIN rejection requires action: " + code);
+  if (!retry) check(env.ble.label().contains("PIN"), "rejected access explains the PIN");
+  g.cb.onCharacteristicRead(g, access, new byte[] {1}, 0);
+  Handler.advance(5000);
+  check(g.subscriptions == subscriptions && device.clients.size() == (retry ? 2 : 1),
+      "late access callback cannot subscribe or duplicate recovery: " + code);
+  env.ble.close();
+ }
+
+ private static void accessDuringRediscovery() {
+  MiniBleTransportTest.Env env = new MiniBleTransportTest.Env();
+  BluetoothGatt g = MiniBleTransportTest.open(env, MiniBleTransportTest.device(), true);
+  MiniBleTransportTest.finish(env, g);
+  BluetoothGattCharacteristic access = new BluetoothGattCharacteristic(MiniBleTransportTest.field(24));
+  g.service.add(access);
+  g.cb.onServiceChanged(g);
+  g.cb.onServicesDiscovered(g, 0);
+  Handler.advance(0);
+  check(g.reading == access, "the lamp requests an access check");
+  int reads = g.reads, discoveries = g.discoveries, subscriptions = g.subscriptions;
+  env.ble.pauseDiscovery();
+  env.ble.resumeDiscovery();
+  Handler.advance(0);
+  check(g.reads == reads && g.reading == access, "resuming cannot overlap the PIN check with a status read");
+  g.cb.onServiceChanged(g);
+  Handler.advance(0);
+  check(g.discoveries == discoveries, "service change waits for the access read");
+  g.cb.onCharacteristicRead(g, access, new byte[] {1}, 0);
+  Handler.advance(0);
+  check(g.discoveries == discoveries + 1 && g.subscriptions == subscriptions,
+      "access result for old services cannot subscribe to stale handles");
+  g.cb.onServicesDiscovered(g, 0);
+  Handler.advance(0);
+  check(g.reads == reads + 1 && g.reading == access, "new services verify access again");
+  g.cb.onCharacteristicRead(g, access, new byte[] {1}, 0);
+  Handler.advance(0);
+  check(g.subscriptions == subscriptions + 1, "only the current services subscribe");
+  g.cb.onDescriptorWrite(g, g.service.getCharacteristic(MiniBle.TX).getDescriptor(MiniBle.CCCD), 0);
+  Handler.advance(0);
+  MiniBleTransportTest.finish(env, g);
+  check(!g.disconnected, "access recovery retains the same GATT");
+  env.ble.close();
+ }
+
  public static void main(String[] args) {
+  accessDuringRediscovery();
+  accessFailure(147, true);
+  accessFailure(257, true);
+  accessFailure(5, false);
+  accessFailure(0, false);
   MiniBleTransportTest.Env e=new MiniBleTransportTest.Env();BluetoothDevice d=MiniBleTransportTest.device();
   e.ble.connect(d);e.ble.pauseDiscovery();Handler.advance(180000);
   check(d.clients.isEmpty()&&e.manager.adapter.scanner.starts==0,"pause before delayed connect launches neither connection nor scan");e.ble.close();

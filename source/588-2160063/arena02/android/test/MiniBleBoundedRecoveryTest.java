@@ -14,6 +14,7 @@ public class MiniBleBoundedRecoveryTest {
   MiniBleTransportTest.check(d.clients.size()==1,"fresh advertising device is used for the saved address");
   Handler.advance(90000);
   MiniBleTransportTest.check(!e.ble.active(),"missing device has a bounded recovery window");
+  MiniBleTransportTest.check(e.ble.label().contains("продовжуємо шукати"),"remembered lamp reports automatic recovery even after transport retirement");
   int clients=d.clients.size(), scans=e.manager.adapter.scanner.starts;Handler.advance(300000);
   MiniBleTransportTest.check(d.clients.size()==clients&&e.manager.adapter.scanner.starts==scans,"exhausted recovery leaves no delayed reconnect or scan");
   e.ble.close();

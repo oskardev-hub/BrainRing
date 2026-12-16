@@ -13,8 +13,34 @@ public class BleResources428Test {
   fail(g);Handler.advance(500);check(g.writes.size()==3&&Arrays.equals(original,g.writes.get(2)));
   MiniBleTransportTest.changed(g,MiniBleTransportTest.ack(original));fail(g);Handler.advance(1000);check(e.ble.connected()&&!g.disconnected&&g.writes.size()==3);e.ble.close();
   e=new MiniBleTransportTest.Env();g=MiniBleTransportTest.open(e,MiniBleTransportTest.device(),true);MiniBleTransportTest.finish(e,g);check(e.ble.command(4,1));original=g.writes.get(0);fail(g);MiniBleTransportTest.changed(g,MiniBleTransportTest.ack(original));Handler.advance(250);check(g.writes.size()==1&&e.ble.connected());e.ble.close();
+  nackDuringBackoff();
   scopedTransport();
   System.out.println("PASS resource retry, ACK race, bounded retry, handshake priority and scoped status negotiation");
+ }
+
+ private static void nackDuringBackoff() {
+  MiniBleTransportTest.Env env = new MiniBleTransportTest.Env();
+  BluetoothGatt gatt = MiniBleTransportTest.open(env, MiniBleTransportTest.device(), true);
+  MiniBleTransportTest.finish(env, gatt);
+  check(env.ble.command(4, 1));
+  byte[] command = gatt.writes.get(0);
+  int initialReads = gatt.reads;
+  fail(gatt); // Android schedules a retry, then a protocol result arrives first.
+  byte[] rejected = {0x45, 4, command[17], command[18], 1};
+  byte[] stale = rejected.clone();
+  stale[2]++;
+  MiniBleTransportTest.changed(gatt, stale);
+  check(gatt.reads == initialReads && env.ble.connected());
+  MiniBleTransportTest.changed(gatt, rejected);
+  MiniBleTransportTest.check(gatt.reads == initialReads + 1 && !env.ble.connected(),
+      "NACK during retry backoff immediately re-reads the lamp");
+  Handler.advance(400);
+  check(gatt.writes.size() == 1 && !gatt.disconnected);
+  MiniBleTransportTest.finish(env, gatt);
+  check(env.ble.command(3, 255));
+  Handler.advance(100);
+  check(gatt.writes.size() == 2 && gatt.writes.get(1)[2] == 3);
+  env.ble.close();
  }
 
  private static void scopedTransport() {

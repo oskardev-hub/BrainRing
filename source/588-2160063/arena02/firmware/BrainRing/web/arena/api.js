@@ -16,6 +16,15 @@ function accessProof() {
 const BR = {
   // Fresh per document, including duplicated tabs whose sessionStorage is
   // cloned by browsers. Unknown network outcomes are never replayed.
+  // Each page has at most one request outstanding. Accelerate only the
+  // visible buzzer window, never retries, inactive tabs or slow links.
+  pollDelay(game, ok, elapsed, hall, hidden) {
+    if (hidden) return hall ? 1500 : 2000;
+    if (!ok || elapsed > 150 || game?.phase !== 'open' || game.paused ||
+        game.consult || game.buzzer === false || game.rules?.buzzer === false)
+      return hall ? 350 : 400;
+    return Math.max(hall ? 90 : 65, Math.ceil(elapsed * 2));
+  },
   cid: requestIdentity(),
   n: 0,
   channel: 'BroadcastChannel' in window ? new BroadcastChannel('brainring-scenarios') : null,

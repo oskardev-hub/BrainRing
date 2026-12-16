@@ -17,9 +17,15 @@
     if (d.tvAsk) { tvReport(); return; }
     if (d.soundCheck) { soundCheck(); return; }
     if (d.tvStatus || d.sound) return; // another hall window talking to the pult
-    if (d.media) { freeMedia(); lastKey = ''; rev = -1; }
+    if (d.media) mediaChanged();
     poll();
   };
+  function mediaChanged() {
+    // A restored local file does not change the lamp's team, key or revision.
+    // Retry a failed lookup, but never rewind an active presentation.
+    if (TV.state === 'missing' || TV.state === 'error' || (TV.state === 'loading' && !TV.node)) tvStop();
+    freeMedia(); lastKey = ''; rev = -1;
+  }
   const fsButton = document.getElementById('fullscreen');
   const prepareInput = document.getElementById('prepareMedia'), mediaStatus = document.getElementById('mediaStatus');
   prepareInput.addEventListener('change', async () => {
@@ -27,7 +33,7 @@
     try {
       const result = await prepareMediaFiles(prepareInput.files, text => { mediaStatus.textContent = text; });
       mediaStatus.textContent = `Підготовлено: ${result.added}` + (result.failed.length ? `; помилок: ${result.failed.length}` : '');
-      freeMedia(); lastKey = ''; rev = -1; poll();
+      mediaChanged(); poll();
     } finally { prepareInput.disabled = false; prepareInput.value = ''; }
   });
   const fullscreenMode = matchMedia('(display-mode: fullscreen)');
@@ -73,6 +79,8 @@
     clearTimeout(timeout);
     if (polling) { pollAgain = true; return; }
     polling = true;
+    const started = performance.now();
+    let ok = false;
     try {
       const r = await BR.json('GET', 'public' + (rev >= 0 && state ? `?rev=${rev}&boot=${state.boot}` : ''));
       if (r.same) r.status = 204;
@@ -89,10 +97,11 @@
         lastOk = Date.now(); stale = false;
         if (state.mode !== 'arena') { const c = await classicState(); if (JSON.stringify(c) !== JSON.stringify(state.classic)) { state.classic = c; fetchedAt = performance.now(); render(); } }
       }
+      ok = r.status === 200 || r.status === 204;
     } catch (e) { /* keep the last picture: a short Wi-Fi gap must not blank the projector */ }
     finally {
       polling = false; checkNetwork();
-      timeout = setTimeout(poll, pollAgain ? 0 : document.hidden ? 1500 : 350); pollAgain = false;
+      timeout = setTimeout(poll, pollAgain ? 0 : BR.pollDelay(state?.mode === 'arena' && state, ok, performance.now() - started, true, document.hidden)); pollAgain = false;
     }
   }
   function checkNetwork() {
@@ -329,18 +338,33 @@
   function heading(kicker, title) { return [kicker ? eyebrow(kicker) : null, h('h1', {}, title)]; }
   // ---- show scenes (team presentation, intro video, dice, final, prizes)
   let sceneUrls = [];
-  function freeScene() { for (const u of sceneUrls) URL.revokeObjectURL(u); sceneUrls = []; }
+  function freeScene() {
+    for (const v of screenEl.querySelectorAll('.pic video')) { v.pause(); v.removeAttribute('src'); v.load(); }
+    for (const u of sceneUrls) URL.revokeObjectURL(u);
+    sceneUrls = [];
+  }
   // A picture/video from this device's media store; `fallback` shows while missing.
   function pic(m, cls, fallback) {
     const box = h('div', { class: 'pic ' + (cls || '') }, fallback || null);
     const list = (Array.isArray(m) ? m : [m]).filter(Boolean);
     if (!list.length || stale) return box;
+    const urls = sceneUrls;
     (async () => { for (const x of list) { const u = await Media.url(x).catch(() => null); if (u) { m = x; return u; } } return null; })().then(u => {
       if (!u) return;
-      sceneUrls.push(u);
+      // IndexedDB can finish after the host has already left this scene.
+      if (urls !== sceneUrls || !box.isConnected) { URL.revokeObjectURL(u); return; }
+      urls.push(u);
       const node = m.type === 'video' ? h('video', { src: u, autoplay: '', playsinline: '', muted: cls === 'bg' ? '' : null, loop: cls === 'bg' ? '' : null }) : h('img', { src: u, alt: m.alt || '' });
-      if (m.type === 'video') node.play && node.play().catch(() => { node.muted = true; node.play().catch(() => {}); });
+      node.addEventListener('error', () => {
+        if (urls !== sceneUrls) return;
+        box.replaceChildren(...(fallback ? [fallback] : [])); box.classList.remove('ready');
+      }, { once: true });
       box.replaceChildren(node); box.classList.add('ready');
+      if (m.type === 'video') node.play().catch(error => {
+        if (urls === sceneUrls && box.isConnected && error.name === 'NotAllowedError') {
+          node.muted = true; node.play().catch(() => {});
+        }
+      });
     }).catch(() => {});
     return box;
   }
@@ -375,7 +399,7 @@
   function tvSaved() { try { return JSON.parse(localStorage.getItem('br.tv') || 'null'); } catch (e) { return null; } }
   function tvRemember() {
     const v = TV.node;
-    if (!TV.key || !v) return; // nothing played yet: keep what a closed hall window left
+    if (!TV.key || (!v && TV.state !== 'skipped') || v?.error || TV.state === 'error' || TV.state === 'loading') return;
     try { localStorage.setItem('br.tv', JSON.stringify({ key: TV.key, time: v ? v.currentTime : 0, paused: !v || v.paused, done: TV.state === 'ended' || TV.state === 'skipped', at: Date.now() })); } catch (e) { /* private mode */ }
   }
   function tvReport() {
@@ -386,6 +410,7 @@
   }
   function tvSet(state, reason) {
     TV.state = state; TV.reason = reason || '';
+    if (['paused', 'ended', 'skipped', 'error'].includes(state)) soundGate(false);
     if (TV.scene) TV.scene.classList.toggle('has-video', ['loading', 'playing', 'paused'].includes(state));
     tvRemember(); tvReport();
   }
@@ -404,40 +429,44 @@
     TV.team = team; TV.session = s.session; TV.scene = scene;
     if (!m) { tvSet('none'); return null; }
     TV.name = Media.filename(m.src) || 'відео';
-    if (TV.wrap) { tvSet(TV.state); return TV.wrap; }
+    if (TV.wrap) { tvSet(TV.state, TV.reason); return TV.wrap; }
     const wrap = TV.wrap = h('div', { class: 'team-video' });
-    TV.key = key; tvSet('loading');
+    TV.key = key; TV.command = null; tvSet('loading');
     Media.url(m).then(u => {
-      if (TV.key !== key) { if (u) URL.revokeObjectURL(u); return; }
+      if (TV.wrap !== wrap) { if (u) URL.revokeObjectURL(u); return; }
       if (!u) { tvSet('missing'); return; }
       TV.url = u;
       const v = TV.node = h('video', { playsinline: '', preload: 'auto' });
-      v.addEventListener('playing', () => tvSet('playing'));
-      v.addEventListener('pause', () => { if (!v.ended && TV.state !== 'skipped' && TV.node === v) tvSet('paused'); });
-      v.addEventListener('ended', () => tvSet('ended'));
+      v.addEventListener('playing', () => { if (TV.node === v && !v.paused) tvSet('playing'); });
+      v.addEventListener('pause', () => { if (TV.node === v && v.paused && !v.error && !v.ended && TV.state !== 'skipped') tvSet('paused'); });
+      v.addEventListener('ended', () => { if (TV.node === v && v.ended) tvSet('ended'); });
       v.addEventListener('error', () => { if (TV.node !== v) return; const code = v.error ? v.error.code : 0; tvSet('error', code === 4 ? 'format' : code === 3 ? 'decode' : 'file'); });
-      v.addEventListener('loadedmetadata', tvReport);
-      v.addEventListener('timeupdate', () => { const now = Date.now(); if (now - TV.sent > 900) { TV.sent = now; tvRemember(); tvReport(); } });
+      v.addEventListener('loadedmetadata', () => { if (TV.node === v) tvReport(); });
+      v.addEventListener('timeupdate', () => { const now = Date.now(); if (TV.node === v && now - TV.sent > 900) { TV.sent = now; tvRemember(); tvReport(); } });
       v.src = u; wrap.append(v);
+      // The latest host action takes precedence over autoplay and saved position,
+      // including a skip received while IndexedDB was still reading this clip.
+      if (TV.command) { tvCommand(TV.command); return; }
       // A reopened hall continues where the same video was; a new game or team starts fresh.
       const saved = tvSaved();
       if (saved && saved.key === key) {
         if (saved.done) { tvSet('ended'); return; }
         const at = saved.time + (saved.paused ? 0 : (Date.now() - saved.at) / 1000);
         v.addEventListener('loadedmetadata', () => {
+          if (TV.node !== v || TV.command || TV.state !== 'loading') return;
           if (isFinite(v.duration) && at >= v.duration) { tvSet('ended'); return; }
           v.currentTime = Math.max(0, at);
           if (saved.paused) tvSet('paused'); else tvPlay();
         }, { once: true });
       } else tvPlay();
-    }).catch(() => { if (TV.key === key) tvSet('missing'); });
+    }).catch(() => { if (TV.wrap === wrap) tvSet('missing'); });
     return wrap;
   }
   function tvPlay() {
     const v = TV.node; if (!v) return;
     v.muted = false;
-    v.play().then(() => soundGate(false)).catch(error => {
-      if (TV.node !== v) return;
+    v.play().then(() => { if (TV.node === v) soundGate(false); }).catch(error => {
+      if (TV.node !== v || TV.state === 'skipped' || error && error.name === 'AbortError') return;
       if (error && error.name === 'NotAllowedError') {
         // The browser wants one click on this window before sound: play muted, ask for the click.
         v.muted = true; v.play().catch(() => {}); soundGate(true); tvReport();
@@ -446,11 +475,15 @@
   }
   function tvCommand(c) {
     const v = TV.node;
-    if (!v || c.session !== TV.session || c.team !== TV.team) { tvReport(); return; }
-    if (c.cmd === 'pause') v.pause();
+    if (!TV.wrap || c.session !== TV.session || c.team !== TV.team ||
+        !['skip', 'restart', 'play', 'pause'].includes(c.cmd) ||
+        TV.state === 'missing' || TV.state === 'error') { tvReport(); return; }
+    TV.command = c;
+    if (!v) { tvSet(c.cmd === 'skip' ? 'skipped' : c.cmd === 'pause' ? 'paused' : 'loading'); return; }
+    if (c.cmd === 'pause') { if (v.paused) tvSet('paused'); else v.pause(); }
     else if (c.cmd === 'play') { if (TV.state === 'ended' || TV.state === 'skipped') v.currentTime = 0; tvSet('loading'); tvPlay(); }
-    else if (c.cmd === 'restart') { v.currentTime = 0; tvPlay(); }
-    else if (c.cmd === 'skip') { TV.state = 'skipped'; v.pause(); tvSet('skipped'); soundGate(false); }
+    else if (c.cmd === 'restart') { v.currentTime = 0; if (v.paused) tvSet('loading'); tvPlay(); }
+    else if (c.cmd === 'skip') { TV.state = 'skipped'; v.pause(); tvSet('skipped'); }
   }
   // One click on the hall window (or its full-screen button) lets the browser play sound.
   let gate = null, audio = null;
@@ -461,7 +494,7 @@
     document.body.append(gate);
   }
   document.addEventListener('pointerdown', () => {
-    if (gate) { soundGate(false); if (TV.node && TV.node.muted) { TV.node.muted = false; TV.node.play().catch(() => {}); tvReport(); } }
+    if (gate) { soundGate(false); if (TV.node && TV.node.muted && !TV.node.paused) { TV.node.muted = false; tvReport(); } }
   }, true);
   function soundCheck() {
     const allowed = !navigator.userActivation || navigator.userActivation.hasBeenActive;

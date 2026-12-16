@@ -37,7 +37,7 @@ function environment() {
     querySelectorAll: () => [], querySelector: () => null };
   let now = 1000;
   const sandbox = { document, Native: { on: false }, Node: Element, performance: { now: () => now },
-    BR: { channel: null }, Date, URL, console, innerWidth: 1000, innerHeight: 800,
+    BR: { channel: null, pollDelay: () => 350 }, Date, URL, console, innerWidth: 1000, innerHeight: 800,
     window: { screen: { width: 1000, height: 800 } }, location: { hash: '', replace() {} },
     history: { replaceState() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }),
     addEventListener() {}, setInterval() {}, setTimeout() { return 1; }, clearTimeout() {},

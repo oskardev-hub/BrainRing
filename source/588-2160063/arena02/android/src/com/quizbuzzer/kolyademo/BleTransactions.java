@@ -103,6 +103,14 @@ final class BleTransactions {
     host.flush();return true;
   }
 
+  // A protocol result may arrive after Android has scheduled a retry. Release
+  // that reservation, never an ATT write still awaiting its platform callback.
+  private void cancelWriteRetry() {
+    host.h.removeCallbacks(host.writeRetry);
+    host.writeStartFailures = 0;
+    if (!host.writePending) host.busy = false;
+  }
+
   void notifyAck(byte[] value) {
     if(MiniPacket.configValid(value,0x73)){host.listener.settings(value.clone());return;}
     if(TeamRosterState.response(value)){host.listener.settings(value.clone());return;}
@@ -115,10 +123,12 @@ final class BleTransactions {
     }
     int rejected = MiniPacket.nack(value);
     if (rejected >= 0) {
-      if(host.awaitingAck&&rejected==host.lastSent)host.commandFailureRevision++;
+      if (host.awaitingAck && rejected == host.lastSent) {
+        host.commandFailureRevision++;
+        cancelWriteRetry();
+      }
       if(host.awaitingAck&&rejected==host.lastSent&&host.inFlightKind==QUIZ_RETURN){
         host.awaitingAck=false;host.ackDeadline=0;host.retries=0;
-        if(!host.writePending){host.busy=false;host.h.removeCallbacks(host.writeRetry);}
         failQuizReturn(value[4]==2?"Не вдалося зберегти режим лампи. Спробуйте ще раз.":
           "Лампа не прийняла повернення до гри. Спробуйте ще раз.");
         host.flush();return;
@@ -133,10 +143,7 @@ final class BleTransactions {
       if (value[4] == 2 && host.awaitingAck && rejected == host.lastSent) {
         host.record("ESP storage failure · seq=" + rejected + " · BLE remains connected");
         host.awaitingAck = false;
-        if (!host.writePending)
-          host.busy = false;
         host.ackDeadline = 0;
-        host.h.removeCallbacks(host.writeRetry);
         host.h.removeCallbacks(host.flushLater);
         host.commands.clear();
         if(host.soundTransfer!=null){host.soundTransfer=null;host.audioError="Не вдалося зберегти звук. Повторіть завантаження";}
@@ -156,10 +163,6 @@ final class BleTransactions {
           host.commands.removeFirst();
         host.awaitingAck = false;
         host.ackDeadline = 0;
-        if (!host.writePending) {
-          host.busy = false;
-          host.h.removeCallbacks(host.writeRetry);
-        }
         host.record("LAMP NACK game command action=" + (host.inFlight[2] & 255) + " team=" + (host.inFlight[3] & 255) + " appPhase=" + (host.inFlight[5] & 255) + " bytes=" + java.util.Arrays.toString(host.inFlight));
         boolean open=host.inFlight[2]==0&&host.inFlight[5]==Game.READING;
         host.status(open&&host.classicRetrySupported()
@@ -170,10 +173,6 @@ final class BleTransactions {
         return;
       }
       if (host.awaitingAck && rejected == host.lastSent && host.inFlightKind == 4 && host.inFlight != null && host.inFlight[0] == 0x60) {
-        if (host.busy && !host.writePending) {
-          host.busy = false;
-          host.h.removeCallbacks(host.writeRetry);
-        }
         host.awaitingAck = false;
         host.ackDeadline = 0;
         for (java.util.Iterator<byte[]> it = host.commands.iterator(); it.hasNext(); ) if (it.next()[0] == 0x60)
@@ -235,11 +234,7 @@ final class BleTransactions {
         host.lastRejectedBody = null;
         host.lastRejectedKind = -1;
       }
-      if (host.busy && !host.writePending) {
-        host.busy = false;
-        host.h.removeCallbacks(host.writeRetry);
-        host.writeStartFailures = 0;
-      }
+      cancelWriteRetry();
       if (host.inFlightKind >= 6){
         int i=host.inFlightKind-6;host.lastProfiles[i]=host.inFlight;
         if(i%2==0)host.lastProfiles[i+1]=null;
@@ -283,8 +278,6 @@ final class BleTransactions {
     if(op==LampHotspot.OP_READ)host.hotspot.unsupported=true;
     host.awaitingAck=false;
     host.ackDeadline=0;
-    host.h.removeCallbacks(host.writeRetry);
-    if(!host.writePending)host.busy=false;
     for(java.util.Iterator<byte[]> it=host.commands.iterator();it.hasNext();)
       if(it.next()[0]==0x66)it.remove();
     host.listener.wifiCommandRejected(op,reason);

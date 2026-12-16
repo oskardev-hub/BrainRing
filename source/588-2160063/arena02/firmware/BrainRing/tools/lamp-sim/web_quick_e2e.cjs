@@ -92,6 +92,13 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     await pult.getByRole('button', { name: 'Завершити гру' }).first().click();
     await pult.getByRole('dialog',{name:'Завершити гру?'}).locator('button.bad').click();
     await hall.locator('.podium .first', { hasText: 'Сокіл' }).waitFor({ timeout: 5000 });
+    // The first place appears last. Presence in the DOM alone can still
+    // capture an empty winner's spot during the podium entrance.
+    await hall.waitForFunction(() => {
+      const winner = document.querySelector('.podium .first');
+      return winner && getComputedStyle(winner).opacity === '1' &&
+        winner.getAnimations().every(animation => animation.playState === 'finished');
+    }, null, {timeout: 6000});
     await shot(hall, 'quick-05-hall-winners'); await shot(pult, 'quick-06-pult-finished');
     await pult.getByRole('button', { name: 'Закрити гру' }).first().click();
     await pult.locator('.game-card.quick').waitFor({ timeout: 5000 });

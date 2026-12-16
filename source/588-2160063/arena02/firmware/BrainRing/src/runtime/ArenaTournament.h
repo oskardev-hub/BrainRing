@@ -437,9 +437,16 @@ inline bool sync(Game &g, ControllerCore &core, uint32_t now) {
   // Editing the future press limit during reading applies to the next Open.
   // An already open countdown (including an explicit +15s) keeps its limit.
   if (core.live.phase == 0) core.waitSeconds = g.rules.pressSeconds;
-  if (core.live.phase != 3 && core.live.phase != 6 && core.answerSeconds != g.rules.answerSeconds) {
-    core.answerSeconds = g.rules.answerSeconds; // mentor time ends with the verdict
+  // A wrong verdict can transfer directly to the next queued team without
+  // leaving Answer. The mentor countdown belongs to its requesting team.
+  const bool answering = core.live.phase == 3 || core.live.phase == 6;
+  const bool mentorEnded = g.pastorTeam && (!answering || g.pastorTeam != core.live.team);
+  if (mentorEnded) {
+    g.pastorTeam = 0;
+    g.pastorAt = 0;
+    changed = true;
   }
+  if (!answering || mentorEnded) core.answerSeconds = g.rules.answerSeconds;
   if (core.live.phase != 4 || g.result) return changed;
   const uint8_t scene = core.live.scene;
   const unsigned team = core.live.team;

@@ -10,7 +10,7 @@ const PHASE_UA = { idle: 'Вибір питання', ready: 'Питання о�
 const CLASSIC_UA = { reading: 'Читання питання', open: 'Прийом натискань', answer: 'Відповідає команда', resolved: 'Питання завершено', results: 'Підсумки' };
 const KIND_UA = { award: 'Нараховано', penalty: 'Штраф', falseStart: 'Фальстарт', adjust: 'Корекція', purchase: 'Купівля карти', ability: 'Карта', grant: 'Видано карту', undo: 'Скасування', void: 'Анулювання', reset: 'Скидання', stake: 'Ставка' };
 const EFFECT_UA = { block: 'блокування суперників', multiplier: 'множник балів', shield: 'захист від штрафу', extraAttempt: 'додаткова спроба', extraTime: 'додатковий час', consult: 'допомога наставника', bonus: 'бонус', manual: 'ручна дія' };
-const App = { state: null, rev: -1, tab: 'game', questionCache: {}, questionErrors: {}, questionPending: new Set(), drafts: new Map(), selections: new Map(), disclosures: new Map(), media: new Map(), library: null, lastOk: 0, pollTimer: null, polling: null, pollAgain: false, hello: null, primary: null, keys: {}, busy: false };
+const App = { state: null, rev: -1, tab: 'game', questionCache: {}, questionErrors: {}, questionPending: new Set(), drafts: new Map(), selections: new Map(), disclosures: new Map(), media: new Map(), library: null, lastOk: 0, pollTimer: null, polling: null, pollAgain: false, epoch: 0, hello: null, primary: null, keys: {}, busy: false };
 function scopeOf(s) { return { boot: s && s.boot, session: s && s.arena ? s.arena.session : 0, expectedRev: s && s.rev }; }
 function scopeKey(s) { const x = scopeOf(s); return `${x.boot}:${x.session}`; }
 function actionFor(s) { const context = scopeOf(s); return (op, args, okText) => act(op, args, okText, context); }
@@ -119,13 +119,19 @@ function pairing() {
 async function poll(now) {
   clearTimeout(App.pollTimer);
   if (App.polling) { if (now) App.pollAgain = true; return App.polling; }
+  let started, ok;
   App.polling = (async () => {
     do {
       App.pollAgain = false;
+      const epoch = App.epoch;
+      started = performance.now(); ok = false;
       try {
         // Cheap poll: an unchanged revision of this lamp boot answers {same:true}.
         const known = App.rev >= 0 && App.state ? `?rev=${App.rev}&boot=${App.state.boot}` : '';
         const r = await BR.json('GET', 'state' + known);
+        // A GET started before command completion cannot confirm its result.
+        if (epoch !== App.epoch) continue;
+        if (!known && (r.status === 204 || r.same)) throw Error('missing snapshot');
         if (r.status === 401) { App.lastOk = 0; pairing(); return; }
         if (r.status !== 200 && r.status !== 204) throw Error(explain(r));
         if (r.status === 200 && !r.same) {
@@ -133,7 +139,7 @@ async function poll(now) {
           // Elapsed timer values change on every snapshot. Rebuilding controls
           // for those alone loses keyboard focus and closes open selectors.
           const visualState = value => JSON.stringify(value, (key, item) => key === 'left' ? undefined : item);
-          const unchanged = App.state && visualState(App.state) === visualState(r);
+          const unchanged = !App.renderFailed && App.state && visualState(App.state) === visualState(r);
           if (scopeKey(r) !== scopeKey(App.state)) {
             App.questionCache = {}; App.questionErrors = {}; App.questionPending.clear(); App.drafts.clear(); App.selections.clear(); App.disclosures.clear(); clearHostMedia();
           } else if (r.arena && App.state && App.state.arena && r.arena.q !== App.state.arena.q) {
@@ -143,14 +149,20 @@ async function poll(now) {
           }
           App.state = r; App.rev = r.rev; App.fetchedAt = performance.now();
           App.lastOk = Date.now();
-          if (unchanged) refreshClock(r); else render();
+          try {
+            if (unchanged) refreshClock(r); else render();
+            App.renderFailed = false;
+          } catch (error) {
+            App.renderFailed = true; App.rev = -1; App.lastOk = 0;
+            throw error;
+          }
         }
-        App.lastOk = Date.now(); setConn(true);
+        App.lastOk = Date.now(); setConn(true); ok = true;
       } catch (e) { setConn(Date.now() - App.lastOk < 3500); }
     } while (App.pollAgain);
   })();
   try { await App.polling; }
-  finally { App.polling = null; App.pollTimer = setTimeout(poll, document.hidden ? 2000 : 400); }
+  finally { App.polling = null; App.pollTimer = setTimeout(poll, BR.pollDelay(App.tab === 'game' && App.state?.arena, ok, performance.now() - started, false, document.hidden)); }
 }
 function setConn(ok) {
   const c = document.getElementById('conn');
@@ -176,8 +188,10 @@ async function act(op, args, okText, context) {
   try {
     const r = await BR.cmd(op, Object.assign({}, args || {}, context));
     if (!r.ok) toast(op === 'unselect' && r.err === 'locked' ? 'Питання вже розпочато. Завершіть його перед поверненням на поле.' : explain(r), 4500, 'bad'); else if (okText) toast(okText);
+    App.epoch++;
     if (r.err === 'unconfirmed') App.lastOk = 0;
     App.rev = -1; await poll(true);
+    if (App.rev < 0) { App.lastOk = 0; setConn(false); }
     return r;
   } finally { App.busy = false; document.body.classList.remove('command-pending'); }
 }
@@ -1012,7 +1026,7 @@ function entriesPanel(s) {
   const a = s.arena, q = a.q, numeric = a.type === 'numeric', each = a.type === 'auction';
   const table = el('table', {}, el('tr', {}, el('th', {}, 'Команда'), el('th', {}, numeric ? 'Число' : 'Оцінка')));
   s.teams.forEach((t, i) => {
-    if (!t.active) return;
+    if (!t.active || t.blocked) return;
     const e = a.entries.find(x => x.team === i) || {};
     if (each && e.bid === undefined) return;
     let cell;
@@ -1036,7 +1050,7 @@ function entriesPanel(s) {
   });
   return el('div', { style: { marginTop: '16px' } }, el('h3', {}, numeric ? 'Числа команд — бали за місцями нарахує лампа' : each ? 'Оцінки ставок' : 'Оцінки команд'), table,
     el('p'), el('button', { class: 'primary', onclick: () => {
-      if ([...App.drafts.keys()].some(k => k.startsWith(`${q}.`))) { toast('Спочатку збережіть введені числа / бали для кожної команди.', 4500, 'bad'); return; }
+      if (!each && s.teams.some((t, i) => t.active && !t.blocked && App.drafts.has(`${q}.${numeric ? 'value' : 'points'}.${i}`))) { toast('Спочатку збережіть введені числа / бали для кожної команди.', 4500, 'bad'); return; }
       act('entries.commit', { q }, 'Результати зафіксовано');
     } }, 'Зафіксувати результати'));
 }
@@ -1045,15 +1059,15 @@ function bidsPanel(s, each = false) {
   const a = s.arena, q = a.q;
   const table = el('table', {}, el('tr', {}, el('th', {}, 'Команда'), el('th', {}, 'Ставка')));
   s.teams.forEach((t, i) => {
-    if (!t.active) return;
+    if (!t.active || t.blocked) return;
     const e = a.entries.find(x => x.team === i) || {};
     const key = `${q}.bid.${i}`, inp = draftInput(key, { type: 'number', min: 0, max: 9999, value: e.bid !== undefined ? e.bid : '', style: { width: '110px' }, 'aria-label': `Ставка команди ${t.name}` });
     table.append(el('tr', {}, el('td', {}, t.name), el('td', {}, el('div', { class: 'row' }, inp, el('button', { class: 'small', onclick: () => saveEntry(act, 'bid', { q, team: i, value: inp.value === '' ? null : Number(inp.value) }, key, inp) }, 'Зберегти')))));
   });
-  const choose = each ? null : rememberSelect(el('select', {}, el('option', { value: -1 }, 'найвища ставка'), s.teams.map((t, i) => el('option', { value: i }, t.name))), `${q}.bidTie`);
+  const choose = each ? null : rememberSelect(el('select', {}, el('option', { value: -1 }, 'найвища ставка'), s.teams.map((t, i) => t.active && !t.blocked ? el('option', { value: i }, t.name) : null)), `${q}.bidTie`);
   return el('div', { style: { marginTop: '16px' } }, el('h3', {}, 'Ставки — глядачі не бачать їх до закриття'), table, el('p'),
     el('div', { class: 'row' }, el('button', { class: 'primary', onclick: async () => {
-      if ([...App.drafts.keys()].some(k => k.startsWith(`${q}.bid.`))) { toast('Спочатку збережіть введені ставки кожної команди.', 4000, 'bad'); return; }
+      if (s.teams.some((t, i) => t.active && !t.blocked && App.drafts.has(`${q}.bid.${i}`))) { toast('Спочатку збережіть введені ставки кожної команди.', 4000, 'bad'); return; }
       const r = await act('bids.close', { q, team: choose ? Number(choose.value) : -1 });
       if (r.err === 'tie') toast('Однакові ставки: оберіть команду в списку «При нічиї грає» й закрийте ще раз', 5000);
     } }, 'Закрити ставки'), choose ? el('label', { class: 'inline' }, 'При нічиї грає', choose) : null));

@@ -94,10 +94,11 @@ public final class MiniBle {
     public void run() {
       if (!ready && active()) {
         record("APP recovery deadline reached; return to idle");
+        boolean remembered = mayRestore(reconnectAddress());
         disconnect();
         // The app keeps looking for a remembered lamp on its own (SessionRepository), so
         // say that instead of asking the host to do something.
-        status(mayRestore(reconnectAddress())?"Лампа поки не відповідає · продовжуємо шукати. Перевірте, чи вона увімкнена"
+        status(remembered ? "Лампа поки не відповідає · продовжуємо шукати. Перевірте, чи вона увімкнена"
             :"Не вдалося відновити зв’язок. Перевірте, чи лампа увімкнена, і спробуйте знову");
       }
     }

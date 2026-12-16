@@ -122,6 +122,7 @@ if 'browser' in groups:
     checks.append(('browser', 'web_login_e2e', 'cmd', node(sim / 'web_login_e2e.cjs', simulator, FW, out / 'screens/web_login_e2e'), True))
     # Long game: pult + hall + phone, lamp restart mid-question, no lost or doubled points, latency.
     checks.append(('browser', 'web_long_run', 'cmd', node(sim / 'web_long_run.cjs', simulator, FW, 60), True))
+    checks.append(('browser', 'verdict_recovery', 'cmd', node(ROOT / 'tests/verdict_recovery.cjs', simulator, FW), True))
     for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs'):
         checks.append(('browser', Path(name).stem + '@phone-login', 'cmd',
                        ['env', 'BR_WEB_LOGIN=browser', *node(sim / name, simulator, FW)], True))

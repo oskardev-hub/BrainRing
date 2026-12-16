@@ -48,7 +48,14 @@ public class ArenaObserverTest {
   c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();
   a.mini.ready=true;a.mini.physicalConnected=true;a.mini.busy=true;a.remoteMode=true;a.shownConnection=true;
   byte[] enable=MiniPacket.command(4,1);enable[17]=1;MiniPacket.checksum(enable);assertTrue(request("WRITE "+java.util.HexFormat.of().formatHex(enable)).startsWith("41"));seq=1;
-  for(int f=4;f<=8;f++)a.mini.listener.settings(frame("READ "+f));sync();a.page=0;a.build();a.render();a.mini.commands.clear();
+  for(int f=4;f<=8;f++)a.mini.listener.settings(frame("READ "+f));sync();a.page=0;a.build();
+  if(a.gameHub.showing()){
+   android.widget.TextView start=ActivitySmokeTest.findText(a.root,"Почати");
+   assertNotNull("Buttons-only mode must be reachable from the game chooser",start);
+   assertTrue(start.performClick());
+  }
+  a.render();assertNotNull("Classic controls should appear after choosing buttons",a.primary);
+  a.mini.commands.clear();
  }
  final class ButtonPeer implements AutoCloseable{
   final int slot;final java.lang.Process process;final BufferedReader read;final PrintWriter write;String lastDown;int packets;
@@ -89,7 +96,9 @@ public class ArenaObserverTest {
   a.page=1;a.build();capture("08 — Команди");
   a.page=2;for(int i=0;i<3;i++){a.settingsSection=i;a.build();capture("09."+i+" — Налаштування");}
   a.settingsSection=1;a.build();
-  String[] labels={"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Оновлення ПЗ"};
+  TextView advanced=ActivitySmokeTest.findText(a.root,"Технічні налаштування");
+  if(advanced!=null)assertTrue(advanced.performClick());
+  String[] labels={"Кнопки команд і ведучого","Підключити до Wi‑Fi","Світло гри","Індикатори команд","Звуки","MagicQ / Art‑Net","Оновлення"};
   for(String label:labels){
    a.page=2;a.settingsSection=1;a.build();View v=ActivitySmokeTest.findText(a.root,label);assertNotNull(label,v);
    while(v!=null&&!v.isClickable())v=(View)v.getParent();

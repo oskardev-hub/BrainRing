@@ -29,6 +29,15 @@ async function main() {
   const sandbox = { window: { crypto: crypto.webcrypto }, crypto: crypto.webcrypto, Uint8Array, Uint32Array, DataView, ArrayBuffer, Blob, TextEncoder, TextDecoder, AbortController, Response, setTimeout, clearTimeout, console };
   vm.createContext(sandbox); vm.runInContext(fs.readFileSync(path.join(web, 'api.js'), 'utf8'), sandbox);
   const { hashBlob, sha256js, IncrementalSha256, BR } = vm.runInContext('({hashBlob,sha256js,IncrementalSha256,BR})', sandbox);
+  const open = {phase: 'open'};
+  assert.equal(BR.pollDelay(open, true, 10, false, false), 65);
+  assert.equal(BR.pollDelay(open, true, 10, true, false), 90);
+  assert.equal(BR.pollDelay(open, true, 80, true, false), 160);
+  assert.equal(BR.pollDelay(open, true, 10, true, true), 1500);
+  assert.equal(BR.pollDelay(open, false, 10, false, false), 400);
+  assert.equal(BR.pollDelay(open, true, 170, true, false), 350);
+  for (const game of [null, {phase:'answer'}, {...open,paused:true}, {...open,consult:{}}, {...open,rules:{buzzer:false}}])
+    assert.equal(BR.pollDelay(game, true, 10, false, false), 400);
   for (const length of [0, 1, 55, 56, 63, 64, 65, 127, 128, 65539]) {
     const data = Buffer.alloc(length); for (let i = 0; i < length; i++) data[i] = i % 251;
     const expected = crypto.createHash('sha256').update(data).digest('hex');

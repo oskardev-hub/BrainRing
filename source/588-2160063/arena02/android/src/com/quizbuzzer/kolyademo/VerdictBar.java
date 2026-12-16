@@ -1,0 +1,113 @@
+package com.quizbuzzer.kolyademo;
+
+import android.graphics.Typeface;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** Shared by the classic and Wi-Fi consoles. Keep the player next to the
+ * verdicts even when the host has scrolled to the scores or a long question. */
+final class VerdictBar extends LinearLayout {
+  final TextView yes, no;
+  private final MainActivity host;
+  private final View marker;
+  private final TextView player, remaining;
+
+  VerdictBar(MainActivity host, Scope scope, Runnable correct, Runnable wrong) {
+    super(host);
+    this.host = host;
+    setOrientation(VERTICAL);
+    setBackground(host.shape(host.DARK, 18, host.LINE));
+    LinearLayout context = host.row();
+    context.setPadding(host.dp(14),host.dp(9),host.dp(14),host.dp(9));
+    marker = new View(host);
+    context.addView(marker, new LayoutParams(host.dp(10),host.dp(10)));
+    player = host.text("", 15, host.INK);
+    host.bold(player);
+    player.setSingleLine(true);
+    player.setEllipsize(TextUtils.TruncateAt.END);
+    player.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    LayoutParams name = new LayoutParams(0,-2,1);
+    name.leftMargin = name.rightMargin = host.dp(10);
+    context.addView(player, name);
+    remaining = host.text("", 16, host.ACC);
+    remaining.setTypeface(Typeface.DEFAULT_BOLD);
+    remaining.setGravity(Gravity.END);
+    context.addView(remaining, new LayoutParams(-2,-2));
+    addView(context, new LayoutParams(-1,-2));
+
+    // Same order as on the laptop. Large system fonts get full-width targets.
+    boolean stack = host.compact();
+    LinearLayout actions = stack ? host.col() : host.row();
+    yes = host.button("Правильно", UiPalette.SUCCESS, 0xff04170f, null);
+    no = host.button("Неправильно", UiPalette.DANGER, 0xff230606, null);
+    protect(host, yes, scope, correct);
+    protect(host, no, scope, wrong);
+    for (TextView action : new TextView[]{yes,no}) {
+      action.setMinHeight(host.dp(stack ? 52 : 60));
+      action.setPadding(host.dp(6),host.dp(10),host.dp(6),host.dp(10));
+      action.setTextSize(16);
+      LayoutParams lp = stack ? new LayoutParams(-1,-2) : new LayoutParams(0,-2,1);
+      if (action == no) {
+        if (stack) lp.topMargin = host.dp(6);
+        else lp.leftMargin = host.dp(8);
+      }
+      actions.addView(action, lp);
+    }
+    addView(actions, new LayoutParams(-1,-2));
+  }
+
+  void bind(String name, int color, boolean ready) {
+    if (!Integer.valueOf(color).equals(marker.getTag())) {
+      marker.setTag(Integer.valueOf(color));
+      marker.setBackground(host.shape(color, 5, 0));
+    }
+    if (!player.getText().toString().equals(name)) {
+      host.put(player, name);
+      yes.setContentDescription("Правильно · " + name);
+      no.setContentDescription("Неправильно · " + name);
+    }
+    yes.setEnabled(ready);
+    no.setEnabled(ready);
+    yes.setAlpha(ready ? 1f : .5f);
+    no.setAlpha(ready ? 1f : .5f);
+  }
+
+  void clock(String label) {
+    host.put(remaining, label);
+    remaining.setVisibility(label.isEmpty() ? GONE : VISIBLE);
+  }
+
+  interface Scope { String current(); }
+
+  /** Android dispatches the click after touch-up. During that gesture the
+   * lamp may assign the next player or question to the same visible button.
+   * Keyboard and accessibility clicks without a touch use the current state. */
+  static void protect(MainActivity host, TextView button, Scope scope, Runnable action) {
+    final class Guard implements OnTouchListener, OnClickListener {
+      private String pressed;
+      @Override public boolean onTouch(View v, MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) pressed = scope.current();
+        if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) pressed = null;
+        return false;
+      }
+      @Override public void onClick(View v) {
+        String before = pressed;
+        pressed = null;
+        if (!v.isEnabled() || !v.isShown() || host.destroyed || !host.ownsSession()) return;
+        String now = scope.current();
+        if (now.isEmpty() || before != null && !before.equals(now)) {
+          host.toast("Стан гри змінився. Перевірте питання та команду.");
+          return;
+        }
+        action.run();
+      }
+    }
+    Guard guard = new Guard();
+    button.setOnTouchListener(guard);
+    button.setOnClickListener(guard);
+  }
+}

@@ -16,7 +16,7 @@ const stats = list => {
 };
 (async () => {
   const [bin, fw, roundsArg] = process.argv.slice(2);
-  const rounds = Math.max(10, Math.min(190, Number(roundsArg || process.env.BR_LONG_ROUNDS || 120)));
+  const rounds = Math.max(10, Math.min(198, Number(roundsArg || process.env.BR_LONG_ROUNDS || 120)));
   const names = ['Леви', 'Сокіл', 'Ковчег', 'Світло'];
   // The real lamp login (phone approval): it survives a lamp restart, the old 4-digit code does not.
   const sim = await startSim(bin, fw, 'teams=4&' + names.map((n, i) => `n${i + 1}=${n}`).join('&'), 'browser');
@@ -126,10 +126,17 @@ const stats = list => {
     assert.ok(['stale', 'conflict', 'phase', 'busy'].includes(refused.err) || /stale|conflict/.test(JSON.stringify(refused)), 'the second verdict is refused as out of date: ' + JSON.stringify(refused));
     expected[1]++;
     await sleep(800);
-    const lamp = await pult.evaluate(() => App.state.teams.map(t => t.score));
+    // Two extra questions exercise persistence and concurrent judging. Verify
+    // the controller directly, independently of each client's cached state.
+    const live = await pult.evaluate(() => BR.json('GET', 'state'));
+    assert.equal(live.arena.q, rounds + 1, 'all questions reached in order');
+    const lamp = live.teams.map(t => t.score);
+    assert.deepEqual(await pult.evaluate(() => App.state.teams.slice(0, 4).map(t => t.score)), expected);
     assert.deepEqual(lamp.slice(0, 4), expected, 'lamp score equals the confirmed verdicts');
-    const hallScores = await hall.evaluate(() => [...document.querySelectorAll('.scores .team')].map(e => e.textContent));
-    for (const [i, n] of names.entries()) assert.ok(hallScores.some(t => t.includes(n) && t.includes(String(expected[i]))), `hall shows ${n} ${expected[i]}`);
+    const hallScores = await hall.evaluate(() => [...document.querySelectorAll('.scores .team')].map(e => ({
+      name: e.textContent, score: e.querySelector('span')?.textContent
+    })));
+    for (const [i, n] of names.entries()) assert.ok(hallScores.some(t => t.name.includes(n) && t.score === String(expected[i])), `hall shows ${n} ${expected[i]}`);
     const phoneScores = await phone.evaluate(() => App.state && App.state.teams.map(t => t.score));
     assert.deepEqual(phoneScores.slice(0, 4), expected, 'phone pult shows the same score');
     const cmds = await pult.evaluate(() => window.__cmd);
@@ -137,11 +144,11 @@ const stats = list => {
     assert.equal(failed.length, 0, 'every pult command accepted: ' + JSON.stringify(failed.slice(0, 5)));
     assert.deepEqual(errors, []);
     const minutes = ((Date.now() - started) / 60000).toFixed(1);
-    console.log(`PASS web_long_run: ${rounds} questions in ${minutes} min, ${cmds.length} commands, ${wrong} wrong answers, ${nobody} without presses, lamp restart mid-question, hall reload, failed flash writes, double verdict; score ${expected.join('/')} matches on lamp, hall and phone`);
+    console.log(`PASS web_long_run: ${rounds} regular + 2 fault scenarios in ${minutes} min, ${cmds.length} commands, ${wrong} wrong answers, ${nobody} without presses, lamp restart mid-question, hall reload, failed flash writes, double verdict; score ${expected.join('/')} matches on lamp, hall and phone`);
     console.log('  command round-trip: ' + stats(cmds.map(c => c.ms)));
     console.log('  press -> pult shows team: ' + stats(pressToPult));
     console.log('  press -> hall shows team: ' + stats(pressToHall));
-    console.log('  (pult polls every 400 ms, hall every 350 ms; expected worst case ~450 ms on a quiet network)');
+    console.log('  (adaptive polling during open capture; simulator only)');
   } catch (e) {
     let dock = ''; try { dock = pultRef ? await pultRef.evaluate(() => document.getElementById('dock').innerText + ' | phase=' + (App.state && App.state.arena && App.state.arena.phase) + ' cmds=' + JSON.stringify((window.__cmd || []).slice(-6)) + ' lastOkAgo=' + (Date.now() - App.lastOk) + ' rev=' + App.rev + ' stateRev=' + (App.state && App.state.rev) + ' polling=' + !!App.polling + ' toasts=' + [...document.querySelectorAll('.toast')].map(t => t.textContent).join(';')) : ''; } catch (x) { /* closed */ }
     try { const fresh = await pultRef.evaluate(async () => { const r = await BR.json('GET', 'state'); return { rev: r.rev, phase: r.arena && r.arena.phase, player: r.arena && r.arena.player }; }); dock += ' LAMP NOW ' + JSON.stringify(fresh); } catch (x) { /* closed */ }

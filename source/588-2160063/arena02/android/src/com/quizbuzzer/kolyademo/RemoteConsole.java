@@ -78,8 +78,9 @@ final class RemoteConsole {
   private JSONObject question;
 
   // ---- views
-  private TextView link, gameTitle, meta, questionText, answerText, phaseTitle, phaseNote, timer, primary, ok, bad, notice;
-  private LinearLayout phasePanel, verdictRow, secondaryRow, scores, picker, answerRow;
+  private TextView link, gameTitle, meta, questionText, answerText, phaseTitle, phaseNote, timer, primary, notice;
+  private LinearLayout phasePanel, secondaryRow, scores, picker, answerRow;
+  private VerdictBar verdictRow;
 
   RemoteConsole(MainActivity host) { this.host = host; io.allowCoreThreadTimeOut(true); }
 
@@ -375,16 +376,10 @@ final class RemoteConsole {
     secondaryRow = host.row();
     root.addView(secondaryRow, new LinearLayout.LayoutParams(-1, -2));
     host.gap(root, 8);
-    verdictRow = host.row();
-    bad = host.button("Невірно", UiPalette.DANGER, 0xff1b0b0b, v -> judge(false));
-    ok = host.button("Вірно", UiPalette.SUCCESS, 0xff06180f, v -> judge(true));
-    for (TextView t : new TextView[]{bad, ok}) { t.setTextSize(20); t.setMinHeight(host.dp(72)); }
-    LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, -2, 1); half.rightMargin = host.dp(6);
-    verdictRow.addView(bad, half);
-    LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, -2, 1); half2.leftMargin = host.dp(6);
-    verdictRow.addView(ok, half2);
+    verdictRow = new VerdictBar(host, this::actionScope, () -> judge(true), () -> judge(false));
     root.addView(verdictRow, new LinearLayout.LayoutParams(-1, -2));
-    primary = host.button("", host.ACC, host.ON_ACC, v -> primaryAction());
+    primary = host.button("", host.ACC, host.ON_ACC, null);
+    VerdictBar.protect(host, primary, this::actionScope, this::primaryAction);
     primary.setTextSize(19); primary.setMinHeight(host.dp(68));
     root.addView(primary, new LinearLayout.LayoutParams(-1, -2));
     return root;
@@ -583,6 +578,11 @@ final class RemoteConsole {
   // ---- commands
   /** The scope of what the screen shows right now (null while a fresh state is awaited). */
   private RemoteScope scopeNow() { return RemoteScope.of(lamp.address, state); }
+
+  private String actionScope() {
+    RemoteScope scope = scopeNow();
+    return scope == null ? "" : scope.toString();
+  }
 
   /** An immediate action decided on the current screen. */
   private void command(String op, JSONObject args, String doneText) { command(scopeNow(), op, args, doneText); }
@@ -819,11 +819,14 @@ final class RemoteConsole {
     // Phase panel
     JSONObject t = a.optJSONObject("timer");
     boolean running = t != null && t.optBoolean("running") && !paused;
+    boolean ready = !busy && fresh && scopeNow() != null;
     if (finished) setPhase("Гру завершено", "", "", host.SOFT, host.INK);
     else if (paused) setPhase(a.optBoolean("technical") ? "Технічна пауза" : "Пауза", "", "Таймер зупинено", host.SOFT, host.ACC);
     else if ("answer".equals(phase)) {
-      JSONObject team = teams == null ? null : teams.optJSONObject(a.optInt("player"));
+      JSONObject team = teams == null ? null : teams.optJSONObject(a.optInt("player", -1));
       int color = teamColor(team);
+      verdictRow.bind(team == null ? "Уточнюємо команду…" : team.optString("name"), color, ready && team != null);
+      if (!running) verdictRow.clock("");
       setPhase("Відповідає", "", team == null ? "" : team.optString("name"), blend(color), Color.WHITE);
       phaseNote.setTextColor(Color.WHITE); phaseNote.setTextSize(26); phaseNote.setTypeface(UiType.display(host));
     } else if ("open".equals(phase)) setPhase("Прийом відповідей", "", "Команди тиснуть кнопки", 0xff1d2a20, UiPalette.SUCCESS);
@@ -843,10 +846,8 @@ final class RemoteConsole {
     verdictRow.setVisibility(answering ? View.VISIBLE : View.GONE);
     String label = finished ? "" : primaryLabel(a);
     primary.setVisibility(!answering && !label.isEmpty() ? View.VISIBLE : View.GONE);
-    primary.setText(busy ? "Надсилаємо…" : label);
-    primary.setEnabled(!busy && fresh); primary.setAlpha(!busy && fresh ? 1f : .5f);
-    ok.setEnabled(!busy && fresh); bad.setEnabled(!busy && fresh);
-    ok.setAlpha(fresh ? 1f : .5f); bad.setAlpha(fresh ? 1f : .5f);
+    primary.setText(busy ? "Надсилаємо…" : fresh && !ready ? "Оновлюємо стан…" : label);
+    primary.setEnabled(ready); primary.setAlpha(ready ? 1f : .5f);
 
     secondaryRow.removeAllViews();
     if (!finished && !paused) {
@@ -879,6 +880,7 @@ final class RemoteConsole {
     timer.setVisibility(View.VISIBLE);
     long s = (left + 999) / 1000;
     timer.setText(s >= 60 ? (s / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", s % 60) : String.valueOf(s));
+    if ("answer".equals(a.optString("phase"))) verdictRow.clock(timer.getText().toString());
     // Wake once per shown second, not four times: fewer redraws, idle UI for accessibility.
     if (left > 0) host.handler.postDelayed(this, Math.max(50, left - (s - 1) * 1000));
   }};
@@ -905,7 +907,7 @@ final class RemoteConsole {
     int answering = a != null && "answer".equals(a.optString("phase")) ? a.optInt("player", -1) : -1;
     int shownTeams = 0;
     for (int i = 0; i < teams.length(); i++) { JSONObject t = teams.optJSONObject(i); if (t != null && t.optBoolean("active", true)) shownTeams++; }
-    int perRow = shownTeams <= 4 ? Math.max(1, shownTeams) : (shownTeams + 1) / 2;
+    int perRow = Math.min(Math.max(1, shownTeams), columns(144, 4));
     LinearLayout line = null; int inLine = 0;
     for (int i = 0; i < teams.length(); i++) {
       JSONObject t = teams.optJSONObject(i); if (t == null || !t.optBoolean("active", true)) continue;
@@ -919,11 +921,12 @@ final class RemoteConsole {
       LinearLayout chip = host.col(); chip.setPadding(host.dp(14), host.dp(10), host.dp(14), host.dp(10));
       int color = teamColor(t);
       chip.setBackground(host.shape(i == answering ? blend(color) : host.WHITE, 18, color));
-      TextView label = host.text(name, 13, host.INK); label.setSingleLine(true); label.setEllipsize(android.text.TextUtils.TruncateAt.END); chip.addView(label);
+      TextView label = host.text(name, 14, host.INK); label.setMaxLines(2); label.setEllipsize(android.text.TextUtils.TruncateAt.END); chip.addView(label);
       // Plain bold digits: the display face draws 0 like the letter O.
       TextView score = host.text(String.valueOf(t.optInt("score")), 24, host.INK); score.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); score.setFontFeatureSettings("tnum"); chip.addView(score);
       chip.setContentDescription(name + ", " + t.optInt("score") + " " + points(t.optInt("score")) + ". Змінити рахунок");
       chip.setOnClickListener(v -> adjustScore(index, name));
+      chip.setFocusable(true);
       LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1); if (inLine > 0) lp.leftMargin = host.dp(8);
       line.addView(chip, lp); inLine++;
     }
@@ -945,36 +948,70 @@ final class RemoteConsole {
         }).setNegativeButton("Закрити", null));
   }
 
+  /** The console has 16 dp gutters and an 8 dp gap. Reflow instead of
+   * compressing an arbitrary number of teams or prices into one row. */
+  private int columns(int minDp, int cap) {
+    android.content.res.Configuration config = host.getResources().getConfiguration();
+    return gridColumns(config.screenWidthDp, config.fontScale, minDp, cap);
+  }
+
+  static int gridColumns(int widthDp, float fontScale, int minDp, int cap) {
+    int required = Math.round(minDp * Math.max(1f, fontScale));
+    return Math.max(1, Math.min(cap, (widthDp - 32 + 8) / (required + 8)));
+  }
+
   private void renderBoard(JSONObject a, JSONObject block) {
     JSONArray qs = a.optJSONArray("questions"), status = a.optJSONArray("status");
     if (qs == null || status == null) return;
-    TextView title = host.text("ОБЕРІТЬ ПИТАННЯ", 11, host.MUTED); host.bold(title); title.setLetterSpacing(.06f);
+    TextView title = host.text("ОБЕРІТЬ ПИТАННЯ", 11, host.MUTED);
+    host.bold(title); title.setLetterSpacing(.06f);
     picker.addView(title); host.gap(picker, 6);
     JSONArray columns = block.optJSONArray("columns");
     int blockIndex = a.optInt("block");
-    java.util.Map<Integer, LinearLayout> rows = new java.util.TreeMap<>();
+    java.util.Map<Integer, java.util.List<Integer>> groups = new java.util.TreeMap<>();
     for (int i = 0; i < qs.length(); i++) {
       JSONArray row = qs.optJSONArray(i);
       if (row == null || row.optInt(1) != blockIndex || status.optInt(i) != 0) continue;
       int col = Math.max(0, row.optInt(2, 0));
-      LinearLayout line = rows.get(col);
-      if (line == null) {
-        line = host.row(); line.setGravity(Gravity.CENTER_VERTICAL);
-        String name = columns != null && col < columns.length() ? columns.optString(col) : "Категорія " + (col + 1);
-        TextView label = host.text(name, 14, host.INK); label.setSingleLine(true); label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        line.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-        rows.put(col, line);
-      }
-      final int index = i;
-      TextView cell = host.button(String.valueOf(row.optInt(4)), host.SOFT, host.ACC, v -> {
-        try { command("select", new JSONObject().put("q", index), null); } catch (org.json.JSONException ignored) {}
-      });
-      cell.setMinHeight(host.dp(48));
-      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(host.dp(64), -2); lp.leftMargin = host.dp(6);
-      line.addView(cell, lp);
+      if (!groups.containsKey(col)) groups.put(col, new java.util.ArrayList<>());
+      groups.get(col).add(i);
     }
-    for (LinearLayout line : rows.values()) { picker.addView(line); host.gap(picker, 6); }
-    if (rows.isEmpty()) picker.addView(host.text("Усі питання цього поля зіграно.", 14, host.MUTED));
+    int perRow = columns(80, 6);
+    final RemoteScope displayed = scopeNow();
+    for (int col : groups.keySet()) {
+      String name = columns != null && col < columns.length() ? columns.optString(col) : "Категорія " + (col + 1);
+      TextView label = host.text(name, 15, host.INK);
+      host.bold(label);
+      picker.addView(label);
+      LinearLayout line = null;
+      int used = 0;
+      for (int index : groups.get(col)) {
+        if (line == null || used == perRow) {
+          line = host.row();
+          host.gap(picker, 6);
+          picker.addView(line);
+          used = 0;
+        }
+        String price = String.valueOf(qs.optJSONArray(index).optInt(4));
+        TextView cell = host.button(price, host.SOFT, host.ACC, v -> {
+          try { command(displayed, "select", new JSONObject().put("q", index), null); }
+          catch (org.json.JSONException ignored) {}
+        });
+        cell.setContentDescription(name + " · " + price + " · питання " + (index + 1));
+        cell.setPadding(host.dp(4),host.dp(10),host.dp(4),host.dp(10));
+        cell.setMinHeight(host.dp(48));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        if (used++ > 0) lp.leftMargin = host.dp(8);
+        line.addView(cell, lp);
+      }
+      while (used++ < perRow) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 1, 1);
+        lp.leftMargin = host.dp(8);
+        line.addView(new View(host), lp);
+      }
+      host.gap(picker, 12);
+    }
+    if (groups.isEmpty()) picker.addView(host.text("Усі питання цього поля зіграно.", 14, host.MUTED));
     host.gap(picker, 12);
   }
 
@@ -1013,7 +1050,7 @@ final class RemoteConsole {
   }
   /** Team colour darkened into the stage background so white text stays readable. */
   private static int blend(int color) {
-    int r = (Color.red(color) * 55 + 0x0c * 45) / 100, g = (Color.green(color) * 55 + 0x0d * 45) / 100, b = (Color.blue(color) * 55 + 0x10 * 45) / 100;
+    int r = (Color.red(color) * 34 + 0x0c * 66) / 100, g = (Color.green(color) * 34 + 0x0d * 66) / 100, b = (Color.blue(color) * 34 + 0x10 * 66) / 100;
     return Color.rgb(r, g, b);
   }
   private static String points(int value) {

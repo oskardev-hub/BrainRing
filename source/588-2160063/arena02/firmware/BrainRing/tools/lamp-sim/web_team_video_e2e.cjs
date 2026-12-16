@@ -5,7 +5,8 @@
 //  * pult + hall: present, pause, continue, restart, skip, next team; the pult never
 //    plays the sound itself; the hall window is closed and reopened and continues;
 //    a missing file and a damaged file show the team photo and a message on the pult,
-//    and the game goes on; the sound check reports the hall's permission;
+//    then recover in place when restored; a late intro can't play over the next scene;
+//    the sound check reports the hall's permission;
 //  * the game file (.brainring) carries the videos to another computer (a fresh
 //    browser profile) and plays there; nothing is fetched from the internet.
 // Needs ffmpeg (WebM test clips). Usage: node web_team_video_e2e.cjs <lamp-sim> <firmware/BrainRing> [shots]
@@ -43,6 +44,32 @@ async function openHall(ctx, sim, place) {
 async function clickHall(hall) {
   const skip = hall.locator('#place button', { hasText: 'Залишити у вікні' });
   if (await skip.isVisible().catch(() => false)) await skip.click(); else await hall.mouse.click(640, 360);
+}
+// On the finished test tab, delay one real local WebM lookup past the scene
+// change. A detached video can still play sound even if it never becomes visible.
+async function checkLateIntro(hall, hash) {
+  await hall.evaluate(() => {
+    const load = Media.url.bind(Media), play = HTMLMediaElement.prototype.play, revoke = URL.revokeObjectURL;
+    window.late = { played: false, released: false };
+    Media.url = async ref => {
+      late.url = await load(ref);
+      await new Promise(resolve => { late.release = resolve; });
+      return late.url;
+    };
+    HTMLMediaElement.prototype.play = function () {
+      if (this.src === late.url) late.played = true;
+      return play.call(this);
+    };
+    URL.revokeObjectURL = url => { if (url === late.url) late.released = true; revoke(url); };
+  });
+  const snapshot = { boot: 100, session: 1, mode: 'arena', teams: [], rev: 1, view: 'intro', stage: { intro: { type: 'video', sha256: hash } } };
+  await hall.route('**/arena/scenarios/api/v1/public*', route => route.fulfill({ json: snapshot }));
+  await hall.waitForFunction(() => late.url && late.release, null, { timeout: 8000 });
+  snapshot.view = 'blank'; snapshot.rev++;
+  await hall.locator('body[data-view=blank]').waitFor({ state: 'attached', timeout: 8000 });
+  await hall.evaluate(() => late.release());
+  await hall.waitForFunction(() => late.played || late.released, null, { timeout: 3000 });
+  assert.deepEqual(await hall.evaluate(() => [late.played, late.released]), [false, true], 'discard a late intro without playing it');
 }
 const hallVideo = hall => hall.evaluate(() => { const v = document.querySelector('.team-scene.has-video video'); return v ? { paused: v.paused, time: v.currentTime, duration: v.duration, muted: v.muted } : null; });
 const tvLine = pult => pult.locator('#tvLine').innerText();
@@ -144,7 +171,25 @@ async function until(fn, what, ms = 8000) { const end = Date.now() + ms; let las
     await hall.locator('.team-scene:not(.has-video) .hero').waitFor({ timeout: 5000 });
     await until(async () => /пропущено/.test(await tvLine(pult)), 'skip message');
     await shot(hall, '05_hall_skipped_photo');
+    // Hold team 2's local lookup until the host has skipped its presentation.
+    await hall.evaluate(() => {
+      const load = Media.url.bind(Media);
+      Media.url = async ref => {
+        Media.url = load;
+        await new Promise(resolve => { window.finishLookup = resolve; });
+        return load(ref);
+      };
+    });
     await panel.getByRole('button', { name: /Далі: Команда 2/ }).click();
+    await hall.waitForFunction(() => !!window.finishLookup, null, { timeout: 5000 });
+    await until(async () => /завантажується/.test(await tvLine(pult)), 'team 2 loading');
+    await pult.getByRole('button', { name: '⏭ Пропустити' }).click();
+    await until(async () => /пропущено/.test(await tvLine(pult)), 'skip before lookup resolves');
+    await hall.evaluate(() => finishLookup());
+    await hall.waitForFunction(() => document.querySelector('.team-video video')?.readyState >= 1, null, { timeout: 5000 });
+    assert.equal(await hallVideo(hall), null, 'late load must not replace the team photo');
+    assert.equal(await hall.locator('.team-video video').evaluate(v => v.paused), true, 'late load must stay silent');
+    await pult.getByRole('button', { name: '↺ Спочатку' }).click();
     await until(async () => { const v = await hallVideo(hall); return v && !v.paused && Math.round(v.duration) === 4; }, 'team 2 video plays');
     await until(async () => /tigers\.webm/.test(await tvLine(pult)), 'pult shows team 2 video');
     await panel.getByRole('button', { name: /Далі: Команда 3/ }).click();
@@ -161,9 +206,18 @@ async function until(fn, what, ms = 8000) { const end = Date.now() + ms; let las
     await until(async () => /Файлу відео немає/.test(await tvLine(pult)), 'missing-file message');
     await hall.locator('.team-scene:not(.has-video) .hero').waitFor({ timeout: 5000 });
     await shot(pult, '06_pult_missing');
+    // Recover in the current presentation. No switching teams or reopening windows.
+    await hall.locator('#prepareMedia').setInputFiles(lions);
+    await hall.locator('#mediaStatus', { hasText: 'Підготовлено: 1' }).waitFor({ state: 'attached' });
+    await until(async () => { const v = await hallVideo(hall); return v && !v.paused && v.time > .1; }, 'missing clip restored on hall');
+    await until(async () => /▶ lions\.webm/.test(await tvLine(pult)), 'pult sees recovered video');
     await panel.getByRole('button', { name: /Далі: Команда 2/ }).click();
     await until(async () => /пошкоджено|не відтворює/.test(await tvLine(pult)), 'damaged-file message');
     await hall.locator('.team-scene:not(.has-video) .hero').waitFor({ timeout: 5000 });
+    // Repair a damaged clip from the other tab (BroadcastChannel path).
+    await pult.evaluate(async data => prepareMediaFiles([new File([data], 'tigers.webm', { type: 'video/webm' })]), new Uint8Array(tigers.buffer));
+    await until(async () => { const v = await hallVideo(hall); return v && !v.paused && v.time > .1; }, 'damaged clip restored from pult');
+    await until(async () => /▶ tigers\.webm/.test(await tvLine(pult)), 'pult sees repaired video');
     await pult.locator('#dock button.primary').click(); // the game goes on
     await hall.locator('.team-scene').waitFor({ state: 'detached', timeout: 8000 });
 
@@ -223,6 +277,7 @@ async function until(fn, what, ms = 8000) { const end = Date.now() + ms; let las
     await panel2.getByRole('button', { name: /Далі: Команда 2/ }).click();
     await until(async () => /немає відео/.test(await pult2.locator('#tvLine').innerText()), 'removed video stays removed');
 
+    await checkLateIntro(hall, sha1);
     assert.deepEqual(external, [], 'no internet requests');
     assert.deepEqual(errors, []);
     console.log(`PASS web team video: editor upload/refuse/replace/remove, present/pause/continue/restart/skip/next, hall reopen continues, missing+damaged file fall back to photo, sound check (before a click: ${before.split('\n')[1]}), .brainring to a fresh profile, offline`);

@@ -307,12 +307,24 @@ inline bool recover(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   boundary(c,now);touch(g,c);project(g,c,now);return true;
 }
 
-inline void answer(Game &g,ControllerCore &c,int t,uint32_t now) {
+// Undo can only refund time on the countdown that received the card. The
+// same Timer storage is reused across captures, queued answers and replays.
+// Resuming a paused clock keeps its cards. Consultations use a separate clock.
+inline void replaceClock(Game &g,const Package &p,uint32_t duration,uint32_t now,bool consult=false) {
+  for(unsigned i=0;p.abilityCount&&i<g.journalCount;++i){
+    auto &e=g.journal[i];
+    if(e.kind!=AbilityUse||e.q!=g.q||e.ability>=p.abilityCount||(e.flags&(Undone|Consumed)))continue;
+    const Effect effect=p.abilities[e.ability].effect;
+    if((effect==ExtraTime&&(e.aux!=0)==consult)||(effect==Consult&&consult))e.flags|=Consumed;
+  }
+  timerStart(consult?g.consult:g.timer,duration,now);
+}
+inline void answer(Game &g,ControllerCore &c,const Package &p,int t,uint32_t now) {
   if(g.phase==Open){g.captureRemaining=timerLeft(g.timer,now);g.captureTotal=g.timer.total;}
   stopTimers(g,now);g.phase=Answer;g.player=int8_t(t);g.answerExpired=false;
   // Capture itself is not a new physical-input generation: other contacts
   // from the same simultaneous batch must still be able to join the queue.
-  timerStart(g.timer,uint32_t(g.rules.answerSeconds)*1000u,now);c.cueActive=false;
+  replaceClock(g,p,uint32_t(g.rules.answerSeconds)*1000u,now);c.cueActive=false;
 }
 // Exhausting a capture window does not invent a verdict. A configured next
 // circle or clue waits in Ready for the host; otherwise this question closes.
@@ -329,9 +341,9 @@ inline Result open(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   if(isBuzzer(k)&&!eligibleMask(g,c))return Waiting;
   if(g.rules.reveal==1)g.textShown=true;
   g.touched=true;g.answerExpired=false;c.cueActive=false;
-  if(isBuzzer(k)){g.phase=Open;timerStart(g.timer,uint32_t(g.rules.captureSeconds)*1000u,now);}
-  else if(k==Written||k==Numeric){g.phase=Writing;timerStart(g.timer,uint32_t(g.rules.writeSeconds)*1000u,now);}
-  else if(k==Auction){g.phase=Bidding;timerStart(g.timer,uint32_t(g.rules.writeSeconds)*1000u,now);}
+  if(isBuzzer(k)){g.phase=Open;replaceClock(g,p,uint32_t(g.rules.captureSeconds)*1000u,now);}
+  else if(k==Written||k==Numeric){g.phase=Writing;replaceClock(g,p,uint32_t(g.rules.writeSeconds)*1000u,now);}
+  else if(k==Auction){g.phase=Bidding;replaceClock(g,p,uint32_t(g.rules.writeSeconds)*1000u,now);}
   else if(k==Manual)g.phase=Entry;
   else resolve(g,c,-1,9,now);
   boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
@@ -366,7 +378,7 @@ inline int press(Game &g,ControllerCore &c,const Package &p,int t,uint32_t at) {
   }
   if(g.phase==Open){
     if(g.timer.running&&!timerLeft(g.timer,at))return -1;
-    g.touched=true;answer(g,c,t,at);touch(g,c);project(g,c,at);return 1;
+    g.touched=true;answer(g,c,p,t,at);touch(g,c);project(g,c,at);return 1;
   }
   if(g.phase==Answer&&g.rules.queue&&t!=g.player){
     for(unsigned i=0;i<g.queueCount;++i)if(g.queue[i]==t)return -1;
@@ -398,6 +410,12 @@ inline bool tick(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
 // host marks each bid right (+bid) or wrong (-bid) and several teams may win.
 // `judge:"best"` (default): the highest bid alone answers.
 inline bool auctionEach(const Package &p,int q) {return q>=0&&!strcmp(p.question(q)["auction"]["judge"]|"best","each");}
+// Old checkpoints can contain a bid from a team sitting this question out.
+// Use the same filter for ranking, stake records and settlement. Otherwise
+// a blocked team can win or strand the operator waiting for an illegal mark.
+inline bool participatingBid(const Game &g,const ControllerCore &c,int t) {
+  return team(g,c,t)&&!sittingOut(g,t)&&g.entries[t].hasBid;
+}
 inline int32_t auctionBase(const Package &p,const Game &g,unsigned t,bool ok) {
   const auto a=p.question(g.q)["auction"].as<JsonObjectConst>();
   const char *win=a["win"]|"bid",*stake=a["stake"]|"points";
@@ -414,7 +432,7 @@ inline Result judge(Game &g,ControllerCore &c,const Package &p,int q,int t,bool 
   if(!team(g,c,t))return BadArg;
   int32_t base=ok?correctBase(g):wrongBase(g);
   if(k==Auction){
-    if(!g.bidsClosed||!g.entries[t].hasBid)return BadPhase;
+    if(!g.bidsClosed||!participatingBid(g,c,t))return BadPhase;
     base=auctionBase(p,g,unsigned(t),ok);
   }
   const int64_t delta=awardDelta(g,unsigned(t),base,ok);
@@ -430,8 +448,8 @@ inline Result judge(Game &g,ControllerCore &c,const Package &p,int q,int t,bool 
     else {
       int queued=-1;
       while(g.queueCount){const int candidate=g.queue[0];memmove(g.queue,g.queue+1,--g.queueCount);if(eligible(g,c,candidate)){queued=candidate;break;}}
-      if(queued>=0)answer(g,c,queued,now);
-      else if(eligibleMask(g,c)){g.phase=Open;timerStart(g.timer,uint32_t(g.rules.captureSeconds)*1000u,now);boundary(c,now);}
+      if(queued>=0)answer(g,c,p,queued,now);
+      else if(eligibleMask(g,c)){g.phase=Open;replaceClock(g,p,uint32_t(g.rules.captureSeconds)*1000u,now);boundary(c,now);}
       else if(g.circle<g.rules.circles){++g.circle;memset(g.attempts,0,sizeof g.attempts);g.phase=Ready;boundary(c,now);}
       else captureEnded(g,c,p,now);
     }
@@ -441,9 +459,7 @@ inline Result judge(Game &g,ControllerCore &c,const Package &p,int q,int t,bool 
 inline Result clueNext(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;
   if(currentType(g,p)!=Cascade||(g.phase!=Ready&&g.phase!=Open&&g.phase!=Answer)||g.clue+1>=g.clues)return BadPhase;
-  const bool wasOpen=g.phase!=Ready;
-  uint32_t left=g.timer.running?timerLeft(g.timer,now):g.timer.remaining,total=g.timer.total;
-  if(g.phase==Answer){left=g.captureRemaining;total=g.captureTotal;}
+  const bool wasOpen=g.phase!=Ready,wasAnswer=g.phase==Answer;
   ++g.clue;const auto nextClue=p.question(g.q)["clues"][g.clue].as<JsonObjectConst>();
   g.price=nextClue.containsKey("price")?nextClue["price"].as<int32_t>():p.questions[g.q].price;
   if(g.rules.cascadeResetAttempts){memset(g.attempts,0,sizeof g.attempts);g.circle=1;}
@@ -451,8 +467,13 @@ inline Result clueNext(Game &g,ControllerCore &c,const Package &p,uint32_t now) 
   // preceding clue cannot answer it, even when attempt counters are retained.
   stopTimers(g,now);g.queueCount=0;g.player=-1;g.answerExpired=false;
   g.phase=wasOpen?Open:Ready;
-  if(wasOpen){if(g.rules.cascadeRestartTimer)timerStart(g.timer,uint32_t(g.rules.captureSeconds)*1000u,now);
-    else {g.timer.remaining=left;g.timer.total=total;g.timer.anchor=now;g.timer.running=total!=0;}}
+  if(wasOpen){
+    if(g.rules.cascadeRestartTimer)replaceClock(g,p,uint32_t(g.rules.captureSeconds)*1000u,now);
+    else if(wasAnswer){
+      replaceClock(g,p,g.captureTotal,now);
+      g.timer.remaining=g.captureRemaining;
+    }else timerResume(g.timer,now);
+  }
   g.touched=true;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
 }
 
@@ -487,7 +508,7 @@ inline Result entriesCommit(Game &g,ControllerCore &c,const Package &p,int q,uin
     }
   }else if(each){
     // Nothing is scored until every bid has its verdict.
-    for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].hasBid){
+    for(unsigned t=0;t<g.teams;++t)if(participatingBid(g,c,int(t))){
       const uint8_t m=g.entries[t].mark;if(m!=CorrectMark&&m!=WrongMark)return Waiting;
       ++entered;base[t]=auctionBase(p,g,t,m==CorrectMark);apply[t]=m==CorrectMark?1:2;
     }
@@ -516,6 +537,7 @@ inline Result bid(Game &g,ControllerCore &c,const Package &p,int q,int t,bool cl
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;if(q!=g.q)return Stale;
   if(currentType(g,p)!=Auction||g.phase!=Bidding||g.bidsClosed)return BadPhase;
   if(!team(g,c,t))return BadArg;
+  if(sittingOut(g,t))return Locked;
   if(!clear){const auto a=p.question(q)["auction"].as<JsonObjectConst>();const int32_t lo=a["min"]|0,hi=a["max"]|0;
     const int32_t step=a["step"]|0;
     if(value<lo||value<0||value>9999||(hi&&value>hi)||(step>1&&value%step))return BadArg;
@@ -529,26 +551,33 @@ inline Result bidsClose(Game &g,ControllerCore &c,const Package &p,int q,int sel
   if(selected<-1||selected>=g.teams)return BadArg;
   if(auctionEach(p,q)){
     if(selected>=0)return BadArg;
-    unsigned bids=0;for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].hasBid)++bids;
+    // A correction or purchase may have changed the balance since bid entry.
+    // Validate every stake before recording any of them or locking the bids.
+    const bool points=!strcmp(p.question(q)["auction"]["stake"]|"points","points");
+    unsigned bids=0;
+    for(unsigned t=0;t<g.teams;++t)if(participatingBid(g,c,int(t))){
+      if(points&&g.entries[t].bid>c.scores[t])return Funds;
+      ++bids;
+    }
     if(!journalRoom(g,bids?bids:1))return Limit;
     g.bidsClosed=g.touched=true;
     if(!bids){ // everybody passed: the topic is opened, no score changes
       append(g,Award,-1,q,0);g.entriesCommitted=true;resolve(g,c,-1,3,now);touch(g,c);project(g,c,now);return Accepted;
     }
-    for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].hasBid){auto &e=append(g,Stake,int(t),q);e.aux=g.entries[t].bid;}
+    for(unsigned t=0;t<g.teams;++t)if(participatingBid(g,c,int(t))){auto &e=append(g,Stake,int(t),q);e.aux=g.entries[t].bid;}
     stopTimers(g,now);g.phase=Entry;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
   }
   int best=-1;int32_t highest=-1;unsigned ties=0;
-  for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].hasBid){const int32_t b=g.entries[t].bid;
+  for(unsigned t=0;t<g.teams;++t)if(participatingBid(g,c,int(t))){const int32_t b=g.entries[t].bid;
     if(b>highest){best=int(t);highest=b;ties=1;}else if(b==highest)++ties;}
   if(best<0)return Waiting;
-  if(selected>=0){if(!team(g,c,selected)||!g.entries[selected].hasBid||g.entries[selected].bid!=highest)return BadArg;best=selected;}
+  if(selected>=0){if(!participatingBid(g,c,selected)||g.entries[selected].bid!=highest)return BadArg;best=selected;}
   else if(ties>1)return Tie;
   const auto a=p.question(q)["auction"].as<JsonObjectConst>();
   if(!strcmp(a["stake"]|"points","points")&&highest>c.scores[best])return Funds;
   if(!journalRoom(g,1))return Limit;
   g.bidsClosed=g.touched=true;auto &e=append(g,Stake,best,q);e.aux=highest;
-  answer(g,c,best,now);touch(g,c);project(g,c,now);return Accepted;
+  answer(g,c,p,best,now);touch(g,c);project(g,c,now);return Accepted;
 }
 inline Result timerAdd(Game &g,ControllerCore &c,uint32_t seconds,uint32_t now) {
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;
@@ -610,7 +639,7 @@ inline Result ability(Game &g,ControllerCore &c,const Package &p,JournalKind ope
     case ExtraTime:{Timer &timer=g.consult.running?g.consult:g.timer;const uint32_t add=uint32_t(def.value)*1000u;
       timer.remaining=timerLeft(timer,now)+add;timer.total+=add;timer.anchor=now;break;}
     case Consult:g.consultTeam=int8_t(t);g.consultSuspends=g.timer.running;
-      if(g.consultSuspends)timerFreeze(g.timer,now);timerStart(g.consult,uint32_t(def.value)*1000u,now);break;
+      if(g.consultSuspends)timerFreeze(g.timer,now);replaceClock(g,p,uint32_t(def.value)*1000u,now,true);break;
     case Bonus:c.scores[ti]+=delta;g.questionNet[ti]+=delta;break;
     case Block:g.show.sitOut|=affected;for(unsigned i=0;i<g.teams;++i)if(affected&(1u<<i))g.show.blockLeft[i]=uint8_t(g.show.blockLeft[i]+def.questions-1u);
       boundary(c,now);break;
@@ -842,7 +871,10 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
     if(!argumentInt(args,"team",t,0,int32_t(g.teams)-1))return BadArg;
     if(!strcmp(op,"team.rename")){if(!args["name"].is<const char*>()||!validTeamName(args["name"]))return BadArg;memset(c.teamNames[t],0,sizeof c.teamNames[t]);strncpy(c.teamNames[t],args["name"],96);}
     else if(!strcmp(op,"team.color")){if(!Package::validColor(args["color"]))return BadArg;c.colors[t]=parseColor(args["color"]);}
-    else {if(!args["on"].is<bool>())return BadArg;if(g.phase==Open||g.phase==Answer||g.phase==Writing)return BadPhase;
+    else {if(!args["on"].is<bool>())return BadArg;
+      // Closing an "each" auction commits the participants to the journal.
+      // A roster toggle must not drop or introduce a bid during judging.
+      if(g.phase==Open||g.phase==Answer||g.phase==Writing||(g.phase==Entry&&g.bidsClosed))return BadPhase;
       const uint32_t bit=1u<<t;const bool on=args["on"];if(!on&&!(c.activeMask&~bit))return BadArg;c.activeMask=on?c.activeMask|bit:c.activeMask&~bit;}
     touch(g,c);project(g,c,now);return Accepted;
   }

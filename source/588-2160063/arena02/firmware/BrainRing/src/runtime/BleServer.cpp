@@ -450,7 +450,13 @@ class FirmwareUpdate : public NimBLECharacteristicCallbacks {
   if(!owner)return;touchPeer(info);auto v=c->getValue();suiteBleWrite((const uint8_t*)v.data(),v.length(),epoch);
  }
  void onRead(NimBLECharacteristic*c,NimBLEConnInfo&info)override{
-  uint8_t b[20]={};xSemaphoreTake(lock,portMAX_DELAY);bool owner=connected&&blePeer.owner==info.getConnHandle();xSemaphoreGive(lock);if(owner){touchPeer(info);suiteBleRead(b);}c->setValue(b,20);
+  uint8_t b[20]={};
+  xSemaphoreTake(lock,portMAX_DELAY);
+  const bool owner=connected&&blePeer.owner==info.getConnHandle();
+  const uint32_t epoch=blePeer.epoch;
+  xSemaphoreGive(lock);
+  if(owner){touchPeer(info);suiteBleRead(b,epoch);}
+  c->setValue(b,20);
  }
 };
 
@@ -498,6 +504,7 @@ bool setupBle() {
   xSemaphoreGive(lock);
   tx->setValue(initialSnapshot, sizeof(initialSnapshot));
   NimBLECharacteristic *rx = service->createCharacteristic(RX_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN);
+  if (!rx) { quizLog("BLE ERROR command allocation failed"); return false; }
   rx->setCallbacks(new Commands());
   const char *ids[5] = {
       "91510004-19aa-4410-b503-74da6065c010", "91510005-19aa-4410-b503-74da6065c010",
@@ -506,23 +513,31 @@ bool setupBle() {
   const uint8_t kinds[5] = {0x43, 0x46, 0x47, 0x53, 0x48};
   for (int i = 0; i < 5; i++) {
     NimBLECharacteristic *c = service->createCharacteristic(ids[i], NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN);
+    if (!c) { quizLog("BLE ERROR config allocation failed index=%d", i); return false; }
     c->setCallbacks(new ConfigRead(kinds[i]));
   }
   for (int i = 0; i < 4; i++) {
     char id[48];
     snprintf(id, sizeof(id), "915100%02d-19aa-4410-b503-74da6065c010", 9 + i);
     NimBLECharacteristic *c = service->createCharacteristic(id, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN);
+    if (!c) { quizLog("BLE ERROR team name allocation failed index=%d", i); return false; }
     c->setCallbacks(new NameRead(i));
   }
   NimBLECharacteristic *metadata =
       service->createCharacteristic("91510013-19aa-4410-b503-74da6065c010", NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN);
+  if (!metadata) { quizLog("BLE ERROR metadata allocation failed"); return false; }
   metadata->setCallbacks(new MetadataRead());
   NimBLECharacteristic *audio =
       service->createCharacteristic("91510014-19aa-4410-b503-74da6065c010", NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN);
+  if (!audio) { quizLog("BLE ERROR audio allocation failed"); return false; }
   audio->setCallbacks(new AudioConfigRead());
-  auto profiles=service->createCharacteristic("91510016-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN);profiles->setCallbacks(new ProfilesRead());
+  auto profiles=service->createCharacteristic("91510016-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN);
+  if (!profiles) { quizLog("BLE ERROR profiles allocation failed"); return false; }
+  profiles->setCallbacks(new ProfilesRead());
   if(!setupSuiteBle())return false;
-  auto updater=service->createCharacteristic("91510017-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN|NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN,244);updater->setCallbacks(new FirmwareUpdate());
+  auto updater=service->createCharacteristic("91510017-19aa-4410-b503-74da6065c010",NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN|NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN,244);
+  if (!updater) { quizLog("BLE ERROR updater allocation failed"); return false; }
+  updater->setCallbacks(new FirmwareUpdate());
   // Append the new characteristic after the existing attribute declarations.
   scopedTx = service->createCharacteristic(ScopedBle::StatusUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN | NIMBLE_PROPERTY::NOTIFY);
   if (scopedTx) scopedTx->setCallbacks(new StatusRead());
@@ -536,11 +551,12 @@ bool setupBle() {
   if (indicators) indicators->setCallbacks(new ConfigRead(0x74));
   auto gate=service->createCharacteristic("91510024-19aa-4410-b503-74da6065c010",
     NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN);
-  if(!gate) return false;
+  if(!gate) { quizLog("BLE ERROR access allocation failed"); return false; }
   const uint8_t accessVersion=1;
   gate->setValue(&accessVersion,1);
   if (!server->start()) { quizLog("BLE ERROR GATT server start failed"); return false; }
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
+  if (!adv) { quizLog("BLE ERROR advertising allocation failed"); return false; }
   adv->addServiceUUID(SERVICE); /* NimBLE expects GAP connection mode, not an HCI advertising event
                                    type (ADV_IND is zero/non-connectable here). */
   adv->setConnectableMode(BLE_GAP_CONN_MODE_UND);
@@ -552,7 +568,7 @@ bool setupBle() {
   NimBLEAdvertisementData response;
   response.setName(QUIZ_DEFAULT_PIN == 10 ? "QuizGPIO10-S3" : "QuizMini-S3");
   adv->setScanResponseData(response);
-  if (!NimBLEDevice::getAdvertising()->start()) {
+  if (!adv->start()) {
     quizLog("BLE ERROR advertising start failed; retry scheduled");
     xSemaphoreTake(lock, portMAX_DELAY);
     reAdvertise = true;

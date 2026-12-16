@@ -58,6 +58,47 @@ public class HostGameFlowTest {
     }
   }
 
+  @Test public void verdictFollowsTheQueueWithoutReusingATouchOnTheNextTeam() {
+    try (org.robolectric.android.controller.ActivityController<MainActivity> activity =
+        StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup())) {
+      MainActivity app = activity.get();
+      app.localMode = true; app.game = new Game(); app.game.useQueue = true;
+      app.game.question = "Перша частина питання\nДруга частина\nОстання частина";
+      app.build();
+      assertTrue(app.caption.getMaxLines() < 0 || app.caption.getMaxLines() >= 3);
+      app.primary.performClick(); app.tap(0); app.tap(1);
+      assertEquals(0, app.game.winner);
+      assertNotNull(ActivitySmokeTest.findText(app.decisionRow, app.game.names[0]));
+      assertNotNull(ActivitySmokeTest.findText(app.decisionRow, app.clock.getText().toString()));
+      assertTrue(app.yes.getContentDescription().toString().contains(app.game.names[0]));
+      // The lamp or a timer can move to the next team before Android
+      // dispatches the click for a finger already on the verdict button.
+      long now = app.now();
+      android.view.MotionEvent down = android.view.MotionEvent.obtain(
+          now, now, android.view.MotionEvent.ACTION_DOWN, 1f, 1f, 0);
+      try { app.yes.dispatchTouchEvent(down); } finally { down.recycle(); }
+      app.game.wrong(app.now()); app.render();
+      assertEquals(1, app.game.winner);
+      assertNotNull(ActivitySmokeTest.findText(app.decisionRow, app.game.names[1]));
+      assertTrue(app.no.getContentDescription().toString().contains(app.game.names[1]));
+      app.yes.performClick();
+      assertEquals(0, app.game.scores[1]);
+      assertEquals(Game.WON, app.game.phase);
+      app.yes.performClick();
+      assertEquals(1, app.game.scores[1]);
+      assertEquals(View.GONE, app.decisionRow.getVisibility());
+    }
+  }
+
+  @Test public void consoleMovesExtraTeamsAndPricesToAdditionalRows() {
+    assertEquals(1, RemoteConsole.gridColumns(320, 1f, 144, 4));
+    assertEquals(2, RemoteConsole.gridColumns(412, 1f, 144, 4));
+    assertEquals(1, RemoteConsole.gridColumns(412, 1.5f, 144, 4));
+    assertEquals(3, RemoteConsole.gridColumns(320, 1f, 80, 6));
+    assertEquals(4, RemoteConsole.gridColumns(412, 1f, 80, 6));
+    assertEquals(6, RemoteConsole.gridColumns(1200, 1f, 80, 6));
+  }
+
   @Test public void newGameConfirmationCannotResetAnAlreadyStartedGame() {
     try (org.robolectric.android.controller.ActivityController<MainActivity> activity =
         StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup())) {

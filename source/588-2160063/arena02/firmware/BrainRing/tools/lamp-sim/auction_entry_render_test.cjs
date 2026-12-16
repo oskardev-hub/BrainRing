@@ -8,11 +8,13 @@ function proof(code){
  const qp=new Function('App','el','scopeKey','actionFor','rememberSelect','draftInput',code+';return questionPanel;')(app,el,()=> 'scope',()=>act,x=>x,(k,p)=>el('input',p));
  const tree=(x)=>typeof x==='string'?[x]:[x,...x.children.flatMap(tree)];
  const a={type:'auction',phase:'entry',q:0,header:{blocks:[{kind:'list'}]},block:0,questions:[[]],entries:[{team:0,bid:10},{team:1,bid:13}]};
- const state={arena:a,teams:[{name:'Alpha',active:true},{name:'Beta',active:true},{name:'Passing',active:true}]};
+ const state={arena:a,teams:[{name:'Alpha',active:true},{name:'Beta',active:true},{name:'Passing',active:true},{name:'Locked',active:true,blocked:true},{name:'Inactive',active:false}]};
+ a.entries.push({team:3,bid:50},{team:4,bid:60});
+ app.drafts.set('0.bid.3',{value:'50'});
  const entry=tree(qp(state));const buttons=entry.filter(x=>x.tag==='button');
  const commit=buttons.find(x=>x.children.includes('Зафіксувати результати'));
  if(!commit)return false;
- assert(!entry.includes('Passing'));
+ assert(!entry.includes('Passing'));assert(!entry.includes('Locked'));assert(!entry.includes('Inactive'));
  buttons.find(x=>x.children.includes('Вірно')).attrs.onclick();
  buttons.filter(x=>x.children.includes('Невірно'))[1].attrs.onclick();
  commit.attrs.onclick();
@@ -22,7 +24,7 @@ function proof(code){
  nodes.find(x=>x.tag==='button'&&x.children.includes('Закрити ставки')).attrs.onclick();
  assert.deepEqual(actions.at(-1),{op:'bids.close',q:0,team:-1});
  app.questionCache['scope:0'].auction.judge='best';
- nodes=tree(qp(state));assert(nodes.includes('При нічиї грає'));nodes.find(x=>x.tag==='select').value=1;
+ nodes=tree(qp(state));assert(nodes.includes('При нічиї грає'));assert(!nodes.includes('Locked'));assert(!nodes.includes('Inactive'));nodes.find(x=>x.tag==='select').value=1;
  nodes.find(x=>x.tag==='button'&&x.children.includes('Закрити ставки')).attrs.onclick();
  assert.deepEqual(actions.at(-1),{op:'bids.close',q:0,team:1});
  return true;

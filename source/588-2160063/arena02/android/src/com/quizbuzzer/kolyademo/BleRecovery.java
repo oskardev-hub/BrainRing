@@ -236,7 +236,7 @@ final class BleRecovery {
         if(!host.ready){
           host.h.removeCallbacks(host.connectTimeout);
           host.h.postDelayed(host.connectTimeout,30000);
-          if (!host.busy && !host.servicesRequested) {
+          if (!host.busy && !host.servicesRequested && !host.readGate.pending()) {
             if (host.serviceRefresh) host.rediscoverServices(host.gatt);
             else host.requestRead(host.gatt);
           }
