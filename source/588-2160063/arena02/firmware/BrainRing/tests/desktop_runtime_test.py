@@ -224,8 +224,10 @@ int main() {
   using ClassicOperator::Action;
   using ClassicOperator::Reply;
   using ClassicOperator::Result;
+  assert(send(12, 1) == 0 && maintenanceConsent);
   assert(send(9) == 0);
-  assert(send(0) == 0 && !desktopActive());
+  assert(!maintenanceConsent);  // permission belongs to the retired session
+  assert(send(0) == 0 && !desktopActive() && !maintenanceConsent);
   assert(core.setLampMode(false, ++clockMs));
   core.newGame(++clockMs, true);
   core.remoteEnabled = true;
