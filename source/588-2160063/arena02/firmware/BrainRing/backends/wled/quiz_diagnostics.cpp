@@ -1,6 +1,7 @@
 #include "wled.h"
 #include "quiz_diagnostics.h"
 #include "TaskMemory.h"
+#include "FilesystemProvisioning.h"
 #ifdef BRAINRING_DIAGNOSTICS
 #include <cstdarg>
 #include <atomic>
@@ -93,7 +94,7 @@ String quizLogText() {
   return text;
 }
 // Use the actual partition label, verify flash bounds and test real file I/O.
-// Existing auto-format-on-mount-failure policy is retained; no valid filesystem is erased.
+// Do not treat a mount error as consent to erase settings and game data.
 bool quizMountFilesystem() {
   quizFsReady = false;
   const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "spiffs");
@@ -104,14 +105,19 @@ bool quizMountFilesystem() {
   }
   quizLog("FS partition=%s addr=0x%lx size=0x%lx", part->label, (unsigned long)part->address, (unsigned long)part->size);
   bool mounted = WLED_FS.begin(false, "/littlefs", 10, part->label);
-  if (!mounted) {
-    quizLog("FS mount failed; explicit format of %s under existing recovery policy", part->label);
+  if (!mounted && FilesystemProvisioning::erased(part->size, part->encrypted,
+      [part](size_t at,uint8_t *data,size_t n) {
+        const bool ok = esp_partition_read(part,at,data,n) == ESP_OK;
+        if (ok && (at & 0xffffu) == 0xff00u) delay(1);
+        return ok;
+      })) {
+    quizLog("FS is erased; initialize blank partition %s", part->label);
     const esp_err_t result = esp_littlefs_format(part->label);
     quizLog("FS format result=%s (0x%x)", esp_err_to_name(result), unsigned(result));
     if (result == ESP_OK)
       mounted = WLED_FS.begin(false, "/littlefs", 10, part->label);
   }
-  if (!mounted) { quizLog("FS ERROR mount/format failed; presets/config/audio unavailable"); return false; }
+  if (!mounted) { quizLog("FS ERROR unavailable; existing partition not formatted without proof it was blank"); return false; }
   // Before the write probe, reclaim abandoned transfers even on a full FS.
   // Their owners and offsets are volatile. Never sweep *.tmp or backups:
   // game checkpoints and managed updates have their own recovery protocols.
