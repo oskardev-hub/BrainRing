@@ -461,9 +461,18 @@ function renderHome(s) {
     s.mode === 'lamp' ? el('div', { class: 'banner' }, 'Лампа зараз світить як світильник. Почніть гру — і вона повернеться в режим гри.') : null,
     el('div', { class: 'layout' }, el('div', {},
       el('div', { class: 'home-head' }, el('h1', {}, 'Що граємо?'), el('p', { class: 'muted' }, 'Оберіть гру. Лампа веде рахунок, таймер і кнопки; глядачі бачать усе на екрані залу.')),
+      el('nav', { class: 'home-setup-links', 'aria-label': 'Перевірка перед грою' },
+        el('button', { class: 'ghost', onclick: () => focusHomeCheck('home-button-check') }, 'Перевірка кнопок'),
+        el('button', { class: 'ghost', onclick: () => focusHomeCheck('home-hall-check') }, 'Екран залу та звук')),
       list),
       el('div', { class: 'side' }, teamsPanel(s), buttonCheckPanel(s), readinessPanel(s, homeTeams(s)),
-        el('div', { class: 'panel' }, el('h2', {}, 'Екран залу'), el('p', { class: 'muted small-text' }, 'Відкрийте «Екран залу ↗», перенесіть вікно на проектор і перевірте звук: зал має почути короткий сигнал.'), hallSoundRow()))));
+        el('div', { class: 'panel', id: 'home-hall-check', tabindex: '-1' }, el('h2', {}, 'Екран залу'), el('p', { class: 'muted small-text' }, 'Відкрийте «Екран залу ↗», перенесіть вікно на проектор і перевірте звук: зал має почути короткий сигнал.'), hallSoundRow()))));
+}
+function focusHomeCheck(id) {
+  const panel = document.getElementById(id);
+  if (!panel) return;
+  panel.focus({ preventScroll: true });
+  panel.scrollIntoView({ block: 'start' });
 }
 function plural(n, one, few, many) {
   const m10 = n % 10, m100 = n % 100;
@@ -492,11 +501,11 @@ function teamsPanel(s) {
 // controller check, so presses never score and the lamp flashes the colour.
 function buttonCheckPanel(s) {
   const c = App.check;
-  if (!c) return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Перевірка кнопок'),
+  if (!c) return el('div', { class: 'panel', id: 'home-button-check', tabindex: '-1' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Перевірка кнопок'),
     el('button', { class: 'small', onclick: startButtonCheck }, 'Почати')),
     el('p', { class: 'muted small-text' }, 'Натисніть кожну кнопку по черзі — тут засвітиться її команда. Бали не нараховуються.'));
   const teams = s.teams;
-  return el('div', { class: 'panel check-panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Перевірка кнопок'),
+  return el('div', { class: 'panel check-panel', id: 'home-button-check', tabindex: '-1' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Перевірка кнопок'),
     el('button', { class: 'primary small', onclick: stopButtonCheck }, 'Готово')),
     el('div', { class: 'check-grid' }, teams.map((t, i) => el('div', { class: 'check-team' + (c.seen.includes(i + 1) ? ' seen' : '') + (c.last === i + 1 && c.age < 1500 ? ' flash' : ''), style: { '--c': t.color } },
       el('i'), el('span', {}, t.name), el('b', {}, c.seen.includes(i + 1) ? '✓' : '')))),
