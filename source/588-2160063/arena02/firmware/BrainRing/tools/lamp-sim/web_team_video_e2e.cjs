@@ -52,12 +52,27 @@ async function until(fn, what, ms = 8000) { const end = Date.now() + ms; let las
   const lions = clip('lions.webm', 6, 'red', 440), tigers = clip('tigers.webm', 4, 'blue', 660), lions2 = clip('lions-2.webm', 5, 'green', 550);
   const broken = { name: 'broken.webm', mimeType: 'video/webm', buffer: Buffer.from('this is not a video'.repeat(50)) };
   const sim = await startSim(bin, fw, 'teams=3');
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM });
   const shot = shots(shotDir);
   try {
     const ctx = await context(browser);
     const pult = await ctx.newPage(); watch(pult, errors, 'pult');
     await login(pult, sim);
+    // Both aliases must survive a repeated import without rewriting the payload.
+    await pult.evaluate(async () => {
+      const data = new Uint8Array([4, 9, 5]);
+      const first = await Media.put(new File([data], 'one.webm', { type: 'video/webm' }));
+      const original = IDBObjectStore.prototype.put;
+      let writes = 0;
+      try {
+        IDBObjectStore.prototype.put = function(value, key) {
+          if (key === first) writes++;
+          return original.call(this, value, key);
+        };
+        await Media.put(new File([data], 'two.webm', { type: 'video/webm' }));
+      } finally { IDBObjectStore.prototype.put = original; }
+      if (writes || !(await Media.resolve({src:'one.webm'})) || !(await Media.resolve({src:'two.webm'}))) throw Error('Repeated media import');
+    });
 
     // ---- editor: a game with three teams, two videos, one broken file refused
     await pult.getByRole('button', { name: 'Створити нову' }).first().click();

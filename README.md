@@ -15,7 +15,7 @@
 
 ## Скачать · 0.6.3 (593)
 
-**593 — текущий выпуск.** Новые выпуски всегда на странице [последнего выпуска](https://github.com/oskardev-hub/BrainRing/releases/latest).
+**Android 593** входит и в [тестовый выпуск 594](https://github.com/oskardev-hub/BrainRing/releases/tag/build-594-148f132c). Ниже приведены файлы комплекта 593. Новые выпуски всегда на странице [последнего выпуска](https://github.com/oskardev-hub/BrainRing/releases/latest).
 
 | Если вам нужно… | Скачайте |
 | --- | --- |

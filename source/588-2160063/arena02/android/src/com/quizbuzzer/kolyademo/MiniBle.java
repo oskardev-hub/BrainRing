@@ -500,7 +500,12 @@ public final class MiniBle {
   }
 
   void connectionFailure(int code) {
-    bleRecovery.connectionFailure(code);
+    bleRecovery.connectionFailure(code, false);
+  }
+
+  // Only status values supplied by BluetoothGattCallback are Android errors.
+  void gattFailure(int code) {
+    bleRecovery.connectionFailure(code, true);
   }
 
   final Runnable connectTimeout = new Runnable() {

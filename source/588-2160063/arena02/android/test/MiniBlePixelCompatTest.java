@@ -21,7 +21,8 @@ public class MiniBlePixelCompatTest {
    MiniBleTransportTest.finish(e,g);ok(e.ble.connected(),"late full handshake succeeds API"+sdk);
    ok(g.writes.isEmpty(),"initial connection never uploads phone settings API"+sdk);
    ok(!e.ble.setCompatibilityMode(false),"active session rejects profile mutation API"+sdk);
-   int count=d.clients.size();g.cb.onConnectionStateChange(g,133,0);Handler.advance(1200);
+   int count=d.clients.size();g.cb.onConnectionStateChange(g,133,0);Handler.advance(3499);ok(e.manager.adapter.scanner.starts==1,"133 radio cooldown");Handler.advance(1);
+   ok(e.ble.diagnostics().contains("origin=android status=133"),"native status is labelled");
    ok(g.closed&&d.clients.size()==count,"close old GATT before fresh retry API"+sdk);ok(e.manager.adapter.scanner.starts==2,"first retry requires fresh advertisement API"+sdk);
    BluetoothGatt replacement=retry(e,d,0);ok(d.clients.size()==count+1,"advertisement launches exactly one replacement API"+sdk);
    Handler.advance(13000);ok(!replacement.disconnected,"second attempt not killed at legacy 12s API"+sdk);
@@ -35,6 +36,7 @@ public class MiniBlePixelCompatTest {
   g.cb.onConnectionStateChange(g,147,0);Handler.advance(1200);int scans=e.manager.adapter.scanner.starts;e.ble.disconnect();Handler.advance(150000);
   ok(!e.ble.active()&&d.clients.size()==1&&e.manager.adapter.scanner.starts==scans,"cancel stops selected scan, retries and total deadline");e.ble.close();
   e=new MiniBleTransportTest.Env();d=MiniBleTransportTest.device();g=first(e,d);Handler.advance(32000);
+  ok(e.ble.diagnostics().contains("origin=app recoveryCode=147"),"deadline is not a native callback");
   ok(g.disconnected,"silent direct attempt has 32s bound");Handler.advance(130000);ok(!e.ble.active(),"all recovery bounded by 120s");int clients=d.clients.size();Handler.advance(300000);ok(d.clients.size()==clients,"exhaustion leaves no ghost reconnect");ok(e.ble.diagnostics().contains("APP deadline"),"report distinguishes application timeout");e.ble.close();
   e=new MiniBleTransportTest.Env();d=MiniBleTransportTest.device();g=first(e,d);g.cb.onConnectionStateChange(g,5,0);Handler.advance(0);
   ok(!e.ble.active()&&e.status.contains("код 5")&&e.status.contains("з’єднання"),"terminal auth failure exposes stage/code without pointless retries");e.ble.close();

@@ -45,7 +45,7 @@ public final class MiniBleRecoveryTest {
 
   e=new MiniBleTransportTest.Env();d=MiniBleTransportTest.device();g=MiniBleTransportTest.open(e,d,true);MiniBleTransportTest.finish(e,g);
   g.cb.onConnectionStateChange(g,8,0);Handler.advance(1200);
-  BluetoothGatt retry=d.clients.get(1);retry.cb.onConnectionStateChange(retry,133,0);Handler.advance(2400);
+  BluetoothGatt retry=d.clients.get(1);retry.cb.onConnectionStateChange(retry,133,0);Handler.advance(7000);
   Handler.advance(10000);
   MiniBleTransportTest.check(e.ble.active(),"previously healthy controller retains recovery after short retries exhaust");
   int clients=d.clients.size();Handler.advance(10000);

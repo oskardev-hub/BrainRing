@@ -1,1 +1,0 @@
-package android.bluetooth.le;import android.os.ParcelUuid;import java.util.List;public class ScanRecord{public String name;public List<ParcelUuid> services;public ScanRecord(String n,List<ParcelUuid> s){name=n;services=s;}public String getDeviceName(){return name;}public List<ParcelUuid> getServiceUuids(){return services;}}

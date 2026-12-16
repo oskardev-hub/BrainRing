@@ -1,2 +1,0 @@
-package com.quizbuzzer.kolyademo;
-public class DiagnosticJournalTest {public static void main(String[] args){DiagnosticJournal d=new DiagnosticJournal(3,99);for(int i=0;i<10;i++)d.add(i,123,i,DiagnosticJournal.SEND,85,6,1);String e=d.export();if(!e.startsWith("BRD1_LOST A 7\n")||!e.contains("BRD1 A 99 7 123 7 2 85 6 1")||e.contains("BRD1 A 99 6 ")||e.split("\n").length!=4)throw new AssertionError(e);System.out.println(e);System.out.println("PASS bounded Android structured journal");}}

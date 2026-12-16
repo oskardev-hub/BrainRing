@@ -31,7 +31,7 @@
 
 ## 3. Нативная Classic-игра: UI → действие → подтверждение
 
-Основной источник — [QuizGameScreen.java](../../source/arena02/android/src/com/quizbuzzer/kolyademo/QuizGameScreen.java). Для лампы цепочка проходит через `SessionRepository.gameCommand`, `MiniBle.command`, `MiniPacket.command`, `BleTransactions`; для тренировки — через `Game` и отдельный persistence domain.
+Основной источник — [QuizGameScreen.java](https://github.com/oskardev-hub/BrainRing/tree/a0ff746363b333920f66b55d3910790c8569bc04/source/arena02/android/src/com/quizbuzzer/kolyademo/QuizGameScreen.java). Для лампы цепочка проходит через `SessionRepository.gameCommand`, `MiniBle.command`, `MiniPacket.command`, `BleTransactions`; для тренировки — через `Game` и отдельный persistence domain.
 
 | Достижимое действие | Обработчик / контракт | Подтверждение и ограничения | Ошибка, отмена, восстановление |
 |---|---|---|---|
@@ -52,7 +52,7 @@
 
 ## 4. Все доступные Classic-правила
 
-Источник — [SettingsScreen.java](../../source/arena02/android/src/com/quizbuzzer/kolyademo/SettingsScreen.java): `rulesView`, `modeField`, `validRules`, `applyRules`. Draft остаётся в полях и saved Activity state, пока оператор не нажал «Зберегти»; он не считается подтверждённой конфигурацией лампы.
+Источник — [SettingsScreen.java](https://github.com/oskardev-hub/BrainRing/tree/a0ff746363b333920f66b55d3910790c8569bc04/source/arena02/android/src/com/quizbuzzer/kolyademo/SettingsScreen.java): `rulesView`, `modeField`, `validRules`, `applyRules`. Draft остаётся в полях и saved Activity state, пока оператор не нажал «Зберегти»; он не считается подтверждённой конфигурацией лампы.
 
 | Контрол | Граница / значения | Runtime и readback |
 |---|---|---|
@@ -81,7 +81,7 @@
 
 ## 5. Тренировка и пользовательские файлы
 
-Источники: [RehearsalScreen.java](../../source/arena02/android/src/com/quizbuzzer/kolyademo/RehearsalScreen.java), [RehearsalFile.java](../../source/arena02/android/src/com/quizbuzzer/kolyademo/RehearsalFile.java), `GameCodec`, `GameRepository`, `GamePersistence`.
+Источники: [RehearsalScreen.java](https://github.com/oskardev-hub/BrainRing/tree/a0ff746363b333920f66b55d3910790c8569bc04/source/arena02/android/src/com/quizbuzzer/kolyademo/RehearsalScreen.java), [RehearsalFile.java](https://github.com/oskardev-hub/BrainRing/tree/a0ff746363b333920f66b55d3910790c8569bc04/source/arena02/android/src/com/quizbuzzer/kolyademo/RehearsalFile.java), `GameCodec`, `GameRepository`, `GamePersistence`.
 
 | Действие | Путь и данные | Пустой / ошибочный / отменённый / сменившийся контекст |
 |---|---|---|
@@ -99,7 +99,7 @@ JSON тренировки не является controller score-history JSON, `
 
 ## 6. История, коррекция и результаты
 
-Источник — [JournalScreen.java](../../source/arena02/android/src/com/quizbuzzer/kolyademo/JournalScreen.java), `ControllerScoreHistory`, `MiniBle.undoScore`.
+Источник — [JournalScreen.java](https://github.com/oskardev-hub/BrainRing/tree/a0ff746363b333920f66b55d3910790c8569bc04/source/arena02/android/src/com/quizbuzzer/kolyademo/JournalScreen.java), `ControllerScoreHistory`, `MiniBle.undoScore`.
 
 | UI | Источник истины / действие | ACK/readback/recovery |
 |---|---|---|
@@ -113,7 +113,7 @@ JSON тренировки не является controller score-history JSON, `
 
 ## 7. Arena и адреса/публичный экран
 
-Источники: [ArenaScreen.java](../../source/arena02/android/src/com/quizbuzzer/kolyademo/ArenaScreen.java), [ArenaModernConsole.java](../../source/arena02/android/src/com/quizbuzzer/kolyademo/ArenaModernConsole.java), `ArenaOperatorLan`, канонические `web/operator/console.html` и `public.html`.
+Источники: [ArenaScreen.java](https://github.com/oskardev-hub/BrainRing/tree/a0ff746363b333920f66b55d3910790c8569bc04/source/arena02/android/src/com/quizbuzzer/kolyademo/ArenaScreen.java), [ArenaModernConsole.java](https://github.com/oskardev-hub/BrainRing/tree/a0ff746363b333920f66b55d3910790c8569bc04/source/arena02/android/src/com/quizbuzzer/kolyademo/ArenaModernConsole.java), `ArenaOperatorLan`, канонические `web/operator/console.html` и `public.html`.
 
 | Достижимый участок | Native handler / remote contract | Отказ и восстановление |
 |---|---|---|
@@ -172,7 +172,7 @@ JSON тренировки не является controller score-history JSON, `
 * Connected rules/NACK и соседние сценарии: **61/61 PASS** (`connected-rules-1.log`); реальная замена Activity отдельно **6/6 PASS** (`connected-rules-final.log`). Последний gate после проверки всех UI callers — **56/56 PASS** (`game-callers-final.log`), включает уже **9** `ConnectedRules532Test`, dashboard, native host game, local rules/rehearsal, `ActivitySmokeTest` на API 23/32/35 и две следующие native-интеграции.
 * `VirtualArenaUiTest` и `ArenaObserverTest`: **обе PASS** на восстановленном [native adapter](../../tools/build-native-ui-bridge.py). Реальные Android views управляют текущим `ControllerCore` через stdio BLE-frame adapter; два отдельных процесса выполняют текущий `WirelessButtons/src/main.cpp`, пакеты принимает текущий `WirelessRuntime.cpp`. Пройдены press, duplicate DOWN, очередь двух команд, wrong/correct, переход вопроса, авторитетный счёт и история; каждый сценарий передал 20 radio frames. Observer сохранил дерево действительных Android views для игровых фаз, вкладок и меню. Это SDK/stdio simulation; она не заменяет NimBLE, NVS, RF или power-cut испытание оборудования.
 * Исторические package/version assertions приведены к текущей идентичности; PAUSED Looper явно исполняет listener после клика. GATT fixture моделирует только принятие read-запроса и затем подаёт явные удалённые ответы через production state machine. Это исправление тестовой среды, не подмена ACK или изменение production transport.
-* Подписанные тесты используют неизменённый архив 2160037 с SHA256 `afd2338d88d24858b2a3044ced40f95ba0b7e44a5df8c41f68aa0ed68fe45fd6`; production проверяет ECDSA и хеши обеих APP. Публичный Android certificate извлечён из точного опубликованного APK529 и совпадает с установленной линией. Происхождение и переносимые входы описаны в [test-fixtures/README.md](../../source/arena02/android/test-fixtures/README.md). Новых подписей и OTA approvals не создавалось.
+* Подписанные тесты используют неизменённый архив 2160037 с SHA256 `afd2338d88d24858b2a3044ced40f95ba0b7e44a5df8c41f68aa0ed68fe45fd6`; production проверяет ECDSA и хеши обеих APP. Публичный Android certificate извлечён из точного опубликованного APK529 и совпадает с установленной линией. Происхождение и переносимые входы описаны в [test-fixtures/README.md](https://github.com/oskardev-hub/BrainRing/tree/a0ff746363b333920f66b55d3910790c8569bc04/source/arena02/android/test-fixtures/README.md). Новых подписей и OTA approvals не создавалось.
 * `Details480Test` preview fixture теперь создаёт действительное undo-действие, а не только строку его заголовка.
 
 Физическая проверка остаётся отдельной: реальный Android file provider/permissions, rotate/process recreation на целевом телефоне, BLE reconnect/MTU, две лампы с разной идентичностью, внешний дисплей, live radio buttons, питание во время записи, настоящий APK update тем же сертификатом и approved signed OTA. Модельные и UI-тесты не подменяют эти результаты.

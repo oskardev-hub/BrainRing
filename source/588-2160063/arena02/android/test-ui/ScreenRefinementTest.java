@@ -19,7 +19,7 @@ public class ScreenRefinementTest {
  @Test public void offlineRulesHaveAnActionAndCannotChangeDraft(){
   a.localMode=false;a.mini.ready=false;a.page=2;a.build();assertFalse(a.ruleInputs[0].isEnabled());
   assertFalse(ActivitySmokeTest.findText(a.root,"45 с").isEnabled());assertFalse(described(a.root,"Збільшити: Час на відповідь, с").isEnabled());
-  ActivitySmokeTest.findText(a.root,"Підключити контролер").performClick();assertEquals(0,a.page);
+  ActivitySmokeTest.findText(a.root,"Підключити лампу").performClick();assertEquals(0,a.page);
  }
  @Test public void teamSummaryUsesActualActiveCountAndDoesNotResetScores(){
   a.game.resize(6);a.game.active[5]=false;a.game.scores[0]=7;a.page=1;a.build();
@@ -27,6 +27,6 @@ public class ScreenRefinementTest {
   a.game.names[0]="Назва команди з довгим текстом";a.build();assertEquals(a.game.names[0],a.liveTeamNames[0].getText().toString());
  }
  @Test public void searchCanBeCancelledWithoutStartingALocalMatch(){
-  a.mini.scanning=true;a.build();TextView cancel=ActivitySmokeTest.findText(a.root,"Скасувати підключення");assertNotNull(cancel);cancel.performClick();assertFalse(a.mini.active());assertFalse(a.localMode);
+  a.mini.scanning=true;a.build();TextView cancel=ActivitySmokeTest.findText(a.root,"Скасувати пошук");assertNotNull(cancel);cancel.performClick();assertFalse(a.mini.active());assertFalse(a.localMode);
  }
 }

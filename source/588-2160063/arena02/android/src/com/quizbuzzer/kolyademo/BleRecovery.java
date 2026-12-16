@@ -143,9 +143,9 @@ final class BleRecovery {
     }
   }
 
-  void connectionFailure(int code) {
-    host.record("FAIL stage=" + host.stage + " ready=" + host.ready + " physical=" + host.physicalConnected + " status=" + code + " elapsed=" + (android.os.SystemClock.elapsedRealtime() - host.attemptAt) + "ms");
-    final boolean rapidNativeTimeout = code == 147 && !host.physicalConnected &&
+  void connectionFailure(int code, boolean nativeStatus) {
+    host.record("FAIL stage=" + host.stage + " ready=" + host.ready + " physical=" + host.physicalConnected + (nativeStatus ? " origin=android status=" : " origin=app recoveryCode=") + code + " elapsed=" + (android.os.SystemClock.elapsedRealtime() - host.attemptAt) + "ms");
+    final boolean rapidNativeTimeout = nativeStatus && code == 147 && !host.physicalConnected &&
         android.os.SystemClock.elapsedRealtime() - host.attemptAt < 2000;
     final boolean linkTimeout = code == 147 && host.physicalConnected;
     BluetoothDevice device = host.retryDevice;

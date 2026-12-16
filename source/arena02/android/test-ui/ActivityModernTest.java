@@ -1,1 +1,0 @@
-package com.quizbuzzer.kolyademo; import org.robolectric.annotation.*; @Config(sdk={36,37}) public class ActivityModernTest extends ActivitySmokeTest {}

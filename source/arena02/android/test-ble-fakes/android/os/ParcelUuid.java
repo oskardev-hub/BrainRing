@@ -1,1 +1,0 @@
-package android.os;import java.util.UUID;public class ParcelUuid {UUID v;public ParcelUuid(UUID v){this.v=v;}public boolean equals(Object x){return x instanceof ParcelUuid&&v.equals(((ParcelUuid)x).v);}public int hashCode(){return v.hashCode();}}
