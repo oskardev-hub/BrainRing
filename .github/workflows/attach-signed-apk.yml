@@ -43,14 +43,21 @@ jobs:
             [[ "$target_sha" =~ ^[a-f0-9]{40}$ && "${target_sha:0:8}" == "$tag_sha" ]]
           fi
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          inspector="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$inspector/apksigner" ]]; then inspector="$bt"; fi
           apk="BrainRing-$code.apk"
           candidate="release-upload/$apk"
           verify() {
-            local cert pkg
+            local cert pkg pem
             echo "Verifying $1 with $bt"
-            cert=$("$bt/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p')
+            "$bt/apksigner" verify "$1"
+            # Compare the encoded signer, independent of apksigner's human output.
+            pem=$("$inspector/apksigner" verify --print-certs-pem "$1")
+            [[ $(grep -c '^-----BEGIN CERTIFICATE-----' <<<"$pem") == 1 ]]
+            cert=$(openssl x509 -outform DER <<<"$pem" | sha256sum | cut -d' ' -f1)
+            echo "Signer SHA-256: $cert"
             [[ "$cert" == "$official" ]] || { echo "::error::Unexpected signer digest: $cert"; exit 1; }
-            pkg=$("$bt/aapt2" dump badging "$1" | sed -n '1p')
+            pkg=$("$inspector/aapt2" dump badging "$1" | sed -n '1p')
             echo "$pkg"
             [[ "$pkg" == "package: name='com.quizbuzzer.kolyademo.brainring' versionCode='$code' "* ]]
             if [[ "$code" == 601 ]]; then [[ "$pkg" == *" versionName='0.7.1'"* ]]; fi
