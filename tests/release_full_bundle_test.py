@@ -2,6 +2,7 @@
 """Dry run the exact release ZIP builder; signing/GitHub are never invoked."""
 from pathlib import Path
 import hashlib
+import io
 import re
 import subprocess
 import sys
@@ -16,14 +17,17 @@ script = "\n".join(line.removeprefix("          ") for line in builder[1].splitl
 files = {"BrainRing-601.apk": b"signed fixture bytes only", "INSTALL-RU.txt": b"instructions",
          "RELEASE-NOTES.md": b"changelog", "CHECKS.txt": b"checks",
          "BUILD-INFO.txt": b"build", "README.txt": b"readme",
-         "BrainRing-source-abcdef0123.zip": b"source fixture"}
+         "BrainRing-source-abcdef0123.zip": b""}
+source = io.BytesIO()
+with zipfile.ZipFile(source,"w") as archive:archive.writestr("sample.java","class Sample {}")
+files["BrainRing-source-abcdef0123.zip"] = source.getvalue()
 for role in ("lamp", "button"):
     for form in ("APP_0x10000", "FULL_0x0"):
         files[f"BrainRing_{role}_abcdef0123_USB_ONLY_{form}.bin"] = f"{role}:{form}".encode()
 
 with tempfile.TemporaryDirectory(prefix="brainring-release-bundle-") as temp:
     root = Path(temp)
-    for case in ("valid", "missing", "bad_revision", "unsigned"):
+    for case in ("valid", "missing", "bad_revision", "unsigned", "nested_apk"):
         work = root / case
         work.mkdir()
         for name, data in files.items():
@@ -32,6 +36,8 @@ with tempfile.TemporaryDirectory(prefix="brainring-release-bundle-") as temp:
             if case == "bad_revision" and name.endswith("APP_0x10000.bin"):
                 name = name.replace("abcdef0123", "0123456789")
             (work / name).write_bytes(data)
+        if case == "nested_apk":
+            with zipfile.ZipFile(work / "BrainRing-source-abcdef0123.zip","a") as archive: archive.writestr("old.apk", b"never package")
         if case == "unsigned":
             (work / "BrainRing_Android_601_UNSIGNED_test.apk").write_bytes(b"unsigned fixture")
         result = subprocess.run([sys.executable, "-", str(work), "601", "abcdef01"],

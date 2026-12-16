@@ -34,6 +34,10 @@ jobs:
           code=${BASH_REMATCH[1]}
           tag_sha=${BASH_REMATCH[2]}
           [[ $(gh release view "$TAG" --repo "$repo" --json isDraft -q .isDraft) == true ]]
+          if (( 10#$code >= 601 )); then
+            target_sha=$(gh release view "$TAG" --repo "$repo" --json targetCommitish -q .targetCommitish)
+            [[ "$target_sha" =~ ^[a-f0-9]{40}$ && "${target_sha:0:8}" == "$tag_sha" ]]
+          fi
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           apk="BrainRing-$code.apk"
           candidate="release-upload/$apk"
@@ -43,6 +47,7 @@ jobs:
             [[ "$cert" == "$official" ]]
             pkg=$("$bt/aapt2" dump badging "$1" | sed -n '1p')
             [[ "$pkg" == "package: name='com.quizbuzzer.kolyademo.brainring' versionCode='$code' "* ]]
+            if [[ "$code" == 601 ]]; then [[ "$pkg" == *" versionName='0.7.1'"* ]]; fi
           }
           verify "$candidate"
           tmp=$(mktemp -d)
@@ -94,6 +99,14 @@ jobs:
               raise ValueError("not one same-revision source plus four USB images")
           if not fixed <= members or len(members) != len(fixed)+5:
               raise ValueError("missing required release files")
+          with zipfile.ZipFile(work / src[0]) as invoice:
+              source_names = invoice.namelist()
+              if len(source_names)!=len(set(source_names)) or not source_names:
+                  raise ValueError("invalid source archive inventory")
+              for entry in source_names:
+                  entry_path = pathlib.PurePosixPath(entry)
+                  if entry_path.is_absolute() or ".." in entry_path.parts or "\\" in entry or entry_path.suffix.lower() in (".apk",".jks",".keystore",".p12",".pfx"):
+                      raise ValueError("unexpected source-archive member type")
           def sha(stream):
               h = hashlib.sha256()
               for block in iter(lambda: stream.read(1 << 20), b""):
@@ -131,7 +144,9 @@ jobs:
           verify "$apk"
           [[ $(find . -name '*.apk' | wc -l) == 1 ]]
           if (( 10#$code >= 601 )); then
-            cmp "$apk" "$package/$apk"
+            while IFS= read -r -d '' asset; do
+              cmp "$(basename "$asset")" "$asset"
+            done < <(find "$package" -maxdepth 1 -type f ! -name "BrainRing-$code.zip" -print0)
             diff -u <({ find "$package" -maxdepth 1 -type f ! -name "BrainRing-$code.zip" -printf '%f\n'; echo SHA256SUMS.txt; } | LC_ALL=C sort) <(find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
             gh release upload "$TAG" "$package/BrainRing-$code.zip" --clobber --repo "$repo"
             gh release download "$TAG" --repo "$repo" -p "BrainRing-$code.zip" --clobber
