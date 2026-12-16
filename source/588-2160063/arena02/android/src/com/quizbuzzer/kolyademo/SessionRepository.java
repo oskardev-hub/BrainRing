@@ -144,12 +144,21 @@ final class SessionRepository {
   }
  }
  boolean owns(Lease lease){return lease!=null&&owner==lease&&transport==lease.transport;}
+ boolean exactResetPeer(UpdateCoordinator.Ticket ticket,MiniBle expected,android.bluetooth.BluetoothGatt peer,int generation,String address){
+  if(!ownsStage(ticket)||ticket.kind!=UpdateCoordinator.Kind.FACTORY_RESET||transport!=expected
+      ||transport.gatt!=peer||transport.connectionGeneration!=generation)return false;
+  try{return address.equals(peer.getDevice().getAddress());}catch(SecurityException denied){return false;}
+ }
+ void disconnectResetPeer(UpdateCoordinator.Ticket ticket,MiniBle expected,android.bluetooth.BluetoothGatt peer,int generation,String address){
+  if(!exactResetPeer(ticket,expected,peer,generation,address))return;
+  stopRecovery();resetRemoval();transport.detachByUser();stopUnusedService();
+ }
  boolean normalConnectionAllowed(Lease lease){return owns(lease)&&transport.foregroundAllowed&&!stagePinned()&&!UpdateCoordinator.firmwareBusy(context)&&transport.ota==null;}
  // An OTA runner may recover only the transport and peer covered by its
  // current capability. Before pinning it also needs the current UI lease.
  boolean updateRecoveryAllowed(Lease lease,UpdateCoordinator.Ticket ticket,MiniBle expected,String address){
   if(transport==null||transport!=expected||!UpdateCoordinator.owns(ticket)
-      ||ticket.kind==UpdateCoordinator.Kind.APK||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)
+      ||ticket.kind==UpdateCoordinator.Kind.APK||ticket.kind==UpdateCoordinator.Kind.FACTORY_RESET||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)
       ||!address.equals(ticket.address)||transport.userDetached)return false;
   if(!ownsStage(ticket)&&(!owns(lease)||stagePinned()))return false;
   String peer=transport.reconnectAddress();
