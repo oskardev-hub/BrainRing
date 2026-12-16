@@ -196,10 +196,14 @@ final class RemoteConsole {
   void foregrounded() {
     host.handler.removeCallbacks(lookup);
     if (looking) { lookupUntil = SystemClock.uptimeMillis() + 6000; lookup.run(); }
-    if (dialog != null) { host.handler.removeCallbacks(pollTick); host.handler.post(pollTick); }
+    if (dialog != null) { render(); host.handler.removeCallbacks(pollTick); host.handler.post(pollTick); }
   }
 
-  void backgrounded() { host.handler.removeCallbacks(lookup); host.handler.removeCallbacks(pollTick); }
+  void backgrounded() {
+    host.handler.removeCallbacks(lookup);
+    host.handler.removeCallbacks(pollTick);
+    host.handler.removeCallbacks(clock);
+  }
 
   // ---- the lamp's own Wi‑Fi network (GAME-PACKAGE.md §5)
   private boolean hotspotReady() { LampHotspot h = hotspot(); return h != null && host.mini.connected() && h.joinable(); }
@@ -746,24 +750,21 @@ final class RemoteConsole {
   // ---- rendering
   private String shown = "";
   /** Rebuilding the screen on every poll steals TalkBack focus and keeps the UI from ever going idle; redraw only on change. */
-  private void renderIfChanged() {
-    long now = SystemClock.elapsedRealtime();
+  private String renderKey(long now) {
     boolean fresh = state != null && now - lastOk < 3500;
-    boolean trouble = !(state != null && now - lastOk < 3500 || (lastOk == 0 ? now - openedAt : now - lastOk) < 8000);
-    String key = System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" + busy + ":" + fresh + ":" + trouble + ":" + problem + ":" + lamp.access + ":" + (lastOk == 0);
-    if (key.equals(shown)) return;
-    render();
+    boolean trouble = !fresh && now - (lastOk == 0 ? openedAt : lastOk) >= 8000;
+    return System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" +
+        busy + ":" + fresh + ":" + trouble + ":" + problem + ":" + lamp.access + ":" + (lastOk == 0);
+  }
+
+  private void renderIfChanged() {
+    if (!renderKey(SystemClock.elapsedRealtime()).equals(shown)) render();
   }
 
   private void render() {
     if (dialog == null || link == null) return;
-    {
-      long n0 = SystemClock.elapsedRealtime();
-      shown = System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" + busy + ":" + (state != null && n0 - lastOk < 3500) + ":"
-          + !(state != null && n0 - lastOk < 3500 || (lastOk == 0 ? n0 - openedAt : n0 - lastOk) < 8000) + ":" + problem + ":" + lamp.access + ":" + (lastOk == 0);
-    }
-    if (dialog == null || link == null) return;
     long now = SystemClock.elapsedRealtime();
+    shown = renderKey(now);
     boolean fresh = state != null && now - lastOk < 3500;
     link.setText(fresh ? "● Лампа на зв’язку" + (LampHotspot.ADDRESS.equals(lamp.address) ? " · мережа лампи" : " · Wi‑Fi") :
         lastOk == 0 ? "Підключаємося до лампи…" : "● Зв’язок втрачено · відновлюємо…");
@@ -871,6 +872,7 @@ final class RemoteConsole {
   }
 
   private final Runnable clock = new Runnable() { public void run() {
+    if (!host.foreground || host.destroyed) return;
     JSONObject a = arena(); if (a == null || dialog == null) return;
     JSONObject t = a.optJSONObject("timer"); if (t == null) return;
     long left = Math.max(0, t.optLong("left") - (SystemClock.elapsedRealtime() - stateAt));

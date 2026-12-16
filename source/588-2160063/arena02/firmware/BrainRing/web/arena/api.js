@@ -266,7 +266,14 @@ const Media = {
     const hash = await hashBlob(blob);
     const db = await this.open();
     await new Promise((ok, fail) => {
-      const t = db.transaction('files', 'readwrite'), files = t.objectStore('files'); files.put(blob, hash);
+      const t = db.transaction('files', 'readwrite'), files = t.objectStore('files');
+      // Avoid rewriting large videos on repeat imports. A new MIME type may
+      // repair a generic archive entry. Read and write in the same transaction.
+      const current = files.get(hash);
+      current.onsuccess = () => {
+        const prior = current.result;
+        if (!(prior instanceof Blob) || prior.size !== blob.size || prior.type !== blob.type) files.put(blob, hash);
+      };
       const name = this.filename(blob.name); if (name) files.put({ sha256: hash }, 'name:' + name);
       t.oncomplete = ok; t.onerror = t.onabort = () => fail(t.error || Error('Локальне сховище недоступне'));
     });

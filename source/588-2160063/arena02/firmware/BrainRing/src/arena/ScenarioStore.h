@@ -46,15 +46,23 @@ struct Library {
     auto result=TaskMemory::buffer(n+1);if(!result)return nullptr;
     if(n&&!files.read(path,0,result.get(),n))return nullptr;result.get()[n]=0;return result;
   }
-  uint32_t revision(const std::string &path) {
-    size_t n=0;auto data=bytes(path,n);if(!data)return 0;
-    const uint32_t crc=SettingsRecord::crc(reinterpret_cast<const uint8_t*>(data.get()),n);
+  static uint32_t revisionOf(const char *data,size_t n) {
+    const uint32_t crc=SettingsRecord::crc(reinterpret_cast<const uint8_t*>(data),n);
     return crc?crc:1;
   }
-  bool load(const char *id,Package &p) {
+  uint32_t revision(const std::string &path) {
+    size_t n=0;auto data=bytes(path,n);
+    return data?revisionOf(data.get(),n):0;
+  }
+  bool load(const char *id,Package &p,size_t *length=nullptr,uint32_t *rev=nullptr) {
     if(!identifier(id))return p.fail("invalid scenario id");
     size_t n=0;auto data=bytes(packagePath(id),n);
-    return data?p.load(data.get(),n):p.fail("scenario unavailable");
+    if(!data)return p.fail("scenario unavailable");
+    if(!p.load(data.get(),n))return false;
+    // Reuse this exact snapshot for the listing. No second full flash read.
+    if(length)*length=n;
+    if(rev)*rev=revisionOf(data.get(),n);
+    return true;
   }
   void reset(){owner=updated=base=0;written=0;uploadId[0]=uploadKey[0]=0;files.remove(Stage);}
   Reply upload(uint32_t device,const char *id,size_t offset,const char *data,size_t n,
@@ -64,7 +72,7 @@ struct Library {
     if(!offset){
       if(owner&&(owner!=device||strcmp(id,uploadId)||strcmp(key,uploadKey)))return {"busy"};
       if(files.free()<n+4096)return {"storage"};
-      if(!files.write(Stage,data,n))return {"storage"};
+      if(!files.write(Stage,data,n)){reset();return {"storage"};}
       owner=device;strcpy(uploadId,id);strcpy(uploadKey,key);written=n;base=expected;updated=now;
     }else{
       if(owner!=device||strcmp(id,uploadId)||strcmp(key,uploadKey)||offset!=written||expected!=base)return {"conflict"};
@@ -81,12 +89,12 @@ struct Library {
     if(!p||!input){reset();return {"memory"};}
     if(count!=written||!p->load(input.get(),count)||strcmp(p->id(),id)){reset();return {"invalid"};}
     const unsigned questions=p->count;
-    const uint32_t crc=SettingsRecord::crc(reinterpret_cast<const uint8_t*>(input.get()),count);
+    const uint32_t crc=revisionOf(input.get(),count);
     // LittleFS rename replaces the destination atomically. Never remove the
     // old source first: an interrupted upload must leave it playable.
     if(!files.replace(Stage,packagePath(id))){reset();return {"storage"};}
     owner=updated=base=0;written=0;uploadId[0]=uploadKey[0]=0;
-    return {nullptr,crc?crc:1,questions};
+    return {nullptr,crc,questions};
   }
   Reply erase(const char *id,uint32_t expected,const char *activeId) {
     if(!identifier(id))return {"bad_arg"};

@@ -1,0 +1,62 @@
+.theme-panel{display:flex;align-items:center;flex-wrap:wrap;gap:10px 24px;margin-bottom:16px}
+.theme-panel label{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-weight:600}
+#place select{display:block;margin:1em auto;padding:.55em .9em;border-radius:.6em;background:var(--bg);color:var(--ink);border:1px solid var(--muted);font:inherit}
+:root[data-season=snow]{--bg:#061326;--tone:#77d6ff;--light:#e7faff;--glow:#418af4;--haze:#193c67}
+:root[data-season=spring]{--bg:#170e22;--tone:#ffacce;--light:#fff0f9;--glow:#d07ad9;--haze:#492648}
+:root[data-season=summer]{--bg:#100e26;--tone:#ffd371;--light:#fff7d2;--glow:#ff785c;--haze:#47254f}
+:root[data-season=autumn]{--bg:#1b0b10;--tone:#ffac64;--light:#fff0c4;--glow:#e75c39;--haze:#59221a}
+:root[data-season]{
+ --panel:color-mix(in srgb,var(--bg) 74%,var(--haze));--bg2:var(--panel);
+ --panel2:color-mix(in srgb,var(--bg) 45%,var(--haze));--panel3:var(--haze);
+ --line:color-mix(in srgb,var(--tone) 20%,var(--bg));--line2:color-mix(in srgb,var(--tone) 36%,var(--bg));
+ --muted:color-mix(in srgb,var(--light) 73%,var(--bg));--dim:color-mix(in srgb,var(--light) 60%,var(--bg));
+ --accent:var(--tone);--accent2:var(--light);--accent-soft:var(--haze);--on-accent:#08121c;
+ --red:var(--glow);--red2:var(--haze);--red-deep:var(--bg);--gold:var(--tone);--gold2:var(--light);--gold3:white;
+ --gold-flow:linear-gradient(100deg,var(--tone),var(--light),white,var(--tone));--neon:0 0 2vh var(--glow)
+}
+[data-season] body{isolation:isolate}
+[data-season] body:not(.blank),[data-season] #stage{background:radial-gradient(ellipse at 55% -15%,var(--haze),var(--bg) 75%)}
+[data-season] #stage::before,[data-season] #stage::after{background:radial-gradient(closest-side,var(--glow),transparent);opacity:.38}
+[data-season] .st-beam{background:linear-gradient(var(--line2),transparent 75%)}
+[data-season] .st-floor{background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px)}
+[data-season] button.primary,[data-season] label.button.primary{background:linear-gradient(120deg,var(--light),var(--tone));color:var(--on-accent);box-shadow:0 3px 16px #0003}
+[data-season] .brand i,[data-season] .access-logo i{box-shadow:0 0 12px var(--glow)}
+:root[data-season=snow]{--mark:"❄"}
+:root[data-season=spring]{--mark:"✿"}
+:root[data-season=summer]{--mark:"☀"}
+:root[data-season=autumn]{--mark:"🍁"}
+#preview{display:inline-flex;gap:8px;align-items:center;color:var(--accent);padding:5px 12px;border-radius:20px;background:var(--accent-soft)}
+#preview:before{content:var(--mark,"◉");font-size:20px}
+#still{width:21px;min-height:0;height:21px;margin:0;accent-color:var(--accent)}
+.motion-option{display:flex;align-items:center;justify-content:center;gap:8px;font-size:.85em;margin-bottom:1em}
+[data-season] header.top,[data-season] .dock>div{background:var(--bg2)}
+[data-season] .game-card.quick{background:linear-gradient(125deg,var(--haze),var(--panel) 80%);border-color:var(--line2)}
+[data-season] .game-icon{font-size:0;box-shadow:0 0 0 5px var(--line)}
+[data-season] .game-icon:before{content:var(--mark);font:22px/1 sans-serif}
+[data-season] .tabs button.active{color:var(--accent)}
+[data-season] #app:before{content:"";position:fixed;inset:-180px 0 0;pointer-events:none;z-index:-1;opacity:.6;
+ background:radial-gradient(circle at 28px 38px,var(--tone) 1.6px,transparent 2px) 0 0/138px 180px,
+ radial-gradient(circle at 77px 9px,var(--light) 1px,transparent 1.6px) 0 0/93px 90px}
+[data-season=spring] #app:before,[data-season=autumn] #app:before{background:radial-gradient(ellipse 5px 2px at 33px 78px,var(--tone) 80%,transparent) 0 0/170px 180px,radial-gradient(ellipse 3px 5px at 80px 21px,var(--glow) 80%,transparent) 0 0/190px 180px}
+[data-season=summer] #app:before{background:radial-gradient(circle at 28px 38px,var(--tone),transparent 5px) 0 0/149px 180px}
+@media(prefers-reduced-motion:no-preference){
+ [data-season]:not([data-still]) #app:before{animation:drift 12s linear infinite}
+ [data-season=summer]:not([data-still]) #app:before{animation-direction:reverse}
+ @keyframes drift{50%{transform:translate(9px,90px)}to{transform:translateY(180px)}}
+}
+#scenery{position:fixed;inset:0;z-index:-2;pointer-events:none;width:100%;height:100%}
+.landscape #stage,.blank #scenery{display:none}
+body.landscape:not(.blank)::after{background:linear-gradient(#090c2455,#090c2499 20%,#071125ad 78%,#02081dc9)}
+body.landscape.live:not(.blank)::after{background:linear-gradient(#080a2526,transparent 30%,#10062242 72%,#02081da8)}
+.landscape .team{background-color:#0b1128d6}
+.landscape .call b{color:white;text-shadow:0 3px 0 #25163077,0 4px 15px #16162f,0 0 30px #130a23}
+.landscape .orb i{border-color:var(--light);box-shadow:0 0 2vh var(--tone)}
+.landscape .orb .core{display:grid;place-items:center;width:16vh;height:16vh;border:2px solid var(--light);background:radial-gradient(circle at 33% 18%,#ffffff99,transparent 26%),radial-gradient(var(--glow),var(--haze) 65%,var(--tone));box-shadow:0 0 3vh var(--tone),inset 0 0 3vh var(--tone)}
+.landscape .orb .core:before{content:var(--mark);font:10vh/1 sans-serif;color:white;text-shadow:0 0 14px var(--tone)}
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-still]) .landscape .core:before{animation:turn 60s linear infinite}
+ :root[data-season=autumn]:not([data-still]) .landscape .core:before{animation:sway 3s ease-in-out infinite alternate}
+ @keyframes turn{to{transform:rotate(360deg)}}
+ @keyframes sway{from{transform:rotate(-18deg)}to{transform:rotate(18deg)}}
+}
+[data-still] .landscape .orb *{animation:none}

@@ -85,7 +85,6 @@ final class SoftwareUpdateScreen {
   host.gap(extra,6);
   extra.addView(host.textAction("Відновити роботу лампи",new View.OnClickListener(){public void onClick(View v){if(host.mini.connected()){close();ManagedUpdateScreen.show(host);}}}));
 
-  extra.addView(host.textAction("Відкат прошивки",new View.OnClickListener(){public void onClick(View v){recovery();}}));
 
   connectionKey=key();installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);mode=host.mini.connected()?UNCHECKED:DISCONNECTED;
   if(auto){check();checkApp();}
@@ -256,7 +255,6 @@ final class SoftwareUpdateScreen {
    final AppUpdateCatalog value=found;host.handler.post(new Runnable(){public void run(){if(closed||host.destroyed||run!=appGeneration)return;appChecking=false;appLatest=value;appError=value==null||AppUpdateCatalog.installed(host)<=0;appChecked=!appError;host.otaNotice.observeApp(value);render();}});
   }},"br-app-update-check").start();
  }
- boolean recoveryChecking;
  void signedFile(){
   if(closed||childDialog!=null&&childDialog.isShowing())return;
   String problem=SignedFirmwareUploader.fileProblem(host);
@@ -264,20 +262,6 @@ final class SoftwareUpdateScreen {
   if(!canOpenPanel()){host.toast("Дочекайтеся завершення поточного оновлення");return;}
   close();
   SignedFirmwareUploader.pick(host);
- }
- void recovery(){
-  if(closed||recoveryChecking||childDialog!=null&&childDialog.isShowing())return;
-  if(!host.mini.connected()){host.toast("Підключіть лампу");return;}
-  if(installed<=0){host.toast(FirmwareVersion.usb(host.mini.firmwareVersion)?"Для цієї прошивки використовуйте підписаний USB-випуск":"Канал оновлення лампи не підтверджено");return;}
-  recoveryChecking=true;final String target=key();final int current=installed;
-  new Thread(new Runnable(){public void run(){
-   int seq=0;try{seq=PhoneOtaCatalog.recovery(current);}catch(Exception ignored){}
-   final int release=seq;host.handler.post(new Runnable(){public void run(){
-    recoveryChecking=false;if(closed||!target.equals(key()))return;
-    if(release<=current){host.toast("Немає підписаного відновлювального випуску для цієї версії");return;}
-    AlertDialog confirmation=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Відкат прошивки").setMessage("Встановити підписаний відновлювальний випуск "+catalogVersion(release)+"? Стан гри буде збережено.").setNegativeButton("Скасувати",null).setPositiveButton("Встановити",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){if(!closed&&target.equals(key())){close();LocalWifiUpdater.startRecovery(host,release);}}}).create();showChild(confirmation);
-   }});
-  }},"br-recovery-check").start();
  }
  int buttonTarget(){return Math.max(buttonLatest,cachedButtonRelease);}
  AppUpdateCatalog appOffer(){return host.otaNotice.appRequired()?host.otaNotice.app:appLatest;}

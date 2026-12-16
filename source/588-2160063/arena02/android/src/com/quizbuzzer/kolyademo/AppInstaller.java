@@ -27,8 +27,24 @@ final class AppInstaller {
  static boolean needsService(){return state().worker();}
  private static Context bind(MainActivity h){
   Context app=h.getApplicationContext();
-  if(context!=app){context=app;job=new ApkUpdateJob();ticket=null;ui.clear();}
+  if(context!=app){
+   context=app;job=new ApkUpdateJob();ticket=null;ui.clear();
+   cleanInstallerCache(app);
+  }
   ui=new WeakReference<>(h);return app;
+ }
+ // Only at process initialization, before a new worker can own either path.
+ static void cleanInstallerCache(Context app){
+  File part=new File(app.getCacheDir(),"brainring-update-part.apk");
+  if(part.exists())part.delete();
+  File apk=AppUpdateProvider.file(app);
+  if(!apk.exists()||app.getSharedPreferences("demo",0).contains(KEY))return;
+  try{
+   // Handoff consumes KEY. Keep the APK while Android may still be reading it.
+   long updated=app.getPackageManager().getPackageInfo(app.getPackageName(),0).lastUpdateTime;
+   long cached=apk.lastModified();
+   if(cached>0&&cached<updated)apk.delete();
+  }catch(PackageManager.NameNotFoundException ignored){/* Leave the cache intact. */}
  }
  static void detach(MainActivity h){if(ui.get()==h)ui.clear();}
  private static void publish(boolean terminal){
@@ -199,7 +215,11 @@ final class AppInstaller {
    String saved=app.getSharedPreferences("demo",0).getString(KEY,"");
    if(!saved.isEmpty())try{
     AppUpdateCatalog candidate=AppUpdateCatalog.parse(saved.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-    if(candidate.code<=AppUpdateCatalog.installed(app))app.getSharedPreferences("demo",0).edit().remove(KEY).apply();
+    if(candidate.code<=AppUpdateCatalog.installed(app)){
+     // No installer still needs the cached payload once this version is installed.
+     File apk=AppUpdateProvider.file(app);
+     if(!apk.exists()||apk.delete())app.getSharedPreferences("demo",0).edit().remove(KEY).apply();
+    }
     else if(!UpdateCoordinator.busy(app)&&h.mini.ota==null){ticket=UpdateCoordinator.claim(app,UpdateCoordinator.Kind.APK,job,null,null,candidate.code);if(ticket!=null&&!job.begin(candidate,true))UpdateCoordinator.release(ticket);}
    }catch(Exception e){app.getSharedPreferences("demo",0).edit().remove(KEY).apply();}
   }

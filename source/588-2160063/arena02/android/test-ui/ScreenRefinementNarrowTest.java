@@ -6,7 +6,7 @@ public class ScreenRefinementNarrowTest extends ScreenRefinementTest {
  @Override @Before public void start(){super.start();Configuration q=new Configuration(a.getResources().getConfiguration());q.fontScale=1.8f;a.getResources().updateConfiguration(q,a.getResources().getDisplayMetrics());a.onConfigurationChanged(q);}
  void layout(){a.root.getParent();View parent=(View)a.root.getParent();parent.measure(View.MeasureSpec.makeMeasureSpec(320,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(640,View.MeasureSpec.EXACTLY));parent.layout(0,0,320,640);Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();}
  @Test public void bottomConnectionActionRemainsReachableAtLargeFont(){
-  a.localMode=false;a.page=0;a.build();layout();TextView entry=ActivitySmokeTest.findText(a.root,"Як підключити контролер");assertNotNull(entry);a.mainScroll.fullScroll(View.FOCUS_DOWN);layout();
+  a.localMode=false;a.page=0;a.build();layout();TextView entry=ActivitySmokeTest.findText(a.root,"Як підключити лампу");assertNotNull(entry);a.mainScroll.fullScroll(View.FOCUS_DOWN);layout();
   int[] action=new int[2],viewport=new int[2];entry.getLocationOnScreen(action);a.mainScroll.getLocationOnScreen(viewport);
   assertTrue(action[1]>=viewport[1]);assertTrue(action[1]+entry.getHeight()<=viewport[1]+a.mainScroll.getHeight());
  }

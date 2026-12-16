@@ -112,6 +112,13 @@ bool quizMountFilesystem() {
       mounted = WLED_FS.begin(false, "/littlefs", 10, part->label);
   }
   if (!mounted) { quizLog("FS ERROR mount/format failed; presets/config/audio unavailable"); return false; }
+  // Before the write probe, reclaim abandoned transfers even on a full FS.
+  // Their owners and offsets are volatile. Never sweep *.tmp or backups:
+  // game checkpoints and managed updates have their own recovery protocols.
+  for (const char *stale : {"/scenario-upload.tmp", "/brsound_upload.tmp",
+                            "/br-web-v1.pack", "/br-web-v1.tmp"}) {
+    if (WLED_FS.exists(stale) && WLED_FS.remove(stale)) quizLog("FS reclaimed %s", stale);
+  }
   const char *path = "/.quiz-fs-probe.tmp", *value = "BrainRing filesystem check";
   File file = WLED_FS.open(path, "w"); bool ok = file && file.write((const uint8_t *)value, strlen(value)) == strlen(value); file.close();
   char readback[40] = {}; file = WLED_FS.open(path, "r");

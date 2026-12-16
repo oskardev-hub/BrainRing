@@ -36,10 +36,6 @@ void originalServiceLocked(uint32_t){}
 void restoreOriginalProgress(uint32_t){
   if(retired||!quizFilesystemReady())return;
   retired=true;
-#ifdef ARDUINO
-  // About 61 KB of the 512 KB game storage held pages for the old Android app.
-  for(const char *old:{"/br-web-v1.pack","/br-web-v1.tmp"})if(LittleFS.exists(old)&&LittleFS.remove(old))quizLog("removed old web pack copy");
-#endif
   switch(scenarioMigrateLegacyOriginal()){
     case Scenario::LegacyOriginal::Converted:quizLog("OG 588 game kept in history");break;
     case Scenario::LegacyOriginal::Unreadable:quizLog("OG 588 checkpoint unreadable; left untouched");break;

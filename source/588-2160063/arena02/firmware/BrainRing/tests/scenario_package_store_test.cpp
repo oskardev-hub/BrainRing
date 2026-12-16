@@ -6,10 +6,11 @@
 #include <iostream>
 
 struct MemoryFiles:Scenario::Files {
+  unsigned reads=0;
   std::map<std::string,std::string> content;bool failWrite=false,failRename=false;
   size_t size(const std::string &p)override{auto i=content.find(p);return i==content.end()?Scenario::Missing:i->second.size();}
   bool read(const std::string &p,size_t offset,void *out,size_t n)override{
-    auto i=content.find(p);if(i==content.end()||offset>i->second.size()||n>i->second.size()-offset)return false;
+    ++reads;auto i=content.find(p);if(i==content.end()||offset>i->second.size()||n>i->second.size()-offset)return false;
     memcpy(out,i->second.data()+offset,n);return true;
   }
   bool write(const std::string &p,const void *data,size_t n,bool append=false)override{
@@ -57,6 +58,15 @@ int main(int argc,char **argv){
   const auto preserved=files.content[Scenario::packagePath("demo")];
   auto stale=library.upload(12,"demo",0,valid.data(),valid.size(),true,0,2);assert(!stale.ok()&&!strcmp(stale.error,"conflict"));
   assert(files.content[Scenario::packagePath("demo")]==preserved);
+  size_t bytes=0;uint32_t revision=0;files.reads=0;
+  assert(library.load("demo",p,&bytes,&revision));
+  assert(files.reads==1&&bytes==preserved.size()&&revision==first.rev);
+  files.failWrite=true;
+  files.content[Scenario::Library::Stage]="partial";
+  assert(!library.upload(11,"demo",0,valid.data(),20,false,first.rev,3).ok());
+  assert(!files.content.count(Scenario::Library::Stage));
+  assert(files.content[Scenario::packagePath("demo")]==preserved);
+  files.failWrite=false;
   // Another client cannot append to or finalize an in-progress upload.
   assert(library.upload(11,"demo",0,valid.data(),20,false,first.rev,3).ok());
   assert(!library.upload(12,"demo",20,valid.data()+20,valid.size()-20,true,first.rev,4).ok());

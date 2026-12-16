@@ -47,8 +47,8 @@ if unknown:
     parser.error('unknown group: ' + ', '.join(sorted(unknown)))
 out = args.output.resolve()
 if not args.list:
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
+    # Preserve unrelated files when --output names an existing directory.
+    out.mkdir(parents=True, exist_ok=True)
 bins = Path(tempfile.mkdtemp(prefix='brainring-checks-'))
 
 
@@ -96,6 +96,8 @@ if 'radio' in groups:
         print('NOTE radio: %s is not in this tree yet; radio group skipped' % runner.relative_to(ROOT))
 
 if 'shared' in groups:
+    for test in ('diagnostic_replay_test', 'catalog_local_test'):
+        checks.append(('shared', test, 'cmd', py(ROOT / 'tests' / (test + '.py')), False))
     checks.append(('shared', 'signed-ota-checkpoint', 'cmd', py(ROOT / 'tests/run_native.py'), False))
     checks.append(('shared', 'release-gate', 'cmd', py(ROOT / 'tests/release_gate_test.py'), False))
     if (COMMON / 'tests').is_dir():  # both reuse the radio test fixtures
@@ -109,7 +111,7 @@ if 'browser' in groups:
     simulator = bins / 'lamp-sim'
     operator = FW / 'web/operator'
     for name in ('classic_flow_e2e.cjs', 'operator_533_regressions.cjs', 'operator_confirmation_scope.cjs',
-                 'operator_poll_race.cjs', 'network_e2e.cjs'):
+                 'operator_poll_race.cjs', 'operator_media_test.cjs', 'network_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, operator), True))
     # The one web app (web/arena): laptop console, hall screen, editor.
     for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs'):
@@ -151,7 +153,7 @@ def prepare_browser():
 port = [18900]
 
 
-def junit_results(group, log, start):
+def junit_results(group, log, start, process_ok):
     """One result per failed JUnit method, plus one for the methods that passed."""
     import re
     seconds = round(time.monotonic() - start, 1)
@@ -161,6 +163,10 @@ def junit_results(group, log, start):
     failed = sorted(set('%s.%s' % (m[2], m[1]) for m in re.finditer(
         r'^\d+\) (\w+)\(com\.quizbuzzer\.kolyademo\.(\w+)\)', log, re.M)))
     ran = int(total[1])
+    # A crashed runner or an unparsed failure must never count as a green run.
+    reported = int(total[2]) if total.lastindex == 2 else 0
+    if not ran or reported != len(failed) or process_ok != (reported == 0):
+        return [dict(group=group, test='robolectric-runner', passed=False, seconds=seconds, log=log)]
     results = [{'group': group, 'test': name, 'passed': False, 'seconds': 0, 'log': log} for name in failed]
     # Known failures that no longer fail show up as passes (XPASS) when their class ran.
     manifest = ANDROID / 'build/ui-checks-manifest.json'
@@ -212,7 +218,7 @@ def run(check):
         log += '\n' + str(error)
     (out / (group + '.' + name + '.log')).write_text(log, encoding='utf-8')
     if kind == 'junit':
-        return junit_results(group, log, start)
+        return junit_results(group, log, start, passed)
     return {'group': group, 'test': name, 'passed': passed, 'seconds': round(time.monotonic() - start, 1), 'log': log}
 
 

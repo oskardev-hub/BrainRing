@@ -10,12 +10,13 @@ public final class LightSettings {
 
   public final EffectProfile[] profiles=new EffectProfile[EFFECTS.length];
   public final int[] secondary=new int[EFFECTS.length];
-  public LightSettings(){for(int i=0;i<profiles.length;i++){profiles[i]=WledCatalog.defaults(i);profiles[i].speed=89;profiles[i].brightness=45;profiles[i].color=0xffffb36b;secondary[i]=0xff725cff;}}
+  public LightSettings(){this(true);}
+  private LightSettings(boolean init){if(!init)return;for(int i=0;i<profiles.length;i++){profiles[i]=WledCatalog.defaults(i);profiles[i].speed=89;profiles[i].brightness=45;profiles[i].color=0xffffb36b;secondary[i]=0xff725cff;}}
   public void remember(){EffectProfile p=profiles[effect];if(Math.max(1,p.speed*100/255)!=speed)p.speed=speed*255/100;p.brightness=brightness;p.color=color;secondary[effect]=color2;}
   public void select(int fx){remember();effect=fx;EffectProfile p=profiles[fx];speed=Math.max(1,p.speed*100/255);brightness=p.brightness;color=p.color;color2=secondary[fx];}
   public void mergeProfiles(LightSettings old){for(int i=0;i<profiles.length;i++){profiles[i]=old.profiles[i].copy();secondary[i]=old.secondary[i];}remember();}
   public LightSettings copy() {
-    LightSettings c = new LightSettings();
+    LightSettings c = new LightSettings(false);
     c.mode = mode;
     c.on = on;
     c.cycle = cycle;

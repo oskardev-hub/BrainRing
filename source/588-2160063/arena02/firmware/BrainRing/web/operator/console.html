@@ -411,7 +411,7 @@ html.one-game [data-legacy]{display:none!important}
       <div class="card mediaCard">
         <div class="panelhead"><h2>Медіа на екран</h2><label class="hbtn" for="mediaFile" title="Зображення або відео з цього пристрою">＋ Додати файли</label></div>
         <div class="media">
-          <input type="file" id="mediaFile" accept="image/*,video/*" multiple>
+          <input type="file" id="mediaFile" disabled accept="image/*,video/*" multiple>
           <div class="thumbs" id="thumbs"></div>
           <div class="row" id="mediaCtl">
             <button class="hbtn" id="mediaHide" disabled>Сховати медіа</button>
@@ -1598,24 +1598,58 @@ function openMediaDb(){
     request.onblocked=()=>reject(Error('Local storage busy'));
   });return mediaDb;
 }
-function mediaStore(write,value){
-  return openMediaDb().then(db=>new Promise((resolve,reject)=>{
-    const tx=db.transaction('program',write?'readwrite':'readonly'),store=tx.objectStore('program');
-    const request=write?store.put(value,'current'):store.get('current');
-    tx.oncomplete=()=>resolve(request.result);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Local storage failed'));
-  }));
+// Do not rewrite a potentially 512 MB file list for a layout preference.
+// Compare file IDs and write in one transaction, including across tabs.
+let mediaIds='',mediaConflict=false;
+function mediaKeys(files){return JSON.stringify(files.map(x=>String(x.id)));}
+async function mediaStore(action,files){
+  const db=await openMediaDb();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('program',action==='load'?'readonly':'readwrite'),store=tx.objectStore('program');
+    let data;
+    tx.oncomplete=()=>resolve(data);
+    tx.onerror=tx.onabort=()=>reject(tx.error||Error('Local storage failed'));
+    if(action==='fit'){store.put(media.fit,'fit');return;}
+    const request=store.get('current');
+    if(action==='load'){
+      const fit=store.get('fit');
+      fit.onsuccess=()=>{
+        const old=request.result||{};
+        data={files:Array.isArray(old.files)?old.files:[],fit:fit.result||old.fit};
+
+      };
+      return;
+    }
+    request.onsuccess=()=>{
+      const old=request.result;
+      if(mediaKeys(Array.isArray(old?.files)?old.files:[])!==mediaIds){
+        mediaConflict=true;tx.abort();return;
+      }
+      if(files.length)store.put({files},'current');else store.delete('current');
+    };
+  });
 }
 let mediaSave=0;
 function saveMedia(){
-  const ticket=++mediaSave;media.saved=false;
-  mediaStore(true,{files:media.list.map(m=>({id:m.id,file:m.file})),fit:media.fit}).then(()=>{
-    if(ticket!==mediaSave)return;media.saved=true;media.storageError=false;updateMediaStatus();
-  },()=>{if(ticket!==mediaSave)return;media.storageError=true;updateMediaStatus();});
+  if(media.loading)return;
+  const ticket=++mediaSave,files=media.list.map(({id,file})=>({id,file}));
+  media.saved=false;
+  mediaWrites=mediaWrites.then(async()=>{
+    try{
+      await mediaStore('files',files);
+      mediaIds=mediaKeys(files);
+      if(ticket===mediaSave){media.saved=true;media.storageError=false;}
+    }catch(e){media.storageError=true;}
+    updateMediaStatus();
+  });
+  return mediaWrites;
 }
+let mediaWrites=Promise.resolve();
 function mediaFileValid(file){return file instanceof Blob&&/^(image|video)\//.test(file.type)&&file.size>0&&file.size<=MEDIA_BYTES;}
 async function restoreMedia(){
   try{
-    const data=await mediaStore(false);
+    const data=await mediaStore('load');
+    mediaIds=mediaKeys(data.files);
     if(data&&Array.isArray(data.files)){
       let total=0;
       for(const m of data.files.slice(0,MEDIA_MAX))if(m&&mediaFileValid(m.file)&&total+m.file.size<=MEDIA_BYTES){
@@ -1635,6 +1669,7 @@ function updateMediaStatus(){
     ready&&stage?.media&&stage.owner!==media.owner?'Медіа показує інша вкладка пульта. Натисніть свій матеріал, щоб передати керування сюди.':
     media.list.length?'Файлів: '+media.list.length+'. Натисніть матеріал для показу.':'Додайте зображення або відео. До 32 файлів, разом до 512 МБ.';
   if(!media.loading&&media.list.length)text+=' '+(media.storageError?'Файли лише до закриття вкладки: браузер не дозволив зберегти їх.':media.saved?'Збережено на цьому пристрої.':'Зберігаємо на цьому пристрої…');
+  if(mediaConflict)text='Список змінено в іншій вкладці. Поточні зміни не збережено. Оновіть пульт і додайте потрібні файли знову.';
   if($('mediaStatus').textContent!==text)$('mediaStatus').textContent=text;
 }
 function sendMedia(){
@@ -1668,6 +1703,7 @@ function renderMedia(){
   updateMediaStatus();
 }
 $('mediaFile').onchange=e=>{
+  if(media.loading)return;
   let rejected=0,total=media.list.reduce((n,m)=>n+m.file.size,0);
   for(const f of e.target.files){
     if(!mediaFileValid(f)||media.list.length>=MEDIA_MAX||total+f.size>MEDIA_BYTES){rejected++;continue;}
@@ -1681,7 +1717,11 @@ $('mediaClear').onclick=async()=>{
   if(!await ask(['Видалити локальні медіафайли?','Список цього пристрою буде очищено. Для наступного показу додайте файли заново.','Видалити',true]))return;
   hideMedia();for(const m of media.list)URL.revokeObjectURL(m.url);media.list=[];saveMedia();renderMedia();
 };
-for(const b of $('fit').querySelectorAll('button'))b.onclick=()=>{media.fit=b.dataset.f;sendMedia();saveMedia();renderMedia();};
+for(const b of $('fit').querySelectorAll('button'))b.onclick=()=>{
+  if(media.loading)return;
+  media.fit=b.dataset.f;sendMedia();renderMedia();
+  mediaStore('fit').catch(()=>toast('Масштаб не збережено на пристрої.',true));
+};
 if(stageCh){
   stageCh.onmessage=e=>{const m=e.data||{};
     if(m.t==='stage'){stageSeen=Date.now();stageFull=!!m.full;media.stage=m;

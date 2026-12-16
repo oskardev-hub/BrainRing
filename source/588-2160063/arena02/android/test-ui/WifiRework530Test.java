@@ -136,7 +136,8 @@ public class WifiRework530Test {
  @Test public void duplicateNamesCollapseAndStrongestComesFirst(){
   listResults(3);network(0,"Weak",-85,true);network(1,"Strong",-45,true);network(2,"Weak",-60,true);
   assertEquals(2,w.list.getChildCount());
-  assertTrue(((TextView)w.list.getChildAt(0)).getText().toString().contains("Strong"));
+  assertNotNull(ActivitySmokeTest.findText(w.list.getChildAt(0),"Strong"));
+  assertTrue(w.list.getChildAt(0).getContentDescription().toString().startsWith("Strong."));
   assertEquals(-60,w.networks.get(1).rssi);
  }
  @Test public void closingEraseTypedPasswordInBothWindows(){

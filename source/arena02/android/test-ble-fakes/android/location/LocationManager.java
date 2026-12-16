@@ -1,1 +1,0 @@
-package android.location;public class LocationManager {public static String GPS_PROVIDER="gps",NETWORK_PROVIDER="network";public boolean isLocationEnabled(){return true;}public boolean isProviderEnabled(String p){return true;}}

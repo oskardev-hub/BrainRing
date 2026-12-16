@@ -1,8 +1,10 @@
 #include "RuntimeContext.h"
 #include "ButtonOtaEvidence.h"
+#include "FactoryReset.h"
 #include "../../../WirelessCommon/OtaProtocol.h"
 #include "../../../WirelessCommon/OtaBootHealth.h"
 namespace BrainRingRuntime {
+uint8_t requestFactoryReset();
 namespace {
 struct BleFrame {uint32_t epoch;uint16_t size;uint8_t bytes[244];};
 QueueHandle_t frames=nullptr;
@@ -18,6 +20,7 @@ bool owner(uint32_t epoch){xSemaphoreTake(lock,portMAX_DELAY);bool ok=connected&
 void snapshot(uint16_t seq,uint8_t error,uint8_t op=0,const uint8_t* data=nullptr,unsigned length=0){
  uint8_t b[20]={0xb8,1};b[2]=seq;b[3]=seq>>8;b[4]=error;b[14]=1;memcpy(b+15,&nonce,4);managedStatus(b);
  if(op==16&&!error)b[19]=0xe1; // capability marker on HELLO only
+ if(op==LampReset::Operation&&!error)b[19]=0xfa;
  if(op==25&&!error){uint32_t cached=managedButtonCacheRelease();memcpy(b+9,&cached,4);}
  if(op==ButtonOtaEvidence::OP&&!error){
   if(length==1&&data[0]==ButtonOtaEvidence::HEADER){
@@ -48,12 +51,14 @@ void command(const BleFrame&frame){
   if(n==lastSize&&!memcmp(b,lastFrame,n))return; // exact retry returns same ACK
   snapshot(seq,2);return;
  }
- if(op!=16&&(!initializedReply||ownerEpoch!=frame.epoch||seq!=uint16_t(sequence+1)||(op>=32?(n<4||n>132):op==26?n!=14:(op==24||op==27)?n!=8:n!=4))){snapshot(seq,2);return;}
+ if(op!=16&&(!initializedReply||ownerEpoch!=frame.epoch||seq!=uint16_t(sequence+1)||(op>=32?(n<4||n>132):op==LampReset::Operation?n!=12:op==26?n!=14:(op==24||op==27)?n!=8:n!=4))){snapshot(seq,2);return;}
  if(op==16){ownerEpoch=frame.epoch;nonce=incomingNonce;evidenceCaptured=false;evidenceCount=0;}
  uint32_t token=0;if(op==24||op==27)memcpy(&token,b+4,4);if(op==26)memcpy(&token,b+10,4);
  bool rosterChanged=false;
  if(op==27&&evidenceCaptured){uint8_t currentRoster[BrainRadio::BUTTON_CAPACITY][6];unsigned count=suiteRoster(currentRoster);rosterChanged=!ButtonOtaEvidence::sameRoster(evidenceRoster,evidenceCount,currentRoster,count);}
- const uint8_t error=rosterChanged?11:op==16||op==ButtonOtaEvidence::OP?0:op==24?managedCommit(token):op==26?managedSelectButtons(b+4,token):op==27?managedSelectButtons(nullptr,token):op>=32?managedUpload(op,b+4,n-4,frame.epoch):managedCommand(op);
+ const uint8_t error=op==LampReset::Operation ?
+   (LampReset::confirmed(b+4,n-4,nonce)?requestFactoryReset():2) :
+   rosterChanged?11:op==16||op==ButtonOtaEvidence::OP?0:op==24?managedCommit(token):op==26?managedSelectButtons(b+4,token):op==27?managedSelectButtons(nullptr,token):op>=32?managedUpload(op,b+4,n-4,frame.epoch):managedCommand(op);
  if(op==27){evidenceCaptured=false;evidenceCount=0;}
  sequence=seq;lastSize=n;memcpy(lastFrame,b,n);initializedReply=true;snapshot(seq,error,op,b+4,n-4);
 }

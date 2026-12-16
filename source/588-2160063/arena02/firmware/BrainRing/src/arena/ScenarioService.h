@@ -202,7 +202,7 @@ struct Service {
       uint32_t offset=0,limit=16;if(!queryNumber(r.query,"offset",offset,true)||!queryNumber(r.query,"limit",limit,true)||!limit||limit>16)return error("bad_arg");
       Document d(64*1024);auto rows=d.createNestedArray("scenarios");auto p=TaskMemory::make<Package>();if(!p)return error("memory",503);
       auto ids=library.ids();std::sort(ids.begin(),ids.end());if(offset>ids.size())return error("bad_arg");uint32_t at=offset;
-      for(;at<ids.size()&&rows.size()<limit;++at){const auto &id=ids[at];if(!library.load(id.c_str(),*p))continue;auto row=rows.createNestedObject();row["id"]=id;auto meta=row.createNestedObject("meta");projectionText(meta,"title",p->title(),240);meta["questions"]=p->count;meta["size"]=files.size(packagePath(id.c_str()));meta["rev"]=library.revision(packagePath(id.c_str()));}
+      for(;at<ids.size()&&rows.size()<limit;++at){const auto &id=ids[at];size_t bytes=0;uint32_t rev=0;if(!library.load(id.c_str(),*p,&bytes,&rev))continue;auto row=rows.createNestedObject();row["id"]=id;auto meta=row.createNestedObject("meta");projectionText(meta,"title",p->title(),240);meta["questions"]=p->count;meta["size"]=bytes;meta["rev"]=rev;}
       if(at<ids.size())d["next"]=at;d["total"]=ids.size();
       freeBytes=files.free();d["storage"]["free"]=freeBytes;return response(d);
     }
@@ -286,8 +286,16 @@ inline Response Service::commandRequest(const Request &request) {
     const auto path=sourcePath(createdSession),tmp=path+".tmp";
     if(!files.write(tmp,raw.get(),n)||!files.replace(tmp,path)){files.remove(tmp);return error("storage",500);}
     // Read-back evidence is part of source admission, before a score is reset.
-    size_t verifySize=0;auto verify=library.bytes(path,verifySize);uint8_t verified[32];
-    if(!verify||verifySize!=n||!hash(reinterpret_cast<uint8_t*>(verify.get()),n,verified)||memcmp(verified,nextGame->sourceDigest,32)){files.remove(path);return error("storage",500);}
+    // Package::load takes const input and owns the parsed document. Reuse
+    // the upload buffer for read-back instead of allocating a second 96 KiB.
+    uint8_t verified[32];
+    memset(raw.get(),0,n);
+    if(files.size(path)!=n || !files.read(path,0,raw.get(),n) ||
+       !hash(reinterpret_cast<uint8_t*>(raw.get()),n,verified) ||
+       memcmp(verified,nextGame->sourceDigest,32)){
+      files.remove(path);return error("storage",500);
+    }
+    raw.reset(); // release before archiving the previous session
     if(oldGame&&!recoveryFailed&&!archive(*oldGame,*oldCore,package.get(),true)){files.remove(path);return error("storage",500);}
   }else if(Scenario::active(*nextGame)){
     if(!package){

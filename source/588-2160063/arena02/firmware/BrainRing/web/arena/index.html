@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#0c0d10">
 <title>BrainRing · Пульт ведучого</title>
 <link rel="stylesheet" href="/arena/scenarios/app.css">
+<link rel="stylesheet" href="/arena/scenarios/theme.css">
+<script defer src="/arena/scenarios/theme.js"></script>
 </head>
 <body>
 <div id="pairing" class="hidden"></div>
@@ -29,7 +31,10 @@
     <section id="tab-library" class="hidden"></section>
     <section id="tab-editor" class="hidden"></section>
     <section id="tab-history" class="hidden"></section>
-    <section id="tab-settings" class="hidden"></section>
+    <section id="tab-settings" class="hidden">
+      <div class="panel theme-panel"><label>Тема оформлення<select id="theme"></select></label><span id="preview" aria-live="polite"></span><label><input type="checkbox" id="still"> Без анімації фону</label><small id="theme-note" class="muted" role="status"></small></div>
+      <div id="settings-content"></div>
+    </section>
   </main>
 </div>
 <script src="/arena/scenarios/api.js"></script>

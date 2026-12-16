@@ -92,7 +92,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         if (state == BluetoothProfile.STATE_DISCONNECTED)
           host.nativeDisconnected = true;
         if (code != BluetoothGatt.GATT_SUCCESS || state == BluetoothProfile.STATE_DISCONNECTED) {
-          host.connectionFailure(code);
+          host.gattFailure(code);
           return;
         }
         if (state == BluetoothProfile.STATE_CONNECTED && !host.physicalConnected)
@@ -138,7 +138,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.rx = service == null ? null : service.getCharacteristic(MiniBle.RX);
         BluetoothGattDescriptor descriptor = tx == null ? null : tx.getDescriptor(MiniBle.CCCD);
         if (code != 0) {
-          host.connectionFailure(code);
+          host.gattFailure(code);
           return;
         }
         if (host.rx == null || descriptor == null) {
@@ -224,7 +224,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           return;
         }
         if (code != 0) {
-          host.connectionFailure(code);
+          host.gattFailure(code);
           return;
         }
         host.readStage = 0;
@@ -302,7 +302,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
               advanceRead(source);return;
             }
           }
-          host.connectionFailure(code);
+          host.gattFailure(code);
           return;
         }
         host.resourceReadRetries=0;
@@ -499,7 +499,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
               return;
             }
           }
-          host.connectionFailure(code);
+          host.gattFailure(code);
           return;
         }
         if (host.refreshAfterWrite) {

@@ -6,6 +6,11 @@ public class WledProfilesTest {
   ok(WledCatalog.IDS.length==215&&WledCatalog.PALETTES.length==72);
   ok(WledCatalog.ids(true)[0]==0&&"Solid".equals(WledCatalog.NAMES[WledCatalog.ids(true)[0]]));
   Set<Integer> ids=new HashSet<Integer>();for(int fx:WledCatalog.IDS){ok(ids.add(fx)&&!WledCatalog.NAMES[fx].equals("Reserved"));ok(WledCatalog.defaults(fx).valid());}
+  LedSettings baseline=new LedSettings();
+  ok(Arrays.equals(baseline.effects,LedSettings.decode("1,10,40,55,0,0,1,0,0,2,0,2,0,2").effects));
+  ok(Arrays.equals(baseline.effects,LedSettings.decode("3,10,40,55,0,3,4,0,5,6,0,6,5,6,7,0,100,45").effects));
+  EffectProfile independent=WledCatalog.defaults(1);
+  independent.brightness=14;ok(WledCatalog.defaults(1).brightness!=14);
   LedSettings s=new LedSettings();s.effects[2]=41;s.effects[3]=41;s.profiles[2][41].speed=0;s.profiles[3][41].speed=255;s.profiles[2][41].color=0xff123456;s.profiles[2][41].color2=0xffabcdef;s.profiles[2][41].color3=0xff000000;s.profiles[2][41].intensity=219;s.profiles[2][41].palette=71;s.profiles[2][41].c1=255;s.profiles[2][41].c2=0;s.profiles[2][41].c3=31;s.profiles[2][41].options=7;s.profiles[2][41].reverse=true;s.profiles[2][41].mirror=true;
   s.effects[2]=100;s.profile(2).speed=29;s.effects[2]=41;ok(s.profile(2).speed==0&&s.profile(3).speed==255);
   LedSettings copy=LedSettings.decode(s.encode());ok(copy.valid()&&copy.encode().equals(s.encode()));copy.profile(2).speed=25;ok(s.profile(2).speed==0);ok(s.copy().encode().equals(s.encode()));

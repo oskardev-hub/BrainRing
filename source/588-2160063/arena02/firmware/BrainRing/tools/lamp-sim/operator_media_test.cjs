@@ -29,6 +29,14 @@ const [sim,pages]=process.argv.slice(2),port=String(process.env.BR_SIM_PORT||182
   await second.waitForFunction(()=>media.shown===null&&!media.owns);
   await second.locator('#thumbs button').click();await second.waitForFunction(()=>media.stage?.ready&&media.owns);
   await second.locator('#views [data-v="scores"]').click();await audience.waitForFunction(()=>s.screen==='scores'&&!document.body.classList.contains('media'));
+  // A stale controller must never replace the list with its old snapshot.
+  await second.locator('#mediaFile').setInputFiles({name:'next.png',mimeType:'image/png',buffer:Buffer.from('png')});
+  await second.waitForFunction(()=>media.saved&&media.list.length===2);
+  await first.evaluate(()=>document.querySelector('#fit [data-f="top"]').click());
+  await first.waitForFunction(async()=> (await mediaStore('load')).fit==='top');
+  assert.equal(await second.evaluate(async()=> (await mediaStore('load')).files.length),2);
+  await first.evaluate(()=>{media.loading=true;document.querySelector('#fit [data-f="mid"]').click();media.loading=false;});
+  assert.equal(await second.evaluate(async()=> (await mediaStore('load')).fit),'top');
   await second.locator('#mediaClear').click();await second.locator('#askYes').click();await second.waitForFunction(()=>media.saved&&media.list.length===0);
   await second.reload();await second.waitForFunction(()=>!media.loading);assert.equal(await second.locator('#thumbs button').count(),0);
   assert.deepEqual(errors,[]);console.log('PASS real browser media: persisted local files, ready display, passive tab isolation, explicit takeover, safe reload, question/screen reset and clear');

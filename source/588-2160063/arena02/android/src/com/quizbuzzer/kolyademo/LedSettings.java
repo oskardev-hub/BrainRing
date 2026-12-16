@@ -14,10 +14,11 @@ public final class LedSettings {
 
   public final int[] effects = { 10, 9, 69, 0, 1, 0, 25, 0, 1, 12 };
   public final EffectProfile[][] profiles = new EffectProfile[10][EFFECTS.length];
-  public LedSettings(){for(int s=0;s<10;s++)for(int e=0;e<EFFECTS.length;e++)profiles[s][e]=WledCatalog.defaults(e);profiles[2][69].palette=2;}
+  public LedSettings(){this(true);}
+  private LedSettings(boolean init){if(!init)return;for(int s=0;s<10;s++)for(int e=0;e<EFFECTS.length;e++)profiles[s][e]=WledCatalog.defaults(e);profiles[2][69].palette=2;}
   public EffectProfile profile(int scene){return profiles[scene][effects[scene]];}
   public LedSettings copy() {
-    LedSettings c = new LedSettings();
+    LedSettings c = new LedSettings(false);
     c.pin = pin;
     c.count = count;
     c.speed = speed;
@@ -67,15 +68,19 @@ public final class LedSettings {
         c.indicatorBrightness = Integer.parseInt(parts[16]);
         c.indicatorSpeed = Integer.parseInt(parts[17]);
       }
-      if (version == 1 && java.util.Arrays.equals(java.util.Arrays.copyOf(c.effects, 9), new int[] { 0, 1, 0, 0, 2, 0, 2, 0, 2 })) {
-        LedSettings recommended = new LedSettings();
-        System.arraycopy(recommended.effects, 0, c.effects, 0, 10);
-        c.speed = recommended.speed;
+      // Known legacy defaults are already replaced by modern wire IDs.
+      // Do not remap them a second time as indexes into the legacy table.
+      boolean initial = version == 1 && java.util.Arrays.equals(
+          java.util.Arrays.copyOf(c.effects, 9), new int[]{0,1,0,0,2,0,2,0,2});
+      boolean recommended = initial || (version != 5 && java.util.Arrays.equals(
+          c.effects, new int[]{3,4,0,5,6,0,6,5,6,7}));
+      if (recommended) {
+        LedSettings defaults = new LedSettings();
+        System.arraycopy(defaults.effects,0,c.effects,0,c.effects.length);
+        if(initial)c.speed=defaults.speed;
       }
-      if (java.util.Arrays.equals(c.effects, new int[] { 3, 4, 0, 5, 6, 0, 6, 5, 6, 7 }))
-        System.arraycopy(new LedSettings().effects, 0, c.effects, 0, 10);
       if(version==5){if(sections.length!=1+10*EFFECTS.length)return new LedSettings();for(int s=0;s<10;s++)for(int e=0;e<EFFECTS.length;e++)c.profiles[s][e]=EffectProfile.decode(sections[1+s*EFFECTS.length+e]);}
-      else {for(EffectProfile[] row:c.profiles)for(EffectProfile p:row)p.speed=c.speed*255/100;for(int i=0;i<10;i++)c.effects[i]=EffectProfile.legacy(c.effects[i]);
+      else {for(EffectProfile[] row:c.profiles)for(EffectProfile p:row)p.speed=c.speed*255/100;if(!recommended)for(int i=0;i<10;i++)c.effects[i]=EffectProfile.legacy(c.effects[i]);
         // Preserve the actual fixed legacy signals as selectable effects.
         c.effects[2]=69;c.effects[3]=0;c.effects[4]=1;c.effects[7]=0;c.effects[8]=1;
       }

@@ -11,6 +11,7 @@
 #include "OriginalRuntime.h"
 #include "ManagedDeployment.h"
 #include "SettingsWork.h"
+#include "FactoryReset.h"
 #include "RadioCoordinator.h"
 #include "LocalOtaWire.h"
 
@@ -547,12 +548,16 @@ static const esp_partition_t* rollbackTarget(){
   if(!other||other==run||esp_ota_get_partition_description(other,&desc)!=ESP_OK)return nullptr;
   return other;
 }
-static uint8_t rollbackCommand(bool execute){
+static uint8_t maintenanceCheck(){
   if(rebootAt||worker||waiting||activationPending||ManagedCheckpoint::held||cache.status().state==2||!managedBootHealthy()||desktopActive())return 12;
   xSemaphoreTake(lock,portMAX_DELAY);
   const bool idle=!scenarioActiveLocked()&&!originalActiveLocked()&&(core.live.phase==0||core.live.phase==4||core.live.phase==7);
   xSemaphoreGive(lock);
   if(!idle||!desktopMaintenanceAllowed())return 12;
+  return 0;
+}
+static uint8_t rollbackCommand(bool execute){
+  if(maintenanceCheck())return 12;
   const esp_partition_t*target=rollbackTarget();
   if(!target)return 5;
   if(!execute)return 0;
@@ -561,6 +566,21 @@ static uint8_t rollbackCommand(bool execute){
   state=MU_RESTARTING;rebootAt=millis()+1500;lastError=0;return 0;
 }
 #endif
+// Only the authenticated BLE lane can submit the full confirmation frame.
+uint8_t requestFactoryReset(){
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+  if(!initialized||managedBusy()||sharedWorkBusy()||maintenanceCheck())return 12;
+  LampReset::Flash flash;
+  if(!flash.arm())return 9;
+  state=MU_RESTARTING;
+  const uint32_t due=millis()+1500;
+  rebootAt=due?due:1;
+  lastError=0;
+  return 0;
+#else
+  return 5;
+#endif
+}
 uint8_t managedCommand(uint8_t op){
   if(uploading&&op!=17)return 11;
   if(!initialized)return 3;
