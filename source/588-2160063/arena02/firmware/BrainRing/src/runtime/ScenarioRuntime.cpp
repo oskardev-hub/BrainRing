@@ -12,6 +12,7 @@ namespace BrainRingRuntime {
 namespace {
 class ScenarioFiles:public Scenario::Files {
 public:
+  bool exists(const std::string &path)override {return quizFilesystemReady()&&LittleFS.exists(path.c_str());}
   size_t size(const std::string &path)override {
     if(!quizFilesystemReady())return Scenario::Missing;File f=LittleFS.open(path.c_str(),"r");if(!f)return Scenario::Missing;const size_t n=f.size();f.close();return n;
   }
