@@ -212,6 +212,8 @@ final class FactoryResetScreen {
     try{lane.release();}
     finally{try{repository.unpinStage(ticket);}finally{UpdateCoordinator.release(ticket);}}
    }
+   // The recreated owner skipped resume hydration while this exact reset held the lane.
+   if(matched&&same&&ack!=null&&error!=0)repository.refreshAfterStage();
    FactoryResetScreen old=screen.get();
    if(old!=null){
     old.host.resetInFlight=false;
