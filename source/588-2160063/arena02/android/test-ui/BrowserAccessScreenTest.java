@@ -54,6 +54,14 @@ public class BrowserAccessScreenTest {
   Shadows.shadowOf(Looper.getMainLooper()).idle();
   assertArrayEquals(BrowserAccessFrame.decision(BrowserAccessFrame.DENY,0xf8012345L),activity.mini.commands.peekLast());
  }
+ private static Notification connectedNotification(NotificationManager manager){
+  for (android.service.notification.StatusBarNotification active:manager.getActiveNotifications()){
+   if(active.getId()==AccessNotifications.ID && active.getTag()!=null &&
+      AccessNotifications.CHANNEL.equals(active.getNotification().getChannelId()))return active.getNotification();
+  }
+  return null;
+ }
+
  @Test public void expiryDismissesAndPermissionNotificationContainsNoCode(){
   NotificationManager manager=activity.getSystemService(NotificationManager.class);
   Shadows.shadowOf(activity.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
@@ -65,12 +73,12 @@ public class BrowserAccessScreenTest {
 
   AccessNotifications notifications=activity.updateSessionLease().repository.accessNotifications;
   notifications.pending(75);
-  Notification message=Shadows.shadowOf(manager).getNotification(AccessNotifications.ID);
+  Notification message=connectedNotification(manager);
   assertNotNull(message);
   assertFalse(message.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("5731"));
   assertEquals(AccessNotifications.OPEN,Shadows.shadowOf(message.contentIntent).getSavedIntent().getAction());
   notifications.clear();
-  assertNull(Shadows.shadowOf(manager).getNotification(AccessNotifications.ID));
+  assertNull(connectedNotification(manager));
  }
  @Test public void openNetworkHidesPasswordAndHiddenSsidIsASeparateAction(){
   activity.wifiScreen.show();
