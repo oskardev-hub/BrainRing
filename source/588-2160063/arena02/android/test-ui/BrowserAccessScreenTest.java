@@ -100,9 +100,9 @@ public class BrowserAccessScreenTest {
   prompt.getButton(AlertDialog.BUTTON_POSITIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();
   assertTrue(activity.mini.commands.isEmpty());
  }
- @Test public void copiedHttpAddressUsesTheCurrentNumericLampAddress(){
+ @Test public void httpFallbackUsesTheCurrentNumericLampAddress(){
   byte[] wifi=WifiSettings.packet(0,0,0);wifi[0]=0x67;wifi[3]=3;wifi[6]=(byte)192;wifi[7]=(byte)168;wifi[8]=50;wifi[9]=8;wifi[14]=(byte)0xa7;MiniPacket.checksum(wifi);
   activity.mini.observeLampWifi(wifi);activity.arenaScreen.networkStatus(wifi);
-  assertEquals("http://192.168.50.8/arena",org.robolectric.util.ReflectionHelpers.callInstanceMethod(activity.arenaScreen,"consoleUrl"));
+  assertEquals("http://192.168.50.8/arena",org.robolectric.util.ReflectionHelpers.callInstanceMethod(activity.arenaScreen,"ipUrl"));
  }
 }
