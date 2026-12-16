@@ -8,7 +8,7 @@ public class Details480Test {
  @Before public void setup()throws Exception{
   Settings.Global.putFloat(RuntimeEnvironment.getApplication().getContentResolver(),Settings.Global.ANIMATOR_DURATION_SCALE,1);
   java.lang.reflect.Method scale=ValueAnimator.class.getDeclaredMethod("setDurationScale",float.class);scale.setAccessible(true);scale.invoke(null,1f);
-  c=Robolectric.buildActivity(MainActivity.class).setup().visible();a=c.get();out=Path.of(System.getProperty("preview.dir"));Files.createDirectories(out);
+  c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();a=c.get();out=Path.of(System.getProperty("preview.dir"));Files.createDirectories(out);
   idle(0);
  }
  @After public void close(){System.out.println("CAPTURE_STATS frames="+frames+" draw_ms="+draws.stream().mapToLong(Long::longValue).average().orElse(0)/1e6+" png_ms="+full.stream().mapToLong(Long::longValue).average().orElse(0)/1e6);a.otaNotice.stop();a.wirelessScreen.close();a.mini.ready=false;c.pause().stop().destroy();}

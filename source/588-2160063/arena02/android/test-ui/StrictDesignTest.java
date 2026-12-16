@@ -5,7 +5,7 @@ import android.view.*;import android.content.res.Configuration;import android.wi
 @RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35},qualifiers="w320dp-h640dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class StrictDesignTest {
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void start(){c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();Configuration q=new Configuration(a.getResources().getConfiguration());q.fontScale=1.8f;a.getResources().updateConfiguration(q,a.getResources().getDisplayMetrics());a.localMode=true;a.game.externalControl=false;}
+ @Before public void start(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();Configuration q=new Configuration(a.getResources().getConfiguration());q.fontScale=1.8f;a.getResources().updateConfiguration(q,a.getResources().getDisplayMetrics());a.localMode=true;a.game.externalControl=false;}
  @After public void stop(){a.mini.ready=false;c.pause().stop().destroy();}
  void layout(){View parent=(View)a.root.getParent();parent.measure(View.MeasureSpec.makeMeasureSpec(320,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(640,View.MeasureSpec.EXACTLY));parent.layout(0,0,320,640);}
  void visible(View v){android.graphics.Rect r=new android.graphics.Rect();assertTrue(v.getGlobalVisibleRect(r));assertEquals(v.getHeight(),r.height());assertTrue(v.getHeight()>=48);}

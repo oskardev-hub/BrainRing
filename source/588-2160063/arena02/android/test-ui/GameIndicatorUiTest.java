@@ -29,7 +29,7 @@ public class GameIndicatorUiTest {
   }
 
   @Test public void selectedButtonReadsAndSavesItsGameStage(){
-    try(org.robolectric.android.controller.ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+    try(org.robolectric.android.controller.ActivityController<MainActivity> ctl=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup())){
       MainActivity app=ctl.get();app.mini.ready=true;app.mini.firmwareVersion="OTA2_LOCAL_2160030";
       WirelessScreen screen=app.wirelessScreen;screen.show();
       int slot=5;

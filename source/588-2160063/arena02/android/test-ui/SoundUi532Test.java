@@ -21,7 +21,7 @@ import org.robolectric.shadows.ShadowAlertDialog;
 @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class SoundUi532Test {
   ActivityController<MainActivity> controller;MainActivity a;SoundUi sound;
-  @Before public void start(){controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.mini.ready=true;a.mini.audioAvailable=true;sound=new SoundUi(a,a.mini);}
+  @Before public void start(){controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.mini.ready=true;a.mini.audioAvailable=true;sound=new SoundUi(a,a.mini);}
   @After public void finish(){sound.close();a.mini.ready=false;controller.pause().stop().destroy();}
   static byte[] status(boolean enabled,int volume){byte[]p=MiniPacket.packet(0x61,0);p[2]=(byte)(enabled?1:0);p[3]=5;p[4]=(byte)volume;for(int i=5;i<=8;i++)p[i]=0x55;MiniPacket.checksum(p);return p;}
   static <T extends View>T first(View root,Class<T> type){if(type.isInstance(root))return type.cast(root);if(root instanceof ViewGroup)for(int i=0;i<((ViewGroup)root).getChildCount();i++){T v=first(((ViewGroup)root).getChildAt(i),type);if(v!=null)return v;}return null;}

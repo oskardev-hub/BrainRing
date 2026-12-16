@@ -5,7 +5,7 @@ import android.widget.TextView;
 @RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35}) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class WirelessScreenTest {
  ActivityController<MainActivity> controller;MainActivity a;
- @Before public void before(){controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.mini.ready=true;}
+ @Before public void before(){controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.mini.ready=true;}
  @After public void after(){if(a.wirelessScreen.dialog!=null)a.wirelessScreen.dialog.dismiss();a.mini.ready=false;controller.pause().stop().destroy();}
  @Test public void voltagePresenceAndPairingUpdateWithoutReplacingRows(){
   WirelessScreen s=a.wirelessScreen;s.show();assertTrue(s.dialog.isShowing());TextView label=s.labels[15];

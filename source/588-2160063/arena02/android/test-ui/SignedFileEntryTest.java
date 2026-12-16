@@ -22,7 +22,7 @@ import org.robolectric.shadows.ShadowToast;
 public class SignedFileEntryTest {
   ActivityController<MainActivity> controller; MainActivity a; SoftwareUpdateScreen screen;
   @Before public void setup() {
-    controller=Robolectric.buildActivity(MainActivity.class).setup(); a=controller.get(); a.otaNotice.stop();
+    controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()); a=controller.get(); a.otaNotice.stop();
     OtaCommandJournalTest.connect(a); a.mini.commands.clear();
     screen=new SoftwareUpdateScreen(a); screen.open(false);
   }

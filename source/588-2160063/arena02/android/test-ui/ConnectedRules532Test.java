@@ -16,7 +16,7 @@ import org.robolectric.android.controller.ActivityController;
 public class ConnectedRules532Test {
   ActivityController<MainActivity> controller;MainActivity a;Game before;
   @Before public void setup(){
-    controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.otaNotice.stop();
+    controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.otaNotice.stop();
     OtaCommandJournalTest.connect(a);
     BluetoothGattService service=a.mini.gatt.getService(MiniBle.SERVICE);
     a.mini.rx=new BluetoothGattCharacteristic(MiniBle.RX,BluetoothGattCharacteristic.PROPERTY_WRITE,BluetoothGattCharacteristic.PERMISSION_WRITE);
@@ -84,7 +84,7 @@ public class ConnectedRules532Test {
   @Test public void activityReplacementRestoresTheDraftWithoutAutomaticallyReplayingIt(){
     edit();assertTrue(a.applyRules());reject(2);finishAtt();a.mini.ready=false;
     a.finish();controller.pause().stop().destroy();
-    controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.otaNotice.stop();
+    controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.otaNotice.stop();
     OtaCommandJournalTest.connect(a);a.page=2;a.settingsSection=0;readback(before);a.build();
     assertEquals(30,a.game.seconds);assertEquals(1,a.game.points);
     assertEquals(47,a.dSeconds);assertEquals(2,a.dPoints);assertTrue(a.draftDirty());assertTrue(ControllerRulesDraft.pending(a));

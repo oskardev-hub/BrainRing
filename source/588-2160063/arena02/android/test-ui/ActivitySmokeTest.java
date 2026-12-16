@@ -19,7 +19,7 @@ public class ActivitySmokeTest {
   if(v instanceof ViewGroup) for(int i=0;i<((ViewGroup)v).getChildCount();i++)noHardwareText(((ViewGroup)v).getChildAt(i));
  }
  @Test public void friendlyConnectionAndRetryControls() {
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();
   a.page=0;a.build();layout(a);noHardwareText(a.root);
   a.mini.scanning=true;a.build();layout(a);
   assertNull(findText(a.root,"Підключення триває…"));assertNotNull(a.connectionProgress);assertNull(findText(a.root,"Спробувати знову"));
@@ -30,15 +30,15 @@ public class ActivitySmokeTest {
   a.soundUi.close();a.mini.ready=false;c.pause().stop().destroy();
  }
  @Test public void launchPagesAndLifecycle(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();layout(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();layout(a);
   for(int page=0;page<4;page++){a.page=page;a.build();layout(a);a.render();}
   for(int section=0;section<3;section++){a.page=2;a.settingsSection=section;a.build();layout(a);}
   Bundle saved=new Bundle();c.saveInstanceState(saved);c.pause().stop().destroy();
-  c=Robolectric.buildActivity(MainActivity.class).create(saved).start().resume().visible();a=c.get();layout(a);c.pause().stop().destroy();
+  c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start().resume()).visible();a=c.get();layout(a);c.pause().stop().destroy();
   System.out.println("PASS Activity actual Android views/pages/settings/save/recreate API"+Build.VERSION.SDK_INT);
  }
  @Test public void gameScreensAndDialogs(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.autoAdvance=false;
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.autoAdvance=false;
   for(int phase=0;phase<8;phase++){a.game.phase=phase;a.game.winner=(phase==3||phase==6)?0:-1;a.game.pausedPhase=3;a.page=0;a.build();layout(a);a.render();}
   a.game.newGame();a.build();a.primary.performClick();assertEquals(Game.OPEN,a.game.phase);a.tap(1);assertEquals(1,a.game.winner);a.judge(true);assertEquals(1,a.game.scores[1]);a.build();layout(a);
   a.teamOptions(0);dismiss();a.colorPicker(0);dismiss();a.ledOptions();dismiss();a.indicatorOptions();dismiss();a.hostOptions();dismiss();a.playGuide();dismiss();
@@ -46,7 +46,7 @@ public class ActivitySmokeTest {
  }
 
  @Test public void validationAndAudioDialogLifecycle(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.page=1;a.build();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.page=1;a.build();
   a.teamOptions(0);org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
   android.app.AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());
   EditText name=findEdit(d.getWindow().getDecorView());assertNotNull(name);String before=a.game.names[0];name.setText("");d.getButton(-1).performClick();assertTrue(d.isShowing());assertEquals(before,a.game.names[0]);
@@ -56,7 +56,7 @@ public class ActivitySmokeTest {
   c.pause().stop().destroy();System.out.println("PASS validation OnShow retained, invalid input stays open, rename saves, audio dialog releases window API"+Build.VERSION.SDK_INT);
  }
  @Test public void controllerHydrationDiscardsPhoneDraft(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();
   a.getSharedPreferences("demo",0).edit().putBoolean("userRulesPending",true).putString("userRules","{\"points\":17}").commit();
   a.page=2;a.dPoints=17;a.draftLoaded=true;a.mini.hydrating=true;
   Game device=new Game();device.points=3;device.falseStartBlock=true;
@@ -80,7 +80,7 @@ public class ActivitySmokeTest {
   AppInstaller.cleanInstallerCache(app);assertFalse(apk.exists());
  }
  @Test public void simplifiedNavigationAndSkip(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.page=0;a.build();layout(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.page=0;a.build();layout(a);
   assertSame(a.finish,findText(a.root,"Пропустити питання"));assertNull(findText(a.root,"Питання"));assertNull(findText(a.root,"Перейти до WLED"));
   assertEquals("Дії гри",a.gameActions.getContentDescription());assertNull(findText(a.root,"Нова гра"));
   a.game.scores[0]=7;chooseGameAction(a,"Пропустити питання");org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
@@ -94,7 +94,7 @@ public class ActivitySmokeTest {
   c.pause().stop().destroy();
  }
  @Test public void questionLimitOnDashboard(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();
   a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.page=0;a.build();layout(a);a.render();
   assertNotNull(a.questionLimit);assertEquals("без ліміту",a.questionLimit.getText().toString());
   assertTrue("question title and limit must not overlap",a.questionLimit.getTop()>=a.questionTitle.getBottom()||a.questionLimit.getLeft()>=a.questionTitle.getRight());
@@ -108,7 +108,7 @@ public class ActivitySmokeTest {
   c.pause().stop().destroy();
  }
  @Test public void resultWinnerAndTie(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();
   a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.game.scores[0]=5;a.game.colors[0]=0xffff0000;a.game.endGame(a.now());a.page=0;a.build();layout(a);a.render();
   assertNotNull(findText(a.root,"Перемога: "+a.game.names[0]));assertEquals(Integer.valueOf(0xffff0000),a.signal.getTag());
   a.game.scores[1]=5;a.build();layout(a);a.render();assertNotNull(findText(a.root,"Нічия"));assertEquals(3,a.game.leadingTeams());

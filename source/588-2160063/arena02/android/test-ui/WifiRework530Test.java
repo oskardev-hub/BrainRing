@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class WifiRework530Test {
  ActivityController<MainActivity> controller;MainActivity a;WifiScreen w;
- @Before public void start(){controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.mini.ready=true;a.wifiScreen.show();w=a.wifiScreen;a.mini.commands.clear();}
+ @Before public void start(){controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.mini.ready=true;a.wifiScreen.show();w=a.wifiScreen;a.mini.commands.clear();}
  @After public void end(){w.close();a.mini.ready=false;controller.pause().stop().destroy();}
 
  static byte[] status(int state,int enabled,int reason){byte[]p=WifiScreenTest.status(state);p[4]=(byte)enabled;p[18]=(byte)reason;MiniPacket.checksum(p);return p;}

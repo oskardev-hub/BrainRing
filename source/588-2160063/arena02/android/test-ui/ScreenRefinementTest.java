@@ -5,7 +5,7 @@ import android.view.*;import android.widget.*;
 @RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35},qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class ScreenRefinementTest {
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void start(){c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();}
+ @Before public void start(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();}
  @After public void stop(){a.mini.ready=false;c.pause().stop().destroy();}
  TextView described(View v,String description){if(v instanceof TextView&&description.equals(v.getContentDescription()))return (TextView)v;if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){TextView t=described(g.getChildAt(i),description);if(t!=null)return t;}}return null;}
  @Test public void shortcutsAndSteppersOnlyEditDraftUntilSaved(){

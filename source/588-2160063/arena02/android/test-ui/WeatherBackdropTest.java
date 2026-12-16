@@ -20,7 +20,7 @@ public class WeatherBackdropTest{
   WeatherState.monthOverride=6;
   Settings.Global.putFloat(RuntimeEnvironment.getApplication().getContentResolver(),Settings.Global.ANIMATOR_DURATION_SCALE,1);
   java.lang.reflect.Method m=ValueAnimator.class.getDeclaredMethod("setDurationScale",float.class);m.setAccessible(true);m.invoke(null,1f);
-  c=Robolectric.buildActivity(MainActivity.class).setup().visible();a=c.get();a.otaNotice.stop();a.localMode=true;a.game.externalControl=false;a.game.newGame();a.build();bg=a.weather.backdrop;layout();
+  c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();a=c.get();a.otaNotice.stop();a.localMode=true;a.game.externalControl=false;a.game.newGame();a.build();bg=a.weather.backdrop;layout();
  }
  @After public void close(){c.pause().stop().destroy();}
  void layout(){View v=a.getWindow().getDecorView();v.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY));v.layout(0,0,360,800);v.getViewTreeObserver().dispatchOnPreDraw();}

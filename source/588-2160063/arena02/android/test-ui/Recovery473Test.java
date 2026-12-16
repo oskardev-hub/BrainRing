@@ -6,7 +6,7 @@ import android.view.View;import android.os.Looper;
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class Recovery473Test {
  ActivityController<MainActivity> c;MainActivity a;ManagedUpdateScreen s;
- @Before public void setup(){c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();a.otaNotice.stop();s=new ManagedUpdateScreen(a);s.open();}
+ @Before public void setup(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();a.otaNotice.stop();s=new ManagedUpdateScreen(a);s.open();}
  @After public void cleanup(){s.dialog.dismiss();c.pause().stop().destroy();}
  byte[] status(int state,int flags,int role){byte[] p=new byte[20];p[5]=(byte)(16+state);p[6]=(byte)flags;p[13]=(byte)role;return p;}
  @Test public void screenshotRegression(){s.recoveryOnly=true;s.display(status(8,0,0));assertTrue(s.dialog.isShowing());assertTrue(s.dialog.getButton(-2).isEnabled());assertEquals(View.VISIBLE,s.dialog.getButton(-2).getVisibility());assertEquals(View.VISIBLE,s.dialog.getButton(-1).getVisibility());assertFalse(s.dialog.getButton(-1).isEnabled());assertTrue(s.label.getText().toString().contains("Очікуємо"));s.display(status(8,2,0));assertTrue(s.dialog.getButton(-1).isEnabled());assertTrue(s.dialog.getButton(-2).isEnabled());}

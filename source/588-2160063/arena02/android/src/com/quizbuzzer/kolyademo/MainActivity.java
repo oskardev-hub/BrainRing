@@ -46,6 +46,15 @@ public class MainActivity extends Activity {
   private SessionRepository.Lease sessionLease;
   boolean resetInFlight,resetReceiptVisible;
   private boolean sessionResumed;
+  private static final String STARTUP_STATE = "br.startup.state";
+  private static final String STARTUP_RESULTS = "br.startup.results";
+  private static final String STARTUP_OPEN = "br.startup.open";
+  private Bundle startupState;
+  private final ArrayList<Bundle> startupResults = new ArrayList<>();
+  private SessionRepository.LoadingHold startupHold;
+  private boolean startupReady, startupPaused, startupResumed, startupRestored;
+  private Game startupLive, startupRehearsal;
+  private Exception startupLiveError, startupRehearsalError;
   // An explicit destination continues after pairing. A recreated Activity
   // may only resume the same controller, never another lamp nearby.
   private Runnable afterLink;
@@ -167,12 +176,43 @@ public class MainActivity extends Activity {
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    // Reserve a healthy retained transport without attaching a game listener.
+    startupHold = SessionRepository.holdForRestore(this);
     LanRoute.start(this);
-    Runnable storageFailure=new Runnable(){public void run(){handler.post(new Runnable(){public void run(){if(!destroyed)toast("Не вдалося зберегти стан гри");}});}};
+    Runnable storageFailure = () -> {
+      if (!destroyed) toast("Не вдалося зберегти стан гри");
+    };
+    persistence = GamePersistence.acquire(this, storageFailure);
+    if (state != null) {
+      Bundle restored = state.getBundle(STARTUP_STATE);
+      startupState = restored == null ? new Bundle(state) : restored;
+      ArrayList<Bundle> savedResults = state.getParcelableArrayList(STARTUP_RESULTS);
+      if (savedResults != null) startupResults.addAll(savedResults);
+      if (state.getBoolean(STARTUP_OPEN) && getIntent() != null) getIntent().setAction(AccessNotifications.OPEN);
+    }
+    TextView loading = text("Відновлюємо гру…", 18, TEXT);
+    loading.setGravity(Gravity.CENTER);
+    loading.setBackgroundColor(BG);
+    setContentView(loading);
+    persistence.restorePairAsync(startupState != null && startupState.getBoolean("localMode"), now(),
+        (live, liveError, rehearsal, rehearsalError) -> {
+          if (destroyed) return;
+          startupLive = live; startupLiveError = liveError;
+          startupRehearsal = rehearsal; startupRehearsalError = rehearsalError;
+          startupRestored = true;
+          completeStartupIfAvailable();
+        });
+  }
+
+  private void completeStartupIfAvailable() {
+    if (destroyed || startupPaused || startupReady || !startupRestored || startupHold == null) return;
+    Bundle state = startupState;
+    startupState = null;
     SharedPreferences preferences = getSharedPreferences("demo", MODE_PRIVATE);
     otaNotice.migratePreferences(preferences);
-    persistence=GamePersistence.acquire(this,storageFailure);
-    restore();
+    if (startupLive != null) { game = startupLive; game.penalty = false; }
+    else if (startupLiveError != null) toast("Не вдалося прочитати збереження. Копії залишились для відновлення");
+    startupLive = null;
     game.externalControl = true;
     lamp = LightSettings.decode(getSharedPreferences("demo", 0).getString("lampSettings", ""));
     led = LedSettings.decode(getSharedPreferences("demo", 0).getString("ledSettings", ""));
@@ -180,7 +220,7 @@ public class MainActivity extends Activity {
       int old = getSharedPreferences("demo", 0).getInt("ledEffect", 0);
       led.effects[2] = Math.max(0, Math.min(2, old));
     }
-    sessionLease = SessionRepository.acquire(this,new MiniBle.Listener() {
+    MiniBle.Listener listener = new MiniBle.Listener() {
 
       public void snapshot(int[] s) {
         ControllerSnapshot snapshot=sessionLease.repository.snapshot(sessionLease);
@@ -298,7 +338,10 @@ public class MainActivity extends Activity {
           }
         }).setNegativeButton("Скасувати", null).show();
       }
-    });
+    };
+    sessionLease = startupHold.promote(listener);
+    startupHold = null;
+    if (sessionLease == null) { finish(); return; }
     mini = sessionLease.transport;
     otaNotice.attachPlan();
     soundUi = new SoundUi(this, mini);
@@ -319,11 +362,9 @@ public class MainActivity extends Activity {
       page = Math.max(0, Math.min(3, state.getInt("page", 0)));
       exportData = state.getString("exportData", "");
       if(state.getBoolean("localMode",false)){
-        try{
-          Game resumed=persistence.restore(true,now());
-          if(resumed==null)throw new IllegalStateException("No rehearsal state");
-          localBackup=game;game=resumed;localMode=true;remoteMode=false;controllerLampMode=false;game.externalControl=false;resumeAddress=null;
-        }catch(Exception error){toast("Не вдалося відновити тренування. Гру збережено");}
+        if (startupRehearsal != null && startupRehearsalError == null) {
+          localBackup=game;game=startupRehearsal;localMode=true;remoteMode=false;controllerLampMode=false;game.externalControl=false;resumeAddress=null;
+        } else toast("Не вдалося відновити тренування. Гру збережено");
       }
       if (state.getBoolean("draftLoaded", false)) {
         draftLoaded = true;
@@ -374,6 +415,15 @@ public class MainActivity extends Activity {
     if(BuildInfo.TOUR&&getIntent()!=null&&getIntent().getStringExtra("console")!=null){
       String[] lamp=getIntent().getStringExtra("console").split(":");
       handler.postDelayed(()->remote.openForTour(lamp[0],lamp.length>1?Integer.parseInt(lamp[1]):-1),800);
+    }
+    startupRehearsal = null;
+    startupReady = true;
+    if (startupResumed) resumeReady();
+    ArrayList<Bundle> deliveries = new ArrayList<>(startupResults);
+    startupResults.clear();
+    for (Bundle delivery : deliveries) {
+      if (delivery.getBoolean("permission")) dispatchReadyPermissions(delivery.getInt("request"), delivery.getIntArray("results"));
+      else dispatchReadyActivityResult(delivery.getInt("request"), delivery.getInt("result"), delivery.getParcelable("intent"));
     }
   }
 
@@ -837,6 +887,14 @@ public class MainActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
     super.onRequestPermissionsResult(code, permissions, results);
+    if (!startupReady) {
+      Bundle pending = new Bundle();pending.putBoolean("permission",true);pending.putInt("request",code);
+      pending.putIntArray("results",results.clone());startupResults.add(pending);return;
+    }
+    dispatchReadyPermissions(code, results);
+  }
+
+  private void dispatchReadyPermissions(int code,int[] results){
     if(code==LocalWifiUpdater.PERMISSION){LocalWifiUpdater.permission(this);return;}
     if (code == 81) {
       if(results.length==0){cancelDestination();return;}
@@ -1182,6 +1240,14 @@ public class MainActivity extends Activity {
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if (!startupReady) {
+      Bundle pending = new Bundle();pending.putInt("request",request);pending.putInt("result",result);
+      pending.putParcelable("intent",data);startupResults.add(pending);return;
+    }
+    dispatchReadyActivityResult(request,result,data);
+  }
+
+  void dispatchReadyActivityResult(int request,int result,Intent data){
     if(quizGameScreen.result(request,result,data))return;
     if(request==AppInstaller.PERMISSION_REQUEST){AppInstaller.permissionResult(this);return;}
     if(request==SignedFirmwareUploader.PICK){SignedFirmwareUploader.result(this,result,data);return;}
@@ -1210,19 +1276,8 @@ public class MainActivity extends Activity {
     Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
   }
 
-  // Keep a second last-known-good copy. All explicit changes use a synchronous
-  // disk commit; an incomplete/undecodable primary must never silently reset the game.
-  void restore() {
-    try {
-      Game restored=persistence.restore(false,now());
-      if(restored!=null){game=restored;game.penalty=false;}
-    } catch(Exception e){
-      game=new Game();
-      toast("Не вдалося прочитати збереження. Копії залишились для відновлення");
-    }
-  }
-
   boolean save(boolean synchronous) {
+    if(!startupReady)return false;
     if(mini!=null&&mini.receivingSettings())return true;
     if(persistence==null||!persistence.owns())return false;
     boolean ok=persistence.save(game,localMode,now(),synchronous);
@@ -1283,7 +1338,10 @@ public class MainActivity extends Activity {
   protected void onNewIntent(android.content.Intent intent){
     super.onNewIntent(intent);
     setIntent(intent);
-    if(AccessNotifications.OPEN.equals(intent.getAction()))arenaScreen.openPending();
+    if(startupReady&&foreground&&AccessNotifications.OPEN.equals(intent.getAction())){
+      intent.setAction(null);
+      arenaScreen.openPending();
+    }
   }
 
   void refreshLegacyBanner() {
@@ -1293,6 +1351,17 @@ public class MainActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    startupPaused = false;
+    startupResumed = true;
+    if (!startupReady) {
+      if (startupHold == null) startupHold = SessionRepository.holdForRestore(this);
+      completeStartupIfAvailable();
+      return;
+    }
+    resumeReady();
+  }
+
+  private void resumeReady() {
     LampWatch.appVisible = true;
     LampWatch.ensure(this);
     refreshLegacyBanner();
@@ -1354,6 +1423,14 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onPause() {
+    startupPaused = true;
+    startupResumed = false;
+    if (!startupReady) {
+      if (startupHold != null) startupHold.abandon();
+      startupHold = null;
+      super.onPause();
+      return;
+    }
     LampWatch.appVisible = false;
     lampDragging = false;
     teamScreen.cancelDrag();
@@ -1382,7 +1459,26 @@ public class MainActivity extends Activity {
   }
 
   @Override
+  protected void onStop() {
+    if (!startupReady) {
+      startupPaused = true;
+      startupResumed = false;
+      if (startupHold != null) startupHold.abandon();
+      startupHold = null;
+    }
+    super.onStop();
+  }
+
+  @Override
   protected void onDestroy() {
+    if (!startupReady) {
+      destroyed = true;
+      if (startupHold != null) startupHold.abandon();
+      if (persistence != null) persistence.release();
+      handler.removeCallbacksAndMessages(null);
+      super.onDestroy();
+      return;
+    }
     boolean ownsSession=sessionLease!=null&&sessionLease.repository.owns(sessionLease);
     if(ownsSession||localMode)save(true);
     destroyed = true;
@@ -1419,6 +1515,12 @@ public class MainActivity extends Activity {
   @Override
   protected void onSaveInstanceState(Bundle b) {
     super.onSaveInstanceState(b);
+    if (!startupReady) {
+      if (startupState != null) b.putBundle(STARTUP_STATE,startupState);
+      b.putParcelableArrayList(STARTUP_RESULTS,new ArrayList<>(startupResults));
+      b.putBoolean(STARTUP_OPEN,getIntent()!=null&&AccessNotifications.OPEN.equals(getIntent().getAction()));
+      return;
+    }
     if(remote!=null&&remote.visible())b.putString("arenaPeer",currentPeer());
     if (soundUi != null) {
       b.putInt("soundPending", soundUi.pending());

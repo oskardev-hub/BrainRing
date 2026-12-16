@@ -28,11 +28,11 @@ public class ApkUpdateLifecycleTest {
   assertFalse(job.state().busy());assertTrue(job.begin(target(501),true));assertFalse(job.move(old,ApkUpdateJob.Phase.READY,ApkUpdateJob.Phase.FAILED,"stale"));
  }
  @Test public void actualWorkerFailureSurvivesActivityReplacement()throws Exception{
-  ActivityController<MainActivity> first=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=first.get();a.otaNotice.stop();
+  ActivityController<MainActivity> first=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=first.get();a.otaNotice.stop();
   android.content.pm.PackageInfo p=Shadows.shadowOf(a.getPackageManager()).getInternalMutablePackageInfo(a.getPackageName());p.versionCode=498;
   assertTrue(AppInstaller.start(a,target(498)));assertTrue(AppInstaller.needsService());
   Bundle saved=new Bundle();first.saveInstanceState(saved).pause().stop().destroy();
-  ActivityController<MainActivity> second=Robolectric.buildActivity(MainActivity.class).create(saved).start().resume().visible();MainActivity b=second.get();b.otaNotice.stop();
+  ActivityController<MainActivity> second=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start().resume()).visible();MainActivity b=second.get();b.otaNotice.stop();
   try{
    drainUntil(ApkUpdateJob.Phase.FAILED);assertFalse(AppInstaller.busy());assertEquals(498,AppInstaller.state().target.code);assertTrue(a.destroyed);
    assertFalse(AppInstaller.start(a,target(498)));assertFalse(b.getSharedPreferences("demo",0).contains("pendingAppUpdate"));
@@ -43,7 +43,7 @@ public class ApkUpdateLifecycleTest {
   app.getSharedPreferences("demo",0).edit().putString("pendingAppUpdate",catalog(99999,zeros())).commit();
   try(FileOutputStream out=new FileOutputStream(AppUpdateProvider.file(app))){out.write(new byte[]{1,2,3});}
   Shadows.shadowOf(app.getPackageManager()).setCanRequestPackageInstalls(true);
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();
   try{
    drainUntil(ApkUpdateJob.Phase.FAILED);assertTrue(AppInstaller.state().message.contains("Контрольна сума"));
    assertFalse(app.getSharedPreferences("demo",0).contains("pendingAppUpdate"));
@@ -54,7 +54,7 @@ public class ApkUpdateLifecycleTest {
   Context app=RuntimeEnvironment.getApplication();
   app.getSharedPreferences("demo",0).edit().putString("pendingAppUpdate",catalog(99998,zeros())).commit();
   Shadows.shadowOf(app.getPackageManager()).setCanRequestPackageInstalls(false);
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();
   try{
    assertEquals(ApkUpdateJob.Phase.PERMISSION,AppInstaller.state().phase);
    assertEquals(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Shadows.shadowOf(a).getNextStartedActivity().getAction());

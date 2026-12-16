@@ -23,7 +23,7 @@ public class UpdateCoordinatorTest {
   }
  }
  @Test public void firmwareStageBlocksApkAndActivationUntilExplicitCleanup()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity h=c.get();h.otaNotice.stop();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity h=c.get();h.otaNotice.stop();
   try{
    LocalWifiUpdater stage=new LocalWifiUpdater(h,1,2160099);assertTrue(stage.register());
    assertEquals(UpdateCoordinator.Kind.LAMP_STAGE,stage.ticket.kind);assertEquals(2160099,stage.ticket.target);
@@ -36,11 +36,11 @@ public class UpdateCoordinatorTest {
   }finally{h.finish();c.pause().stop().destroy();}
  }
  @Test public void oldScreenCannotAdmitOrReleaseNewOperation(){
-  ActivityController<MainActivity> one=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=one.get();a.otaNotice.stop();
+  ActivityController<MainActivity> one=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=one.get();a.otaNotice.stop();
   LocalWifiUpdater stage=new LocalWifiUpdater(a,2);assertTrue(stage.register());
   Bundle saved=new Bundle();one.saveInstanceState(saved).pause().stop().destroy();
   assertFalse(UpdateCoordinator.owns(stage.ticket));assertFalse(stage.current());
-  ActivityController<MainActivity> two=Robolectric.buildActivity(MainActivity.class).create(saved).start().resume().visible();MainActivity b=two.get();b.otaNotice.stop();
+  ActivityController<MainActivity> two=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start().resume()).visible();MainActivity b=two.get();b.otaNotice.stop();
   try{
    LocalWifiUpdater next=new LocalWifiUpdater(b,1);assertTrue(next.register());
    assertFalse(new LocalWifiUpdater(a,2).register());assertFalse(UpdateCoordinator.release(stage.ticket));
@@ -50,7 +50,7 @@ public class UpdateCoordinatorTest {
  }
 
  @Test public void confirmedStageRetainsTransportAcrossActivityRecreationEvenWithGattBusy() throws Exception{
-  ActivityController<MainActivity> first=Robolectric.buildActivity(MainActivity.class).setup();
+  ActivityController<MainActivity> first=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   MainActivity a=first.get();a.otaNotice.stop();
   org.robolectric.Shadows.shadowOf((android.app.Application)a.getApplicationContext()).grantPermissions(android.Manifest.permission.NEARBY_WIFI_DEVICES);
   MiniBle transport=a.mini;
@@ -60,7 +60,7 @@ public class UpdateCoordinatorTest {
   Bundle saved=new Bundle();first.saveInstanceState(saved).pause().stop().destroy();
   assertTrue(u.current());assertTrue(u.retained());assertNull(u.ui());assertNull(u.dialog);
   assertTrue(UpdateCoordinator.busy(a));assertFalse(u.closed);
-  ActivityController<MainActivity> second=Robolectric.buildActivity(MainActivity.class).create(saved).start().resume().visible();
+  ActivityController<MainActivity> second=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start().resume()).visible();
   MainActivity b=second.get();b.otaNotice.stop();
   try{
    assertSame(transport,b.mini);assertSame(u,LocalWifiUpdater.get(b));assertSame(b,u.ui());
@@ -69,7 +69,7 @@ public class UpdateCoordinatorTest {
   }finally{transport.busy=false;b.finish();second.pause().stop().destroy();}
  }
  @Test public void detachedStageRetainsOnlyDiagnosticResultAndDoesNotReplayActivation(){
-  ActivityController<MainActivity> first=Robolectric.buildActivity(MainActivity.class).setup();
+  ActivityController<MainActivity> first=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   MainActivity a=first.get();a.otaNotice.stop();
   org.robolectric.Shadows.shadowOf((android.app.Application)a.getApplicationContext()).grantPermissions(android.Manifest.permission.NEARBY_WIFI_DEVICES);
   LocalWifiUpdater u=new LocalWifiUpdater(a,1);assertTrue(u.register());u.confirmed=true;assertTrue(u.promote());
@@ -79,7 +79,7 @@ public class UpdateCoordinatorTest {
   assertNull(ManagedUpdateScreen.get(a));assertFalse(u.retained());
  }
  @Test public void unconfirmedPermissionFlowCannotPinSession(){
-  ActivityController<MainActivity> first=Robolectric.buildActivity(MainActivity.class).setup();
+  ActivityController<MainActivity> first=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   MainActivity a=first.get();a.otaNotice.stop();
   LocalWifiUpdater u=new LocalWifiUpdater(a,1);assertTrue(u.register());u.confirmed=true;u.permissionPending=true;
   assertFalse(u.promote());a.finish();first.pause().stop().destroy();assertFalse(u.current());assertFalse(UpdateCoordinator.busy(a));

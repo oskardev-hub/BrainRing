@@ -40,14 +40,24 @@ final class GameRepository {
   }catch(InterruptedException interrupted){Thread.currentThread().interrupt();return false;}
   catch(Exception failure){return false;}
  }
+ private Game restoreOnWriter(long now)throws Exception{
+  String raw=preferences.getString("game",""),backup=preferences.getString("game_backup","");
+  if(raw.isEmpty()&&backup.isEmpty())return null;
+  try{return GameStateJournal.restore(raw,backup,now);}
+  catch(Exception failure){preferences.edit().putString("recovery_copy",raw).putString("recovery_backup",backup).commit();throw failure;}
+ }
  Game restore(long now)throws Exception{
-  try{return writer.submit(new Callable<Game>(){public Game call()throws Exception{
-   String raw=preferences.getString("game",""),backup=preferences.getString("game_backup","");
-   if(raw.isEmpty()&&backup.isEmpty())return null;
-   try{return GameStateJournal.restore(raw,backup,now);}
-   catch(Exception failure){preferences.edit().putString("recovery_copy",raw).putString("recovery_backup",backup).commit();throw failure;}
-  }}).get();}
+  try{return writer.submit(()->restoreOnWriter(now)).get();}
   catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw interrupted;}
+ }
+ interface Restored { void done(Game game,Exception failure); }
+ void restoreAsync(long now,Executor delivery,Restored result){
+  writer.execute(()->{
+   Game game=null;Exception failure=null;
+   try{game=restoreOnWriter(now);}catch(Exception problem){failure=problem;}
+   final Game restored=game;final Exception error=failure;
+   delivery.execute(()->result.done(restored,error));
+  });
  }
  boolean flush(){try{return writer.submit(new Callable<Boolean>(){public Boolean call(){return true;}}).get();}
  catch(InterruptedException interrupted){Thread.currentThread().interrupt();return false;}catch(Exception failure){return false;}}

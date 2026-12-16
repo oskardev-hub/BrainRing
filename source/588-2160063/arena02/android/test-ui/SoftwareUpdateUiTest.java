@@ -5,7 +5,7 @@ import org.robolectric.*;import org.robolectric.annotation.*;import org.robolect
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class SoftwareUpdateUiTest {
  ActivityController<MainActivity> activity;MainActivity a;SoftwareUpdateScreen s;
- @Before public void setup(){activity=Robolectric.buildActivity(MainActivity.class).setup();a=activity.get();a.mini.ready=false;s=new SoftwareUpdateScreen(a);s.open(false);}
+ @Before public void setup(){activity=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=activity.get();a.mini.ready=false;s=new SoftwareUpdateScreen(a);s.open(false);}
  @After public void close(){s.close();activity.pause().stop().destroy();}
  @Test public void currentVersionDisplayDoesNotExposeBuildLabels(){assertEquals("0.2.16 (4)",SoftwareUpdateScreen.installedVersion("BrainRing_Arena_0.2.16_OTA2_LOCAL_2160004"));assertEquals("Невідома",SoftwareUpdateScreen.installedVersion(""));}
  @Test public void actualUsbReleaseHasCapabilitiesButDoesNotOfferAnOtaChannel(){

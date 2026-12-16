@@ -9,7 +9,7 @@ import org.junit.runner.RunWith;import org.robolectric.*;import org.robolectric.
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class DeviceOptions532Test {
  ActivityController<MainActivity> controller;MainActivity a;
- @Before public void start(){controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.mini.ready=true;a.mini.profilesAvailable=true;a.mini.commands.clear();}
+ @Before public void start(){controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.mini.ready=true;a.mini.profilesAvailable=true;a.mini.commands.clear();}
  @After public void finish(){a.mini.ready=false;controller.pause().stop().destroy();}
  static TextView find(View root,String text){if(root instanceof TextView&&((TextView)root).getText().toString().contains(text))return(TextView)root;if(root instanceof ViewGroup)for(int i=0;i<((ViewGroup)root).getChildCount();i++){TextView v=find(((ViewGroup)root).getChildAt(i),text);if(v!=null)return v;}return null;}
  @Test public void lampEntryIsReachableAndSaveDoesNotSwitchMode(){

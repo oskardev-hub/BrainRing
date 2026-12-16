@@ -30,7 +30,7 @@ public class RehearsalScreenTest {
   ActivityController<MainActivity> controller;
   MainActivity a; RehearsalScreen screen;
   @Before public void setup() {
-    controller = Robolectric.buildActivity(MainActivity.class).setup(); a = controller.get();
+    controller = StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()); a = controller.get();
     a.otaNotice.stop(); a.mini.ready = false;
     QuizGameScreen quiz = ReflectionHelpers.getField(a, "quizGameScreen"); screen = quiz.rehearsal;
   }

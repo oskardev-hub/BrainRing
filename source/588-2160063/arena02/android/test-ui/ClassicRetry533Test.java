@@ -18,7 +18,7 @@ import org.robolectric.util.ReflectionHelpers;
 @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class ClassicRetry533Test {
   ActivityController<MainActivity> controller;MainActivity a;QuizGameScreen screen;
-  @Before public void setup(){controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.otaNotice.stop();screen=new QuizGameScreen(a);}
+  @Before public void setup(){controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.otaNotice.stop();screen=new QuizGameScreen(a);}
   @After public void close(){a.mini.detachByUser();a.finish();controller.pause().stop().destroy();}
   int[] board(){return new int[]{Game.READING,0,9,48,0,100,1,0,45,255,255,255,255,0,0,0,0,41,9};}
   void connected(){OtaCommandJournalTest.connect(a);a.remoteMode=true;a.localMode=false;a.controllerLampMode=false;a.mini.busy=true;

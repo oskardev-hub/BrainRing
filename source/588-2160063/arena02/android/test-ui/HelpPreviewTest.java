@@ -12,7 +12,7 @@ public class HelpPreviewTest {
   return false;
  }
  @Test public void helpOpensSearchesAndNavigates()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();
   a.localMode=true;a.page=2;a.settingsSection=2;a.build();shadowIdle();
   capture((View)a.root.getParent(),"00-settings-how-to-play",360,800);
   assertTrue("settings offers the full help",shows((View)a.root.getParent(),"Відкрити довідку"));

@@ -5,7 +5,7 @@ import java.time.Duration;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class MenuLifecycle476Test{
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void setup(){c=Robolectric.buildActivity(MainActivity.class).setup().visible();a=c.get();a.otaNotice.stop();a.mini.ready=true;a.mini.physicalConnected=true;a.mini.audioAvailable=true;a.mini.profilesAvailable=true;a.mini.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_2160029";a.remoteMode=true;a.goPage(2);click(a.root,"Пристрій");idle(0);}
+ @Before public void setup(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();a=c.get();a.otaNotice.stop();a.mini.ready=true;a.mini.physicalConnected=true;a.mini.audioAvailable=true;a.mini.profilesAvailable=true;a.mini.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_2160029";a.remoteMode=true;a.goPage(2);click(a.root,"Пристрій");idle(0);}
  @After public void close(){a.otaNotice.stop();a.mini.ready=false;c.pause().stop().destroy();}
  void idle(int ms){Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms));}
  View click(View root,String text){View v=ActivitySmokeTest.findText(root,text);assertNotNull(text,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}

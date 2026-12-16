@@ -4,7 +4,7 @@ import android.view.*;import android.widget.*;
 @RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35},qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class InteractionPolishTest {
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void start(){c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();}
+ @Before public void start(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();}
  @After public void stop(){a.mini.ready=false;c.pause().stop().destroy();}
  void layout(){View root=(View)a.root.getParent();root.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY));root.layout(0,0,360,800);root.getViewTreeObserver().dispatchOnPreDraw();}
  @Test public void navigatingRetainsTheActivityContentWindow(){View window=(View)a.root.getParent(),root=a.root;a.goPage(1);assertSame(window,a.root.getParent());assertSame(root,a.root);a.goPage(2);assertSame(window,a.root.getParent());}

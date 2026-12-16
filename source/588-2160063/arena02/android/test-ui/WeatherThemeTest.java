@@ -9,7 +9,7 @@ import java.nio.file.*;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.NATIVE) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class WeatherThemeTest {
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void setup(){WeatherState.monthOverride=6;c=Robolectric.buildActivity(MainActivity.class).setup().visible();a=c.get();a.otaNotice.stop();}
+ @Before public void setup(){WeatherState.monthOverride=6;c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();a=c.get();a.otaNotice.stop();}
  @After public void close(){WeatherState.monthOverride=0;c.pause().stop().destroy();}
  @Test public void safeAreasOnlyInsetContent(){
   FrameLayout chrome=(FrameLayout)a.root.getParent();

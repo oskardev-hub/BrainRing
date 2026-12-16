@@ -5,7 +5,7 @@ import org.robolectric.*;import org.robolectric.annotation.*;import org.robolect
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class ManagedUpdateUiTest {
  ActivityController<MainActivity> activity;ManagedUpdateScreen screen;
- @Before public void setup(){activity=Robolectric.buildActivity(MainActivity.class).setup();screen=new ManagedUpdateScreen(activity.get());screen.open();}
+ @Before public void setup(){activity=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());screen=new ManagedUpdateScreen(activity.get());screen.open();}
  @After public void close(){screen.dialog.dismiss();activity.pause().stop().destroy();}
  byte[] status(int state,int role){byte[]b=new byte[20];b[5]=(byte)(16+state);b[13]=(byte)role;return b;}
  @Test public void localVersionIdentification(){assertEquals(2160004,PhoneOtaCatalog.installed("BrainRing_Arena_0.2.16_OTA2_LOCAL_2160004"));assertEquals(0,PhoneOtaCatalog.installed("BrainRing_Arena_0.2.16_OTA2_CANDIDATE"));}

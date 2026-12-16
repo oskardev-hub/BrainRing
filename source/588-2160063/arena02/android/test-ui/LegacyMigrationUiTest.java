@@ -19,7 +19,7 @@ import static org.junit.Assert.*;
 public class LegacyMigrationUiTest {
  ActivityController<MainActivity> controller; MainActivity app; int runningVersion;
  @Before public void start(){
-  controller=Robolectric.buildActivity(MainActivity.class).setup(); app=controller.get();
+  controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()); app=controller.get();
   assertEquals(LegacyBrainRing.CURRENT_PACKAGE,app.getPackageName());
   runningVersion=AppUpdateCatalog.installed(app); assertTrue("current identity starts at Android528",runningVersion>=528);
  }

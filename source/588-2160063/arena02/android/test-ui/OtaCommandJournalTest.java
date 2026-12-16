@@ -71,7 +71,7 @@ public class OtaCommandJournalTest {
  static byte[] evidence(boolean bound,int release,int boot){byte[] b=status(0,0,0);b[5]=(byte)(bound?1:0);FirmwareFile.word(b,6,release);FirmwareFile.word(b,10,boot);return b;}
 
  @Test public void actualButtonStartPersistsBeforeWriteAndAfterLostAckOnlyReads()throws Exception{
-  ActivityController<MainActivity> one=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=one.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> one=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=one.get();a.otaNotice.stop();connect(a);
   ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.BUTTON_SEND;p.buttonTarget=TARGET;p.controllerRelease=VERSION;p.address=A;p.expires=System.currentTimeMillis()+120000;
   p.sendButtons();respond(a,16,3,2,49);respond(a,17,3,2,49);
   assertEquals(ManualUpdatePlan.BUTTON_WAIT,p.phase);assertEquals(27,a.mini.ota.sent[1]&255);
@@ -82,7 +82,7 @@ public class OtaCommandJournalTest {
   a.mini.ota.disconnected();
   assertEquals(ManualUpdatePlan.BUTTON_WAIT,p.phase);assertFalse(p.sending);
   Bundle saved=new Bundle();one.saveInstanceState(saved).pause().stop().destroy();
-  ActivityController<MainActivity> two=Robolectric.buildActivity(MainActivity.class).create(saved).start().resume().visible();MainActivity b=two.get();b.otaNotice.stop();connect(b);
+  ActivityController<MainActivity> two=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start().resume()).visible();MainActivity b=two.get();b.otaNotice.stop();connect(b);
   try{
    ManualUpdatePlan restored=b.otaNotice.manual;assertEquals(ManualUpdatePlan.BUTTON_WAIT,restored.phase);
    restored.notBefore=0;restored.pollButtons();respond(b,16,6,2,42);respond(b,17,6,2,42);
@@ -95,7 +95,7 @@ public class OtaCommandJournalTest {
  }
 
  @Test public void actualActivationWritesJournalBeforeCommitAndAckIsNotSuccess()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();connect(a);
   try{
    ManagedUpdateScreen screen=new ManagedUpdateScreen(a);screen.expectedRelease=TARGET;screen.open();
    respond(a,16,10,0,0);respond(a,17,10,0,0);
@@ -111,7 +111,7 @@ public class OtaCommandJournalTest {
   }finally{a.finish();c.pause().stop().destroy();}
  }
  @Test public void restoredButtonWaitRequiresExactPositiveTarget()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();
   try{
    ManualUpdatePlan m=a.otaNotice.manual;m.phase=ManualUpdatePlan.BUTTON_WAIT;m.address=A;m.controllerRelease=VERSION;m.buttonTarget=0;m.appTarget=500;m.expires=System.currentTimeMillis()+60000;m.save();
    ManualUpdatePlan r=new ManualUpdatePlan(a);r.restore();assertFalse(r.active());
@@ -120,7 +120,7 @@ public class OtaCommandJournalTest {
 
  @Test public void exactTargetSetAndEvidenceSurviveRecreationWithoutResubmission()throws Exception{
   String m1="020304050607",m2="020304050608",m3="020304050609";
-  ActivityController<MainActivity> one=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=one.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> one=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=one.get();a.otaNotice.stop();connect(a);
   ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.BUTTON_SEND;p.buttonTarget=TARGET;p.controllerRelease=VERSION;p.address=A;p.expires=System.currentTimeMillis()+120000;
   p.sendButtons();capability(a);respond(a,17,3,3,49);
   assertEquals(255,a.mini.ota.sent[4]&255);byte[] header=status(0,0,0);header[5]=1;header[6]=3;respondFrame(a,41,header);
@@ -128,7 +128,7 @@ public class OtaCommandJournalTest {
   OtaCommandJournal j=new OtaCommandJournal(a);OtaCommandJournal.Entry before=j.read(OtaCommandJournal.Kind.BUTTON_START,A);
   assertEquals(m1+","+m2+","+m3,before.targets);assertEquals(before.id,p.buttonJournalId);assertEquals(27,a.mini.ota.sent[1]&255);
   a.mini.ota.disconnected();Bundle saved=new Bundle();one.saveInstanceState(saved).pause().stop().destroy();
-  ActivityController<MainActivity> two=Robolectric.buildActivity(MainActivity.class).create(saved).start().resume().visible();MainActivity b=two.get();b.otaNotice.stop();connect(b);
+  ActivityController<MainActivity> two=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start().resume()).visible();MainActivity b=two.get();b.otaNotice.stop();connect(b);
   try{
    ManualUpdatePlan restored=b.otaNotice.manual;assertEquals(before.id,restored.buttonJournalId);assertEquals(ManualUpdatePlan.BUTTON_WAIT,restored.phase);
    restored.pollButtons();capability(b);respond(b,17,3,1,46);
@@ -141,7 +141,7 @@ public class OtaCommandJournalTest {
   }finally{b.finish();two.pause().stop().destroy();}
  }
  @Test public void duplicateOrInvalidRosterDoesNotAuthorizeStart()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();connect(a);
   try{
    ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.BUTTON_SEND;p.buttonTarget=TARGET;p.controllerRelease=VERSION;p.address=A;p.expires=System.currentTimeMillis()+120000;
    p.sendButtons();capability(a);respond(a,17,3,2,49);byte[] header=status(0,0,0);header[5]=1;header[6]=2;respondFrame(a,41,header);
@@ -155,7 +155,7 @@ public class OtaCommandJournalTest {
  }
 
  @Test public void activationAckAfterScreenDestroyedIsRecordedWithoutResubmit()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();connect(a);
   ManagedUpdateScreen screen=new ManagedUpdateScreen(a);screen.expectedRelease=TARGET;screen.open();
   respond(a,16,10,0,0);respond(a,17,10,0,0);screen.attemptedToken=123;
   screen.command(24);respond(a,16,10,0,0);assertEquals(24,a.mini.ota.sent[1]&255);
@@ -171,7 +171,7 @@ public class OtaCommandJournalTest {
   assertTrue(a.getSharedPreferences("demo",0).getString("otaActivationReceipt:"+A,"").contains("Перевірте версію"));
  }
  @Test public void activationLostAckAfterRecreationRemainsUnknown()throws Exception{
-  ActivityController<MainActivity> first=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=first.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> first=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=first.get();a.otaNotice.stop();connect(a);
   // ShadowBluetoothGatt echoes outgoing bytes as a synthetic read. This fixture
   // delivers controller responses explicitly; suppress the synthetic callbacks.
   Shadows.shadowOf(a.mini.gatt).setGattCallback(new BluetoothGattCallback(){});
@@ -179,7 +179,7 @@ public class OtaCommandJournalTest {
   respond(a,16,10,0,0);respond(a,17,10,0,0);screen.attemptedToken=123;
   screen.command(24);respond(a,16,10,0,0);FirmwareBleLink link=a.mini.ota;
   Bundle saved=new Bundle();first.saveInstanceState(saved).pause().stop().destroy();assertTrue(screen.current());
-  ActivityController<MainActivity> second=Robolectric.buildActivity(MainActivity.class).create(saved).start().resume().visible();MainActivity b=second.get();b.otaNotice.stop();
+  ActivityController<MainActivity> second=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start().resume()).visible();MainActivity b=second.get();b.otaNotice.stop();
   try{
    assertSame(a.mini,b.mini);assertSame(screen,ManagedUpdateScreen.get(b));assertSame(b.mini.diagnostics(),link,b.mini.ota);
    assertSame(b,screen.host);assertFalse(screen.dialog.getButton(-1).isEnabled());
@@ -192,12 +192,12 @@ public class OtaCommandJournalTest {
   }finally{screen.closeOperation();screen.dialog.dismiss();b.finish();second.pause().stop().destroy();}
  }
  @Test public void exactLiveStagePlanSurvivesRecreationButCannotRestoreWithoutRunner(){
-  ActivityController<MainActivity> first=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=first.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> first=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=first.get();a.otaNotice.stop();connect(a);
   org.robolectric.Shadows.shadowOf((android.app.Application)a.getApplicationContext()).grantPermissions(android.Manifest.permission.NEARBY_WIFI_DEVICES);
   ManualUpdatePlan plan=a.otaNotice.manual;plan.phase=ManualUpdatePlan.LAMP_DOWNLOAD;plan.address=A;plan.lampTarget=TARGET;plan.controllerRelease=TARGET;plan.expires=System.currentTimeMillis()+120000;plan.save();
   LocalWifiUpdater stage=new LocalWifiUpdater(a,1,TARGET);assertTrue(stage.register());stage.confirmed=true;assertTrue(stage.promote());
   Bundle saved=new Bundle();first.saveInstanceState(saved).pause().stop().destroy();assertTrue(stage.current());
-  ActivityController<MainActivity> second=Robolectric.buildActivity(MainActivity.class).create(saved).start().resume().visible();MainActivity b=second.get();b.otaNotice.stop();
+  ActivityController<MainActivity> second=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start().resume()).visible();MainActivity b=second.get();b.otaNotice.stop();
   try{
    assertSame(stage,LocalWifiUpdater.get(b));assertEquals(ManualUpdatePlan.LAMP_DOWNLOAD,b.otaNotice.manual.phase);
    String persisted=plan.prefs().getString(ManualUpdatePlan.KEY,"");stage.finish("cancel");
@@ -221,7 +221,7 @@ public class OtaCommandJournalTest {
   byte[] reply=status(3,0,0);reply[4]=(byte)error;FirmwareFile.word(reply,9,offset);respondFrame(a,op,reply);
  }
  @Test public void signedBleUnsupportedReceiverStopsWithoutCancelOrActivation()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();SignedFirmwareUploader u=null;
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();SignedFirmwareUploader u=null;
   try{
    u=signedStart(a);signedOffset(a,32,0,5);
    assertTrue(u.closed);assertFalse(u.staged);assertFalse(u.retained());assertFalse(UpdateCoordinator.busy(a));assertNull(a.mini.ota);
@@ -229,14 +229,14 @@ public class OtaCommandJournalTest {
   }finally{if(u!=null)u.finish(null);a.finish();c.pause().stop().destroy();}
  }
  @Test public void signedBleAcknowledgedCursorAndCancelSurviveActivityRecreation()throws Exception{
-  ActivityController<MainActivity> first=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=first.get();
+  ActivityController<MainActivity> first=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=first.get();
   SignedFirmwareUploader u=signedStart(a);signedOffset(a,32,0,0);
   assertEquals(0,u.at);assertEquals(33,u.link.sent[1]&255);
   int end=u.link.sent.length-4;signedOffset(a,33,end,0);assertEquals(end,u.at);
   FirmwareBleLink link=u.link;
   Bundle saved=new Bundle();first.saveInstanceState(saved).pause().stop().destroy();
   assertTrue(u.current());assertNull(u.ui());assertNull(u.dialog);
-  ActivityController<MainActivity> second=Robolectric.buildActivity(MainActivity.class).create(saved).start().resume().visible();MainActivity b=second.get();b.otaNotice.stop();
+  ActivityController<MainActivity> second=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start().resume()).visible();MainActivity b=second.get();b.otaNotice.stop();
   try{
    assertSame(u,SignedFirmwareUploader.get(b));assertSame(link,b.mini.ota);assertSame(b,u.ui());assertEquals(end,u.at);
    int next=end+link.sent.length-4;u.cancelled=true;signedOffset(b,33,next,0);
@@ -245,7 +245,7 @@ public class OtaCommandJournalTest {
   }finally{u.finish(null);b.finish();second.pause().stop().destroy();}
  }
  @Test public void signedBleOffsetMismatchDoesNotAdvanceAndDetachedCompletionRetires()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();
   SignedFirmwareUploader u=signedStart(a);signedOffset(a,32,0,0);
   a.finish();c.pause().stop().destroy();assertTrue(u.current());
   signedOffset(a,33,1,0);assertEquals(0,u.at);assertEquals(37,u.link.sent[1]&255);
@@ -254,7 +254,7 @@ public class OtaCommandJournalTest {
   assertTrue(a.getSharedPreferences("demo",0).getString("signedStageReceipt:"+A,"").contains("Зміщення"));
  }
  @Test public void importedTamperedSignatureNeverOpensBleLane()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();connect(a);
   SignedFirmwareUploader u=new SignedFirmwareUploader(a);u.file=signedFixture();u.file.envelope[200]^=1;
   try{
    assertTrue(u.register());u.start();assertTrue(u.closed);assertNull(a.mini.ota);assertFalse(UpdateCoordinator.busy(a));
@@ -262,27 +262,27 @@ public class OtaCommandJournalTest {
  }
 
  @Test public void processPlanKeepsExactIdentityAndDeadlinesAcrossRecreation()throws Exception{
-  ActivityController<MainActivity> first=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=first.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> first=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=first.get();a.otaNotice.stop();connect(a);
   ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.BUTTON_WAIT;p.address=A;p.controllerRelease=VERSION;p.buttonTarget=TARGET;p.expires=System.currentTimeMillis()+120000;p.phaseUntil=a.now()+30000;p.notBefore=a.now()+18000;p.save();
   String id=p.planId;long until=p.phaseUntil,earliest=p.notBefore,oldEpoch=p.operation.capture();
   Bundle saved=new Bundle();first.saveInstanceState(saved).pause().stop().destroy();
   assertNull(p.h);assertTrue(p.active());assertFalse(p.operation.current(oldEpoch));
   Shadows.shadowOf(Looper.getMainLooper()).idleFor(3,java.util.concurrent.TimeUnit.SECONDS);
-  ActivityController<MainActivity> second=Robolectric.buildActivity(MainActivity.class).create(saved).start().resume().visible();MainActivity b=second.get();b.otaNotice.stop();
+  ActivityController<MainActivity> second=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start().resume()).visible();MainActivity b=second.get();b.otaNotice.stop();
   try{
    assertSame(p,b.otaNotice.manual);assertSame(b,p.h);assertEquals(id,p.planId);assertEquals(until,p.phaseUntil);assertEquals(earliest,p.notBefore);assertFalse(p.current(oldEpoch,ManualUpdatePlan.BUTTON_WAIT));
    assertNotSame(p,a.otaNotice.manual);assertEquals(TARGET,p.buttonTarget);
   }finally{p.finish("test");b.finish();second.pause().stop().destroy();}
  }
  @Test public void expiredDetachedPlanCannotStartOnReturn()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();
   ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.BUTTON_WAIT;p.address=A;p.controllerRelease=VERSION;p.buttonTarget=TARGET;p.expires=System.currentTimeMillis()+2000;p.phaseUntil=a.now()+1000;p.save();
   a.finish();c.pause().stop().destroy();assertNull(p.h);
   Shadows.shadowOf(Looper.getMainLooper()).idleFor(3,java.util.concurrent.TimeUnit.SECONDS);
   assertFalse(p.active());assertFalse(a.getSharedPreferences("demo",0).contains(ManualUpdatePlan.KEY));
  }
  @Test public void detachedStageCompletionScopedToOriginalPlanId()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();connect(a);
   ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.LAMP_DOWNLOAD;p.address=A;p.lampTarget=p.controllerRelease=TARGET;p.expires=System.currentTimeMillis()+120000;p.save();
   String id=p.planId;
   a.finish();c.pause().stop().destroy();assertNull(p.h);
@@ -292,7 +292,7 @@ public class OtaCommandJournalTest {
   ManualUpdatePlan.detachedStageResult(a,id,A,1,TARGET);assertFalse(p.active());assertFalse(a.getSharedPreferences("demo",0).contains(ManualUpdatePlan.KEY));
  }
  @Test public void persistedPhaseDeadlineCannotBeExtendedByRestore()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();
   try{
    ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.BUTTON_WAIT;p.address=A;p.controllerRelease=VERSION;p.buttonTarget=TARGET;p.expires=System.currentTimeMillis()+120000;p.phaseUntil=a.now()+20000;p.notBefore=a.now()+8000;p.save();
    String id=p.planId;long until=p.phaseUntil;
@@ -302,7 +302,7 @@ public class OtaCommandJournalTest {
   }finally{a.otaNotice.manual.finish("test");a.finish();c.pause().stop().destroy();}
  }
  @Test public void preflightRetirementDoesNotSendButtonStart()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();connect(a);
   Shadows.shadowOf(a.mini.gatt).setGattCallback(new BluetoothGattCallback(){});
   ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.BUTTON_SEND;p.address=A;p.controllerRelease=VERSION;p.buttonTarget=TARGET;p.expires=System.currentTimeMillis()+120000;p.save();
   p.sendButtons();respond(a,16,3,2,49);assertEquals(17,a.mini.ota.sent[1]&255);assertTrue(p.sending);
@@ -311,7 +311,7 @@ public class OtaCommandJournalTest {
  }
 
  @Test public void lateStageResultCannotAdvanceOrCancelNewPlan()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();connect(a);
   try{
    ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.LAMP_DOWNLOAD;p.address=A;p.lampTarget=p.controllerRelease=TARGET;p.expires=System.currentTimeMillis()+120000;p.save();
    LocalWifiUpdater old=new LocalWifiUpdater(a,1,TARGET);assertTrue(old.register());
@@ -326,7 +326,7 @@ public class OtaCommandJournalTest {
   }finally{a.otaNotice.manual.finish("test");a.finish();c.pause().stop().destroy();}
  }
  @Test public void expiredPreparationCannotAuthorizeNextMutation()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();connect(a);
   try{
    ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.LAMP_DOWNLOAD;p.address=A;p.lampTarget=p.controllerRelease=TARGET;p.expires=System.currentTimeMillis()+120000;p.phaseUntil=a.now()+1000;p.save();
    Shadows.shadowOf(Looper.getMainLooper()).idleFor(2,java.util.concurrent.TimeUnit.SECONDS);
@@ -334,7 +334,7 @@ public class OtaCommandJournalTest {
   }finally{a.otaNotice.manual.finish("test");a.finish();c.pause().stop().destroy();}
  }
  @Test public void detachedPhaseExpiryPrecedesWholePlanExpiry()throws Exception{
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.otaNotice.stop();connect(a);
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.otaNotice.stop();connect(a);
   ManualUpdatePlan p=a.otaNotice.manual;p.phase=ManualUpdatePlan.BUTTON_WAIT;p.address=A;p.buttonTarget=TARGET;p.controllerRelease=VERSION;p.expires=System.currentTimeMillis()+120000;p.phaseUntil=a.now()+1000;p.save();
   a.finish();c.pause().stop().destroy();assertTrue(p.active());
   Shadows.shadowOf(Looper.getMainLooper()).idleFor(2,java.util.concurrent.TimeUnit.SECONDS);

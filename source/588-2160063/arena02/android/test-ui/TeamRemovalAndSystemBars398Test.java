@@ -7,7 +7,7 @@ import org.robolectric.util.ReflectionHelpers;import android.widget.*;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35,shadows=TeamRemovalAndSystemBars398Test.DragViewShadow.class) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class TeamRemovalAndSystemBars398Test {
  org.robolectric.android.controller.ActivityController<MainActivity> controller;
- MainActivity open(){controller=Robolectric.buildActivity(MainActivity.class).setup().visible();return controller.get();}
+ MainActivity open(){controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();return controller.get();}
  @After public void cleanup(){if(controller!=null){MainActivity a=controller.get();a.mini.ready=false;a.finish();controller.pause().stop().destroy();}DragViewShadow.localState=null;}
 
  @Implements(View.class)
