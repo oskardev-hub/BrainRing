@@ -996,7 +996,8 @@ function questionPanel(s) {
     if (answer.length) panel.append(rememberedDetails(cacheKey + ':answer', 'host-answer', 'Відповідь для ведучого', answer, a.answerShown));
   }
   if (['written', 'numeric', 'manual'].includes(a.type) && ['writing', 'entry'].includes(a.phase)) panel.append(entriesPanel(s));
-  if (a.type === 'auction' && a.phase === 'bidding') panel.append(bidsPanel(s));
+  if (a.type === 'auction' && a.phase === 'bidding') panel.append(bidsPanel(s, data?.auction?.judge === 'each'));
+  if (a.type === 'auction' && a.phase === 'entry') panel.append(entriesPanel(s));
   if (a.type === 'auction' && a.phase === 'answer') {
     const bid = (a.entries.find(e => e.team === a.player) || {}).bid;
     panel.append(el('p', { class: 'qtext' }, `Грає ${s.teams[a.player].name}, ставка ${bid}`));
@@ -1008,13 +1009,19 @@ function questionPanel(s) {
 }
 function entriesPanel(s) {
   const act = actionFor(s);
-  const a = s.arena, q = a.q, numeric = a.type === 'numeric';
+  const a = s.arena, q = a.q, numeric = a.type === 'numeric', each = a.type === 'auction';
   const table = el('table', {}, el('tr', {}, el('th', {}, 'Команда'), el('th', {}, numeric ? 'Число' : 'Оцінка')));
   s.teams.forEach((t, i) => {
     if (!t.active) return;
     const e = a.entries.find(x => x.team === i) || {};
+    if (each && e.bid === undefined) return;
     let cell;
-    if (numeric) {
+    if (each) {
+      cell = el('div', { class: 'row' }, el('span', { class: 'pill' }, String(e.bid)),
+        el('button', { class: 'small ' + (e.mark === 'correct' ? 'ok' : ''), onclick: () => act('mark', { q, team: i, mark: 'correct' }) }, 'Вірно'),
+        el('button', { class: 'small ' + (e.mark === 'wrong' ? 'bad' : ''), onclick: () => act('mark', { q, team: i, mark: 'wrong' }) }, 'Невірно'),
+        el('button', { class: 'small ghost', onclick: () => act('mark', { q, team: i, mark: 'none' }) }, 'Без оцінки'));
+    } else if (numeric) {
       const key = `${q}.value.${i}`, inp = draftInput(key, { type: 'number', step: 'any', value: e.value !== undefined ? e.value : '', style: { width: '140px' }, 'aria-label': `Число команди ${t.name}` });
       cell = el('div', { class: 'row' }, inp, el('button', { class: 'small', onclick: () => saveEntry(act, 'value', { q, team: i, value: inp.value === '' ? null : Number(inp.value) }, key, inp) }, 'Зберегти'));
     } else {
@@ -1027,13 +1034,13 @@ function entriesPanel(s) {
     }
     table.append(el('tr', {}, el('td', {}, t.name), el('td', {}, cell)));
   });
-  return el('div', { style: { marginTop: '16px' } }, el('h3', {}, numeric ? 'Числа команд — бали за місцями нарахує лампа' : 'Оцінки команд'), table,
+  return el('div', { style: { marginTop: '16px' } }, el('h3', {}, numeric ? 'Числа команд — бали за місцями нарахує лампа' : each ? 'Оцінки ставок' : 'Оцінки команд'), table,
     el('p'), el('button', { class: 'primary', onclick: () => {
       if ([...App.drafts.keys()].some(k => k.startsWith(`${q}.`))) { toast('Спочатку збережіть введені числа / бали для кожної команди.', 4500, 'bad'); return; }
       act('entries.commit', { q }, 'Результати зафіксовано');
     } }, 'Зафіксувати результати'));
 }
-function bidsPanel(s) {
+function bidsPanel(s, each = false) {
   const act = actionFor(s);
   const a = s.arena, q = a.q;
   const table = el('table', {}, el('tr', {}, el('th', {}, 'Команда'), el('th', {}, 'Ставка')));
@@ -1043,13 +1050,13 @@ function bidsPanel(s) {
     const key = `${q}.bid.${i}`, inp = draftInput(key, { type: 'number', min: 0, max: 9999, value: e.bid !== undefined ? e.bid : '', style: { width: '110px' }, 'aria-label': `Ставка команди ${t.name}` });
     table.append(el('tr', {}, el('td', {}, t.name), el('td', {}, el('div', { class: 'row' }, inp, el('button', { class: 'small', onclick: () => saveEntry(act, 'bid', { q, team: i, value: inp.value === '' ? null : Number(inp.value) }, key, inp) }, 'Зберегти')))));
   });
-  const choose = rememberSelect(el('select', {}, el('option', { value: -1 }, 'найвища ставка'), s.teams.map((t, i) => el('option', { value: i }, t.name))), `${q}.bidTie`);
+  const choose = each ? null : rememberSelect(el('select', {}, el('option', { value: -1 }, 'найвища ставка'), s.teams.map((t, i) => el('option', { value: i }, t.name))), `${q}.bidTie`);
   return el('div', { style: { marginTop: '16px' } }, el('h3', {}, 'Ставки — глядачі не бачать їх до закриття'), table, el('p'),
     el('div', { class: 'row' }, el('button', { class: 'primary', onclick: async () => {
       if ([...App.drafts.keys()].some(k => k.startsWith(`${q}.bid.`))) { toast('Спочатку збережіть введені ставки кожної команди.', 4000, 'bad'); return; }
-      const r = await act('bids.close', { q, team: Number(choose.value) });
+      const r = await act('bids.close', { q, team: choose ? Number(choose.value) : -1 });
       if (r.err === 'tie') toast('Однакові ставки: оберіть команду в списку «При нічиї грає» й закрийте ще раз', 5000);
-    } }, 'Закрити ставки'), el('label', { class: 'inline' }, 'При нічиї грає', choose)));
+    } }, 'Закрити ставки'), choose ? el('label', { class: 'inline' }, 'При нічиї грає', choose) : null));
 }
 function abilityLine(ab) {
   if (ab.effect === 'block') return ab.target === 'chosen' ? `Обрана команда пропускає ${plural(ab.questions || 1, 'питання', 'питання', 'питань')}` : `Суперники пропускають ${ab.questions > 1 ? plural(ab.questions, 'питання', 'питання', 'питань') : 'це питання'}`;

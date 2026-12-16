@@ -84,7 +84,7 @@ if 'web' in groups:
     checks.append(('web', 'arena-assets-up-to-date', 'cmd', py(FW / 'tools/arena_web_build.py', '--check'), False))
     sim = FW / 'tools/lamp-sim'
     for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs', 'scenario_client_test.cjs', 'public_sync_test.cjs',
-                 'original_import_test.cjs'):
+                 'original_import_test.cjs', 'auction_entry_render_test.cjs'):
         checks.append(('web', Path(name).stem, 'cmd', node(sim / name), False))
     checks.append(('web', 'stage_popup.test', 'cmd', ['node', '--test', str(sim / 'stage_popup.test.cjs')], False))
 
