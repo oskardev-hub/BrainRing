@@ -96,7 +96,7 @@ if 'radio' in groups:
         print('NOTE radio: %s is not in this tree yet; radio group skipped' % runner.relative_to(ROOT))
 
 if 'shared' in groups:
-    for test in ('diagnostic_replay_test', 'catalog_local_test'):
+    for test in ('diagnostic_replay_test', 'catalog_local_test', 'release_full_bundle_test'):
         checks.append(('shared', test, 'cmd', py(ROOT / 'tests' / (test + '.py')), False))
     checks.append(('shared', 'signed-ota-checkpoint', 'cmd', py(ROOT / 'tests/run_native.py'), False))
     checks.append(('shared', 'release-gate', 'cmd', py(ROOT / 'tests/release_gate_test.py'), False))
