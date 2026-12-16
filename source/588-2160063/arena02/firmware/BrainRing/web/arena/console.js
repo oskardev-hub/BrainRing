@@ -187,6 +187,7 @@ function showTab(t) {
   App.tab = t; if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.tab === t);
   for (const s of document.querySelectorAll('main > section')) s.classList.toggle('hidden', s.id !== 'tab-' + t);
+  if (t === 'settings' && !writingRules) loadLibrary(true);
   if (t === 'library') renderLibrary();
   if (t === 'history') renderHistory();
   if (t === 'editor' && window.Editor) Editor.show();
@@ -408,15 +409,22 @@ async function loadLibrary(force) {
     try {
       const lib = await BR.scenarios();
       if (lib.status !== 200) throw Error(explain(lib));
+      const item = lib.scenarios.find(g => g.id === QUICK_ID);
+      if (item) {
+        const pkg = BRPack.fromJsonl(await BR.download('scenario?id=' + QUICK_ID, 96 * 1024));
+        item.builtin = isQuickPackage(pkg);
+        if (item.builtin) item.quick = pkg;
+      }
       App.library = lib; App.libraryAt = Date.now(); App.libraryError = null;
     } catch (e) { App.libraryError = e.message || 'Помилка'; }
     finally { App.libraryLoading = null; }
+    if (App.tab === 'settings' && App.state) renderSettings(App.state);
     if (App.tab === 'game' && App.state && App.state.mode !== 'arena') render();
     return App.library;
   })();
   return App.libraryLoading;
 }
-function userGames() { return ((App.library && App.library.scenarios) || []).filter(g => g.id !== QUICK_ID); }
+function userGames() { return ((App.library && App.library.scenarios) || []).filter(g => g.id !== QUICK_ID || !g.builtin); }
 function homeTeams(s) {
   const lamp = s.teams.map(t => ({ name: t.name, color: t.color }));
   const key = JSON.stringify(lamp);
@@ -514,12 +522,16 @@ async function stopButtonCheck() {
 }
 async function startQuick() {
   if (writingRules && !(await writingRules)) return;
-  if (App.libraryLoading) await App.libraryLoading;
-  const has = (App.library && App.library.scenarios || []).some(g => g.id === QUICK_ID);
-  if (!has) {
-    const r = await BR.upload(QUICK_ID, BRPack.toJsonl(quickPackage()), 0);
-    if (!r.ok && r.err !== 'conflict') { notify('Не вдалося підготувати гру', explain(r)); return; }
-    loadLibrary(true);
+  const lib = await loadLibrary(true);
+  if (!lib || App.libraryError) return toast('Не вдалося перевірити правила. Повторіть.', 3500, 'bad');
+  const item = lib.scenarios.find(g => g.id === QUICK_ID);
+  if (item && !item.builtin) return toast(quickConflict, 6000, 'bad');
+  if (!item) {
+    try {
+      const r = await BR.upload(QUICK_ID, BRPack.toJsonl(quickPackage()), 0);
+      if (!r.ok) return notify('Не вдалося підготувати гру', explain(r));
+      await loadLibrary(true);
+    } catch (e) { return toast(e.message, 3500, 'bad'); }
   }
   startScenario(QUICK_ID, false);
 }
@@ -1289,6 +1301,7 @@ function toastProgress(text) {
 }
 // Upload a checked package; asks before replacing a different game with the same id.
 async function saveGameToLamp(pkg) {
+  if (pkg.id === QUICK_ID) { toast(quickConflict, 6000, 'bad'); return false; }
   const lib = await BR.scenarios();
   if (lib.status !== 200 || !Array.isArray(lib.scenarios)) throw Error(explain(lib));
   const existing = lib.scenarios.find(g => g.id === pkg.id);
@@ -1372,8 +1385,12 @@ function renderSettings(s) {
         el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: t.active, onchange: e => action('team.active', { team: i, on: e.target.checked }) }), 'грає'));
     })), el('p', { class: 'muted small-text' }, 'Команда, яку вимкнули, зберігає свій рахунок. Нову команду можна додати під час гри.'),
     el('button', { class: 'small', disabled: s.teams.length >= 32, onclick: () => action('team.add', { name: `Команда ${s.teams.length + 1}` }) }, '+ команда')) : null;
-  const rules = quickRules();
-  const rule = (key, label, options) => el('label', {}, label, el('select', { onchange: e => { const value = options[e.target.selectedIndex][0]; saveQuickRules(Object.assign(quickRules(), { [key]: value })); } },
+  const rules = quickRules(), source = quickItem();
+  const blocked = !App.library || App.libraryError || App.libraryLoading || (source && !source.builtin);
+  const rule = (key, label, options) => el('label', {}, label, el('select', { disabled: !!blocked, onchange: e => {
+    const value = options[e.target.selectedIndex][0];
+    saveQuickRules(Object.assign(quickRules(), { [key]: value }), source);
+  } },
     options.map(([v, t]) => el('option', { selected: JSON.stringify(rules[key]) === JSON.stringify(v) }, t))));
   const quick = el('div', { class: 'panel', id: 'quick-rules' }, el('h2', {}, 'Гра на кнопках'),
     el('p', { class: 'muted small-text' }, 'Ці правила діють для «Гри на кнопках». Для власних ігор правила задаються в редакторі.'),
@@ -1382,6 +1399,9 @@ function renderSettings(s) {
       rule('captureSeconds', 'Час, щоб натиснути', [[0, 'без обмеження'], [5, '5 секунд'], [10, '10 секунд'], [20, '20 секунд'], [30, '30 секунд']]),
       rule('falseStart', 'Натиснули до сигналу', [['ignore', 'не зважати'], ['block', 'команда пропускає питання'], ['penalty', 'мінус бал'], ['block+penalty', 'пропуск і мінус бал']]),
       rule('wrong', 'За неправильну відповідь', [['none', 'нічого'], [1, 'мінус бал']])));
+  if (blocked) quick.append(el('p', { role: 'status' }, App.libraryError ? 'Помилка читання правил' :
+    source && !source.builtin ? quickConflict : 'Читаємо правила з лампи…'),
+    el('button', { onclick: () => loadLibrary(true) }, 'Оновити'));
   root.replaceChildren(el('div', { class: 'layout' }, el('div', {}, teamsPanel, quick,
     el('div', { class: 'panel' }, el('h2', {}, 'Екран залу'), screensHelp())),
     el('div', { class: 'side' }, readinessPanel(s, null),
@@ -1395,42 +1415,49 @@ function renderSettings(s) {
 }
 // Keep edits in memory until the lamp confirms them. Coalesce rapid changes
 // into one pending snapshot so parallel uploads never reuse a stale revision.
-let queuedRules, writingRules, confirmedRules;
-function quickRules() {
-  if (queuedRules || confirmedRules) return Object.assign({}, queuedRules || confirmedRules);
-  let saved = {}; try { saved = JSON.parse(localStorage.getItem('br.quick.rules') || '{}') || {}; } catch (e) { /* defaults */ }
-  return Object.assign({ captureSeconds: 0, answerSeconds: 60, falseStart: 'block', wrong: 'none' }, saved);
+let queuedRules, writingRules;
+const quickConflict = 'Ідентифікатор knopky зайнятий. Експортуйте гру й імпортуйте копію з іншим ID.';
+function isQuickPackage(pkg) {
+  const block = pkg.blocks && pkg.blocks[0];
+  return pkg.id === QUICK_ID && pkg.ext?.brainring?.builtin === 'buttons' &&
+    pkg.blocks.length === 1 && block.id === 'free' && block.questions.length === 200;
 }
-function saveQuickRules(rules) {
+function quickItem() { return App.library?.scenarios.find(g => g.id === QUICK_ID); }
+function quickRules() {
+  return Object.assign({ captureSeconds: 0, answerSeconds: 60, falseStart: 'block', wrong: 'none' },
+    queuedRules || quickItem()?.quick?.rules);
+}
+function saveQuickRules(rules, source = quickItem()) {
+  if (!App.library || App.libraryError || (source && !source.builtin)) {
+    toast(source && !source.builtin ? quickConflict : 'Спочатку оновіть правила', 4500, 'bad');
+    return Promise.resolve(false);
+  }
   queuedRules = rules;
-  if (!writingRules) writingRules = flushRules();
+  if (!writingRules) writingRules = flushRules(source);
   return writingRules;
 }
-async function flushRules() {
+async function flushRules(source) {
+  // Bind the edit to the revision actually displayed, never a newer list.
+  let rev = source ? source.meta.rev : 0;
   try {
-    const lib = await loadLibrary(false);
-    if (!lib || App.libraryError) throw Error('Не вдалося прочитати список ігор.');
-    const current = lib.scenarios.find(g => g.id === QUICK_ID);
-    let rev = current ? current.meta.rev : 0;
     while (queuedRules) {
       const draft = queuedRules;
-      const r = await BR.upload(QUICK_ID, BRPack.toJsonl(quickPackage(draft)), rev);
+      const pkg = source ? { ...source.quick, rules: draft } : quickPackage(draft);
+      const r = await BR.upload(QUICK_ID, BRPack.toJsonl(pkg), rev);
       if (!r.ok) throw Error(explain(r));
       rev = r.rev;
-      confirmedRules = draft;
-      try { localStorage.setItem('br.quick.rules', JSON.stringify(draft)); } catch { /* in memory */ }
       if (queuedRules === draft) queuedRules = null;
     }
     toast('Правила збережено');
     return true;
   } catch (e) {
     queuedRules = null;
-    toast('Не вдалося зберегти правила. ' + e.message, 4000, 'bad');
-    if (App.tab === 'settings') renderSettings(App.state);
+    toast('Зміни не записано. Перевірте оновлені правила. ' + e.message, 5000, 'bad');
     return false;
   } finally {
     writingRules = null;
     loadLibrary(true);
+    if (App.tab === 'settings') renderSettings(App.state);
   }
 }
 

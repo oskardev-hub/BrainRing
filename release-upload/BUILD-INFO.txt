@@ -1,9 +1,0 @@
-BrainRing 598 / 0.6.8
-Source main 1c6e110b1bcfa90a3963de1c7cac8c4f43874acd
-GitHub Actions https://github.com/oskardev-hub/BrainRing/actions/runs/49699714881
-Android com.quizbuzzer.kolyademo.brainring
-Official certificate SHA-256 85b8d0700bac8d823403d4060d61a70f754279c4e423d0db92af60f988d498df
-Signed APK SHA-256 596f7a1dd2eb3a6d3138ddde604e43dbb235e7b9e1ddeb51f55b1b50ca541c79
-APK verified with apksigner v1/v2/v3 on the owner's server.
-Lamp brainring_s3 / Button button_4led_s3
-USB only. No OTA package. Physical devices not tested.

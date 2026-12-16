@@ -251,13 +251,47 @@ bool beaconQuestionOpen=false,bootPendingAtStart=false;
 uint32_t beaconQuestionAt=0;
 HostLight hostLight;HostLightStore<Preferences> hostLightStore(bindingPrefs);
 bool ledAction=false,ledDirty=false;uint32_t ledActionAt=0,hostRemoteGeneration=0;
+// Keep a snapshot so a retry never uses a later discovery candidate.
+struct PendingBinding {
+  bool dirty=false,erase=false;
+  uint8_t mac[6]={},role=255,channel=6;
+  uint32_t color=0,next=0;
+} pendingBinding;
 void syncOtaSource(){
-  ButtonOta::setSource(binding.valid&&binding.id<=HOST_ROLE?binding.mac:nullptr);
+  ButtonOta::setSource(!pendingBinding.dirty&&binding.valid&&binding.id<=HOST_ROLE?binding.mac:nullptr);
 }
-void persistRole(){
-  if(!storageOpen||(buttonId<=HOST_ROLE&&(radioFlags&128)))return;
-  if(binding.save(bindingPrefs,receiver,buttonId,savedChannel,radioColor))syncOtaSource();
-  else Serial.println("BINDING SAVE ERROR (lamp remains authoritative)");
+bool flushBinding(uint32_t now){
+  auto &p=pendingBinding;
+  bool ok=false;
+  if(!storageOpen)storageOpen=bindingPrefs.begin("br-button",false);
+  if(storageOpen){
+    if(p.erase){
+      ok=!bindingPrefs.getBytesLength("binding")||
+         (bindingPrefs.remove("binding")&&!bindingPrefs.getBytesLength("binding"));
+      if(!ok&&AutoPairing::valid(p.mac)){
+        ButtonBinding tombstone;
+        ok=tombstone.save(bindingPrefs,p.mac,255,p.channel);
+      }
+    }else ok=binding.save(bindingPrefs,p.mac,p.role,p.channel,p.color);
+  }
+  p.dirty=!ok;
+  if(!ok){
+    binding=ButtonBinding();
+    p.next=now+5000;
+    Serial.println("BINDING STORAGE ERROR: retry pending");
+    bd(BrDiag::Link,bootId,seq,-2,p.erase,p.role);
+  }
+  syncOtaSource();
+  return ok;
+}
+bool persistRole(){
+  if(buttonId<=HOST_ROLE&&(radioFlags&128))return false;
+  auto &p=pendingBinding;
+  if(p.dirty&&!p.erase&&p.role==buttonId&&p.channel==savedChannel&&
+     p.color==radioColor&&!memcmp(p.mac,receiver,6))return false;
+  p.erase=false;p.role=buttonId;p.channel=savedChannel;p.color=radioColor;
+  memcpy(p.mac,receiver,6);
+  return flushBinding(millis());
 }
 bool assignedLink(){return joined&&buttonId<=HOST_ROLE;}
 bool playing(){return assignedLink()&&quiz;}
@@ -432,7 +466,11 @@ bool observeReceiverBoot(uint32_t value,uint32_t now){
 }
 void releaseBinding(uint32_t now){
   wakePress.cancel();wakeReplaySequence=0;
-  if(storageOpen&&bindingPrefs.getBytesLength("binding")&&!bindingPrefs.remove("binding"))Serial.println("BINDING CLEAR FAILED");
+  pendingBinding.erase=true;
+  memcpy(pendingBinding.mac,binding.valid?binding.mac:receiver,6);
+  pendingBinding.channel=binding.valid?binding.channel:savedChannel;
+  binding=ButtonBinding();
+  flushBinding(now);
   indicatorLinked=false;for(auto& style:gameStyles)style=IndicatorStyle();
   binding=ButtonBinding();syncOtaSource();dropLink(now,"unpaired");
   found=false;quiz=false;receiverBootKnown=false;receiverBoot=0;retiredReceiverBoots=RetiredBoots();
@@ -534,7 +572,7 @@ void process(const Rx &r,uint32_t now){
     buttonId=r.p.id;radioColor=r.p.color;radioFlags=r.p.flags;radioPhase=r.p.phase;radioWinner=r.p.pressBrightness;noteMaintenance(r.p,now);quiz=r.p.quiz;
     consumedPairToken=delivery.pending.p.token;pairToken=0;lastAckRx=lastContact=now;
     delivery.reset();contact.suppressHeld();++seq;lastState=now-80;
-    persistRole();Serial.printf("BOUND role=%u saved on lamp\n",unsigned(buttonId));return;
+    if(persistRole())Serial.printf("BOUND role=%u saved locally\n",unsigned(buttonId));return;
   }
   if(!joined){
     if(r.p.sequence!=0||r.p.down)return;
@@ -865,6 +903,9 @@ void loop(){
     delay(1000);return; // wake-configuration failure: remain dark and retry slowly
   }
   uint32_t now=millis();static uint32_t lastBattery=0;
+  if(pendingBinding.dirty&&runtimeReady&&!chargeOnly&&!criticalBattery&&
+     !activeQuestion()&&!contact.busy()&&!delivery.count()&&int32_t(now-pendingBinding.next)>=0)
+    flushBinding(now);
   if(!lastBattery||uint32_t(now-lastBattery)>=100){lastBattery=now;sampleBattery();}
   if(criticalBattery&&!chargeOnly){sleepBattery();return;}
   servicePixelOutput(now);

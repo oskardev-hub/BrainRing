@@ -4,7 +4,7 @@
 Ведущий управляет игрой с ноутбука, команды отвечают кнопками, зал видит игру на проекторе.</p>
 
 <p align="center">
-  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-593-bf667630/BrainRing-593.apk"><strong>⬇ Android APK</strong></a> ·
+  <a href="https://github.com/oskardev-hub/BrainRing/releases/latest"><strong>Android и прошивки</strong></a> ·
   <a href="https://github.com/oskardev-hub/BrainRing/releases/latest"><strong>⬇ Весь комплект (последний выпуск)</strong></a> ·
   <a href="#быстрый-старт">Как начать</a>
 </p>
@@ -13,21 +13,15 @@
   <img src="docs/images/brainring-tour.gif" width="780" alt="BrainRing: пульт ведущего на ноутбуке и отдельный экран для зала">
 </p>
 
-## Скачать · 0.6.3 (593)
+## Скачать
 
-**Android 593** входит и в [тестовый выпуск 594](https://github.com/oskardev-hub/BrainRing/releases/tag/build-594-148f132c). Ниже приведены файлы комплекта 593. Новые выпуски всегда на странице [последнего выпуска](https://github.com/oskardev-hub/BrainRing/releases/latest).
+Откройте [последний выпуск](https://github.com/oskardev-hub/BrainRing/releases/latest). Скачайте подписанный APK, образы из того же комплекта и SHA256SUMS.txt. Для обновления по USB выберите файл своей платы с APP и адресом 0x10000. Полный образ FULL с адресом 0x0 может стереть данные. Файлы USB_ONLY нельзя отправлять по OTA.
 
-| Если вам нужно… | Скачайте |
-| --- | --- |
-| Установить или обновить приложение на Android | [**BrainRing-593.apk**](https://github.com/oskardev-hub/BrainRing/releases/download/build-593-bf667630/BrainRing-593.apk) |
-| Прошить лампу по USB | [лампа, программа (0x10000)](https://github.com/oskardev-hub/BrainRing/releases/download/build-593-bf667630/BrainRing_lamp_bf667630c3_USB_ONLY_APP_0x10000.bin) или [лампа, полный образ (0x0, сбрасывает настройки)](https://github.com/oskardev-hub/BrainRing/releases/download/build-593-bf667630/BrainRing_lamp_bf667630c3_USB_ONLY_FULL_0x0.bin) |
-| Прошить кнопки по USB | [кнопки, программа (0x10000)](https://github.com/oskardev-hub/BrainRing/releases/download/build-593-bf667630/BrainRing_button_bf667630c3_USB_ONLY_APP_0x10000.bin) или [кнопки, полный образ (0x0)](https://github.com/oskardev-hub/BrainRing/releases/download/build-593-bf667630/BrainRing_button_bf667630c3_USB_ONLY_FULL_0x0.bin) |
-
-[Все файлы 593](https://github.com/oskardev-hub/BrainRing/releases/tag/build-593-bf667630) · [Инструкция по установке](https://github.com/oskardev-hub/BrainRing/releases/download/build-593-bf667630/INSTALL-RU.txt) · [SHA-256](https://github.com/oskardev-hub/BrainRing/releases/download/build-593-bf667630/SHA256SUMS.txt)
+Публикация на GitHub не меняет каталог обновлений Android. Перед распространением через приложение отдельно проверьте версию, подпись и контрольную сумму в действующем каталоге. Не разворачивайте исторический снимок server/.
 
 ## Быстрый старт
 
-**Один раз:** подключите лампу и кнопки по [инструкции](https://github.com/oskardev-hub/BrainRing/releases/download/build-593-bf667630/INSTALL-RU.txt). Приложение помогает с настройкой и может служить запасным пультом.
+**Один раз:** подключите лампу и кнопки по [инструкции](https://github.com/oskardev-hub/BrainRing/releases/latest). Приложение помогает с настройкой и может служить запасным пультом.
 
 **Перед игрой:**
 

@@ -1,9 +1,5 @@
 name: Update release files
-# Manual, owner-approved. Takes release-upload/ from a branch and updates an existing release:
-#   *.apk        must be signed with the official certificate (checked here; the key never comes to GitHub)
-#   NOTES.md     becomes the release description (not uploaded as a file)
-#   REMOVE.txt   asset names to delete, one per line (not uploaded)
-#   anything else is uploaded (replacing a file of the same name); SHA256SUMS.txt is rebuilt.
+# Manual owner approval. Publish only a verified draft with the matching APK.
 on:
   workflow_dispatch:
     inputs:
@@ -30,25 +26,49 @@ jobs:
         run: |
           set -euo pipefail
           repo="$GITHUB_REPOSITORY"
-          official=$(sed -n 's/^OFFICIAL_CERT=//p' tools/release/sign-apk.sh)
+          official=85b8d0700bac8d823403d4060d61a70f754279c4e423d0db92af60f988d498df
+          [[ "$TAG" =~ ^build-([0-9]+)-[a-f0-9]{8}$ ]]
+          code=${BASH_REMATCH[1]}
+          [[ $(gh release view "$TAG" --repo "$repo" --json isDraft -q .isDraft) == true ]]
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          cd release-upload
-          for apk in $(ls ./*.apk 2>/dev/null || true); do
-            "$bt/apksigner" verify --print-certs "$apk" | grep -Fq "SHA-256 digest: $official"
-            echo "Official certificate confirmed for $apk"
-          done
-          files=$(ls | grep -vxE 'NOTES\.md|REMOVE\.txt|SHA256SUMS\.txt' || true)
-          [ -z "$files" ] || gh release upload "$TAG" $files --clobber --repo "$repo"
-          if [ -f REMOVE.txt ]; then
-            while read -r old; do
-              [ -n "$old" ] && gh release delete-asset "$TAG" "$old" --yes --repo "$repo" || true
-            done < REMOVE.txt
+          apk="BrainRing-$code.apk"
+          candidate="release-upload/$apk"
+          verify() {
+            local cert pkg
+            cert=$("$bt/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p')
+            [[ "$cert" == "$official" ]]
+            pkg=$("$bt/aapt2" dump badging "$1" | sed -n '1p')
+            [[ "$pkg" == "package: name='com.quizbuzzer.kolyademo.brainring' versionCode='$code' "* ]]
+          }
+          verify "$candidate"
+          tmp=$(mktemp -d)
+          gh release download "$TAG" --repo "$repo" -D "$tmp"
+          (cd "$tmp" && sha256sum --strict -c SHA256SUMS.txt)
+          unsigned=("$tmp"/*_UNSIGNED_*.apk)
+          [[ ${#unsigned[@]} == 1 && -f "${unsigned[0]}" ]]
+          python3 - "${unsigned[0]}" "$candidate" <<'PY'
+          import sys, zipfile
+          def payload(path):
+              with zipfile.ZipFile(path) as z:
+                  if len(set(z.namelist())) != len(z.namelist()):
+                      raise ValueError("duplicate APK entries")
+                  return {n:z.read(n) for n in z.namelist() if not n.startswith("META-INF/") or not n.endswith((".RSA",".DSA",".EC",".SF","MANIFEST.MF"))}
+          if payload(sys.argv[1]) != payload(sys.argv[2]):
+              raise ValueError("signed APK payload differs from CI")
+          PY
+          gh release upload "$TAG" "$candidate" --clobber --repo "$repo"
+          gh release delete-asset "$TAG" "$(basename "${unsigned[0]}")" --yes --repo "$repo"
+          gh release delete-asset "$TAG" sign-apk.sh --yes --repo "$repo"
+          if [[ -f release-upload/NOTES.md ]]; then
+            gh release edit "$TAG" --notes-file release-upload/NOTES.md --repo "$repo"
           fi
-          gh release view "$TAG" --repo "$repo" --json assets -q '.assets[].name' | grep -E '_UNSIGNED_|^sign-apk\.sh$' | while read -r old; do
-            gh release delete-asset "$TAG" "$old" --yes --repo "$repo"
-          done
-          [ -f NOTES.md ] && gh release edit "$TAG" --notes-file NOTES.md --repo "$repo"
-          mkdir ../all && cd ../all
+          cd "$(mktemp -d)"
           gh release download "$TAG" --repo "$repo"
-          rm -f SHA256SUMS.txt && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+          verify "$apk"
+          [[ $(find . -name '*.apk' | wc -l) == 1 ]]
+          rm SHA256SUMS.txt
+          sha256sum -- * > SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$repo"
+          gh release download "$TAG" --repo "$repo" -p SHA256SUMS.txt --clobber
+          sha256sum --strict -c SHA256SUMS.txt
+          gh release edit "$TAG" --draft=false --latest --repo "$repo"

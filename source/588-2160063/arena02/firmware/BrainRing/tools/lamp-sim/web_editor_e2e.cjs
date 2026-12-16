@@ -16,7 +16,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR
 const errors = [];
 (async () => {
   const sim = await startSim(bin, fw);
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM });
   try {
     const p = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     watch(p, errors, 'editor');
