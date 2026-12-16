@@ -5,7 +5,7 @@ import android.content.Context;
  * Legacy firmware runners still own their UI lifetime, but cannot independently
  * admit a conflicting job. A release requires the exact operation capability. */
 final class UpdateCoordinator {
- enum Kind { APK, LAMP_STAGE, BUTTON_STAGE, ACTIVATE, SIGNED_UPLOAD, LEGACY_UPLOAD }
+ enum Kind { APK, LAMP_STAGE, BUTTON_STAGE, ACTIVATE, SIGNED_UPLOAD, LEGACY_UPLOAD, FACTORY_RESET }
  static final class Ticket {
   final long id;final Kind kind;final String address;final int target;
   final Object owner;final MainActivity screen;

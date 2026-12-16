@@ -1,7 +1,9 @@
 package com.quizbuzzer.kolyademo;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.SharedPreferences;
+import java.lang.ref.WeakReference;
 import android.bluetooth.BluetoothGatt;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
@@ -21,12 +23,16 @@ final class FactoryResetScreen {
  private boolean submitted,closed;
 
  private final String operation=java.util.UUID.randomUUID().toString();
- private String address,ip;
- private static SharedPreferences journal(MainActivity host){
+ private static SharedPreferences journal(Context host){
   return host.getSharedPreferences("lamp-reset",0);
  }
 
+ static boolean retained(MainActivity host){
+  return UpdateCoordinator.processOwner(host,ResetOperation.class)!=null;
+ }
  static void receipt(MainActivity host){
+  ResetOperation pending=UpdateCoordinator.processOwner(host,ResetOperation.class);
+  if(pending!=null){pending.watch(host);return;}
   if(host.destroyed||host.isFinishing()||!host.foreground||host.resetInFlight||host.resetReceiptVisible)return;
   SharedPreferences prefs=journal(host);
   String id=prefs.getString("id","");
@@ -92,14 +98,6 @@ final class FactoryResetScreen {
 
  private void finish(String message){
   release();
-  if(submitted){
-   SharedPreferences prefs=journal(host);
-   if(operation.equals(prefs.getString("id","")))prefs.edit().putString("message",message).apply();
-   host.resetInFlight=false;
-   if(!closed&&!host.destroyed)dialog.dismiss();
-   receipt(host);
-   return;
-  }
   if(closed||host.destroyed)return;
   dialog.dismiss();
   if(host.foreground)new ProductDialog.Builder(host,R.style.ProductDialog)
@@ -109,9 +107,9 @@ final class FactoryResetScreen {
  private void send(){
   if(link!=null||submitted||!confirm.isChecked())return;
   if(!allowed()){finish("З’єднання змінилося. Відкрийте скидання заново.");return;}
-  FirmwareBleLink lane=FirmwareBleLink.acquire(mini,why->finish(submitted?
-    "Немає підтвердження. Перевірте лампу, перш ніж повторювати скидання.":
-    "Не вдалося підключитися до лампи. Скидання не надіслано."),false);
+  FailureRelay failure=new FailureRelay();
+  failure.target=why->finish("Не вдалося підключитися до лампи. Скидання не надіслано.");
+  FirmwareBleLink lane=FirmwareBleLink.acquire(mini,failure,false);
   if(lane==null){host.toast("Bluetooth зайнятий. Завершіть іншу операцію.");return;}
   link=lane;lane.exchangeTimeoutMs=8000;
   confirm.setEnabled(false);dialog.getButton(-1).setEnabled(false);
@@ -119,38 +117,108 @@ final class FactoryResetScreen {
   byte[] hello=new byte[4];FirmwareFile.word(hello,0,lane.nonce);
   lane.exchange(16,hello,reply->{
    if(!allowed()||link!=lane||reply[4]!=0){finish("Скидання не надіслано. Перевірте з’єднання.");return;}
+   String address;
    try{address=peer.getDevice().getAddress();}catch(SecurityException denied){finish("Немає доступу до Bluetooth. Скидання не надіслано.");return;}
-   ip=mini.lampNetwork.fresh(android.os.SystemClock.elapsedRealtime())?mini.lampNetwork.address:"";
-   SharedPreferences prefs=journal(host);
-   if(address==null||prefs.contains("id")||!prefs.edit().putString("id",operation).putString("device",address)
-       .putString("message","Немає підтвердження. Перевірте лампу перед повторним скиданням.").commit()){
-     finish("Не вдалося записати стан. Скидання не надіслано.");return;
+   String ip=mini.lampNetwork.fresh(android.os.SystemClock.elapsedRealtime())?mini.lampNetwork.address:"";
+   SessionRepository.Lease owner=host.updateSessionLease();
+   ResetOperation reset=new ResetOperation(this,owner,lane,failure,address,ip);
+   if(!reset.prepare(owner)){
+    finish("Не вдалося безпечно підготувати запис. Скидання не надіслано.");return;
    }
-   host.resetInFlight=true;
-   submitted=true;dialog.setCancelable(false);dialog.getButton(-2).setEnabled(false);
+   // Consent has now crossed the durable, single-submit boundary. The
+   // process owns the pending ACK; dismissal only detaches the old UI.
+   submitted=true;link=null;host.resetInFlight=true;
+   dialog.setCancelable(false);dialog.getButton(-2).setEnabled(false);
    status.setText("Чекаємо підтвердження лампи…");
+   reset.dispatch();
+  });
+ }
+
+ private static final class FailureRelay implements FirmwareBleLink.Failure{
+  FirmwareBleLink.Failure target;
+  public void failed(String reason){FirmwareBleLink.Failure f=target;if(f!=null)f.failed(reason);}
+ }
+
+ private static final class ResetOperation {
+  private final Context context;
+  private final SessionRepository repository;
+  private final FirmwareBleLink lane;
+  private final FailureRelay failure;
+  private final BluetoothGatt peer;
+  private final int generation;
+  private final String id,address,ip;
+  private final WeakReference<FactoryResetScreen> screen;
+  private WeakReference<MainActivity> view;
+  private UpdateCoordinator.Ticket ticket;
+  private boolean dispatched,terminal;
+
+  ResetOperation(FactoryResetScreen h,SessionRepository.Lease owner,FirmwareBleLink lane,FailureRelay failure,String address,String ip){
+   context=h.host.getApplicationContext();repository=owner.repository;this.lane=lane;this.failure=failure;
+   peer=h.peer;generation=h.generation;id=h.operation;this.address=address;this.ip=ip;
+   screen=new WeakReference<>(h);view=new WeakReference<>(h.host);
+  }
+  boolean prepare(SessionRepository.Lease owner){
+   SharedPreferences prefs=journal(context);
+   if(address==null||prefs.contains("id"))return false;
+   ticket=UpdateCoordinator.claim(context,UpdateCoordinator.Kind.FACTORY_RESET,this,null,address,0);
+   if(ticket==null)return false;
+   boolean saved=false;
+   try{
+    if(!repository.pinStage(owner,ticket))return false;
+    saved=prefs.edit().putString("id",id).putString("device",address)
+       .putString("message","Немає підтвердження. Перевірте лампу перед повторним скиданням.").commit();
+    return saved;
+   }finally{
+    if(!saved){try{repository.unpinStage(ticket);}finally{UpdateCoordinator.release(ticket);}}
+   }
+  }
+  void watch(MainActivity host){
+   if(!terminal&&!host.destroyed&&!host.isFinishing()&&host.foreground)view=new WeakReference<>(host);
+  }
+  void dispatch(){
+   if(dispatched||terminal)return;
+   dispatched=true;
+   failure.target=why->complete(null);
    byte[] command={0,0,0,0,'B','R','F','R'};
    FirmwareFile.word(command,0,lane.nonce);
-   lane.exchange(FirmwareAck.FACTORY_RESET,command,ack->{
-    int error=ack[4]&255;
-    if(error==0&&(ack[19]&255)==0xfa){
-     release();
-     SharedPreferences web=host.getSharedPreferences("arena-local",0);
+   lane.exchange(FirmwareAck.FACTORY_RESET,command,this::complete);
+  }
+  void complete(byte[] ack){
+   if(terminal)return;
+   terminal=true;failure.target=null;
+   SharedPreferences prefs=journal(context);
+   boolean matched=id.equals(prefs.getString("id",""));
+   boolean same=repository.exactResetPeer(ticket,lane.host,peer,generation,address);
+   int error=ack==null?-1:ack[4]&255;
+   boolean accepted=same&&error==0&&(ack[19]&255)==0xfa;
+   String result="Немає підтвердження. Перевірте лампу, перш ніж повторювати скидання.";
+   if(accepted)result="Лампа прийняла команду. Не вимикайте живлення до перезапуску. Забудьте її в Bluetooth і отримайте новий PIN через USB.";
+   else if(same&&error==9)result="Помилка пам’яті. Перевірте лампу через USB перед повторною спробою.";
+   else if(same&&(error==12||error==11))result="Лампа зайнята. Завершіть гру або оновлення й повторіть.";
+   else if(same&&(error==2||error==5))result="Оновіть прошивку лампи через USB, щоб увімкнути скидання.";
+   try{
+    if(matched)prefs.edit().putString("message",result).apply();
+    if(accepted&&matched){
+     lane.releaseAfterReset();
+     SharedPreferences web=context.getSharedPreferences("arena-local",0);
      if(ip!=null&&!ip.isEmpty()&&ip.equals(web.getString("ip","")))
        web.edit().remove("ip").remove("token:"+ip).apply();
-     SharedPreferences saved=host.getSharedPreferences("demo",0);
+     SharedPreferences saved=context.getSharedPreferences("demo",0);
      if(address.equals(saved.getString("controllerAddress","")))
        saved.edit().remove("controllerAddress").putBoolean("rememberController",false).apply();
-     if(sameLamp()){
-      SessionRepository.Lease lease=host.updateSessionLease();
-      lease.repository.disconnectByUser(lease);
-     }
-     finish("Лампа прийняла команду. Не вимикайте живлення до перезапуску. Забудьте її в Bluetooth і отримайте новий PIN через USB.");
-    }else if(error==9)finish("Помилка пам’яті. Перевірте лампу через USB перед повторною спробою.");
-    else if(error==12||error==11)finish("Лампа зайнята. Завершіть гру або оновлення й повторіть.");
-    else if(error==2||error==5)finish("Оновіть прошивку лампи через USB, щоб увімкнути скидання.");
-    else finish("Не вдалося підтвердити скидання. Перевірте стан лампи.");
-   });
-  });
+     repository.disconnectResetPeer(ticket,lane.host,peer,generation,address);
+    }
+   }finally{
+    try{lane.release();}
+    finally{try{repository.unpinStage(ticket);}finally{UpdateCoordinator.release(ticket);}}
+   }
+   FactoryResetScreen old=screen.get();
+   if(old!=null){
+    old.host.resetInFlight=false;
+    if(!old.closed&&!old.host.destroyed)old.dialog.dismiss();
+   }
+   MainActivity current=view.get();
+   if(current!=null)receipt(current);
+  }
  }
 }
