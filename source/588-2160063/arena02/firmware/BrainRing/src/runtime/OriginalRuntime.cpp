@@ -1,6 +1,6 @@
 #include "RuntimeContext.h"
 #ifdef ARDUINO
-#include "../adapters/WebAssetPack.h"
+#include <LittleFS.h>
 #endif
 #include "OriginalRuntime.h"
 #include "ScenarioRuntime.h"
@@ -11,6 +11,8 @@
 // This file keeps the small shared duties that lived here (USB reboot gate,
 // web-pack worker dispatch) and retires an old mode checkpoint once. Its HTTP
 // routes answer 410 so an old console says why it stopped instead of hanging.
+// The web-pack upload of Android 588 and older is gone too (the pages are in the
+// firmware since 592); its cached copy on LittleFS is deleted once on boot.
 namespace BrainRingRuntime {
 namespace {
 bool retired=false;
@@ -23,18 +25,8 @@ bool usbRebootAllowed(){
   return phase!=2&&phase!=3&&phase!=6&&!originalWorkBusy();
 }
 void usbRestart(){Serial.flush();delay(200);ESP.restart();}
-bool originalWorkBusy(){
-#ifdef ARDUINO
-  return WebAssetPack::busy();
-#else
-  return false;
-#endif
-}
-void runOriginalWork(){
-#ifdef ARDUINO
-  WebAssetPack::work();
-#endif
-}
+bool originalWorkBusy(){return false;}
+void runOriginalWork(){}
 void originalServiceLocked(uint32_t){}
 // While the old mode ran, the ordinary session checkpoint kept the Classic
 // state from before it, so Classic resumes exactly there. The old mode's own
@@ -44,6 +36,10 @@ void originalServiceLocked(uint32_t){}
 void restoreOriginalProgress(uint32_t){
   if(retired||!quizFilesystemReady())return;
   retired=true;
+#ifdef ARDUINO
+  // About 61 KB of the 512 KB game storage held pages for the old Android app.
+  for(const char *old:{"/br-web-v1.pack","/br-web-v1.tmp"})if(LittleFS.exists(old)&&LittleFS.remove(old))quizLog("removed old web pack copy");
+#endif
   switch(scenarioMigrateLegacyOriginal()){
     case Scenario::LegacyOriginal::Converted:quizLog("OG 588 game kept in history");break;
     case Scenario::LegacyOriginal::Unreadable:quizLog("OG 588 checkpoint unreadable; left untouched");break;

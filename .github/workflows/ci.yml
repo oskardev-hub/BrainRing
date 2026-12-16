@@ -173,6 +173,12 @@ jobs:
       - run: python3 -m pip install -q platformio esptool==4.8.1
       - name: Build lamp and button images
         run: BR_BUILD="web lamp buttons" BR_DIST=dist bash scripts/build-all.sh
+      - name: Lamp flash map (what takes the space)
+        run: |
+          nm=$(ls ~/.platformio/packages/toolchain-xtensa-esp32s3/bin/xtensa-esp32s3-elf-nm 2>/dev/null || ls ~/.platformio/packages/toolchain-xtensa*/bin/*-elf-nm | head -1)
+          python3 scripts/flash_report.py "$(ls source/*/arena02/firmware/BrainRing/.pio/build/brainring_s3/firmware.elf | head -1)" "$nm"
+          size=$(ls ~/.platformio/packages/toolchain-xtensa-esp32s3/bin/xtensa-esp32s3-elf-size 2>/dev/null || true)
+          [ -z "$size" ] || "$size" -A "$(ls source/*/arena02/firmware/BrainRing/.pio/build/brainring_s3/firmware.elf | head -1)" | sed 's/^/FLASHMAP section /'
       - name: Print the firmware images into the log (the dev container cannot download artifacts)
         run: |
           cd dist && sha256sum -- *.bin
