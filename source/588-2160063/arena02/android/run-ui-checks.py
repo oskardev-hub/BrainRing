@@ -32,7 +32,7 @@ while True:
 if args.list:
     print('\n'.join(sorted(runnable)))
     raise SystemExit(0)
-defaults = 'AuditLayoutTest,ActivitySmokeTest,WirelessScreenTest,ArtNetScreenTest,WifiScreenTest,EffectEditorTest,BleFrameworkContractTest,SuiteTest,NavigationMotionTest,RedesignAcceptanceTest,ReworkSessionTest,ScreenRefinementTest,ScreenRefinementNarrowTest,InteractionPolishTest,WifiRework530Test,ApkUpdateLifecycleTest,AppUpdateCatalogTest'
+defaults = 'AuditLayoutTest,ActivitySmokeTest,WirelessScreenTest,ArtNetScreenTest,WifiScreenTest,EffectEditorTest,BleFrameworkContractTest,SuiteTest,NavigationMotionTest,RedesignAcceptanceTest,ReworkSessionTest,ScreenRefinementTest,ScreenRefinementNarrowTest,InteractionPolishTest,WifiRework530Test,ApkUpdateLifecycleTest,AppUpdateCatalogTest,StartupReadinessTest'
 selection = os.environ.get('BR_TESTS', defaults)
 names = sorted(runnable) if args.all or selection == 'all' else selection.split(',')
 if any(not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', n) or n not in runnable for n in names):
