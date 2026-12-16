@@ -89,14 +89,14 @@ function pairing() {
         input.addEventListener('keydown', e => { if (e.key === 'Backspace' && !input.value && inputs[i - 1]) inputs[i - 1].focus(); });
         input.addEventListener('paste', e => { const d = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 4); if (d.length === 4) { e.preventDefault(); d.split('').forEach((c, n) => { inputs[n].value = c; }); submit(); } });
       });
-      body.replaceChildren(el('p', {}, 'Введіть 4 цифри, які показує застосунок BrainRing на телефоні: ', el('b', {}, 'Налаштування → Пульт на комп’ютері'), '.'),
+      body.replaceChildren(el('p', {}, 'На телефоні відкрийте BrainRing → ', el('b', {}, 'Налаштування → Пульт на комп’ютері'), '. Введіть тут чотиризначний код із телефона.'),
         el('div', { class: 'code', id: 'code' }, inputs));
       inputs[0].focus();
     } else if (step.mode === 'request') {
-      body.replaceChildren(el('p', {}, 'Лампа запитає дозвіл у телефона ведучого. Тримайте застосунок BrainRing відкритим.'),
+      body.replaceChildren(el('p', {}, 'Відкрийте BrainRing на телефоні ведучого. Тут натисніть ', el('b', {}, '«Запросити доступ»'), ', а потім підтвердьте запит на телефоні.'),
         el('button', { class: 'primary big', id: 'accessRequest', onclick: async e => { e.target.disabled = true; show(await Access.request()); } }, 'Запросити доступ'));
     } else if (step.mode === 'waiting') {
-      body.replaceChildren(el('p', {}, 'На телефоні відкрийте BrainRing, перевірте, що там той самий код, і натисніть ', el('b', {}, '«Дозволити»'), '.'),
+      body.replaceChildren(el('p', {}, 'Порівняйте цей код із кодом у BrainRing на телефоні ведучого. Якщо коди збігаються, натисніть на телефоні ', el('b', {}, '«Дозволити»'), '.'),
         el('div', { class: 'access-code', 'aria-label': 'Код для порівняння' }, String(step.code || '')));
       if (!step.message) status.textContent = 'Чекаємо на підтвердження…';
       timer = setTimeout(async () => show(await Access.resume()), 1500);
@@ -816,7 +816,7 @@ function publicPanel(s) {
     el('p', { class: 'muted hint' }, cur === 'auto' ? 'Зал бачить те, що відбувається в грі.' : SCENES.includes(a.view) ? 'Сцена зникне, коли оберете наступне питання.' : 'Натисніть «Гра», щоб зал знову стежив за грою.'),
     el('h3', {}, 'Шоу'), show, teamVideoControls(s), el('h3', {}, 'Фінал'), finalRow,
     finished ? el('button', { class: 'warn', onclick: () => act('session.close') }, 'Закрити гру') :
-      el('button', { class: 'warn', onclick: async () => { if (await ask('Завершити гру?', 'Підсумки буде показано глядачам і збережено в історії. Продовжити цю гру потім не вийде.', 'Завершити гру')) act('session.finish'); } }, 'Завершити гру'));
+      el('button', { class: 'warn', onclick: async () => { if (await ask('Завершити гру?', a.rehearsal ? 'Показати підсумки репетиції? Вона не записується в історію.' : 'Підсумки буде показано глядачам і збережено в історії. Продовжити цю гру потім не вийде.', 'Завершити гру')) act('session.finish'); } }, 'Завершити гру'));
 }
 // ------------------------------------------------------------------ team video
 // Team videos play on this computer's hall window only (never through the lamp,
@@ -1187,13 +1187,21 @@ async function exportGame(id) {
   const pkg = BRPack.fromJsonl(await BR.download(`scenario?id=${encodeURIComponent(id)}`, 96 * 1024));
   return saveGameFile(pkg);
 }
-async function saveGameFile(pkg) {
-  const files = [], missing = [], seen = new Set();
+function gameMediaRefs(pkg) {
   const refs = [];
   for (const b of pkg.blocks || []) for (const q of b.questions || []) for (const m of q.media || []) refs.push(m);
   for (const key of ['logo', 'intro']) if (pkg[key] && typeof pkg[key] === 'object') refs.push(pkg[key]);
-  for (const t of pkg.teams || []) if (t && typeof t === 'object') for (const key of ['photo', 'video']) if (t[key] && typeof t[key] === 'object') refs.push(t[key]);
-  for (const m of refs) {
+  for (const t of pkg.teams || []) {
+    if (!t || typeof t !== 'object') continue;
+    for (const ref of [t.photo, t.video, t.mentor?.photo]) if (ref && typeof ref === 'object') refs.push(ref);
+    for (const member of t.members || []) if (member?.photo && typeof member.photo === 'object') refs.push(member.photo);
+  }
+  for (const prize of pkg.final?.prizes || []) if (prize?.image && typeof prize.image === 'object') refs.push(prize.image);
+  return refs;
+}
+async function saveGameFile(pkg) {
+  const files = [], missing = [], seen = new Set();
+  for (const m of gameMediaRefs(pkg)) {
     const blob = await Media.resolve(m).catch(() => null);
     if (!blob) { missing.push(m.src || (m.sha256 || '').slice(0, 10)); continue; }
     const hash = m.sha256 || await hashBlob(blob);
@@ -1266,6 +1274,13 @@ async function importGameFile(file) {
     } finally { progress(null); }
     if (BR.channel) BR.channel.postMessage({ media: Date.now() });
   }
+  const missing = [], checked = new Set();
+  for (const m of gameMediaRefs(pkg)) {
+    if (!m || !m.sha256 || checked.has(m.sha256)) continue;
+    checked.add(m.sha256);
+    if (!await Media.get(m.sha256).catch(() => null)) missing.push(m.src || m.sha256.slice(0, 10));
+  }
+  if (missing.length && !await ask('Не всі медіа доступні', `Гра імпортується без цих файлів: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}. Продовжити?`, 'Імпортувати без файлів')) return false;
   const saved = await saveGameToLamp(pkg);
   if (saved) { toast(`Гру «${pkg.title || pkg.id}» додано на лампу`, 3500); await loadLibrary(true); if (App.tab === 'library') renderLibrary(); else showTab('game'); }
   return saved;
