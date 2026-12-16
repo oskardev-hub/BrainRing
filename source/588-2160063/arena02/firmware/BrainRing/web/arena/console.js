@@ -462,8 +462,8 @@ function renderHome(s) {
     el('div', { class: 'layout' }, el('div', {},
       el('div', { class: 'home-head' }, el('h1', {}, 'Що граємо?'), el('p', { class: 'muted' }, 'Оберіть гру. Лампа веде рахунок, таймер і кнопки; глядачі бачать усе на екрані залу.')),
       el('nav', { class: 'home-setup-links', 'aria-label': 'Перевірка перед грою' },
-        el('button', { class: 'ghost', onclick: () => focusHomeCheck('home-button-check') }, 'Перевірка кнопок'),
-        el('button', { class: 'ghost', onclick: () => focusHomeCheck('home-hall-check') }, 'Екран залу та звук')),
+        el('button', { onclick: () => focusHomeCheck('home-button-check') }, 'Перевірка кнопок'),
+        el('button', { onclick: () => focusHomeCheck('home-hall-check') }, 'Екран залу та звук')),
       list),
       el('div', { class: 'side' }, teamsPanel(s), buttonCheckPanel(s), readinessPanel(s, homeTeams(s)),
         el('div', { class: 'panel', id: 'home-hall-check', tabindex: '-1' }, el('h2', {}, 'Екран залу'), el('p', { class: 'muted small-text' }, 'Відкрийте «Екран залу ↗», перенесіть вікно на проектор і перевірте звук: зал має почути короткий сигнал.'), hallSoundRow()))));
