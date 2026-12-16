@@ -199,7 +199,7 @@ static void handle(int fd, const Request &r) {
     std::string name=r.path.substr(strlen("/arena/scenarios"));
     if(name.empty()||name=="/")name="/index.html";
     if(name=="/public"||name=="/public/")name="/public.html";
-    static const char *allowed[]={"/index.html","/public.html","/api.js","/pack.js","/zip.js","/original.js","/console.js","/editor.js","/public.js","/app.css","/public.css","/theme.css","/theme.js","/spec.md","/scenario.schema.json","/examples/quick-quiz.json","/examples/arena-template.json","/examples/bible-arena.json"};
+    static const char *allowed[]={"/index.html","/public.html","/api.js","/pack.js","/zip.js","/original.js","/console.js","/editor.js","/public.js","/app.css","/public.css","/theme.css","/theme.js","/scenery.js","/spec.md","/scenario.schema.json","/examples/quick-quiz.json","/examples/arena-template.json","/examples/bible-arena.json"};
     bool found=false;for(const char *candidate:allowed)if(name==candidate)found=true;
     if(!found)return send(fd,404,"text/plain","not found");
     std::ifstream in(scenarioWeb+name,std::ios::binary);if(!in)return send(fd,404,"text/plain","not found");

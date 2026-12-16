@@ -47,8 +47,8 @@ if unknown:
     parser.error('unknown group: ' + ', '.join(sorted(unknown)))
 out = args.output.resolve()
 if not args.list:
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
+    # Preserve unrelated files when --output names an existing directory.
+    out.mkdir(parents=True, exist_ok=True)
 bins = Path(tempfile.mkdtemp(prefix='brainring-checks-'))
 
 
@@ -96,6 +96,8 @@ if 'radio' in groups:
         print('NOTE radio: %s is not in this tree yet; radio group skipped' % runner.relative_to(ROOT))
 
 if 'shared' in groups:
+    for test in ('diagnostic_replay_test', 'catalog_local_test'):
+        checks.append(('shared', test, 'cmd', py(ROOT / 'tests' / (test + '.py')), False))
     checks.append(('shared', 'signed-ota-checkpoint', 'cmd', py(ROOT / 'tests/run_native.py'), False))
     checks.append(('shared', 'release-gate', 'cmd', py(ROOT / 'tests/release_gate_test.py'), False))
     if (COMMON / 'tests').is_dir():  # both reuse the radio test fixtures

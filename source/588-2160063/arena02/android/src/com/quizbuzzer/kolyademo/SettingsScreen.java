@@ -426,25 +426,19 @@ final class SettingsScreen {
       ? host.button("Керувати підключенням",host.SOFT,host.INK,v->host.miniOptions())
       : host.button("Підключити лампу",host.ACC,host.ON_ACC,v->{host.selectPage(0);host.startMiniScan();}));
     host.body.addView(summary);host.gap(host.body,14);
-    deviceGroup("Швидкий доступ",new Object[][]{
-      {7,"Кнопки команд і ведучого","Додати, перевірити заряд, призначити ролі",(Runnable)()->host.wirelessScreen.show(),true},
-      {14,"Оновлення","Застосунок, лампа, кнопки та файл .brota",(Runnable)()->SoftwareUpdateScreen.show(host)},
-    });
+    deviceGroup("Швидкий доступ",
+      new Entry(17,"Пульт ведучого на телефоні","Відкрити кнопки, оцінити відповідь, змінити бали",()->{if(host.remote.remembered())host.remote.show();else host.withLamp(host.remote::show);}),
+      linked(22,"Гра на ноутбуці","Адреси пульта й екрана залу. Тему оберіть у налаштуваннях сайту.",host.arenaScreen::show),
+      linked(7,"Кнопки команд і ведучого","Додати кнопки, перевірити заряд і ролі",host.wirelessScreen::show));
+    deviceGroup("Світло й звук",
+      linked(10,"Світло гри","Виберіть ефект, яскравість і колір для кожної події",()->host.ledOptions(true)),
+      linked(12,"Звуки","Увімкніть звук або змініть гучність файлів",()->host.soundUi.show()));
     if(host.mini.connected()){wifiCard();host.gap(host.body,18);}
-
-    deviceGroup("Гра з питаннями",new Object[][]{
-      {22,"Гра на ноутбуці","Адреса пульта й екрана залу, мережа, дозволи",(Runnable)()->host.arenaScreen.show(),true},
-      {17,"Пульт ведучого на телефоні","Питання, відповідь, «Вірно / Невірно», бали",(Runnable)()->host.remote.show(),true},
-    });
-    deviceGroup("Світло й звук",new Object[][]{
-      {10,"Світло гри","Ефекти очікування, відповіді, правильно й неправильно",(Runnable)()->host.ledOptions(true),true},
-      {12,"Звуки","Сигнали подій і власні звуки",(Runnable)()->{if(!host.deviceScreen.offlineSheet("Звуки","Тут налаштовуються сигнали подій гри й власні звуки лампи."))host.soundUi.show();},true},
-    });
-    deviceGroup("Історія та обслуговування",new Object[][]{
-      {14,"Відкат прошивки","Повернути попередню версію лампи",(Runnable)()->{if(!host.deviceScreen.offlineSheet("Відкат прошивки","Повертає лампу на попередню версію прошивки, з якої вона оновлювалася."))RollbackScreen.show(host);},true},
-      {18,"PIN лампи через USB","Переглянути або змінити код доступу",(Runnable)()->host.startActivity(new Intent(host,UsbOwnerActivity.class))},
-      {3,"Історія гри","Журнал подій і рахунку",(Runnable)()->host.selectPage(3)},
-    });
+    deviceGroup("Історія та обслуговування",
+      new Entry(3,"Історія гри","Події та рахунок",()->host.selectPage(3)),
+      new Entry(14,"Оновлення","Застосунок, лампа, кнопки та файл .brota",()->SoftwareUpdateScreen.show(host)),
+      new Entry(18,"PIN лампи через USB","Переглянути або змінити код доступу",()->host.startActivity(new Intent(host,UsbOwnerActivity.class))),
+      linked(14,"Відкат прошивки","Повернути попередню версію лампи",()->RollbackScreen.show(host)));
     // Rarely used, technical settings stay available but out of the everyday path.
     final boolean open=host.getSharedPreferences("demo",0).getBoolean("advancedOpen",false);
     TextView toggle=host.textAction(open?"Сховати технічні налаштування":"Технічні налаштування",v->{
@@ -453,12 +447,25 @@ final class SettingsScreen {
     toggle.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
     host.body.addView(toggle);
     if(open){
-      deviceGroup(null,new Object[][]{
-        {11,"Індикатори команд","Окремі світлодіоди біля команд",(Runnable)()->host.indicatorOptions(),true},
-        {7,"Дротові входи лампи","Підтяжка GPIO для дротових кнопок",(Runnable)()->{if(!host.deviceScreen.offlineSheet("Дротові входи лампи","Налаштовує підтяжку входів для дротових кнопок."))host.wirelessScreen.showWiredPull();},true},
-        {13,"MagicQ / Art‑Net","Світлові пульти в залі",(Runnable)()->{if(!host.deviceScreen.offlineSheet("MagicQ / Art‑Net","Передає світло гри на світлові пульти MagicQ та інші пристрої через Art‑Net."))host.artNetScreen.show();},true},
-        {18,"Діагностика","Журнал для підтримки",(Runnable)()->showDebug()},
-      });
+      deviceGroup(null,
+        linked(11,"Індикатори команд","Світлодіоди біля команд",host::indicatorOptions),
+        linked(7,"Дротові входи лампи","Підтяжка GPIO для дротових кнопок",host.wirelessScreen::showWiredPull),
+        linked(13,"MagicQ / Art‑Net","Світлові пульти в залі",host.artNetScreen::show),
+        new Entry(18,"Діагностика","Журнал для підтримки",this::showDebug));
+    }
+  }
+
+  /** Check the connection at tap time, including after a disconnect. */
+  private Entry linked(int icon,String title,String hint,Runnable open) {
+    return new Entry(icon,title,hint,()->host.withLamp(open));
+  }
+
+  private static final class Entry {
+    final int icon;
+    final String title, hint;
+    final Runnable open;
+    Entry(int icon,String title,String hint,Runnable open) {
+      this.icon=icon; this.title=title; this.hint=hint; this.open=open;
     }
   }
 
@@ -496,19 +503,15 @@ final class SettingsScreen {
     host.body.addView(card);
   }
 
-  private void deviceGroup(String title,Object[][] rows){
+  private void deviceGroup(String title, Entry... rows){
     if(title!=null){
       TextView groupTitle=host.text(title,13,host.MUTED);host.bold(groupTitle);groupTitle.setLetterSpacing(.02f);
       groupTitle.setPadding(host.dp(4),0,0,host.dp(8));host.body.addView(groupTitle);
     }
     LinearLayout card=host.card();card.setPadding(host.dp(14),host.dp(4),host.dp(14),host.dp(4));
     for(int i=0;i<rows.length;i++){
-      final Runnable action=(Runnable)rows[i][3];
-      final String name=(String)rows[i][1];
-      // Continue to the selected tool after pairing.
-      final boolean locked=rows[i].length>4&&Boolean.TRUE.equals(rows[i][4])&&!host.mini.connected();
-      host.actionRow(card,(Integer)rows[i][0],name,locked?"Підключити лампу й відкрити розділ":(String)rows[i][2],
-        v->{if(locked)host.withLamp(action);else action.run();});
+      Entry row=rows[i];
+      host.actionRow(card,row.icon,row.title,row.hint,v->row.open.run());
       if(i+1<rows.length)host.divider(card);
     }
     host.body.addView(card);host.gap(host.body,18);

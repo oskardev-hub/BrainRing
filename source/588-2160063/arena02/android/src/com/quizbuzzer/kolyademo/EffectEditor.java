@@ -11,7 +11,7 @@ final class EffectEditor {
  final int generation;final byte[][] original=new byte[22][];TextView status;
  DeviceSettingsRequest pending;int switching=-1;long switchDeadline;
  final String[] originalPresets;
- EffectEditor(MainActivity h,boolean light){host=h;lampMode=light;generation=h.mini.connectionGeneration;leds=h.led.copy();lamp=h.lamp.copy();scene=light?10:0;box=h.col();body=h.col();for(int i=0;i<11;i++){EffectProfile p=i==10?lamp.profiles[lamp.effect]:leds.profile(i);int fx=i==10?lamp.effect:leds.effects[i];original[i*2]=p.packet(i,fx);original[i*2+1]=p.extraPacket(i,fx);}originalPresets=new String[(light?1:10)*WledCatalog.NAMES.length];for(int i=0;i<originalPresets.length;i++)originalPresets[i]=(light?lamp.profiles[i]:leds.profiles[i/WledCatalog.NAMES.length][i%WledCatalog.NAMES.length]).encode();}
+ EffectEditor(MainActivity h,boolean light){host=h;lampMode=light;generation=h.mini.connectionGeneration;leds=h.led.copy();lamp=h.lamp.copy();scene=light?10:0;box=h.col();body=h.col();for(int i=0;i<11;i++){EffectProfile p=i==10?lamp.profiles[lamp.effect]:leds.profile(i);int fx=i==10?lamp.effect:leds.effects[i];original[i*2]=p.packet(i,fx);original[i*2+1]=p.extraPacket(i,fx);}originalPresets=new String[(light?1:10)*WledCatalog.NAMES.length];for(int i=0;i<originalPresets.length;i++)if(WledCatalog.available(i%WledCatalog.NAMES.length))originalPresets[i]=(light?lamp.profiles[i]:leds.profiles[i/WledCatalog.NAMES.length][i%WledCatalog.NAMES.length]).encode();}
  int fx(){return scene==10?lamp.effect:leds.effects[scene];}
  EffectProfile profile(){return scene==10?lamp.profiles[lamp.effect]:leds.profile(scene);}
  LinearLayout card(String title){LinearLayout c=host.card();c.setBackground(host.shape(0xff262d28,18,host.LINE));TextView heading=host.text(title,16,host.INK);host.bold(heading);c.addView(heading);host.gap(c,6);body.addView(c);host.gap(body,8);return c;}
@@ -50,7 +50,7 @@ final class EffectEditor {
   if(hasColors){LinearLayout colors=card("Кольори ефекту");
    if(!lampMode){Switch automatic=new Switch(host);automatic.setText("Колір події / команди");automatic.setTextColor(host.INK);automatic.setChecked(p.color==0);colors.addView(automatic);automatic.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton b,boolean checked){p.color=checked?0:EffectProfile.sceneColor(scene,host.game.colors[0]);render();}});}
    String[] colorLabels=id==0?new String[]{"!"}:meta[1].split(",",-1);
-   for(int i=0;i<Math.min(1,colorLabels.length);i++){if(colorLabels[i].isEmpty())continue;final int index=i;int color=i==0?(p.color==0?EffectProfile.sceneColor(scene,host.game.colors[0]):p.color):i==1?p.color2:p.color3;String title=WledCatalog.label(colorLabels[i],"Колір "+(i+1));
+   if(colorLabels.length>0&&!colorLabels[0].isEmpty()){final int index=0;int color=sample;String title=WledCatalog.label(colorLabels[0],"Колір 1");
     TextView swatch=host.button(title+String.format(" · #%06X",color&0xffffff),host.SOFT,host.INK,new View.OnClickListener(){public void onClick(View v){pickColor(p,index);}});swatch.setCompoundDrawablePadding(host.dp(12));android.graphics.drawable.GradientDrawable dot=host.shape(color,12,host.LINE);dot.setBounds(0,0,host.dp(24),host.dp(24));swatch.setCompoundDrawables(dot,null,null,null);colors.addView(swatch);host.gap(colors,8);
    }
   }
@@ -106,10 +106,11 @@ final class EffectEditor {
   if(pending==null){host.toast("Дочекайтеся завершення передачі та повторіть");return;}
   setWaiting("Зберігаємо профіль і перечитуємо лампу…");host.handler.post(watch);
  }
- void setWaiting(String text){status.setText(text);dialog.getButton(-1).setEnabled(pending==null&&switching<0);if(lampMode)dialog.getButton(-3).setEnabled(pending==null&&switching<0);setEnabled(body,pending==null&&switching<0);if(scenes!=null)scenes.setEnabled(pending==null&&switching<0);}
+ void setWaiting(String text){status.setText(text);dialog.getButton(-1).setEnabled(pending==null&&switching<0);if(lampMode&&dialog.getButton(-3)!=null)dialog.getButton(-3).setEnabled(pending==null&&switching<0);setEnabled(body,pending==null&&switching<0);if(scenes!=null)scenes.setEnabled(pending==null&&switching<0);}
  boolean rememberPresets(){
   boolean changed=false;int size=WledCatalog.NAMES.length;
   for(int i=0;i<originalPresets.length;i++){
+   if(originalPresets[i]==null)continue;
    EffectProfile p=lampMode?lamp.profiles[i]:leds.profiles[i/size][i%size];
    if(!originalPresets[i].equals(p.encode())){changed=true;if(lampMode)host.lamp.profiles[i]=p.copy();else host.led.profiles[i/size][i%size]=p.copy();}
   }

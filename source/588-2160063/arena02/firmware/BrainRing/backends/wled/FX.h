@@ -850,7 +850,12 @@ class WS2812FX {
       _triggered(false),
       _segment_index(0),
       _mainSegment(0),
+      #ifdef BRAINRING_APPLICATION
+      // Keep original wire IDs but allocate pointers only through the last registered mode.
+      _modeCount(FX_MODE_FILLNOISE8 + 1),
+      #else
       _modeCount(MODE_COUNT),
+      #endif
       _callback(nullptr),
       customMappingTable(nullptr),
       customMappingSize(0),

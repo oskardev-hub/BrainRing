@@ -2,7 +2,14 @@ package com.quizbuzzer.kolyademo;
 /** Native WLED segment controls, retained independently for each scene/effect. */
 public final class EffectProfile {
  public int speed=140,brightness=100,color=0,color2=0xff000000,color3=0xffffffff,intensity=128,palette=0,c1=128,c2=128,c3=16,options=0;public boolean reverse=false,mirror=false;
- public EffectProfile copy(){return decode(encode());}
+ public EffectProfile copy(){
+   if(!valid())throw new IllegalArgumentException();
+   EffectProfile p=new EffectProfile();
+   p.speed=speed;p.brightness=brightness;p.color=color;p.color2=color2;p.color3=color3;
+   p.intensity=intensity;p.palette=palette;p.c1=c1;p.c2=c2;p.c3=c3;
+   p.options=options;p.reverse=reverse;p.mirror=mirror;
+   return p;
+ }
  public boolean valid(){return speed>=0&&speed<=255&&brightness>=1&&brightness<=100&&intensity>=0&&intensity<=255&&palette>=0&&palette<WledCatalog.PALETTES.length&&c1>=0&&c1<=255&&c2>=0&&c2<=255&&c3>=0&&c3<=31&&options>=0&&options<=7;}
  public String encode(){return speed+":"+brightness+":"+color+":"+color2+":"+color3+":"+intensity+":"+palette+":"+c1+":"+c2+":"+c3+":"+options+":"+(reverse?1:0)+":"+(mirror?1:0);}
  public static EffectProfile decode(String raw){String[] a=raw.split(":");if(a.length!=13)throw new IllegalArgumentException();int[] v=new int[13];for(int i=0;i<13;i++)v[i]=Integer.parseInt(a[i]);EffectProfile p=new EffectProfile();p.speed=v[0];p.brightness=v[1];p.color=v[2];p.color2=v[3];p.color3=v[4];p.intensity=v[5];p.palette=v[6];p.c1=v[7];p.c2=v[8];p.c3=v[9];p.options=v[10];p.reverse=v[11]!=0;p.mirror=v[12]!=0;if(!p.valid())throw new IllegalArgumentException();return p;}

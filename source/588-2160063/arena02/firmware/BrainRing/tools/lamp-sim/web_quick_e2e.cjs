@@ -18,12 +18,18 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const hall = await ctx.newPage(); watch(hall, errors, 'hall');
     await hall.setViewportSize({ width: 1920, height: 1080 });
     await hall.goto(sim.base + '/arena/scenarios/public');
-    await pult.locator('[data-tab="settings"]').click();
+    await pult.locator('.game-card.quick button.ghost').click();
+    await pult.locator('#quick-rules').waitFor();
+    await pult.locator('#still').check();
+    await hall.waitForFunction(() => document.documentElement.hasAttribute('data-still'));
     const theme = pult.locator('#theme');
     for (const name of ['spring', 'summer', 'autumn', 'classic', 'snow']) {
       await theme.selectOption(name);
       await hall.waitForFunction(n => (document.documentElement.dataset.season || 'classic') === n, name);
+      await hall.waitForFunction(n => document.querySelectorAll('#scenery').length === (n === 'classic' ? 0 : 1), name);
     }
+    await pult.locator('#still').uncheck();
+    await hall.waitForFunction(() => !document.documentElement.hasAttribute('data-still'));
     await shot(pult, 'quick-theme');
     await pult.reload();
     await pult.waitForFunction(() => document.documentElement.dataset.season === 'snow');

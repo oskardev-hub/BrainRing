@@ -393,12 +393,12 @@ function hostMedia(key, list) {
 // "buttons only" game needs no preparation at all.
 const QUICK_ID = 'knopky';
 const SCENES = ['team', 'intro', 'dice'];
-function quickPackage() {
+function quickPackage(rules = quickRules()) {
   const questions = [];
   for (let i = 1; i <= 200; i++) questions.push({ id: 'k' + i, type: 'buzzer', price: 1 });
   return { format: 'brainring.arena', version: 1, id: QUICK_ID, title: 'Гра на кнопках',
     description: 'Без підготовлених питань: ведучий читає питання, лампа визначає, хто натиснув першим, і веде рахунок.',
-    rules: quickRules(),
+    rules,
     blocks: [{ id: 'free', title: 'Гра на кнопках', kind: 'sequence', questions }], ext: { brainring: { builtin: 'buttons' } } };
 }
 async function loadLibrary(force) {
@@ -441,8 +441,8 @@ function renderHome(s) {
   const list = el('div', { class: 'game-grid' },
     el('div', { class: 'game-card quick' },
       el('div', { class: 'game-card-body' }, el('span', { class: 'game-icon', 'aria-hidden': 'true' }, '●'), el('b', {}, 'Гра на кнопках'),
-        el('small', {}, 'Без підготовки: ви читаєте питання, лампа визначає, хто натиснув першим, і рахує бали.')),
-      el('div', { class: 'game-card-actions' }, el('button', { class: 'primary', onclick: startQuick }, 'Грати'))),
+        el('small', {}, 'Читайте питання вголос. Лампа визначить, хто натиснув першим, і підрахує бали.')),
+      el('div', { class: 'game-card-actions' }, el('button', { class: 'primary', onclick: startQuick }, 'Грати'), el('button', {class:'ghost small', onclick:()=>{showTab('settings');document.getElementById('quick-rules').scrollIntoView({block:'center'});}},'Правила'))),
     App.library ? games.map(card) : el('div', { class: 'game-card muted-card' }, App.libraryError ? ['Не вдалося прочитати ігри з лампи. ', el('button', { class: 'small', onclick: () => loadLibrary(true) }, 'Повторити')] : [el('span', { class: 'spinner' }), 'Читаємо ігри з лампи…']),
     el('div', { class: 'game-card add' },
       el('div', { class: 'game-card-body' }, el('b', {}, 'Додати гру'), el('small', {}, 'Файл гри .brainring, .json або .jsonl — з комп’ютера, флешки чи від колег.')),
@@ -513,6 +513,8 @@ async function stopButtonCheck() {
   try { await Classic.cmd('check_off'); } catch (e) { /* the lamp ends the check by itself on the next game action */ }
 }
 async function startQuick() {
+  if (writingRules && !(await writingRules)) return;
+  if (App.libraryLoading) await App.libraryLoading;
   const has = (App.library && App.library.scenarios || []).some(g => g.id === QUICK_ID);
   if (!has) {
     const r = await BR.upload(QUICK_ID, BRPack.toJsonl(quickPackage()), 0);
@@ -1373,7 +1375,7 @@ function renderSettings(s) {
   const rules = quickRules();
   const rule = (key, label, options) => el('label', {}, label, el('select', { onchange: e => { const value = options[e.target.selectedIndex][0]; saveQuickRules(Object.assign(quickRules(), { [key]: value })); } },
     options.map(([v, t]) => el('option', { selected: JSON.stringify(rules[key]) === JSON.stringify(v) }, t))));
-  const quick = el('div', { class: 'panel' }, el('h2', {}, 'Гра на кнопках'),
+  const quick = el('div', { class: 'panel', id: 'quick-rules' }, el('h2', {}, 'Гра на кнопках'),
     el('p', { class: 'muted small-text' }, 'Ці правила діють для «Гри на кнопках». Для власних ігор правила задаються в редакторі.'),
     el('div', { class: 'grid2' },
       rule('answerSeconds', 'Час на відповідь', [[0, 'без обмеження'], [10, '10 секунд'], [20, '20 секунд'], [30, '30 секунд'], [60, '1 хвилина'], [120, '2 хвилини']]),
@@ -1391,15 +1393,45 @@ function renderSettings(s) {
           location.reload();
         } }, 'Вийти з пульта')))));
 }
+// Keep edits in memory until the lamp confirms them. Coalesce rapid changes
+// into one pending snapshot so parallel uploads never reuse a stale revision.
+let queuedRules, writingRules, confirmedRules;
 function quickRules() {
+  if (queuedRules || confirmedRules) return Object.assign({}, queuedRules || confirmedRules);
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('br.quick.rules') || '{}') || {}; } catch (e) { /* defaults */ }
   return Object.assign({ captureSeconds: 0, answerSeconds: 60, falseStart: 'block', wrong: 'none' }, saved);
 }
-async function saveQuickRules(rules) {
-  try { localStorage.setItem('br.quick.rules', JSON.stringify(rules)); } catch (e) { /* this session only */ }
-  const has = (App.library && App.library.scenarios || []).find(g => g.id === QUICK_ID);
-  const r = await BR.upload(QUICK_ID, BRPack.toJsonl(quickPackage()), has ? has.meta.rev : 0);
-  if (r.ok) { toast('Збережено'); loadLibrary(true); } else toast('Лампа не зберегла правила: ' + explain(r), 4000, 'bad');
+function saveQuickRules(rules) {
+  queuedRules = rules;
+  if (!writingRules) writingRules = flushRules();
+  return writingRules;
+}
+async function flushRules() {
+  try {
+    const lib = await loadLibrary(false);
+    if (!lib || App.libraryError) throw Error('Не вдалося прочитати список ігор.');
+    const current = lib.scenarios.find(g => g.id === QUICK_ID);
+    let rev = current ? current.meta.rev : 0;
+    while (queuedRules) {
+      const draft = queuedRules;
+      const r = await BR.upload(QUICK_ID, BRPack.toJsonl(quickPackage(draft)), rev);
+      if (!r.ok) throw Error(explain(r));
+      rev = r.rev;
+      confirmedRules = draft;
+      try { localStorage.setItem('br.quick.rules', JSON.stringify(draft)); } catch { /* in memory */ }
+      if (queuedRules === draft) queuedRules = null;
+    }
+    toast('Правила збережено');
+    return true;
+  } catch (e) {
+    queuedRules = null;
+    toast('Не вдалося зберегти правила. ' + e.message, 4000, 'bad');
+    if (App.tab === 'settings') renderSettings(App.state);
+    return false;
+  } finally {
+    writingRules = null;
+    loadLibrary(true);
+  }
 }
 
 // ------------------------------------------------------------------ public screen & monitors
