@@ -8,18 +8,18 @@ public class PixelBleTestUi {
  static void idle(){Shadows.shadowOf(Looper.getMainLooper()).idle();}
  static AlertDialog dialog(){idle();AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());return d;}
  @Test public void standardConnectionIgnoresOldTestPreferences(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();
   a.getSharedPreferences("ble-test",0).edit().putBoolean("compatibility",false).putBoolean("adaptiveConnection",false).commit();
-  c.pause().stop().destroy();c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();
+  c.pause().stop().destroy();c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();
   assertTrue(a.mini.compatibilityMode());assertTrue(a.mini.adaptiveConnection());c.pause().stop().destroy();
  }
  @Test public void connectionPageHasNoTestControls(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.page=0;a.build();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.page=0;a.build();
   assertNull(ActivitySmokeTest.findText(a.root,"Bluetooth: сумісний · Test 4"));assertNull(ActivitySmokeTest.findText(a.root,"Звіт Bluetooth"));
   assertNotNull(ActivitySmokeTest.findText(a.root,"Підключити пристрій"));c.pause().stop().destroy();
  }
  @Test public void settingsAreProductFocused(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.page=2;a.settingsSection=1;a.build();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.page=2;a.settingsSection=1;a.build();
   assertNull(ActivitySmokeTest.findText(a.root,"Світильник"));assertNull(ActivitySmokeTest.findText(a.root,"Підключення та оновлення"));
   assertNotNull(ActivitySmokeTest.findText(a.root,"Оновлення ПЗ"));assertNotNull(ActivitySmokeTest.findText(a.root,"Wi-Fi"));c.pause().stop().destroy();
  }
@@ -29,7 +29,7 @@ public class PixelBleTestUi {
   u.at=0;assertEquals("",u.transferRate(797328));u.at=100;u.began=android.os.SystemClock.elapsedRealtime();assertEquals("",u.transferRate(797328));
  }
  @Test public void noProfileSwitchWhileActive(){
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.mini.scanning=true;a.page=0;a.build();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.mini.scanning=true;a.page=0;a.build();
   assertTrue(a.mini.compatibilityMode());assertTrue(a.mini.adaptiveConnection());assertFalse(a.mini.setCompatibilityMode(false));assertFalse(a.mini.setAdaptiveConnection(false));
   assertNull(ActivitySmokeTest.findText(a.root,"Bluetooth: сумісний · Test 4"));c.pause().stop().destroy();
  }

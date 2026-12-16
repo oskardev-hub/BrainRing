@@ -194,6 +194,18 @@ async function until(fn, what, ms = 8000) { const end = Date.now() + ms; let las
     // A game is running on the lamp, so the second computer lands on the game tab.
     await login(pult2, sim, '#tabs');
     await pult2.evaluate(() => showTab('library'));
+
+    // Missing media must be called out before the lamp gets any import request.
+    const incomplete = pult2.evaluate(async encoded => {
+      const entries = await BRZip.read(new Blob([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))]));
+      const game = entries.find(entry => entry.name === 'game.json');
+      const archive = await BRZip.write([{ name: 'game.json', data: await game.blob() }]);
+      return importGameFile(new File([archive], 'incomplete.brainring'));
+    }, fs.readFileSync(file).toString('base64'));
+    const warning = pult2.locator('.modal').filter({ hasText: 'Не всі медіа доступні' });
+    await warning.waitFor();
+    await warning.getByRole('button', { name: 'Скасувати' }).click();
+    assert.equal(await incomplete, false, 'cancel incomplete import before saving');
     await pult2.locator('input[type=file][accept*=".brainring"]').first().setInputFiles(file);
     const replace = pult2.locator('.modal button.primary');
     await sleep(800); if (await replace.isVisible().catch(() => false)) await replace.click();

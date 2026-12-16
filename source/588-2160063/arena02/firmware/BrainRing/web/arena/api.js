@@ -230,10 +230,11 @@ function ask(title, text, okLabel, opts) {
       }
     };
     const ok = el('button', { class: opts.danger ? 'bad' : 'primary', onclick: () => close(true) }, okLabel || 'Гаразд');
+    const cancel = opts.alert ? null : el('button', { class: 'ghost', onclick: () => close(false) }, opts.cancel || 'Скасувати');
     const m = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, el('div', {},
       el('h2', {}, title), text ? el('p', {}, text) : null,
-      el('div', { class: 'row' }, opts.alert ? null : el('button', { class: 'ghost', onclick: () => close(false) }, opts.cancel || 'Скасувати'), ok)));
-    document.body.append(m); document.addEventListener('keydown', key, true); ok.focus();
+      el('div', { class: 'row' }, cancel, ok)));
+    document.body.append(m); document.addEventListener('keydown', key, true); (opts.danger && cancel ? cancel : ok).focus();
   });
 }
 function notify(title, text) { return ask(title, text, 'Зрозуміло', { alert: true }); }

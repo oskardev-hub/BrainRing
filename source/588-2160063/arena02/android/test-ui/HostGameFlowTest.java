@@ -19,7 +19,7 @@ import static org.junit.Assert.*;
 public class HostGameFlowTest {
   @Test public void undoConfirmationCannotUndoANewerAction() {
     try (org.robolectric.android.controller.ActivityController<MainActivity> activity =
-        Robolectric.buildActivity(MainActivity.class).setup()) {
+        StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup())) {
       MainActivity app = activity.get(); app.localMode = true; app.game.externalControl = false;
       app.game.adjustScore(0, 3, app.now()); app.confirmUndo();
       AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog(); assertTrue(dialog.isShowing());
@@ -34,7 +34,7 @@ public class HostGameFlowTest {
   }
   @Test public void timerAppearsOnlyDuringTimedPhases() {
     try (org.robolectric.android.controller.ActivityController<MainActivity> activity =
-        Robolectric.buildActivity(MainActivity.class).setup()) {
+        StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup())) {
       MainActivity app = activity.get();
       app.localMode = true;
       app.game.externalControl = false;
@@ -60,7 +60,7 @@ public class HostGameFlowTest {
 
   @Test public void newGameConfirmationCannotResetAnAlreadyStartedGame() {
     try (org.robolectric.android.controller.ActivityController<MainActivity> activity =
-        Robolectric.buildActivity(MainActivity.class).setup()) {
+        StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup())) {
       MainActivity app = activity.get();
       app.localMode = true;
       app.game.externalControl = false;

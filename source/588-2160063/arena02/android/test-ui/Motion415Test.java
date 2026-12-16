@@ -9,7 +9,7 @@ import org.robolectric.*;import org.robolectric.annotation.*;import org.robolect
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class Motion415Test{
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void setup()throws Exception{Settings.Global.putFloat(RuntimeEnvironment.getApplication().getContentResolver(),Settings.Global.ANIMATOR_DURATION_SCALE,1);java.lang.reflect.Method scale=ValueAnimator.class.getDeclaredMethod("setDurationScale",float.class);scale.setAccessible(true);scale.invoke(null,1f);c=Robolectric.buildActivity(MainActivity.class).setup().visible();a=c.get();}
+ @Before public void setup()throws Exception{Settings.Global.putFloat(RuntimeEnvironment.getApplication().getContentResolver(),Settings.Global.ANIMATOR_DURATION_SCALE,1);java.lang.reflect.Method scale=ValueAnimator.class.getDeclaredMethod("setDurationScale",float.class);scale.setAccessible(true);scale.invoke(null,1f);c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();a=c.get();}
  @After public void finish(){a.mini.ready=false;c.pause().stop().destroy();}
  @Test public void pageContentKeepsItsPositionDuringNavigation(){
   a.goPage(2);assertStatic(a.body);a.goPage(1);assertStatic(a.body);

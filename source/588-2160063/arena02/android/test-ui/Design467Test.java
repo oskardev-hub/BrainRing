@@ -16,7 +16,7 @@ import java.nio.file.*;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.NATIVE) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class Design467Test {
  ActivityController<MainActivity> c; MainActivity a;
- @Before public void start(){c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();}
+ @Before public void start(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();}
  @After public void close(){a.otaNotice.stop();a.wirelessScreen.close();a.mini.ready=false;c.pause().stop().destroy();}
  void idle(){Shadows.shadowOf(Looper.getMainLooper()).idle();}
  void png(View v,String name,boolean dialog)throws Exception{

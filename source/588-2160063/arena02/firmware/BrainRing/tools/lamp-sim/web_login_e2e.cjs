@@ -49,6 +49,37 @@ const { startSim, watch, login, approveShown, shots, sleep } = require('./web_si
     assert.equal(await a.page.locator('.access-code').textContent(), second, 'still waiting after a failed save');
     assert.equal((await sim.access('approve', `id=${req.id}`)).res, 'ok');
     await a.page.locator('.game-card').first().waitFor({ timeout: 8000 });
+    const quickLinks = a.page.getByRole('navigation', { name: 'Перевірка перед грою' });
+    assert.equal(await quickLinks.isVisible(), false, 'desktop keeps original layout');
+    await a.page.setViewportSize({ width: 360, height: 800 });
+    await quickLinks.waitFor({ state: 'visible' });
+    assert.equal(await a.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'mobile home has no horizontal overflow');
+    await shot(a.page, 'login-05-mobile-setup');
+    assert.equal(await quickLinks.evaluate(el => {
+      const [a,b]=el.querySelectorAll('button'), first=a.getBoundingClientRect(), second=b.getBoundingClientRect();
+      return first.height>=44 && second.height>=44 && first.top===second.top && first.right<=second.left;
+    }), true, 'two framed mobile setup items in one row');
+    assert.equal(await a.page.evaluate(() => {
+      setConn(false);
+      const conn=document.getElementById('conn'), label=conn.querySelector('.label');
+      const result=label.textContent.includes('Немає') && getComputedStyle(label).display!=='none' && document.documentElement.scrollWidth<=innerWidth;
+      setConn(true);return result;
+    }), true, 'text explains offline status without mobile overflow');
+    const decline = a.page.evaluate(() => ask('Замінити гру?', 'Поточну гру буде закрито.', 'Замінити', { danger: true }));
+    const dangerCancel=a.page.getByRole('dialog',{name:'Замінити гру?'}).getByRole('button',{name:'Скасувати'});
+    await dangerCancel.waitFor();
+    assert.equal(await dangerCancel.evaluate(el=>document.activeElement===el),true,'destructive confirmation initially focuses cancellation');
+    await a.page.keyboard.press('Enter');
+    assert.equal(await decline,false,'second Enter cannot accidentally confirm a destructive action');
+
+    for (const [name, target] of [['Перевірка кнопок', 'home-button-check'], ['Екран залу та звук', 'home-hall-check']]) {
+      const jump = quickLinks.getByRole('button', { name, exact: true });
+      await jump.focus();
+      await jump.press('Enter');
+      assert.equal(await a.page.evaluate(() => document.activeElement.id), target, 'shortcut focuses the existing panel without starting a check');
+    }
+    assert.equal(await a.page.evaluate(() => location.hash), '#game', 'setup shortcuts preserve the active tab');
+    await a.page.setViewportSize({ width: 1280, height: 800 });
     const cookies = await a.ctx.cookies();
     const cookie = cookies.find(c => c.name === 'br_web_http');
     assert.ok(cookie && cookie.httpOnly && cookie.sameSite === 'Strict', 'the lamp sets an HttpOnly, SameSite=Strict cookie');

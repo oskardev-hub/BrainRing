@@ -11,7 +11,7 @@ import org.robolectric.android.controller.ActivityController;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.NATIVE) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class CheckpointRecovery497Test {
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void init(){c=Robolectric.buildActivity(MainActivity.class).setup().visible();a=c.get();a.otaNotice.stop();}
+ @Before public void init(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();a=c.get();a.otaNotice.stop();}
  @After public void close(){ManagedUpdateScreen s=ManagedUpdateScreen.get(a);if(s!=null)s.dialog.dismiss();c.pause().stop().destroy();}
  byte[] status(int state,int flags){byte[] p=new byte[20];p[0]=(byte)0xb8;p[1]=1;p[5]=(byte)(16+state);p[6]=(byte)flags;return p;}
  @Test public void recognizesOnlyValidHeldStatus(){

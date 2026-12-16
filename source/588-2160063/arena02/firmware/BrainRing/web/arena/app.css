@@ -308,6 +308,7 @@ body:not(.has-dock) #toasts{bottom:24px}
  header.top{padding:8px 12px 0;gap:8px}
  .brand-copy small{max-width:40vw}
  .status .label{display:none}
+ .status[data-connection="offline"] .label{display:inline}
  #openPublic{min-height:36px;padding:4px 12px;font-size:.88em}
  body:not(.native) #openPublic{display:none}
  nav.tabs{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
@@ -417,3 +418,10 @@ button.primary,label.button.primary{background:linear-gradient(120deg,#ffd36b,#f
 .tv-box{display:grid;gap:8px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2)}
 .tv-line{font-size:.9em;color:var(--muted);min-height:1.3em}
 .tv-tools{flex-wrap:wrap;gap:6px}
+
+.home-setup-links{display:none}
+@media(max-width:1060px){
+  .home-setup-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}
+  .home-setup-links button{min-width:0;min-height:44px;padding:8px 10px;border-color:var(--line2)}
+  #home-button-check,#home-hall-check{scroll-margin-top:6rem}
+}

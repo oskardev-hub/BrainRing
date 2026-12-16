@@ -13,7 +13,7 @@ import org.robolectric.android.controller.ActivityController;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.NATIVE) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class FrameRate496Test {
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void init(){c=Robolectric.buildActivity(MainActivity.class).setup().visible();a=c.get();a.otaNotice.stop();}
+ @Before public void init(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();a=c.get();a.otaNotice.stop();}
  @After public void close(){c.pause().stop().destroy();}
  @Test public void adaptiveHighRateWithoutFixedLimit(){
   assertEquals(0,a.getWindow().getAttributes().preferredRefreshRate,0);

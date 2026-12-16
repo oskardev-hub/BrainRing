@@ -129,6 +129,8 @@ final class FirmwareBleLink {
   awaitWrite=awaitRead=false;bootProbe=null;reply=null;mtuReady=null;
   if(host.ota==this){host.ota=null;host.busy=false;host.ackTime=android.os.SystemClock.elapsedRealtime();if(flush&&host.gatt==session)host.flush();}
  }
+ // A confirmed reset must not flush settings to the board before disconnect.
+ void releaseAfterReset(){if(active){restorePriority();clearLane(false);}}
  void release(){
   if(!active)return;
   boolean retire=outstanding()&&host.gatt==session;

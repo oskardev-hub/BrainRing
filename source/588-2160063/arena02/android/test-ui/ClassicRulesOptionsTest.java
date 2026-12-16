@@ -16,7 +16,7 @@ import org.robolectric.android.controller.ActivityController;
 public class ClassicRulesOptionsTest {
   ActivityController<MainActivity> controller; MainActivity a;
   @Before public void setup(){
-    controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.otaNotice.stop();
+    controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.otaNotice.stop();
     a.localMode=true;a.game.externalControl=false;a.game.newGame();a.page=2;a.settingsSection=0;a.draftLoaded=false;a.build();
   }
   @After public void cleanup(){a.mini.ready=false;controller.pause().stop().destroy();}

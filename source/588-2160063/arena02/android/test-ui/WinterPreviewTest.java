@@ -13,7 +13,7 @@ public class WinterPreviewTest {
  }
  @Test public void winter()throws Exception{
   WeatherState.monthOverride=12;
-  ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();MainActivity a=c.get();a.localMode=true;
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.localMode=true;
   a.page=0;a.build();for(int i=0;i<90;i++)a.weather.backdrop.step(.033f);capture((View)a.root.getParent(),"game");
   a.page=2;a.settingsSection=1;a.build();for(int i=0;i<30;i++)a.weather.backdrop.step(.033f);capture((View)a.root.getParent(),"settings");a.page=1;a.build();capture((View)a.root.getParent(),"teams");
   c.pause().stop().destroy();

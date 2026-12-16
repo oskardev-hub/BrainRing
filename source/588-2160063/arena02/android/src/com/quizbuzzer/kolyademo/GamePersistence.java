@@ -12,14 +12,40 @@ final class GamePersistence {
  private final GameRepository live,rehearsal;
  private Lease owner;
  private long revision;
+ interface PairRestored{
+  void done(Game live,Exception liveError,Game rehearsal,Exception rehearsalError);
+ }
  static final class Lease{
   private final GamePersistence repository;
   private final long id;
   private Runnable onFailure;
+  private long restoreGeneration;
   private Lease(GamePersistence r,long id,Runnable failure){repository=r;this.id=id;onFailure=failure;}
   boolean owns(){return repository.owner==this;}
   Game restore(boolean local,long now)throws Exception{if(!owns())throw new IllegalStateException("Retired game owner");return repository.store(local).restore(now);}
+  void restorePairAsync(boolean includeRehearsal,long now,PairRestored callback){
+   if(!owns())return;
+   final long generation=++restoreGeneration;
+   final class Results {
+    Game live,rehearsal;
+    Exception liveError,rehearsalError;
+    boolean liveReady,rehearsalReady=!includeRehearsal;
+    boolean current(){return owns()&&restoreGeneration==generation;}
+    void deliver(){if(current()&&liveReady&&rehearsalReady)callback.done(live,liveError,rehearsal,rehearsalError);}
+   }
+   Results r=new Results();
+   java.util.concurrent.Executor mainDelivery=task->repository.main.post(task);
+   repository.live.restoreAsync(now,mainDelivery,(value,error)->{
+    if(!r.current())return;
+    r.live=value;r.liveError=error;r.liveReady=true;r.deliver();
+   });
+   if(includeRehearsal)repository.rehearsal.restoreAsync(now,mainDelivery,(value,error)->{
+    if(!r.current())return;
+    r.rehearsal=value;r.rehearsalError=error;r.rehearsalReady=true;r.deliver();
+   });
+  }
   boolean save(Game game,boolean local,long now,boolean wait){return owns()&&repository.store(local).save(game,now,wait);}
+  boolean saveFinalLifecycle(Game game,boolean local,long now){return owns()&&repository.store(local).saveFinalLifecycle(game,now);}
   boolean saveRules(Game game,boolean local,long now){return owns()&&repository.store(local).saveRules(game,now);}
   boolean flush(boolean local){return owns()&&repository.store(local).flush();}
   void release(){if(owns())repository.owner=null;onFailure=null;}

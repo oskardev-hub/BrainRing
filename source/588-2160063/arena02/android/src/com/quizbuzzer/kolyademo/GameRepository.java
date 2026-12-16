@@ -5,16 +5,35 @@ final class GameRepository {
  private final SharedPreferences preferences;
  private final ExecutorService writer=Executors.newSingleThreadExecutor();
  private final Runnable onFailure;
+ private final Object queueLock=new Object();
+ private int pending;
+ private String confirmedSnapshot;
+ private <T> Future<T> enqueue(Callable<T> task){
+  synchronized(queueLock){
+   pending++;
+   try{return writer.submit(()->{
+    try{return task.call();}
+    finally{synchronized(queueLock){pending--;}}
+   });}catch(RuntimeException rejected){pending--;throw rejected;}
+  }
+ }
  GameRepository(SharedPreferences preferences){this(preferences,null);}
  GameRepository(SharedPreferences preferences,Runnable onFailure){this.preferences=preferences;this.onFailure=onFailure;}
  boolean save(Game game,long now,boolean wait){
-  return save(game,now,wait,false);
+  return save(game,now,wait,false,false);
  }
- boolean saveRules(Game game,long now){return save(game,now,true,true);}
- private boolean save(Game game,long now,boolean wait,boolean appliedRules){
+ boolean saveRules(Game game,long now){return save(game,now,true,true,false);}
+ boolean saveFinalLifecycle(Game game,long now){return save(game,now,true,false,true);}
+ private boolean save(Game game,long now,boolean wait,boolean appliedRules,boolean finalLifecycle){
   try{
    final String snapshot=GameCodec.encode(game,now);
-   Future<Boolean> result=writer.submit(new Callable<Boolean>(){public Boolean call()throws Exception{
+   final String current = finalLifecycle ? preferences.getString("game","") : null;
+   Future<Boolean> result;
+   synchronized(queueLock){
+    // The lifecycle shortcut cannot cross either a queued write or a restore.
+    if(finalLifecycle&&!writer.isShutdown()&&pending==0&&snapshot.equals(confirmedSnapshot)&&snapshot.equals(current))return true;
+    result=enqueue(new Callable<Boolean>(){public Boolean call()throws Exception{
+    boolean committed=false;
     try{
     String prior=preferences.getString("game",""),backup=preferences.getString("game_backup","");
     // Android can update its in-memory preference map even when the durable
@@ -32,24 +51,38 @@ final class GameRepository {
     boolean ok=false;
     try{ok=edit.commit();}
     finally{if(!ok)try{rollback.commit();}catch(RuntimeException ignored){}}
+    committed=ok;
     if(!ok&&!wait&&onFailure!=null)onFailure.run();
     return ok;
     }catch(Exception failure){if(!wait&&onFailure!=null)onFailure.run();throw failure;}
+    finally{synchronized(queueLock){confirmedSnapshot=committed?snapshot:null;}}
    }});
+   }
    return !wait||result.get();
   }catch(InterruptedException interrupted){Thread.currentThread().interrupt();return false;}
   catch(Exception failure){return false;}
  }
+ private Game restoreOnWriter(long now)throws Exception{
+  String raw=preferences.getString("game",""),backup=preferences.getString("game_backup","");
+  if(raw.isEmpty()&&backup.isEmpty())return null;
+  try{return GameStateJournal.restore(raw,backup,now);}
+  catch(Exception failure){preferences.edit().putString("recovery_copy",raw).putString("recovery_backup",backup).commit();throw failure;}
+ }
  Game restore(long now)throws Exception{
-  try{return writer.submit(new Callable<Game>(){public Game call()throws Exception{
-   String raw=preferences.getString("game",""),backup=preferences.getString("game_backup","");
-   if(raw.isEmpty()&&backup.isEmpty())return null;
-   try{return GameStateJournal.restore(raw,backup,now);}
-   catch(Exception failure){preferences.edit().putString("recovery_copy",raw).putString("recovery_backup",backup).commit();throw failure;}
-  }}).get();}
+  try{return enqueue(()->restoreOnWriter(now)).get();}
   catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw interrupted;}
  }
- boolean flush(){try{return writer.submit(new Callable<Boolean>(){public Boolean call(){return true;}}).get();}
+ interface Restored { void done(Game game,Exception failure); }
+ void restoreAsync(long now,Executor delivery,Restored result){
+  enqueue(()->{
+   Game game=null;Exception failure=null;
+   try{game=restoreOnWriter(now);}catch(Exception problem){failure=problem;}
+   final Game restored=game;final Exception error=failure;
+   delivery.execute(()->result.done(restored,error));
+   return null;
+  });
+ }
+ boolean flush(){try{return enqueue(new Callable<Boolean>(){public Boolean call(){return true;}}).get();}
  catch(InterruptedException interrupted){Thread.currentThread().interrupt();return false;}catch(Exception failure){return false;}}
  void close(){writer.shutdown();}
 }

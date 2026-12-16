@@ -5,7 +5,7 @@ import android.content.SharedPreferences;import java.lang.reflect.*;import java.
 @RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35},qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class AuditBoundaryTest {
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void start(){c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();}
+ @Before public void start(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();}
  @After public void stop(){a.mini.ready=false;c.pause().stop().destroy();}
  @Test public void wifiHydrationPreservesUserSsid(){a.mini.ready=true;a.wifiScreen.show();a.wifiScreen.ssid.setText("My draft");for(int part=0;part<3;part++){byte[]p=MiniPacket.packet(0x67,0);p[2]=2;p[3]=(byte)part;p[4]=3;p[5]=79;p[6]=76;p[7]=68;MiniPacket.checksum(p);a.wifiScreen.receive(p);}assertEquals("My draft",a.wifiScreen.ssid.getText().toString());}
  @Test public void oldCapabilitiesCannotLeakToNewController(){a.mini.suiteAvailable=a.mini.profilesAvailable=a.mini.deviceMetadata=true;a.mini.disconnect();assertFalse(a.mini.suiteAvailable);assertFalse(a.mini.profilesAvailable);assertFalse(a.mini.deviceMetadata);}

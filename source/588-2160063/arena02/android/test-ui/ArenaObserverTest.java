@@ -45,7 +45,7 @@ public class ArenaObserverTest {
  @Before public void setup()throws Exception{
   p=new ProcessBuilder(VirtualLabFixture.executable("lamp_bridge")).redirectError(java.lang.ProcessBuilder.Redirect.INHERIT).start();
   in=new BufferedReader(new InputStreamReader(p.getInputStream(),StandardCharsets.UTF_8));out=new PrintWriter(p.getOutputStream(),true);
-  c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();
+  c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();
   a.mini.ready=true;a.mini.physicalConnected=true;a.mini.busy=true;a.remoteMode=true;a.shownConnection=true;
   byte[] enable=MiniPacket.command(4,1);enable[17]=1;MiniPacket.checksum(enable);assertTrue(request("WRITE "+java.util.HexFormat.of().formatHex(enable)).startsWith("41"));seq=1;
   for(int f=4;f<=8;f++)a.mini.listener.settings(frame("READ "+f));sync();a.page=0;a.build();a.render();a.mini.commands.clear();

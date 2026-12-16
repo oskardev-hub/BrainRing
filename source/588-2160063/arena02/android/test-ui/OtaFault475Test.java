@@ -6,7 +6,7 @@ import org.json.JSONObject;
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class OtaFault475Test {
  ActivityController<MainActivity> c;MainActivity a;ManualUpdatePlan m;
- @Before public void setup(){c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();a.otaNotice.stop();m=a.otaNotice.manual;a.foreground=false;}
+ @Before public void setup(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();a.otaNotice.stop();m=a.otaNotice.manual;a.foreground=false;}
  @After public void close(){m.finish("test");c.pause().stop().destroy();}
  void record(int phase,int app,int lamp,int button,int controller,String addr,String mac,long expires)throws Exception{
   JSONObject j=new JSONObject();j.put("phase",phase);j.put("app",app);j.put("lamp",lamp);j.put("button",button);j.put("controller",controller);j.put("address",addr);j.put("mac",mac);j.put("expires",expires);

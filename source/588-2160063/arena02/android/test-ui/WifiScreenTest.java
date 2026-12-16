@@ -5,7 +5,7 @@ import android.os.*;import android.view.*;import android.widget.*;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class WifiScreenTest {
  ActivityController<MainActivity> controller;MainActivity a;
- @Before public void start(){controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.mini.ready=true;}
+ @Before public void start(){controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.mini.ready=true;}
  @After public void end(){a.wifiScreen.close();a.artNetScreen.close();a.lampScreen.close();a.mini.ready=false;controller.pause().stop().destroy();}
  static byte[] status(int state){byte[]p=new byte[20];p[0]=0x67;p[1]=4;p[3]=(byte)state;p[4]=1;p[6]=(byte)192;p[7]=(byte)168;p[8]=1;p[9]=20;p[10]=78;p[14]=(byte)0xa7;MiniPacket.checksum(p);return p;}
  static void savedNetwork(WifiScreen w,String ssid){w.receive(status(3));byte[]name=ssid.getBytes(java.nio.charset.StandardCharsets.UTF_8);for(int part=0;part<3;part++){byte[]p=new byte[20];p[0]=0x67;p[1]=4;p[2]=2;p[3]=(byte)part;p[4]=(byte)name.length;int off=part*14;if(off<name.length)System.arraycopy(name,off,p,5,Math.min(14,name.length-off));MiniPacket.checksum(p);w.receive(p);}}

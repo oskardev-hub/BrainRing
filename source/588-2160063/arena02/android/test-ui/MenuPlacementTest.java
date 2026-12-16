@@ -5,7 +5,7 @@ import android.app.AlertDialog;import android.view.*;import android.widget.*;imp
 @RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35},qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class MenuPlacementTest {
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void start(){c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();}
+ @Before public void start(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();}
  @After public void stop(){a.mini.ready=false;c.pause().stop().destroy();}
  @Test public void windowHasFinalPositionBeforeAttach(){
   AlertDialog d=new ProductDialog.Builder(a,R.style.ProductDialog).setTitle("Menu").setMessage("Test").setPositiveButton("OK",null).create();

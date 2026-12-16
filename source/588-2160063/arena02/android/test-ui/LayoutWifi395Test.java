@@ -5,7 +5,7 @@ import android.view.*;import android.widget.*;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=32) @LooperMode(LooperMode.Mode.PAUSED) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class LayoutWifi395Test {
  ActivityController<MainActivity> controller; MainActivity a;
- @Before public void start(){controller=Robolectric.buildActivity(MainActivity.class).setup();a=controller.get();a.mini.ready=true;a.wifiScreen.show();a.mini.commands.clear();}
+ @Before public void start(){controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.mini.ready=true;a.wifiScreen.show();a.mini.commands.clear();}
  @After public void end(){a.wifiScreen.close();a.mini.ready=false;controller.pause().stop().destroy();}
  byte[] status(int state,int gen,int count){byte[] p=WifiScreenTest.status(state);p[12]=(byte)gen;p[11]=(byte)count;MiniPacket.checksum(p);return p;}
  @Test public void switchDraftSurvivesControllerPolling(){a.wifiScreen.receive(status(0,2,0));a.wifiScreen.enabled.setChecked(false);a.wifiScreen.enabled.setChecked(true);byte[] p=status(0,2,0);p[4]=0;MiniPacket.checksum(p);a.wifiScreen.receive(p);assertTrue(a.wifiScreen.enabled.isChecked());}

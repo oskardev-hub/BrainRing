@@ -19,6 +19,7 @@ final class SessionRepository {
  private TransportEvents events;
  private MiniBle transport;
  private Lease owner;
+ private LoadingHold loading;
  private ConnectionService service;
  private UpdateCoordinator.Ticket stagePin;
  private long transportId,nextReconnect,nextUpdateReconnect;
@@ -33,7 +34,28 @@ final class SessionRepository {
  private long removalAt;
  private static final long REMOVAL_MS=20000;
 
- private final Runnable expire=new Runnable(){public void run(){if(owner==null&&service==null)retireOrphan();}};
+ private final Runnable expire=new Runnable(){public void run(){
+  if(loading==null&&owner==null&&service==null)retireOrphan();
+ }};
+ private void scheduleExpiryIfUnheld(){
+  if(loading!=null||owner!=null||service!=null||transport==null||stagePinned())return;
+  main.removeCallbacks(expire);
+  main.postDelayed(expire,HANDOFF_MS);
+ }
+ static final class LoadingHold {
+  private final SessionRepository repository;
+  private LoadingHold(SessionRepository repository){this.repository=repository;}
+  Lease promote(MiniBle.Listener listener){
+   if(instance!=repository||repository.loading!=this)return null;
+   repository.loading=null;
+   return repository.attach(listener);
+  }
+  void abandon(){
+   if(instance!=repository||repository.loading!=this)return;
+   repository.loading=null;
+   repository.scheduleExpiryIfUnheld();
+  }
+ }
  static final class Lease {
   final SessionRepository repository; final MiniBle transport; final boolean reused;
   final long transportId;
@@ -43,10 +65,22 @@ final class SessionRepository {
   this.context=context.getApplicationContext();
   accessNotifications=new AccessNotifications(this.context);
  }
- static Lease acquire(Context context,MiniBle.Listener listener){
+ private static SessionRepository forContext(Context context){
   Context app=context.getApplicationContext();
   if(instance==null||instance.context!=app){if(instance!=null)instance.retire();instance=new SessionRepository(app);}
-  return instance.attach(listener);
+  return instance;
+ }
+ static Lease acquire(Context context,MiniBle.Listener listener){
+  SessionRepository r=forContext(context);
+  r.loading=null;
+  return r.attach(listener);
+ }
+ static LoadingHold holdForRestore(Context context){
+  SessionRepository r=forContext(context);
+  LoadingHold hold=new LoadingHold(r);
+  r.loading=hold;
+  r.main.removeCallbacks(r.expire);
+  return hold;
  }
  private Lease attach(MiniBle.Listener listener){
   main.removeCallbacks(expire);
@@ -106,16 +140,25 @@ final class SessionRepository {
   stagePin=null;
   if(owner==null){
    if(!canHandoff()){retireOrphan();return;}
-   if(service==null)main.postDelayed(expire,HANDOFF_MS);
+   scheduleExpiryIfUnheld();
   }
  }
  boolean owns(Lease lease){return lease!=null&&owner==lease&&transport==lease.transport;}
+ boolean exactResetPeer(UpdateCoordinator.Ticket ticket,MiniBle expected,android.bluetooth.BluetoothGatt peer,int generation,String address){
+  if(!ownsStage(ticket)||ticket.kind!=UpdateCoordinator.Kind.FACTORY_RESET||transport!=expected
+      ||transport.gatt!=peer||transport.connectionGeneration!=generation)return false;
+  try{return address.equals(peer.getDevice().getAddress());}catch(SecurityException denied){return false;}
+ }
+ void disconnectResetPeer(UpdateCoordinator.Ticket ticket,MiniBle expected,android.bluetooth.BluetoothGatt peer,int generation,String address){
+  if(!exactResetPeer(ticket,expected,peer,generation,address))return;
+  stopRecovery();resetRemoval();transport.detachByUser();stopUnusedService();
+ }
  boolean normalConnectionAllowed(Lease lease){return owns(lease)&&transport.foregroundAllowed&&!stagePinned()&&!UpdateCoordinator.firmwareBusy(context)&&transport.ota==null;}
  // An OTA runner may recover only the transport and peer covered by its
  // current capability. Before pinning it also needs the current UI lease.
  boolean updateRecoveryAllowed(Lease lease,UpdateCoordinator.Ticket ticket,MiniBle expected,String address){
   if(transport==null||transport!=expected||!UpdateCoordinator.owns(ticket)
-      ||ticket.kind==UpdateCoordinator.Kind.APK||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)
+      ||ticket.kind==UpdateCoordinator.Kind.APK||ticket.kind==UpdateCoordinator.Kind.FACTORY_RESET||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)
       ||!address.equals(ticket.address)||transport.userDetached)return false;
   if(!ownsStage(ticket)&&(!owns(lease)||stagePinned()))return false;
   String peer=transport.reconnectAddress();
@@ -228,7 +271,7 @@ final class SessionRepository {
   stopRecovery();events.beginGap();owner=null;
   if(stagePinned())return true;
   if(allowHandoff&&canHandoff()){
-   transport.pauseDiscovery();if(service==null)main.postDelayed(expire,HANDOFF_MS);return true;
+   transport.pauseDiscovery();scheduleExpiryIfUnheld();return true;
   }
   retire();return false;
  }
@@ -246,7 +289,7 @@ final class SessionRepository {
  }
  static void serviceStopped(ConnectionService s){
   SessionRepository r=instance;if(r==null||r.service!=s)return;
-  r.service=null;r.serviceRequested=false;if(r.owner==null&&!r.stagePinned())r.main.postDelayed(r.expire,HANDOFF_MS);
+  r.service=null;r.serviceRequested=false;r.scheduleExpiryIfUnheld();
  }
  void resume(Lease lease){resume(lease,true);}
  void resume(Lease lease,boolean rehydrate){

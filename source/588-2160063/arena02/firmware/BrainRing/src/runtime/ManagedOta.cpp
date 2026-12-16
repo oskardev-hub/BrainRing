@@ -73,6 +73,11 @@ void removeManual(const uint8_t*m){for(auto& id:manualMacs)if(!memcmp(id,m,6))me
 
 QueueHandle_t replies=nullptr;
 struct Reply{uint8_t mac[6];Packet packet;};
+constexpr unsigned kReplyDepth=8;
+#if defined(ARDUINO) && defined(configSUPPORT_STATIC_ALLOCATION) && configSUPPORT_STATIC_ALLOCATION == 1
+StaticQueue_t replyQueueControl;
+uint8_t replyQueueBytes[kReplyDepth*sizeof(Reply)];
+#endif
 uint8_t target[6]={};Packet outgoing;
 std::atomic<uint8_t> fastPhase{0}; // 1 AP starting, 2 listening, 3 verified, 4 failed, 5 authenticated TCP
 std::atomic<bool> fastRunning{false},fastCancel{false};
@@ -512,7 +517,7 @@ bool managedButtonBusy(){return waiting||fastRunning.load();}
 uint32_t managedButtonCacheRelease(){return matchingButtonCache()?cache.status().approval.manifest.release:0;}
 uint32_t managedSnapshotTime(uint32_t now){return ManagedCheckpoint::held?ManagedCheckpoint::header.captured:now;}
 uint8_t managedSelectButtons(const uint8_t* selectedMac,uint32_t seq){
-  if(sharedWorkBusy()||!initialized||!nodeStorageHealthy||worker||uploading||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held||!managedBootHealthy()||desktopActive())return 11;
+  if(sharedWorkBusy()||!initialized||!replies||!nodeStorageHealthy||worker||uploading||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held||!managedBootHealthy()||desktopActive())return 11;
   if(!matchingButtonCache()||seq!=managedButtonCacheRelease())return 6;
   if(!localIdle())return 12;
   uint8_t roster[BrainRadio::BUTTON_CAPACITY][6];unsigned count=suiteRoster(roster);
@@ -741,7 +746,13 @@ void managedLoop(uint32_t now){
 #endif
     stageStorageHealthy=cache.open("br-ota-lamp2",BRAINRING_RELEASE_SEQUENCE,1);nodes.begin("br-ota-nodes",false);
     loadNodes();clearManual();
-    replies=xQueueCreate(8,sizeof(Reply));initialized=true;
+#if defined(ARDUINO) && defined(configSUPPORT_STATIC_ALLOCATION) && configSUPPORT_STATIC_ALLOCATION == 1
+    replies=xQueueCreateStatic(kReplyDepth,sizeof(Reply),replyQueueBytes,&replyQueueControl);
+#else
+    replies=xQueueCreate(kReplyDepth,sizeof(Reply));
+#endif
+    if(!replies)fastDiagnostic("reply_queue_unavailable");
+    initialized=true;
     ManagedCheckpoint::recover();
     fastDiagnostic(ManagedCheckpoint::held?(ManagedCheckpoint::restored?"checkpoint_restored":"checkpoint_invalid"):"checkpoint_none");
     if(ManagedCheckpoint::held)state=cache.status().state==1&&cache.status().role==1?MU_CHECKPOINTED:MU_PAUSED;
@@ -892,7 +903,7 @@ void managedLoop(uint32_t now){
     if(int32_t(now-sentAt)>= (outgoing.type==DATA?25:500)){if(outgoing.type==BEGIN)managedPrepareLegacyNode(target);suiteSend(target,reinterpret_cast<const uint8_t*>(&outgoing),sizeof(outgoing));sentAt=now;}
     return;
   }
-  if(!matchingButtonCache()||!managedBootHealthy()||!admit||desktopActive())return;
+  if(!replies||!matchingButtonCache()||!managedBootHealthy()||!admit||desktopActive())return;
   if(manualRelease&&manualRelease!=release.manifest.release)clearManual();
   if(rosterRelease!=release.manifest.release){
     if(!enqueueBoundForRelease(release.manifest.release)){state=MU_ERROR;lastError=7;return;}

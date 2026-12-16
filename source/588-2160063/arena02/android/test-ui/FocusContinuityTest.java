@@ -16,7 +16,7 @@ public class FocusContinuityTest {
  @Before public void start()throws Exception{
  Settings.Global.putFloat(RuntimeEnvironment.getApplication().getContentResolver(),Settings.Global.ANIMATOR_DURATION_SCALE,1);
  java.lang.reflect.Method m=ValueAnimator.class.getDeclaredMethod("setDurationScale",float.class);m.setAccessible(true);m.invoke(null,1f);
- c=Robolectric.buildActivity(MainActivity.class).setup().visible();a=c.get();a.otaNotice.stop();
+ c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();a=c.get();a.otaNotice.stop();
  }
  @After public void end(){c.pause().stop().destroy();}
  float radius(View v){return a.sceneFocus.radii.getOrDefault(v,0f);}

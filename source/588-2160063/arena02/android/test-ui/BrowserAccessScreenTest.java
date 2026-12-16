@@ -23,7 +23,7 @@ public class BrowserAccessScreenTest {
  private MainActivity activity;
 
  @Before public void open(){
-  controller=Robolectric.buildActivity(MainActivity.class).setup();
+  controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   activity=controller.get();
   activity.mini.ready=true;
   activity.mini.physicalConnected=true;

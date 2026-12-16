@@ -11,7 +11,7 @@ import org.robolectric.util.ReflectionHelpers;
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class SessionActivityLifecycleTest {
  @Test public void destroyedActivityRebindsSameGattAndRehydrates(){
-  ActivityController<MainActivity> first=Robolectric.buildActivity(MainActivity.class).setup();
+  ActivityController<MainActivity> first=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   MainActivity a=first.get();a.otaNotice.stop();
   MiniBle mini=a.mini;
   BluetoothDevice device=BluetoothAdapter.getDefaultAdapter().getRemoteDevice("AA:BB:CC:DD:EE:FF");
@@ -35,7 +35,7 @@ public class SessionActivityLifecycleTest {
   byte[] extended=new byte[20];extended[0]=0x70;extended[1]=4;extended[2]=31;extended[3]=32;extended[4]=3;extended[6]=(byte)255;extended[7]=77;extended[12]=1;MiniPacket.checksum(extended);mini.listener.settings(extended);
   byte[] name=new byte[20];name[0]=0x71;name[1]=4;name[2]=31;name[4]=4;name[5]=84;name[6]=101;name[7]=97;name[8]=109;MiniPacket.checksum(name);mini.listener.settings(name);
 
-  ActivityController<MainActivity> second=Robolectric.buildActivity(MainActivity.class).create(saved).start();
+  ActivityController<MainActivity> second=StartupUi.await(Robolectric.buildActivity(MainActivity.class).create(saved).start());
   MainActivity b=second.get();assertSame(mini,b.mini);assertSame(gatt,b.mini.gatt);
   Game deviceState=new Game();deviceState.points=5;
   byte[] snapshot=new byte[20];snapshot[0]=0x54;snapshot[1]=4;snapshot[2]=0;snapshot[4]=1;snapshot[5]=15;snapshot[6]=48;snapshot[9]=100;snapshot[10]=1;snapshot[12]=0;snapshot[13]=45;for(int i=14;i<18;i++)snapshot[i]=(byte)255;

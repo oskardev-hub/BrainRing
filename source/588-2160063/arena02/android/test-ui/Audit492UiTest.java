@@ -23,7 +23,7 @@ public class Audit492UiTest {
   return null;
  }
  @Test public void falseStartFieldAllControlsEnabledTogether(){
-  try(org.robolectric.android.controller.ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup()){
+  try(org.robolectric.android.controller.ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup())){
    MainActivity a=c.get();a.localMode=true;a.game.externalControl=false;a.game.falseStartPoint=false;a.draftLoaded=false;a.page=2;a.settingsSection=0;a.build();
    CheckBox check=checkbox(a.root,"Знімати бали за фальстарт");assertNotNull(check);assertFalse(check.isChecked());
    ViewGroup row=(ViewGroup)a.ruleInputs[7].getParent();
@@ -33,13 +33,13 @@ public class Audit492UiTest {
   }
  }
  @Test public void localNewGameWorksDuringTraining(){
-  try(org.robolectric.android.controller.ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup()){
+  try(org.robolectric.android.controller.ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup())){
    MainActivity a=c.get();a.localMode=true;a.game.externalControl=false;a.game.scores[0]=7;a.game.open(a.now());a.build();a.loadDraft();
    a.confirmNewGame();AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertTrue(d.isShowing());d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertEquals(0,a.game.scores[0]);assertEquals(Game.READING,a.game.phase);
   }
  }
  @Test public void navigationDoesNotReleaseControllerOwnedButtons(){
-  try(org.robolectric.android.controller.ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup()){
+  try(org.robolectric.android.controller.ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup())){
    MainActivity a=c.get();a.game.externalControl=true;a.game.phase=Game.ARMING;a.game.held[0]=true;a.goPage(2);
    assertEquals(Game.ARMING,a.game.phase);assertTrue(a.game.held[0]);a.onWindowFocusChanged(false);assertTrue(a.game.held[0]);
   }

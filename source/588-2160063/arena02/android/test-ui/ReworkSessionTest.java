@@ -5,7 +5,7 @@ import android.view.*;import android.widget.*;import android.os.*;
 @RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35},qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class ReworkSessionTest {
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void start(){c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();}
+ @Before public void start(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();}
  @After public void stop(){a.mini.ready=false;c.pause().stop().destroy();}
  @Test public void renderAndSerializationCannotAdvanceTheGame()throws Exception{
   a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.game.open(a.now());a.game.press(0,a.now());a.game.answerLeft=1;a.game.lastTick=a.now()-1000;a.build();a.render();GameCodec.encode(a.game,a.now());assertEquals(Game.WON,a.game.phase);assertEquals(1,a.game.answerLeft);a.tickSession();assertEquals(Game.EXPIRED,a.game.phase);
