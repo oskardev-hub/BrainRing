@@ -114,7 +114,8 @@ if 'browser' in groups:
                  'operator_poll_race.cjs', 'operator_media_test.cjs', 'network_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, operator), True))
     # The one web app (web/arena): laptop console, hall screen, editor.
-    for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs'):
+    for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs',
+                 'web_each_auction_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, FW, out / 'screens' / Path(name).stem), True))
     # The lamp's real login (request -> phone approves -> claim, BrowserAccess.h) end to end,
     # and the main games again under that login instead of the 4-digit code (audit: both modes).
