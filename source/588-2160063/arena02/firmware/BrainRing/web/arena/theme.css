@@ -1,0 +1,32 @@
+.theme-panel{display:flex;align-items:center;flex-wrap:wrap;gap:10px 24px;margin-bottom:16px}
+.theme-panel label{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-weight:600}
+#place select{display:block;margin:1em auto;padding:.55em .9em;border-radius:.6em;background:var(--bg);color:var(--ink);border:1px solid var(--muted);font:inherit}
+:root[data-season=snow]{--bg:#061326;--tone:#77d6ff;--light:#e7faff;--glow:#418af4;--haze:#193c67}
+:root[data-season=spring]{--bg:#071912;--tone:#91ecb0;--light:#efffde;--glow:#44c892;--haze:#164739}
+:root[data-season=summer]{--bg:#041820;--tone:#ffcf60;--light:#fff7d2;--glow:#23c9d9;--haze:#08465d}
+:root[data-season=autumn]{--bg:#1b0b10;--tone:#ffac64;--light:#fff0c4;--glow:#e75c39;--haze:#59221a}
+:root[data-season]{
+ --panel:color-mix(in srgb,var(--bg) 74%,var(--haze));--bg2:var(--panel);
+ --panel2:color-mix(in srgb,var(--bg) 45%,var(--haze));--panel3:var(--haze);
+ --line:color-mix(in srgb,var(--tone) 20%,var(--bg));--line2:color-mix(in srgb,var(--tone) 36%,var(--bg));
+ --muted:color-mix(in srgb,var(--light) 73%,var(--bg));--dim:color-mix(in srgb,var(--light) 60%,var(--bg));
+ --accent:var(--tone);--accent2:var(--light);--accent-soft:var(--haze);--on-accent:#08121c;
+ --red:var(--glow);--red2:var(--haze);--red-deep:var(--bg);--gold:var(--tone);--gold2:var(--light);--gold3:white;
+ --gold-flow:linear-gradient(100deg,var(--tone),var(--light),white,var(--tone));--neon:0 0 2vh var(--glow)
+}
+[data-season] body{isolation:isolate}
+[data-season] body:not(.blank),[data-season] #stage{background:radial-gradient(ellipse at 55% -15%,var(--haze),var(--bg) 75%)}
+[data-season] #stage::before,[data-season] #stage::after{background:radial-gradient(closest-side,var(--glow),transparent);opacity:.38}
+[data-season] .st-beam{background:linear-gradient(var(--line2),transparent 75%)}
+[data-season] .st-floor{background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px)}
+[data-season] button.primary,[data-season] label.button.primary{background:linear-gradient(120deg,var(--light),var(--tone));color:var(--on-accent);box-shadow:0 3px 16px #0003}
+[data-season] .brand i,[data-season] .access-logo i{box-shadow:0 0 12px var(--glow)}
+/* Sparse snow stays behind controls and never covers videos or the blank screen. */
+[data-season=snow] body:not(.blank)::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
+ background:radial-gradient(circle at 28px 38px,#fff9 1.5px,transparent 2px) 0 0/138px 158px,
+ radial-gradient(circle at 77px 9px,#d6f5ff70 1px,transparent 1.7px) 0 0/91px 113px}
+@media(prefers-reduced-motion:no-preference){
+ [data-season=snow] body:not(.blank)::before{animation:snowfall 24s linear infinite}
+ @keyframes snowfall{to{background-position:0 316px,0 113px}}
+}
+[data-season=snow] #stage{z-index:-2}

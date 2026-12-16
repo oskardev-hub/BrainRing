@@ -29,6 +29,8 @@ void configure(Layout s){
 }
 
 static void apply(Segment&seg,const EffectProfile&p,uint8_t fx,uint32_t base,bool on,bool reset){
+ // Never let setMode advance an old preset to an unrelated animation.
+ if(fx>=strip.getModeCount() || strncmp_P("RSVD",strip.getModeData(fx),4)==0) fx=FX_MODE_STATIC;
  if(seg.mode!=fx){seg.setMode(fx,true);reset=true;}
  seg.speed=p.speed;seg.intensity=p.intensity;seg.palette=p.palette;seg.custom1=p.c1;seg.custom2=p.c2;seg.custom3=p.c3;
  seg.check1=p.options&1;seg.check2=p.options&2;seg.check3=p.options&4;seg.reverse=p.flags&2;seg.mirror=p.flags&4;

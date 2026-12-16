@@ -10987,6 +10987,15 @@ void WS2812FX::setupEffectData() {
     _mode.push_back(&mode_static);
     _modeData.push_back(_data_RESERVED);
   }
+#ifdef BRAINRING_APPLICATION
+  // The ten game scenes use Solid and these six modes. Preserve wire IDs.
+  addEffect(FX_MODE_BLINK, &mode_blink, _data_FX_MODE_BLINK);
+  addEffect(FX_MODE_RAINBOW_CYCLE, &mode_rainbow_cycle, _data_FX_MODE_RAINBOW_CYCLE);
+  addEffect(FX_MODE_SCAN, &mode_scan, _data_FX_MODE_SCAN);
+  addEffect(FX_MODE_FADE, &mode_fade, _data_FX_MODE_FADE);
+  addEffect(FX_MODE_MULTI_STROBE, &mode_multi_strobe, _data_FX_MODE_MULTI_STROBE);
+  addEffect(FX_MODE_FILLNOISE8, &mode_fillnoise8, _data_FX_MODE_FILLNOISE8);
+#else
   // now replace all pre-allocated effects
   addEffect(FX_MODE_COPY, &mode_copy_segment, _data_FX_MODE_COPY);
   // --- 1D non-audio effects ---
@@ -11230,4 +11239,5 @@ addEffect(FX_MODE_PS1DSONICBOOM, &mode_particle1DsonicBoom, _data_FX_MODE_PS_SON
 addEffect(FX_MODE_PS1DSPRINGY, &mode_particleSpringy, _data_FX_MODE_PS_SPRINGY);
 #endif // WLED_DISABLE_PARTICLESYSTEM1D
 
+#endif // BRAINRING_APPLICATION
 }

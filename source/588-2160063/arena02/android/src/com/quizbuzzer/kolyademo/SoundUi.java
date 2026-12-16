@@ -239,10 +239,14 @@ public final class SoundUi {
       }
     });
     general.addView(volume);
-    general.addView(text("Вбудовані сигнали мають фіксований рівень. Перемикач угорі вимикає всі звуки."));
-    
-    TextView eventLabel=text("Подія");
-    eventLabel.setTextSize(17);eventLabel.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+    general.addView(text("Гучність вбудованих сигналів фіксована."));
+    detail.setVisibility(View.GONE);
+    general.addView(button("Звуки подій  ›", v -> {
+      boolean open = detail.getVisibility() != View.VISIBLE;
+      detail.setVisibility(open ? View.VISIBLE : View.GONE);
+      ((Button)v).setText(open ? "Звуки подій  −" : "Звуки подій  ›");
+      ProductDialog.resize(dialog, true);
+    }));
 
     events = spinner(SoundSettings.EVENTS);
     detail.addView(events);
@@ -336,13 +340,13 @@ public final class SoundUi {
       public void onNothingSelected(AdapterView<?> parent){}
     });
     progress = text("");
-    detail.addView(progress);
+    general.addView(progress);
     cancelUpload=button("Скасувати завантаження", new View.OnClickListener() {
 
       public void onClick(View v) {
         cancelImport(); mini.cancelAudio();
       }
-    });cancelUpload.setVisibility(View.GONE);detail.addView(cancelUpload);
+    });cancelUpload.setVisibility(View.GONE);general.addView(cancelUpload);
     ScrollView scroll = new ProductScrollView(activity);
     box.addView(detail);scroll.addView(box);
     dialog = new ProductDialog.Builder(activity, R.style.ProductDialog).setTitle("Звуки гри").setView(scroll).setNegativeButton("Закрити", null).setPositiveButton("Зберегти",null).create();

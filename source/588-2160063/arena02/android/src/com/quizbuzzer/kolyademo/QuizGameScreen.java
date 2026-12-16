@@ -417,7 +417,7 @@ final class QuizGameScreen {
   }
 
   String signalNote(int scene, int effect) {
-    return "WLED · "+WledCatalog.NAMES[effect]+" · власні кольори, швидкість та інтенсивність";
+    return "WLED · "+WledCatalog.NAMES[effect]+" · яскравість і колір події";
   }
 
   boolean sendGameCommand(int kind, int team) {

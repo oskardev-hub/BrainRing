@@ -1348,7 +1348,7 @@ function historyCsv(text) {
 
 // Access and device configuration use the existing controller screens.
 function renderSettings(s) {
-  const root = document.getElementById('tab-settings');
+  const root = document.getElementById('settings-content');
   if (root.contains(document.activeElement) && !['BUTTON', 'SELECT'].includes(document.activeElement.tagName)) return;
   const action = actionFor(s), active = s.mode === 'arena';
   const teamsPanel = active ? el('div', { class: 'panel' }, el('h2', {}, 'Команди цієї гри'),
