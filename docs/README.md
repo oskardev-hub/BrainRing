@@ -1,15 +1,17 @@
 # Документация BrainRing
 
-## Основная версия: 592
+## Быстрый старт и загрузки
 
-- [Быстрый старт и загрузки](../README.md)
-- [Инструкция по установке 592](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/INSTALL-RU.txt)
+- [Первый раунд: подключение лампы, пульта и экрана зала](../README.md#первый-раунд)
+- [Установка и загрузки](../README.md)
 - [Релизы и возврат к рабочему коду](development/RELEASES-AND-ROLLBACK.md)
 - [Формат пакета игры](arena/GAME-PACKAGE.md)
 - [Сборка и проверки](../scripts/README.md)
 
 <details>
-<summary>Архив: материалы 532 и предыдущих версий</summary>
+<summary>Архив: прежние версии и документация</summary>
+
+- [Инструкция по установке 592 (архив)](https://github.com/oskardev-hub/BrainRing/releases/download/build-592-d0b3db5c/INSTALL-RU.txt)
 
 ## Турнирный кандидат 532
 
@@ -24,7 +26,7 @@
 Разделы ниже сохраняют прежнюю документацию. Универсальный формат сценариев и старый редактор не описывают фиксированный профиль 532.
 
 ## Пользователям
-- [Руководство по Arena](arena/README_RU.md)
+- [Архивное руководство Arena (Android 517)](arena/README_RU.md)
 - [Изменения 0.4.0](arena/CHANGES_0.4.0.md)
 - [Формат сценариев](arena/SCENARIO_FORMAT.md)
 - [Примеры сценариев](arena/examples/)
