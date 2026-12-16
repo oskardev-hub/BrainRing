@@ -93,7 +93,7 @@ const errors = [];
     await sleep(800);
 
     await pult.getByRole('button', { name: 'Завершити гру' }).first().click();
-    await pult.locator('.modal button.primary').click();
+    await pult.getByRole('dialog',{name:'Завершити гру?'}).getByRole('button',{name:/^Завершити( гру)?$/}).click();
     await panel.getByRole('button', { name: /Оголосити переможців/ }).click();
     await hall.locator('.final-row:not(.hidden)').first().waitFor({ timeout: 8000 });
     for (let i = 0; i < 3; i++) { await panel.getByRole('button', { name: /Відкрити наступне місце/ }).click(); await sleep(500); }
