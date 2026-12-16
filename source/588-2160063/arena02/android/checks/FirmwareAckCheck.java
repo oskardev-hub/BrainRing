@@ -23,7 +23,11 @@ public class FirmwareAckCheck {
   t(FirmwareAck.MALFORMED,null,n,7,1,"no frame");
   byte[] bad=ack(7,n,0,true);bad[0]=0;t(FirmwareAck.MALFORMED,bad,n,7,1,"wrong magic");
   t(FirmwareAck.OK,ack(65535,n,0,true),n,65535,1,"sequence wrap");
+  t(FirmwareAck.OK,ack(2,n,12,true),n,2,30,"reset busy is not a transport error");
+  t(FirmwareAck.OK,ack(2,n,2,true),n,2,30,"old firmware reports unsupported reset");
+  t(FirmwareAck.WAIT,ack(2,n+1,0,true),n,2,30,"reset requires current nonce");
+  t(FirmwareAck.WAIT,ack(1,n,0,true),n,2,30,"HELLO cannot confirm reset");
   if(fail>0){System.out.println(fail+" failed");System.exit(1);}
-  System.out.println("PASS firmware ack: 11 cases; a matched refusal is not a link failure");
+  System.out.println("PASS firmware ack: 15 cases; a matched refusal is not a link failure");
  }
 }

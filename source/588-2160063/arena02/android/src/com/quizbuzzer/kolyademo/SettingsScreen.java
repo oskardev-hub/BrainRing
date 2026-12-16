@@ -438,7 +438,7 @@ final class SettingsScreen {
       new Entry(3,"Історія гри","Події та рахунок",()->host.selectPage(3)),
       new Entry(14,"Оновлення","Застосунок, лампа, кнопки та файл .brota",()->SoftwareUpdateScreen.show(host)),
       new Entry(18,"PIN лампи через USB","Переглянути або змінити код доступу",()->host.startActivity(new Intent(host,UsbOwnerActivity.class))),
-      linked(14,"Відкат прошивки","Повернути попередню версію лампи",()->RollbackScreen.show(host)));
+      new Entry(18,"Скинути лампу","Заводські налаштування · видалить усі дані лампи",()->FactoryResetScreen.show(host)));
     // Rarely used, technical settings stay available but out of the everyday path.
     final boolean open=host.getSharedPreferences("demo",0).getBoolean("advancedOpen",false);
     TextView toggle=host.textAction(open?"Сховати технічні налаштування":"Технічні налаштування",v->{
