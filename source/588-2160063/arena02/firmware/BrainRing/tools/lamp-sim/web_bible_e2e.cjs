@@ -32,7 +32,7 @@ async function originalZip() {
 const errors = [];
 (async () => {
   const sim = await startSim(bin, fw, 'teams=4');
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM });
   try {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const pult = await ctx.newPage(); watch(pult, errors, 'pult');

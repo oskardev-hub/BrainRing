@@ -3,6 +3,7 @@
 #include "../../../WirelessCommon/ButtonVersion.h"
 #include "RuntimeContext.h"
 #include "TaskMemory.h"
+#include "SlotProfile.h"
 #include "RadioCoordinator.h"
 #include "ButtonOtaEvidence.h"
 #include "RoundInputGuard.h"
@@ -137,12 +138,66 @@ void sendWakeContext(const uint8_t*m){
 // Pull mode is associated with the physical MAC, not a reused team slot.
 void pullKey(char* key,const uint8_t* mac){snprintf(key,14,"p%02x%02x%02x%02x%02x%02x",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);}
 uint8_t storedPull(const uint8_t* mac){if(optionsTransaction.ownsMac(mac))return optionsTransaction.target.pull();char key[14];pullKey(key,mac);return storage?ButtonOptions::pullMode(radioPrefs.getUChar(key,1)):1;}
-bool savePull(const uint8_t* mac,uint8_t mode){char key[14];pullKey(key,mac);mode=ButtonOptions::pullMode(mode);return storage&&radioPrefs.putUChar(key,mode)==1&&radioPrefs.getUChar(key,0)==mode;}
+bool savePull(const uint8_t* mac,uint8_t mode){char key[14];pullKey(key,mac);mode=ButtonOptions::pullMode(mode);
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+ if(mode==ButtonOptions::PullUp)return storage&&(!radioPrefs.isKey(key)||radioPrefs.remove(key));
+#endif
+ return storage&&radioPrefs.putUChar(key,mode)==1&&radioPrefs.getUChar(key,0)==mode;}
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+static_assert(StageCount==16 && sizeof(IndicatorStyle)==8 && ButtonEffects::SIZE==14,"slot format");
+bool badProfile[BUTTON_CAPACITY]={};
+bool writeSlot(unsigned slot,const uint8_t* opt,const ButtonEffects* fx,int stage,const IndicatorStyle* change){
+ if(!indicatorTable||badProfile[slot])return false;
+ SlotProfile record;
+ if(opt||customOptions[slot])memcpy(record.data+SlotProfile::Options,opt?opt:options[slot].p,13);
+ if(fx||buttonEffects[slot].enabled)(fx?fx:&buttonEffects[slot])->encode(record.data+SlotProfile::Effects);
+ bool used=opt||customOptions[slot]||fx||buttonEffects[slot].enabled;
+ for(int k=0;k<StageCount;k++){
+   auto &style=k==stage?*change:indicatorTable->styles[slot][k];
+   if(style.bytes[0]){used=true;memcpy(record.data+SlotProfile::Styles+k*8,style.bytes,8);}
+ }
+ // A committed file supersedes all legacy values. Never remove the last
+ // override until legacy keys are gone, even if power fails during cleanup.
+ if(!SlotFiles::save(slot,record))return false;
+ bool clean=true;
+ auto drop=[&](const char* key){if(radioPrefs.isKey(key)&&!radioPrefs.remove(key))clean=false;};
+ char key[12];
+ snprintf(key,sizeof(key),"opt%u",slot);drop(key);
+ snprintf(key,sizeof(key),"fx%u",slot);drop(key);
+ for(unsigned k=0;k<StageCount;k++){indicatorKey(key,slot,k);drop(key);}
+ if(clean&&!used){char name[24];SlotFiles::path(name,slot);LittleFS.remove(name);}
+ return true;
+}
+void loadSlot(unsigned slot){
+ char name[24];SlotFiles::path(name,slot);
+ if(!quizFilesystemReady()){badProfile[slot]=true;return;}
+ if(!LittleFS.exists(name))return;
+ SlotProfile record;
+ if(!SlotFiles::read(name,slot,record)){
+   badProfile[slot]=true;quizLog("Radio profile read failed %u",slot);return;
+ }
+ auto *opt=record.data+SlotProfile::Options;
+ if(!optionsTransaction.ownsSlot(slot)){
+   customOptions[slot]=ButtonOptions::valid(opt);
+   options[slot]=ButtonOptions();
+   if(customOptions[slot])memcpy(options[slot].p,opt,13);
+   else if(roster.entries[slot][6]==HOST_ROLE+1)options[slot].p[1]=3;
+ }
+ options[slot].p[7]=roster.entries[slot][6]?storedPull(roster.entries[slot]):1;
+ buttonEffects[slot]=ButtonEffects();
+ if(!buttonEffects[slot].decode(record.data+SlotProfile::Effects))buttonEffects[slot].inherit(options[slot]);
+ memcpy(indicatorTable->styles[slot],record.data+SlotProfile::Styles,StageCount*8);
+}
+#endif
 bool flushOptionsTransaction(){
  if(!storage)return false;
  return optionsTransaction.flush(optionsJournal,[](uint8_t slot,const uint8_t* data){
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+  return writeSlot(slot,data,nullptr,-1,nullptr);
+#else
   char key[8];snprintf(key,sizeof(key),"opt%u",slot);uint8_t check[13];
   return radioPrefs.putBytes(key,data,13)==13&&radioPrefs.getBytes(key,check,13)==13&&!memcmp(check,data,13);
+#endif
  },savePull);
 }
 void serviceOptionsTransaction(uint32_t now){
@@ -258,7 +313,7 @@ void initializeWireless(){
  diagnosticInbox=xQueueCreate(2,sizeof(DiagnosticRx));diagnosticLock=xSemaphoreCreateMutex();
 #endif
  storage=radioPrefs.begin("br-radio375",false);uint8_t b[ButtonRoster::BYTES];size_t n=storage?radioPrefs.getBytesLength("roster"):0;if(n==sizeof(b)&&radioPrefs.getBytes("roster",b,sizeof(b))==sizeof(b))roster.decode(b,sizeof(b));else if(n==112){uint8_t old[112];if(radioPrefs.getBytes("roster",old,112)==112){memset(b,0,sizeof(b));bool valid=true;for(unsigned i=0;i<16;i++){if(old[i*7+6]>5){valid=false;break;}if(old[i*7+6]==5)old[i*7+6]=HOST_ROLE+1;memcpy(b+i*7,old+i*7,7);}if(valid)roster.decode(b,sizeof(b));}}
- if(storage){if(!optionsTransaction.load(optionsJournal))quizLog("RADIO options journal: unsupported record");flushOptionsTransaction();}
+ if(storage){if(!optionsTransaction.load(optionsJournal))quizLog("RADIO options journal: unsupported record");}
  for(unsigned i=0;i<BrainRadio::BUTTON_CAPACITY;i++){
   options[i]=ButtonOptions();customOptions[i]=false;
   char key[8];snprintf(key,sizeof(key),"opt%u",i);uint8_t b[13];
@@ -275,6 +330,10 @@ void initializeWireless(){
   char key[12];indicatorKey(key,slot,stage);style.load(radioPrefs,key);
   indicatorTable->styles[slot][stage]=style;
  }
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+ if(storage&&indicatorTable)for(unsigned i=0;i<BUTTON_CAPACITY;i++)loadSlot(i);
+#endif
+ if(storage)flushOptionsTransaction();
  bootId=esp_random()|1;WiFi.mode(WIFI_STA);WiFi.setSleep(true);if(!wifiConfigured())esp_wifi_set_channel(6,WIFI_SECOND_CHAN_NONE);
 }
 void processWirelessRequest(const AudioRequest&r,uint32_t now){
@@ -317,7 +376,11 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
   ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY&&p[4]<3&&p[9]<=1&&(p[5]<=7||buttonReleases[p[3]]>=2160028)&&roster.entries[p[3]][6]&&roster.entries[p[3]][6]<=core.teamCount;
   if(ok){
    ButtonEffects next=buttonEffects[p[3]];memcpy(next.p+p[4]*4,p+5,4);next.p[12]=p[9];next.enabled=true;
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+   ok=storage&&writeSlot(p[3],nullptr,&next,-1,nullptr);
+#else
    char key[8];snprintf(key,sizeof(key),"fx%u",p[3]);ok=storage&&next.save(radioPrefs,key);
+#endif
    if(ok){buttonEffects[p[3]]=next;configConfirmed[p[3]]=false;sendOptions(p[3]);}
   }
   break;
@@ -327,7 +390,11 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
   ok=indicatorTable&&slot<BUTTON_CAPACITY&&stage<StageCount&&roster.entries[slot][6]&&roster.entries[slot][6]<=HOST_ROLE+1;
   if(ok&&p[2]==11){
    IndicatorStyle next;memcpy(next.bytes,p+5,sizeof(next.bytes));char key[12];indicatorKey(key,slot,stage);
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+   ok=idle&&storage&&writeSlot(slot,nullptr,nullptr,stage,&next);
+#else
    ok=idle&&storage&&next.save(radioPrefs,key);
+#endif
    if(ok){indicatorTable->styles[slot][stage]=next;if(buttonReleases[slot]>=indicatorRelease)sendIndicatorStyle(slot,GameStage(stage));}
   }
   break;

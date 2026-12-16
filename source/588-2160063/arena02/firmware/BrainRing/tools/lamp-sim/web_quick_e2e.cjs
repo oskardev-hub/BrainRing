@@ -31,6 +31,20 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     await pult.locator('#still').uncheck();
     await hall.waitForFunction(() => !document.documentElement.hasAttribute('data-still'));
     await shot(pult, 'quick-theme');
+    await pult.waitForFunction(() => App.library && !App.libraryLoading);
+    assert.ok(await pult.evaluate(() => saveQuickRules({...quickRules(), answerSeconds:20})));
+    await pult.waitForFunction(() => !App.libraryLoading);
+    const second = await browser.newContext();
+    const peer = await second.newPage();
+    await login(peer, sim);
+    await peer.waitForFunction(() => App.library && !App.libraryLoading);
+    assert.equal(await peer.evaluate(() => quickRules().answerSeconds),20);
+    assert.ok(await peer.evaluate(() => saveQuickRules({...quickRules(), wrong:1})));
+    assert.equal(await pult.evaluate(() => saveQuickRules({...quickRules(), answerSeconds:30})),false);
+    const stored = await peer.evaluate(async () => BRPack.fromJsonl(await BR.download('scenario?id=knopky')).rules);
+    assert.equal(stored.answerSeconds,20);
+    assert.equal(stored.wrong,1);
+    await second.close();
     await pult.reload();
     await pult.waitForFunction(() => document.documentElement.dataset.season === 'snow');
     await pult.locator('[data-tab="settings"]').click();
@@ -68,6 +82,17 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const overflow = await pp.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(overflow <= 1, `phone page scrolls sideways by ${overflow}px`);
     await shot(pp, 'quick-07-phone-home');
+    const collision = await pp.evaluate(async () => {
+      const pkg = BRPack.newPackage(BRPack.slug('Кнопки'), 'Кнопки');
+      pkg.blocks[0].questions.push({id:'q1',type:'buzzer',price:10});
+      const lib = await loadLibrary(true);
+      const r = await BR.upload(pkg.id, BRPack.toJsonl(pkg), lib.scenarios.find(x => x.id === pkg.id)?.meta.rev || 0);
+      if (!r.ok) throw Error(JSON.stringify(r));
+      await loadLibrary(true);
+      return [userGames().some(g=>g.id===pkg.id),await saveQuickRules(quickRules()),
+        (await BR.scenarios()).scenarios.find(g=>g.id===pkg.id).meta.rev===r.rev];
+    });
+    assert.deepEqual(collision,[true,false,true]);
     assert.deepEqual(errors, []);
     console.log('PASS web quick game: login, open, press, judge, finish, winners on the hall screen, phone layout');
   } finally { await browser.close(); sim.stop(); }

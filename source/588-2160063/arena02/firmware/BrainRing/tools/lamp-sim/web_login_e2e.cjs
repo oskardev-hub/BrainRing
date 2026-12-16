@@ -13,7 +13,7 @@ const { startSim, watch, login, approveShown, shots, sleep } = require('./web_si
 (async () => {
   const [bin, fw, out] = process.argv.slice(2);
   const sim = await startSim(bin, fw, 'teams=3&n1=Леви&n2=Сокіл&n3=Ковчег', 'browser');
-  const browser = await chromium.launch(), errors = [], shot = shots(out);
+  const browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM }), errors = [], shot = shots(out);
   const open = async label => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage(); watch(page, errors, label);

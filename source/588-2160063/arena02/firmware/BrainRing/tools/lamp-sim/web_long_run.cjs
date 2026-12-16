@@ -20,7 +20,7 @@ const stats = list => {
   const names = ['Леви', 'Сокіл', 'Ковчег', 'Світло'];
   // The real lamp login (phone approval): it survives a lamp restart, the old 4-digit code does not.
   const sim = await startSim(bin, fw, 'teams=4&' + names.map((n, i) => `n${i + 1}=${n}`).join('&'), 'browser');
-  const browser = await chromium.launch(), errors = [];
+  const browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM }), errors = [];
   const started = Date.now(); let where = 'start', pultRef = null;
   try {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });

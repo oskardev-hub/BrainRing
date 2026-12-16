@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
 
   MiniBle mini;
   private SessionRepository.Lease sessionLease;
+  boolean resetInFlight,resetReceiptVisible;
   private boolean sessionResumed;
   // An explicit destination continues after pairing. A recreated Activity
   // may only resume the same controller, never another lamp nearby.
@@ -1298,6 +1299,7 @@ public class MainActivity extends Activity {
     if(sessionLease==null||!sessionLease.repository.owns(sessionLease)){finish();return;}
     FrameRatePolicy.window(getWindow());
     foreground = true;
+    handler.post(()->FactoryResetScreen.receipt(this));
     startFrameDiagnostics();
     arenaScreen.foregrounded();
     if(getIntent()!=null&&AccessNotifications.OPEN.equals(getIntent().getAction())){

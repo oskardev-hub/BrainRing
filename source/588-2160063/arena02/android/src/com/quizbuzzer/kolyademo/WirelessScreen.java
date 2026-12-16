@@ -28,6 +28,7 @@ final class WirelessScreen {
   private int stageSlot=-1, stageIndex=-1;
   private Runnable stageTimeout;
   private byte[] pendingStyle;
+  private int optionFailureRevision,styleFailureRevision;
   private int pendingOptionSlot = -1;
   private byte[] pendingOptions;
   private Selection pendingOptionSelection;
@@ -278,6 +279,7 @@ final class WirelessScreen {
       host.toast("Підключіть лампу і спробуйте ще раз");
       return false;
     }
+    styleFailureRevision=host.mini.commandFailureRevision;
     stageSlot=index;stageIndex=stage;pendingStyle=style;stageSelection=selected;styleReadbackConfirmed=false;
     stageTimeout=new Runnable(){public void run(){
       cancelStageRead();pendingStyle=null;
@@ -417,6 +419,7 @@ final class WirelessScreen {
       int[] values={enabled.isChecked()?1:0,idle.getSelectedItemPosition(),press.getSelectedItemPosition(),blocked.getSelectedItemPosition(),brightness==null?(b[4]&255):brightness.getProgress(),Math.max(1,speed.getProgress()),Math.max(1,duration.getProgress()),pullAvailable?pull.getSelectedItemPosition()+1:(b[7]&255),b[8]&255,timeout.getSelectedItemPosition()==1?5:10,rgb>>16&255,rgb>>8&255,rgb&255};
       for(int j=0;j<13;j++)p[j+4]=(byte)values[j];MiniPacket.checksum(p);
       if(!host.mini.wirelessCommand(p)){host.toast("Підключення втрачено або передача зайнята. Зміни залишилися у вікні");return;}
+      optionFailureRevision=host.mini.commandFailureRevision;
       pendingOptionSlot = index;
       pendingOptionSelection = new Selection(index);
       optionReadbackConfirmed=false;
@@ -478,11 +481,11 @@ final class WirelessScreen {
   }
   void transportStatus(String value){
     if(wiredPullDialog!=null&&!host.mini.linkEstablished())closeWiredPull();
-    if (pendingOptionSlot >= 0 && (!host.mini.linkEstablished() || value.contains("не прийня") || value.startsWith("Не вдалося"))) {
+    if (pendingOptionSlot >= 0 && (!host.mini.linkEstablished() || optionFailureRevision!=host.mini.commandFailureRevision)) {
       clearOptionSave();
       host.toast("Збереження не підтверджено. Введені параметри залишено");
     }
-    if(value.contains("не прийня")||value.startsWith("Не вдалося")){cancelStageRead();pendingStyle=null;styleReadbackConfirmed=false;if(stageDialog!=null)stageDialog.getButton(-1).setEnabled(true);}
+    if(!host.mini.linkEstablished()||styleFailureRevision!=host.mini.commandFailureRevision){cancelStageRead();pendingStyle=null;styleReadbackConfirmed=false;if(stageDialog!=null)stageDialog.getButton(-1).setEnabled(true);}
     else confirmWrites();
     if(dialog!=null&&dialog.isShowing()){updateEmpty();if(!host.mini.connected()){rosterRequested=rosterResponse=false;nextListRequest=0;cancelRead();cancelStageRead();pendingStyle=null;if(stageDialog!=null)stageDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);if(readProgress!=null)readProgress.busy(false);host.put(pairing,"Лампу не підключено");}}}
   void close(){closeWiredPull();clearOptionSave();cancelRead();cancelStageRead();if(stageDialog!=null)stageDialog.dismiss();if(refresh!=null)host.handler.removeCallbacks(refresh);refresh=null;if(optionsDialog!=null)optionsDialog.dismiss();optionsDialog=null;if(dialog!=null)dialog.dismiss();dialog=null;}

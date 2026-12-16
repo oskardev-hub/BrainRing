@@ -549,6 +549,7 @@ const Editor = {
   // ---------------------------------------------------------------- save
   async save() {
     if (this.saving) return;
+    if (this.pkg.id === 'knopky') { notify('Зарезервований ID', 'Експортуйте гру і змініть ID копії перед імпортом.'); return; }
     this.revalidate(); this.renderStatus();
     if (this.check.errors.length) { notify('Спершу виправте помилки', this.check.errors.slice(0, 12).join('\n')); return; }
     const pkg = this.pkg, id = pkg.id, revision = this.revision, text = BRPack.toJsonl(pkg);

@@ -1,5 +1,6 @@
 #include "../src/runtime/FactoryReset.h"
 #include <cassert>
+#include "OperatorApi.h"
 #include <set>
 #include <string>
 using namespace LampReset;
@@ -16,6 +17,15 @@ struct Store {
   bool finish(){if(!ok())return false;pending=State::Clean;return true;}
 };
 int main(){
+  for(bool autoNext:{false,true}){
+    ControllerCore core;
+    core.autoAdvance=autoNext;
+    assert(eligible(core));
+    core.button(false,100);core.press(0,150);core.button(false,220);
+    assert(core.scores[0]==1&&!eligible(core));
+    core.newGame();
+    assert(eligible(core));
+  }
   uint8_t data[]={1,2,3,4,'B','R','F','R'};
   assert(confirmed(data,8,0x04030201));
   assert(!confirmed(data,7,0x04030201)&&!confirmed(data,9,0x04030201));

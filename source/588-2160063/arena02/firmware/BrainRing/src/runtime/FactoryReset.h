@@ -3,6 +3,13 @@
 #include <string.h>
 
 namespace LampReset {
+template<class Core> bool eligible(const Core &c) {
+  if(c.live.phase==7)return true;
+  if(c.live.phase!=0||c.question!=1||c.scoreJournal.count||c.falseStartSeenMask||
+     c.falseStartBlockedMask||c.queueCount||c.showHold)return false;
+  for(unsigned i=0;i<c.teamCount;i++)if(c.scores[i]||c.attempts[i])return false;
+  return true;
+}
 constexpr uint8_t Operation=30;
 inline bool confirmed(const uint8_t *payload, unsigned length, uint32_t nonce) {
   return length==8 && !memcmp(payload,&nonce,4) && !memcmp(payload+4,"BRFR",4);
@@ -32,23 +39,30 @@ template<class Store> bool resume(Store &store) {
 namespace LampReset {
 struct Flash {
   static constexpr const char *marker="br-reset";
+  const char *step="marker read";
+  bool missing=false;
   State state() {
+    missing=false;
     nvs_handle_t h;
     esp_err_t e=nvs_open(marker,NVS_READONLY,&h);
-    if(e==ESP_ERR_NVS_NOT_FOUND) return State::Clean;
+    if(e==ESP_ERR_NVS_NOT_FOUND){missing=true;return State::Clean;}
     if(e!=ESP_OK) return State::Error;
     uint8_t value=0;
     e=nvs_get_u8(h,"pending",&value);
     nvs_close(h);
-    if(e==ESP_ERR_NVS_NOT_FOUND) return State::Clean;
+    if(e==ESP_ERR_NVS_NOT_FOUND){missing=true;return State::Clean;}
+    if(e==ESP_OK && value==0)return State::Clean;
     return e==ESP_OK && value==1 ? State::Pending : State::Error;
   }
-  bool arm() {
+  bool store(uint8_t value) {
     nvs_handle_t h;
     if(nvs_open(marker,NVS_READWRITE,&h)!=ESP_OK) return false;
-    const bool ok=nvs_set_u8(h,"pending",1)==ESP_OK && nvs_commit(h)==ESP_OK;
+    const bool ok=nvs_set_u8(h,"pending",value)==ESP_OK && nvs_commit(h)==ESP_OK;
     nvs_close(h);
-    return ok && state()==State::Pending;
+    return ok && state()==(value?State::Pending:State::Clean)&&!missing;
+  }
+  bool arm(){return store(1);}
+  bool reserve(){return !missing||store(0);
   }
   static bool eraseKey(nvs_handle_t h,const char *key) {
     const esp_err_t e=nvs_erase_key(h,key);
@@ -56,6 +70,7 @@ struct Flash {
   }
   bool clear(const char *name,bool nodes=false) {
     nvs_handle_t h;
+    step=name;
     // Do not allocate an empty namespace when resetting an older device.
     const esp_err_t e=nvs_open(name,NVS_READONLY,&h);
     if(e==ESP_ERR_NVS_NOT_FOUND) return true;
@@ -70,10 +85,11 @@ struct Flash {
   }
   bool forgetNodes() { return clear("br-ota-nodes",true); }
   bool resetFiles() {
+    step="LittleFS";
     // The partition called spiffs contains LittleFS. Web assets live in the app.
     return esp_littlefs_format("spiffs")==ESP_OK;
   }
-  bool finish() { return clear(marker) && state()==State::Clean; }
+  bool finish() { step="marker finish";return store(0); }
 };
 }
 #endif

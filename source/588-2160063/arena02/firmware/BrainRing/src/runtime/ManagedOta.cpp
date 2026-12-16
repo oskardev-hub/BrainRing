@@ -500,7 +500,8 @@ bool scheduleAudioRead(){
 }
 bool managedBusy(){return uploading||worker||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held;}
 bool managedReserved(){return managedBusy()||cache.status().state;}
-bool managedHeld(){return ManagedCheckpoint::held;}
+static std::atomic<bool> resetDrain{false};
+bool managedHeld(){return resetDrain||ManagedCheckpoint::held;}
  // Boot admission verifies the runtime resources and whether a held game was
  // actually decoded/imported. Heap size is telemetry, not a game-state gate.
  bool managedBootPrerequisites(){return initialized&&stageStorageHealthy&&nodeStorageHealthy
@@ -570,8 +571,14 @@ static uint8_t rollbackCommand(bool execute){
 uint8_t requestFactoryReset(){
 #if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
   if(!initialized||managedBusy()||sharedWorkBusy()||maintenanceCheck())return 12;
+  xSemaphoreTake(lock,portMAX_DELAY);
+  const bool idle=LampReset::eligible(core)&&!scenarioActiveLocked()&&!originalActiveLocked()
+                  &&!pendingAck&&!pendingReject&&(!commandQueue||!uxQueueMessagesWaiting(commandQueue));
+  if(idle)resetDrain=true;
+  xSemaphoreGive(lock);
+  if(!idle)return 12;
   LampReset::Flash flash;
-  if(!flash.arm())return 9;
+  if(!flash.arm()){resetDrain=false;return 9;}
   state=MU_RESTARTING;
   const uint32_t due=millis()+1500;
   rebootAt=due?due:1;
@@ -722,6 +729,10 @@ uint8_t managedUpload(uint8_t op,const uint8_t*data,unsigned n,uint32_t epoch){
 }
 
 void managedLoop(uint32_t now){
+  if(resetDrain){
+    if(rebootAt&&int32_t(now-rebootAt)>=0)ESP.restart();
+    return;
+  }
   if(sharedWorkBusy())return;
   if(!initialized){
 #if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
