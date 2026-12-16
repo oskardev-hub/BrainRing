@@ -263,6 +263,7 @@ void syncOtaSource(){
 bool flushBinding(uint32_t now){
   auto &p=pendingBinding;
   bool ok=false;
+  if(!storageOpen)storageOpen=bindingPrefs.begin("br-button",false);
   if(storageOpen){
     if(p.erase){
       ok=!bindingPrefs.getBytesLength("binding")||

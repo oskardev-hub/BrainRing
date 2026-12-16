@@ -37,6 +37,8 @@ void snapshot(uint16_t seq,uint8_t error,uint8_t op=0,const uint8_t* data=nullpt
  portENTER_CRITICAL(&mux);memcpy(response,b,20);portEXIT_CRITICAL(&mux);
 }
 void command(const BleFrame&frame){
+ // Keep the committed reset acknowledgement readable until reboot.
+ if(initializedReply&&lastSize>=2&&lastFrame[1]==LampReset::Operation&&response[19]==0xfa&&managedHeld())return;
  if(!owner(frame.epoch))return;
  const uint8_t*b=frame.bytes;unsigned n=frame.size;
  if(n<4||b[0]!=0xb7)return;

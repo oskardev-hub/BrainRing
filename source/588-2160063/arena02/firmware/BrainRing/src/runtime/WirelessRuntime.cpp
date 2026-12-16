@@ -147,10 +147,14 @@ bool savePull(const uint8_t* mac,uint8_t mode){char key[14];pullKey(key,mac);mod
 static_assert(StageCount==16 && sizeof(IndicatorStyle)==8 && ButtonEffects::SIZE==14,"slot format");
 bool badProfile[BUTTON_CAPACITY]={};
 bool writeSlot(unsigned slot,const uint8_t* opt,const ButtonEffects* fx,int stage,const IndicatorStyle* change){
- if(!indicatorTable||badProfile[slot])return false;
+ if(slot>=BUTTON_CAPACITY||!indicatorTable||badProfile[slot]||(change&&!change->valid()))return false;
  SlotProfile record;
  if(opt||customOptions[slot])memcpy(record.data+SlotProfile::Options,opt?opt:options[slot].p,13);
- if(fx||buttonEffects[slot].enabled)(fx?fx:&buttonEffects[slot])->encode(record.data+SlotProfile::Effects);
+ if(fx||buttonEffects[slot].enabled){
+   auto *bytes=record.data+SlotProfile::Effects;
+   (fx?fx:&buttonEffects[slot])->encode(bytes);
+   if(!ButtonEffects::valid(bytes))return false;
+ }
  bool used=opt||customOptions[slot]||fx||buttonEffects[slot].enabled;
  for(int k=0;k<StageCount;k++){
    auto &style=k==stage?*change:indicatorTable->styles[slot][k];
@@ -361,6 +365,9 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
   }break;}
  case 4:{
   ok=idle&&!pairToken&&p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6]&&ButtonOptions::valid(p+4)&&(ButtonOptions::pullMode(p[11])==options[p[3]].pull()||buttonReleases[p[3]]>=ButtonOptions::pullRelease)&&((p[5]<=7&&p[6]<=7&&p[7]<=7)||buttonReleases[p[3]]>=2160028);
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+  if(ok)ok=indicatorTable&&!badProfile[p[3]]&&quizFilesystemReady();
+#endif
   if(ok)ok=storage&&optionsTransaction.commit(optionsJournal,p[3],roster.entries[p[3]],p+4);
   if(ok){
    options[p[3]]=optionsTransaction.target;
