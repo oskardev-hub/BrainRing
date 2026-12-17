@@ -318,10 +318,15 @@ public final class Game {
   }
 
   public boolean press(int i, long now) {
+    int pressedRound = round;
     tick(now);
     if (i < 0 || i >= teamCount || held[i])
       return false;
     held[i] = true;
+    // A timeout may have moved us to Reading for the next question. Keep
+    // the release guard, but never charge this contact as a new false start.
+    if (round != pressedRound)
+      return false;
     if (phase == PAUSED || phase == DONE || phase == GAME_OVER)
       return false;
     if (blocked(i)) {
@@ -389,12 +394,15 @@ public final class Game {
     correct(lastTick);
   }
 
+  private boolean canJudge(int expected) {
+    return winner == expected && winner >= 0 && winner < teamCount
+        && (phase == WON || phase == EXPIRED) && !resolved;
+  }
+
   public void correct(long now) {
     int expected = winner;
     tick(now);
-    if (winner != expected)
-      return;
-    if ((phase != WON && phase != EXPIRED) || resolved)
+    if (!canJudge(expected))
       return;
     checkpoint(now, "Правильна відповідь");
     int oldScore = scores[winner];
@@ -410,9 +418,7 @@ public final class Game {
   public void wrong(long now) {
     int expected = winner;
     tick(now);
-    if (winner != expected)
-      return;
-    if ((phase != WON && phase != EXPIRED) || resolved)
+    if (!canJudge(expected))
       return;
     checkpoint(now, "Неправильна відповідь");
     int target = scoreValue((long)scores[winner] - wrongPenalty);
@@ -593,8 +599,9 @@ public final class Game {
   }
 
   public void addTime(long now) {
+    int answering = winner;
     tick(now);
-    if (phase != WON && phase != EXPIRED)
+    if (winner != answering || (phase != WON && phase != EXPIRED))
       return;
     checkpoint(now, "Додатковий час");
     answerLeft = Math.min(600000, answerLeft + 10000);
@@ -736,7 +743,6 @@ public final class Game {
 
   public void adoptController(int p, int team, int token, int remaining, long now) {
     int previousRound = round, previousPhase=phase, previousWinner=winner;
-    boolean changed = phase != p || winner != team - 1 || (round & 255) != token;
     lastToken = token;
     int candidate;
     if (anchorQuestion > 0) {
@@ -759,7 +765,7 @@ public final class Game {
       earlyTeam = -1;
       java.util.Arrays.fill(falseStarts, 0);
     }
-    boolean same = (phase == WON || phase == PAUSED && pausedPhase == WON) && winner == team - 1;
+    boolean same = round == previousRound && (phase == WON || phase == PAUSED && pausedPhase == WON) && winner == team - 1;
     if (p == GAME_OVER && phase != GAME_OVER) resultsAt = now;
     phase = Math.max(READING,Math.min(GAME_OVER,p));
     winner = team > 0 && team <= teamCount ? team - 1 : -1;
@@ -782,9 +788,11 @@ public final class Game {
     }
     if (phase == OPEN && remaining >= 0 && waitSeconds > 0)
       openedAt = now - Math.max(0, waitSeconds * 1000L - remaining);
-    if (changed) {
+    // Compare the resolved question, not the raw 8-bit token. After a lamp
+    // recovery these can stay offset for the entire game.
+    if (round != previousRound || phase != previousPhase || winner != previousWinner) {
       String prefix="Питання "+round+" · ";
-      if(phase==WON&&winner>=0)log(prefix+names[winner]+" відповідає"+(previousPhase==WON&&previousWinner!=winner?" · перехід черги":""));
+      if(phase==WON&&winner>=0)log(prefix+names[winner]+" відповідає"+(previousRound==round&&previousPhase==WON&&previousWinner!=winner?" · перехід черги":""));
       else if(phase==OPEN)log(prefix+"Відповіді відкриті");
       else if(phase==EXPIRED)log(prefix+"Час відповіді вичерпано");
       else if(phase==PAUSED)log(prefix+"Пауза");
@@ -838,6 +846,10 @@ public final class Game {
 
   public boolean setExcluded(int i, boolean value, long now) {
     if (i < 0 || i >= teamCount)
+      return false;
+    int expectedRound = round;
+    tick(now);
+    if (round != expectedRound)
       return false;
     if (value && i == winner && (phase == WON || phase == EXPIRED || phase == PAUSED && (pausedPhase == WON || pausedPhase == EXPIRED)))
       return false;
@@ -899,6 +911,9 @@ public final class Game {
   public void adjustScore(int i, int delta, long now) {
     if (i < 0 || i >= teamCount)
       return;
+    // Settle any due timeout before computing the target and checkpoint.
+    // Otherwise a correction can overwrite the penalty applied by checkpoint().
+    tick(now);
     int target = scoreValue((long)scores[i] + delta);
     if (target == scores[i])
       return;
@@ -909,7 +924,7 @@ public final class Game {
 
   public boolean decide(boolean yes, int expectedWinner, int expectedRound, long now) {
     tick(now);
-    if (expectedWinner != winner || expectedRound != round || winner < 0 || (phase != WON && phase != EXPIRED) || resolved)
+    if (expectedRound != round || !canJudge(expectedWinner))
       return false;
     if (yes)
       correct(now);
@@ -920,6 +935,12 @@ public final class Game {
 
   public boolean configureTeam(int i, String name, boolean on, boolean skip, boolean lock, long now) {
     if (i < 0 || i >= teamCount)
+      return false;
+    // An expiry may promote this team or advance to a different question.
+    // Validate the roster after that transition, not just before checkpoint().
+    int expectedRound = round;
+    tick(now);
+    if (round != expectedRound)
       return false;
     if (active[i] != on && phase != READING && phase != DONE && phase != GAME_OVER)
       return false;

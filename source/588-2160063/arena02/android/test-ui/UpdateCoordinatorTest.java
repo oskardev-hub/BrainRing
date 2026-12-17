@@ -8,6 +8,24 @@ import org.robolectric.android.controller.ActivityController;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi")
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class UpdateCoordinatorTest {
+ @Test public void dismissedUpdateDialogDoesNotRunItsDelayedShowCallback(){
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
+  MainActivity h=c.get();h.otaNotice.stop();
+  try{
+   ManagedUpdateScreen screen=new ManagedUpdateScreen(h);
+   screen.openDialog();
+   android.app.AlertDialog old=screen.dialog;
+   screen.detachUi(); // recreation can happen before Android delivers onShow
+   Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+   assertFalse(old.isShowing());assertNull(screen.dialog);
+   screen.host=h;screen.openDialog();
+   Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+   assertTrue(screen.dialog.isShowing());
+   screen.dialog.getButton(-2).performClick();
+   Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+   assertFalse(screen.dialog.isShowing());
+  }finally{h.finish();c.pause().stop().destroy();}
+ }
  @Test public void allKindsExclusiveAndStaleReleaseCannotRetireSuccessor(){
   Context app=RuntimeEnvironment.getApplication();
   for(UpdateCoordinator.Kind first:UpdateCoordinator.Kind.values()){

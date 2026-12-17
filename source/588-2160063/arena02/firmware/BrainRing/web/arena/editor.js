@@ -28,7 +28,7 @@ const RULE_FIELDS = [
 ];
 const Editor = {
   pkg: null, sel: { kind: 'pkg' }, baseRev: null, remoteId: null, file: null, dirty: false, check: { errors: [], warnings: [] }, timer: null,
-  revision: 0, saving: false, draftFailed: false,
+  revision: 0, saving: false, draftFailed: false, mediaBusy: false,
   show() {
     if (!this.pkg) {
       let draft = null; try { draft = localStorage.getItem('br.scenarios.draft'); } catch (e) { this.draftFailed = true; }
@@ -50,6 +50,7 @@ const Editor = {
   },
   // force: open a package with errors so they can be fixed here.
   async load(pkg, baseRev, file, remoteId, force) {
+    if (this.mediaBusy) { toast('Дочекайтеся, поки редактор додасть файли.'); return false; }
     if (!this.editableShape(pkg)) { await notify('Файл не відкривається в редакторі', 'Структура гри пошкоджена: немає списку раундів.'); return false; }
     const v = BRPack.validate(pkg);
     if (v.errors.length && !force) { await notify('У грі є помилки', v.errors.slice(0, 12).join('\n')); return false; }
@@ -59,10 +60,12 @@ const Editor = {
     this.persistDraft(); this.revalidate(); this.render(); return true;
   },
   async openRemote(id, rev) {
+    const ticket = this.opening = {}, tab = App.tab;
     try {
-      const text = await BR.download(`scenario?id=${encodeURIComponent(id)}`, BRPack.LIMITS.packageBytes);
+      const text = await BR.scenario(id, { rev });
+      if (this.opening !== ticket || App.tab !== tab || App.pairing) return;
       if (await this.load(BRPack.fromJsonl(text), rev, null, id, true)) showTab('editor');
-    } catch (e) { notify('Не вдалося відкрити гру', e.message); }
+    } catch (e) { if (this.opening === ticket && App.tab === tab && !App.pairing) notify('Не вдалося відкрити гру', e.message); }
   },
   changed(tree) {
     this.dirty = true; this.revision++;
@@ -77,20 +80,33 @@ const Editor = {
     } catch (e) { this.draftFailed = true; }
   },
   revalidate() { this.check = BRPack.validate(this.pkg); },
-  go(sel) { this.sel = sel; this.renderTree(); this.renderForm(); const f = document.getElementById('edForm'); if (f && f.getBoundingClientRect().top < 0) f.scrollIntoView({ block: 'start' }); },
+  go(sel) {
+    this.sel = sel; this.renderTree(); this.renderForm();
+    const f = document.getElementById('edForm'); if (!f) return;
+    f.focus({ preventScroll: true });
+    const top = f.getBoundingClientRect().top;
+    if (top < document.querySelector('header.top').offsetHeight || top > innerHeight * .5) f.scrollIntoView({ block: 'start' });
+  },
   // ---------------------------------------------------------------- layout
   render() {
     const root = document.getElementById('tab-editor');
+    this.clearPreviews();
     this.revalidate();
     const title = el('input', { class: 'ed-title', value: this.pkg.title || '', placeholder: 'Назва гри', 'aria-label': 'Назва гри', maxlength: 120 });
-    title.addEventListener('input', () => { this.pkg.title = title.value; this.changed(false); });
+    title.addEventListener('input', () => {
+      this.pkg.title = title.value;
+      const name = root.querySelector('#edForm [aria-label="Назва гри"]');
+      if (name) name.value = title.value;
+      this.changed(false);
+    });
     root.replaceChildren(
-      el('div', { class: 'panel ed-head' }, title, el('span', { id: 'edStatus' }),
+      el('div', { class: 'panel ed-head' }, title, el('span', { id: 'edStatus', role: 'status' }),
         el('button', { class: 'primary', id: 'edSave', onclick: () => this.save() }, 'Зберегти на лампу'),
-        el('button', { onclick: () => this.exportFile(), title: 'Файл .brainring з усіма картинками — для флешки, іншого ноутбука чи колег' }, 'Зберегти файл гри'),
+        el('button', { id: 'edExport', onclick: () => this.exportFile(), title: 'Файл .brainring із медіа для іншого пристрою' }, 'Зберегти файл гри'),
         el('button', { class: 'ghost', onclick: () => this.closeEditor() }, 'Закрити')),
       el('div', { id: 'edChecks' }),
-      el('div', { class: 'editor' }, el('nav', { class: 'panel tree', id: 'edTree', 'aria-label': 'Частини гри' }), el('div', { class: 'panel ed-form', id: 'edForm' })));
+      el('div', { class: 'editor' }, el('nav', { class: 'panel tree', id: 'edTree', 'aria-label': 'Частини гри' }),
+        el('div', { class: 'panel ed-form', id: 'edForm', tabindex: '-1', role: 'region', 'aria-label': 'Редагування гри' })));
     this.renderStatus(); this.renderTree(); this.renderForm();
   },
   async closeEditor() {
@@ -100,14 +116,16 @@ const Editor = {
   async exportFile() {
     this.revalidate();
     if (this.check.errors.length && !await ask('У грі є помилки', 'Файл збережеться, але лампа не прийме гру, доки помилки не виправлено.', 'Зберегти файл')) return;
-    return saveGameFile(this.pkg);
+    return fileAction(() => saveGameFile(this.pkg));
   },
   renderStatus() {
     const s = document.getElementById('edStatus'); if (!s) return;
     const { errors, warnings } = this.check;
     s.className = 'pill ' + (errors.length ? 'bad' : this.dirty ? 'warn' : 'ok');
     s.textContent = errors.length ? `${plural(errors.length, 'помилка', 'помилки', 'помилок')}` : this.dirty ? 'Є незбережені зміни' : 'Збережено';
-    const save = document.getElementById('edSave'); if (save) { save.disabled = this.saving; save.textContent = this.saving ? 'Зберігаємо…' : 'Зберегти на лампу'; }
+    if (this.mediaBusy) { s.className = 'pill warn'; s.textContent = 'Додаємо файли…'; }
+    document.getElementById('edExport').disabled = this.mediaBusy;
+    const save = document.getElementById('edSave'); if (save) { save.disabled = this.saving || this.mediaBusy; save.textContent = this.saving ? 'Зберігаємо…' : 'Зберегти на лампу'; }
     const c = document.getElementById('edChecks');
     c.replaceChildren(errors.length ? el('details', { class: 'panel banner bad' }, el('summary', {}, `Що виправити (${errors.length})`), el('ul', { class: 'errors' }, errors.slice(0, 30).map(e => el('li', {}, e)))) : '',
       warnings.length && !errors.length ? el('details', { class: 'panel' }, el('summary', { class: 'muted' }, `Підказки (${warnings.length})`), el('ul', { class: 'warnings' }, warnings.slice(0, 30).map(e => el('li', {}, e)))) : '',
@@ -115,8 +133,11 @@ const Editor = {
   },
   renderTree() {
     const t = document.getElementById('edTree'); if (!t) return;
-    const p = this.pkg, sel = this.sel, same = s => JSON.stringify(s) === JSON.stringify(sel);
-    const node = (label, s, cls, count) => el('button', { class: (cls || '') + (same(s) ? ' sel' : ''), onclick: () => this.go(s) }, label, count !== undefined ? el('span', { class: 'count' }, String(count)) : null);
+    const p = this.pkg, sel = this.sel;
+    // Board cells are selected on the board, not in a second tree of questions.
+    const same = s => JSON.stringify(s) === JSON.stringify(sel) ||
+      (s.kind === 'block' && sel.kind === 'q' && s.b === sel.b && p.blocks[s.b].kind === 'board');
+    const node = (label, s, cls, count) => el('button', { class: (cls || '') + (same(s) ? ' sel' : ''), 'aria-current': same(s) ? 'true' : null, onclick: () => this.go(s) }, label, count !== undefined ? el('span', { class: 'count' }, String(count)) : null);
     t.replaceChildren(node('Гра й команди', { kind: 'pkg' }), node('Правила', { kind: 'rules' }), node('Карти', { kind: 'abilities' }, '', (p.abilities || []).length), node('Фінал і призи', { kind: 'final' }),
       el('div', { class: 'tree-head' }, 'Раунди'));
     (p.blocks || []).forEach((b, bi) => {
@@ -125,10 +146,20 @@ const Editor = {
       if (kind === 'sequence' && (sel.b === bi)) (b.questions || []).forEach((q, qi) => t.append(node(el('span', {}, el('span', { class: 'num' }, `${qi + 1}.`), this.preview(q)), { kind: 'q', b: bi, q: qi }, 'q')));
     });
     t.append(el('button', { class: 'q add', onclick: () => this.addBlock() }, '+ Раунд'));
+    this.showCurrentSection();
+  },
+  showCurrentSection() {
+    if (innerWidth > 860) return;
+    const nav = document.getElementById('edTree'), active = nav?.querySelector('.sel');
+    if (!active) return;
+    const track = nav.getBoundingClientRect(), box = active.getBoundingClientRect();
+    // Do not use scrollIntoView: updating a label while typing must not move the page.
+    if (box.left < track.left || box.right > track.right) nav.scrollLeft += box.left - track.left - 8;
   },
   preview(q) { return q.title || (q.text || '').replace(/\s+/g, ' ').slice(0, 48) || (q.clues && q.clues[0] && q.clues[0].text) || 'Без тексту'; },
   renderForm() {
     const f = document.getElementById('edForm'); if (!f) return;
+    this.clearPreviews(f);
     const s = this.sel, b = s.b !== undefined ? this.pkg.blocks[s.b] : null;
     if (s.kind === 'pkg') f.replaceChildren(this.pkgForm());
     else if (s.kind === 'rules') f.replaceChildren(el('h2', {}, 'Правила гри'), el('p', { class: 'muted' }, 'Діють для всієї гри. Окремий раунд чи питання може мати свої — у їхніх налаштуваннях.'), this.rulesForm(this.pkg, true));
@@ -216,15 +247,56 @@ const Editor = {
     for (const key of ['columns', 'rows', 'awards', 'types']) if (value[key] !== undefined && !Array.isArray(value[key])) throw Error(key + ': потрібен список');
     for (const key of ['rules', 'auction', 'final']) if (value[key] !== undefined && (!value[key] || typeof value[key] !== 'object' || Array.isArray(value[key]))) throw Error(key + ': потрібен об’єкт');
   },
+  clearPreviews(root = document.getElementById('edForm')) {
+    if (!root) return;
+    for (const node of root.querySelectorAll('video[src^="blob:"],img[src^="blob:"]')) {
+      const src = node.src;
+      node.pause?.(); node.removeAttribute('src'); node.load?.();
+      URL.revokeObjectURL(src);
+    }
+  },
+  async localPreview(m, node, missing) {
+    const url = await Media.url(m).catch(() => null);
+    if (!node.isConnected || node.closest('.hidden')) {
+      if (url) URL.revokeObjectURL(url);
+    } else if (url) node.src = url;
+    else missing();
+  },
+  async addFiles(work) {
+    if (this.mediaBusy) return toast('Попередні файли ще додаються. Зачекайте й повторіть.');
+    this.mediaBusy = true; this.renderStatus();
+    try { await work(); }
+    catch (e) { notify('Не вдалося додати медіа', 'Виберіть файл ще раз або спробуйте інший формат.'); }
+    finally { this.mediaBusy = false; this.renderStatus(); }
+  },
   // One picture (logo, team photo, prize): shows it, lets the host replace it.
   picture(obj, key, label) {
     const box = el('div', { class: 'pic-field' });
     const draw = () => {
       const m = obj[key];
+      this.clearPreviews(box);
       const thumb = el('div', { class: 'thumb' }, '🖼');
-      if (m) Media.url(m).then(u => { if (u) thumb.replaceChildren(el('img', { src: u, alt: '' })); else thumb.title = 'Файлу немає на цьому комп\'ютері'; }).catch(() => {});
-      box.replaceChildren(thumb, el('div', { class: 'grow' }, el('b', {}, label), el('div', { class: 'muted small-text' }, m ? (m.src || '').split('/').pop() || 'файл' : 'Не вибрано')),
-        this.mediaPicker(f => this.storeMedia(f).then(ref => { if (ref) { delete ref.show; obj[key] = ref; this.changed(false); draw(); } }), 'image/*', m ? 'Замінити' : 'Вибрати'),
+      const info = el('div', { class: 'muted small-text' }, m ? Media.filename(m.src) || 'файл' : 'Не вибрано');
+      if (m) {
+        const missing = () => { this.clearPreviews(thumb); thumb.replaceChildren('🖼'); info.classList.add('bad'); info.textContent = 'Фото недоступне на цьому пристрої'; };
+        const img = el('img', { alt: '', onerror: missing });
+        thumb.replaceChildren(img); this.localPreview(m, img, missing);
+      }
+      box.replaceChildren(thumb, el('div', { class: 'grow' }, el('b', {}, label), info),
+        this.mediaPicker(async f => {
+          // accept= only filters the picker, it does not validate a replacement.
+          const img = new Image(), url = URL.createObjectURL(f);
+          try {
+            if (!f.type.startsWith('image/') || f.size > 512 * 1024 * 1024) throw Error();
+            img.src = url;
+            await img.decode();
+          } catch {
+            notify('Не вдалося відкрити зображення', 'Виберіть справне фото або логотип, наприклад у форматі PNG чи JPEG.');
+            return;
+          } finally { URL.revokeObjectURL(url); }
+          const ref = await this.storeMedia(f);
+          if (ref) { obj[key] = ref; this.changed(false); draw(); }
+        }, 'image/*', m ? 'Замінити' : 'Вибрати'),
         m ? el('button', { class: 'small ghost', onclick: () => { delete obj[key]; this.changed(false); draw(); } }, 'Прибрати') : '');
     };
     draw();
@@ -234,29 +306,43 @@ const Editor = {
   // file name, length and a silent preview; replace and remove in place.
   teamVideo(team, i) {
     const box = el('div', { class: 'video-field' });
-    let url = null;
     const draw = (busy) => {
-      if (url) { URL.revokeObjectURL(url); url = null; }
+      this.clearPreviews(box);
       const m = team.video && typeof team.video === 'object' && team.video.type === 'video' ? team.video : null;
       const pick = label => this.mediaPicker(async f => {
         draw('Зберігаємо відео на цьому комп’ютері…');
-        const ref = await this.storeVideo(f);
-        if (ref) { team.video = ref; this.changed(false); }
-        draw();
+        try {
+          const ref = await this.storeVideo(f);
+          if (ref && this.pkg.teams?.includes(team)) { team.video = ref; this.changed(false); }
+        } finally {
+          if (box.isConnected) draw();
+          else if (this.sel.kind === 'pkg' && App.tab === 'editor') this.renderForm();
+        }
       }, 'video/*,.mp4,.webm,.mov,.m4v', label);
       if (busy) { box.replaceChildren(el('span', { class: 'spinner' }), el('div', { class: 'grow muted small-text' }, busy)); return; }
       if (!m) { box.replaceChildren(el('div', { class: 'grow muted small-text' }, 'Відео-представлення команди для екрана залу (необов’язково)'), pick('🎬 Завантажити відео')); return; }
       const name = Media.filename(m.src) || 'відео';
-      const preview = el('video', { class: 'thumb', muted: '', preload: 'metadata', playsinline: '', 'aria-label': `Відео команди ${i + 1}` });
+      const preview = el('video', { class: 'thumb', muted: '', preload: 'metadata', playsinline: '', 'aria-hidden': 'true' });
+      preview.muted = true;
+      const player = el('button', { class: 'preview-btn', type: 'button', disabled: true, 'aria-label': `Перегляд відео команди ${i + 1} без звуку`,
+        'aria-pressed': 'false', title: 'Перегляд без звуку' }, preview);
       const info = el('div', { class: 'muted small-text' }, name);
-      preview.addEventListener('loadedmetadata', () => { if (isFinite(preview.duration)) info.textContent = `${name} · ${clockText(preview.duration)}`; });
-      preview.addEventListener('error', () => { info.textContent = `${name} · не відтворюється в цьому браузері`; info.classList.add('bad'); });
-      preview.addEventListener('click', () => { if (preview.paused) preview.play().catch(() => {}); else preview.pause(); });
-      Media.url(m).then(u => {
-        if (!u) { info.textContent = `${name} · файлу немає на цьому комп’ютері`; info.classList.add('bad'); return; }
-        url = u; preview.src = u;
-      }).catch(() => {});
-      box.replaceChildren(preview, el('div', { class: 'grow' }, el('b', {}, 'Відео команди'), info), pick('Замінити'),
+      const unavailable = text => { player.disabled = true; info.textContent = name + ' · ' + text; info.classList.add('bad'); };
+      const broken = () => unavailable('не відтворюється в цьому браузері');
+      preview.addEventListener('loadedmetadata', () => {
+        if (!preview.videoWidth) return broken();
+        player.disabled = false;
+        if (isFinite(preview.duration)) info.textContent = `${name} · ${clockText(preview.duration)}`;
+      });
+      preview.addEventListener('error', broken);
+      for (const event of ['play','pause','ended']) preview.addEventListener(event, () => player.setAttribute('aria-pressed', String(!preview.paused)));
+      player.addEventListener('click', () => {
+        if (!preview.paused) return preview.pause();
+        for (const other of document.querySelectorAll('.preview-btn video')) if (other !== preview) other.pause();
+        preview.play().catch(e => { if (e.name !== 'AbortError') broken(); });
+      });
+      this.localPreview(m, preview, () => unavailable('файлу немає на цьому комп’ютері'));
+      box.replaceChildren(player, el('div', { class: 'grow' }, el('b', {}, 'Відео команди'), info), pick('Замінити'),
         el('button', { class: 'small ghost', onclick: () => { delete team.video; this.changed(false); draw(); } }, 'Видалити'));
     };
     draw();
@@ -273,7 +359,7 @@ const Editor = {
   },
   mediaPicker(onFile, accept, label) {
     const input = el('input', { type: 'file', accept, class: 'hidden-file' });
-    input.addEventListener('change', () => { const f = input.files[0]; input.value = ''; if (f) onFile(f); });
+    input.addEventListener('change', () => { const f = input.files[0]; input.value = ''; if (f) this.addFiles(() => onFile(f)); });
     return el('label', { class: 'button small' }, label, input);
   },
   // Keeps the file on this device (by SHA-256); big photos are made lighter
@@ -292,7 +378,7 @@ const Editor = {
   pkgForm() {
     const p = this.pkg;
     return el('div', {}, el('h2', {}, 'Гра'),
-      el('div', { class: 'grid2' }, this.text(p, 'title', 'Назва гри', { tree: false }), this.text(p, 'subtitle', 'Підзаголовок на заставці', { placeholder: 'напр. Фінал сезону' })),
+      el('div', { class: 'grid2' }, this.text(p, 'title', 'Назва гри', { tree: false, after: () => { document.querySelector('.ed-title').value = p.title || ''; } }), this.text(p, 'subtitle', 'Підзаголовок на заставці', { placeholder: 'напр. Фінал сезону' })),
       this.text(p, 'description', 'Опис для ведучого', { area: true, rows: 2 }),
       this.picture(p, 'logo', 'Логотип на заставці'),
       this.teamsForm(),
@@ -346,6 +432,7 @@ const Editor = {
     p.abilities.forEach((a, i) => {
       const eff = a.effect || 'manual';
       const fields = [this.text(a, 'title', 'Назва карти'), this.choice(a, 'effect', 'Що робить', CARD_EFFECTS, undefined, () => { if (a.effect !== 'block') { delete a.target; delete a.questions; } this.renderForm(); })];
+      fields.push(this.choice(a, 'public', 'Видно на екрані', [[true, 'Так'], [false, 'Ні']], true));
       if (eff === 'block') fields.push(this.choice(a, 'target', 'Кого блокує', [['others', 'Усіх суперників'], ['chosen', 'Одну обрану команду']], 'others'), this.text(a, 'questions', 'На скільки питань', { type: 'number', placeholder: '1' }));
       if (['multiplier', 'extraTime', 'consult', 'bonus'].includes(eff)) fields.push(this.text(a, 'value', { multiplier: 'У скільки разів', extraTime: 'Скільки секунд', consult: 'Скільки секунд', bonus: 'Скільки балів' }[eff], { type: 'number' }));
       fields.push(this.text(a, 'cost', 'Ціна в балах', { type: 'number', placeholder: 'безкоштовно' }), this.text(a, 'grant', 'Кожна команда має на старті', { type: 'number', placeholder: '0' }), this.text(a, 'limit', 'Найбільше на команду', { type: 'number', placeholder: 'без обмеження' }));
@@ -362,7 +449,7 @@ const Editor = {
     const list = el('div', { class: 'cards-list' });
     prizes.forEach((prize, i) => list.append(el('div', { class: 'card-item' }, el('b', { class: 'place-badge' }, `${prize.place} місце`),
       el('div', { class: 'grow' }, this.text(prize, 'title', 'Приз', { after: commit })), this.picture(prize, 'image', 'Фото призу'),
-      el('button', { class: 'small ghost', onclick: () => { prizes.splice(i, 1); prizes.forEach((x, n) => { x.place = n + 1; }); commit(); this.changed(); this.renderForm(); } }, '×'))));
+      el('button', { class: 'small ghost', 'aria-label': 'Видалити приз ' + (i + 1), onclick: () => { prizes.splice(i, 1); prizes.forEach((x, n) => { x.place = n + 1; }); commit(); this.changed(); this.renderForm(); } }, '×'))));
     return el('div', {}, el('h2', {}, 'Фінал і призи'), el('p', { class: 'muted' }, 'Наприкінці гри ведучий відкриває місця по одному, від останнього до першого, і показує призи.'),
       this.text(f, 'title', 'Заголовок фіналу', { placeholder: 'Переможці', after: commit }), list,
       el('button', { class: 'small', disabled: prizes.length >= 32, onclick: () => { prizes.push({ place: prizes.length + 1, title: '' }); commit(); this.changed(); this.renderForm(); } }, '+ Приз'));
@@ -397,25 +484,26 @@ const Editor = {
   boardEditor(bi) {
     const b = this.pkg.blocks[bi]; b.questions = b.questions || [];
     const cols = b.columns || [], rows = b.rows || [];
-    const grid = el('div', { class: 'board ed-board', style: { gridTemplateColumns: `repeat(${cols.length || 1}, minmax(0, 1fr)) 60px` } });
+    const grid = el('div', { class: 'board ed-board', style: { gridTemplateColumns: `repeat(${cols.length || 1}, minmax(100px, 1fr)) 66px` } });
     cols.forEach((c, ci) => {
       const input = el('input', { class: 'col-input', value: c, 'aria-label': `Тема ${ci + 1}` });
       input.addEventListener('input', () => { b.columns[ci] = input.value; this.changed(false); });
-      grid.append(el('div', { class: 'col' }, input, cols.length > 1 ? el('button', { class: 'tiny ghost', title: 'Прибрати тему', onclick: () => this.removeColumn(bi, ci) }, '×') : null));
+      grid.append(el('div', { class: 'col' }, input, cols.length > 1 ? el('button', { class: 'tiny ghost', 'aria-label': 'Прибрати тему ' + (ci + 1), title: 'Прибрати тему', onclick: () => this.removeColumn(bi, ci) }, '×') : null));
     });
-    grid.append(el('button', { class: 'ghost add-col', title: 'Додати тему', disabled: cols.length >= 12, onclick: () => { b.columns.push(`Тема ${cols.length + 1}`); this.changed(); this.renderForm(); } }, '+'));
+    grid.append(el('button', { class: 'ghost add-col', 'aria-label': 'Додати тему', title: 'Додати тему', disabled: cols.length >= 12, onclick: () => { b.columns.push(`Тема ${cols.length + 1}`); this.changed(); this.renderForm(); } }, '+'));
     const at = {}; b.questions.forEach((q, qi) => { at[q.col + ',' + q.row] = qi; });
     rows.forEach((price, ri) => {
       cols.forEach((c, ci) => {
         const qi = at[ci + ',' + ri], q = qi !== undefined ? b.questions[qi] : null;
-        grid.append(el('button', { class: 'cell ed-cell' + (q && (q.text || q.clues) ? ' filled' : q ? '' : ' empty'), title: q ? this.preview(q) : 'Порожня клітинка', onclick: () => {
+        const summary = q ? this.preview(q) : 'Додати питання';
+        grid.append(el('button', { class: 'cell ed-cell' + (q && (q.text || q.clues) ? ' filled' : q ? '' : ' empty'), title: summary, 'aria-label': [c, q?.price ?? price, summary].join(' · '), onclick: () => {
           if (q) return this.go({ kind: 'q', b: bi, q: qi });
           b.questions.push({ id: this.uniqueId('q'), col: ci, row: ri, type: 'buzzer' }); this.changed(); this.go({ kind: 'q', b: bi, q: b.questions.length - 1 });
         } }, el('b', {}, q && q.label ? q.label : String(q && q.price !== undefined ? q.price : price)), el('small', {}, q ? this.preview(q) : '+')));
       });
       const priceInput = el('input', { type: 'number', value: price, class: 'row-input', 'aria-label': `Ціна рядка ${ri + 1}` });
       priceInput.addEventListener('change', () => { b.rows[ri] = Math.round(Number(priceInput.value)) || 0; this.changed(); this.renderForm(); });
-      grid.append(el('div', { class: 'row-tools' }, priceInput, rows.length > 1 ? el('button', { class: 'tiny ghost', title: 'Прибрати рядок', onclick: () => this.removeRow(bi, ri) }, '×') : null));
+      grid.append(el('div', { class: 'row-tools' }, priceInput, rows.length > 1 ? el('button', { class: 'tiny ghost', 'aria-label': 'Прибрати рядок ' + (ri + 1), title: 'Прибрати рядок', onclick: () => this.removeRow(bi, ri) }, '×') : null));
     });
     return el('div', { class: 'section' }, el('h3', {}, 'Поле'), el('p', { class: 'muted' }, 'Назви тем і ціни можна правити прямо тут. Натисніть клітинку, щоб написати питання.'), grid,
       el('button', { class: 'small', disabled: rows.length >= 16, onclick: () => { b.rows.push((rows[rows.length - 1] || 0) + (rows.length > 1 ? rows[1] - rows[0] : 100)); this.changed(); this.renderForm(); } }, '+ Рядок цін'));
@@ -442,15 +530,48 @@ const Editor = {
       q.col = free[0]; q.row = free[1]; used.add(free.join(','));
     }
   },
+  boardPosition(bi, qi, axis, label) {
+    const b = this.pkg.blocks[bi], q = b.questions[qi], prev = q[axis];
+    const values = (axis === 'col' ? b.columns : b.rows) || [];
+    const select = el('select', { 'aria-label': label }, values.map((v, i) =>
+      el('option', { value: String(i), selected: i === prev }, String(v))));
+    select.addEventListener('change', async () => {
+      const next = select.selectedIndex, fixed = axis === 'col' ? 'row' : 'col';
+      if (next < 0 || next === prev) return;
+      const other = b.questions.find(item => item[fixed] === q[fixed] && item[axis] === next);
+      if (other && !await ask('Поміняти питання місцями?', 'У цій клітинці вже є питання. Обидва залишаться на табло. Ціна без власного значення залежить від рядка.', 'Поміняти місцями')) {
+        select.selectedIndex = prev;
+        return;
+      }
+      if (!select.isConnected || this.pkg?.blocks[bi] !== b || b.questions[qi] !== q || q[axis] !== prev) return;
+      if (other) other[axis] = prev;
+      q[axis] = next;
+      this.changed(); this.renderForm();
+      document.querySelector('#edForm [aria-label="' + label + '"]')?.focus({ preventScroll: true });
+    });
+    return el('label', {}, label, select);
+  },
   questionForm(bi, qi) {
     const b = this.pkg.blocks[bi], q = b.questions[qi], type = q.type || 'buzzer', board = b.kind === 'board';
-    const where = board ? `${(b.columns || [])[q.col] || 'Тема'} · ${(b.rows || [])[q.row]}` : `Питання ${qi + 1} з ${b.questions.length}`;
+    const where = board ? el('div', { class: 'grid2' }, this.boardPosition(bi, qi, 'col', 'Категорія табло'), this.boardPosition(bi, qi, 'row', 'Рядок (ціна)')) : `Питання ${qi + 1} з ${b.questions.length}`;
     const nav = el('div', { class: 'row q-nav' },
       el('button', { class: 'small ghost', onclick: () => this.go({ kind: 'block', b: bi }) }, '← ' + (b.title || `Раунд ${bi + 1}`)), el('span', { class: 'grow muted' }, where),
       board ? null : el('button', { class: 'small ghost', disabled: qi === 0, onclick: () => this.go({ kind: 'q', b: bi, q: qi - 1 }) }, 'Попереднє'),
       board ? null : el('button', { class: 'small ghost', onclick: () => qi + 1 < b.questions.length ? this.go({ kind: 'q', b: bi, q: qi + 1 }) : this.addQuestion(bi) }, qi + 1 < b.questions.length ? 'Наступне' : '+ Ще питання'));
     const types = el('div', { class: 'type-pick', role: 'radiogroup', 'aria-label': 'Вид питання' }, Object.entries(TYPE_INFO).filter(([t]) => !(board && t === 'info')).map(([t, [name, hint]]) =>
-      el('button', { class: t === type ? 'on' : '', role: 'radio', 'aria-checked': String(t === type), onclick: () => { if (t === 'buzzer') delete q.type; else q.type = t; this.changed(); this.renderForm(); } }, el('b', {}, name), el('small', {}, hint))));
+      el('button', { class: t === type ? 'on' : '', role: 'radio', tabindex: t === type ? 0 : -1, 'aria-checked': String(t === type), onclick: () => {
+        if (t === type) return;
+        if (t === 'buzzer') delete q.type; else q.type = t;
+        this.changed(); this.renderForm();
+        document.querySelector('#edForm .type-pick .on')?.focus({ preventScroll: true });
+      } }, el('b', {}, name), el('small', {}, hint))));
+    types.addEventListener('keydown', e => {
+      const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!delta) return;
+      e.preventDefault();
+      const n = types.children.length;
+      types.children[([...types.children].indexOf(e.target) + n + delta) % n].click();
+    });
     const box = el('div', {}, nav, el('h3', {}, 'Вид питання'), types,
       type === 'cascade' ? null : this.text(q, 'text', type === 'info' ? 'Текст на екрані' : 'Питання', { area: true, rows: 4, after: () => this.renderTreeSoon() }),
       type === 'info' ? null : this.text(q, 'answer', 'Правильна відповідь', { area: true, rows: 2, hint: 'Зал побачить її, лише коли ви натиснете «Показати відповідь».' }),
@@ -459,7 +580,7 @@ const Editor = {
       q.clues = q.clues || [{ text: '', price: 300 }, { text: '', price: 200 }, { text: '', price: 100 }];
       const list = el('div', { class: 'clue-list' });
       q.clues.forEach((c, i) => list.append(el('div', { class: 'row' }, el('span', { class: 'num' }, `${i + 1}.`), el('div', { class: 'grow' }, this.text(c, 'text', 'Підказка', { after: () => this.renderTreeSoon() })), this.text(c, 'price', 'Бали', { type: 'number' }),
-        el('button', { class: 'small ghost', disabled: q.clues.length <= 2, onclick: () => { q.clues.splice(i, 1); this.changed(); this.renderForm(); } }, '×'))));
+        el('button', { class: 'small ghost', 'aria-label': 'Прибрати підказку ' + (i + 1), disabled: q.clues.length <= 2, onclick: () => { q.clues.splice(i, 1); this.changed(); this.renderForm(); } }, '×'))));
       box.append(el('h3', {}, 'Підказки — від найважчої'), list, el('button', { class: 'small', disabled: q.clues.length >= 8, onclick: () => { q.clues.push({ text: '' }); this.changed(); this.renderForm(); } }, '+ Підказка'));
     }
     if (type === 'numeric') {
@@ -471,6 +592,10 @@ const Editor = {
       q.auction = q.auction || {};
       box.append(el('div', { class: 'grid2' },
         this.choice(q.auction, 'win', 'Переможець отримує', [['bid', 'Свою ставку'], ['price', 'Ціну питання'], ['price+bid', 'Ціну й ставку']], 'bid'),
+        this.choice(q.auction, 'blind', 'Коли показати питання залу', [
+          [undefined, b.hidden ? 'Як у прихованому раунді' : 'Як у відкритому раунді'],
+          [true, 'Тільки після закриття ставок'], [false, 'За правилами показу питання']
+        ], undefined),
         this.text(q.auction, 'step', 'Крок ставки', { type: 'number', placeholder: '1' }),
         this.text(q.auction, 'min', 'Найменша ставка', { type: 'number' }), this.text(q.auction, 'max', 'Найбільша ставка', { type: 'number', placeholder: 'усі бали' })));
     }
@@ -491,23 +616,25 @@ const Editor = {
     const list = el('div', { class: 'media-list' });
     (q.media || []).forEach((m, i) => {
       const thumb = el('div', { class: 'thumb' }, { image: '🖼', audio: '🔊', video: '🎬', text: '📄' }[m.type] || '📎');
-      Media.get(m.sha256).catch(() => null).then(blob => {
-        if (!blob && m.sha256) { thumb.after(el('span', { class: 'pill warn' }, 'файлу немає на цьому комп\'ютері')); return; }
-        if (blob && m.type === 'image') thumb.replaceChildren(el('img', { src: URL.createObjectURL(blob), alt: '', onload: e => URL.revokeObjectURL(e.target.src) }));
+      Media.resolve(m).catch(() => null).then(blob => {
+        if (!thumb.isConnected || thumb.closest('.hidden')) return;
+        if (!blob) { thumb.after(el('span', { class: 'pill warn' }, 'Файл недоступний на цьому пристрої')); return; }
+        if (m.type === 'image') thumb.replaceChildren(el('img', { src: URL.createObjectURL(blob), alt: '' }));
       });
       list.append(el('div', { class: 'media-item' }, thumb, el('span', { class: 'grow' }, (m.src || '').split('/').pop() || 'файл'),
         this.choice(m, 'show', 'Показати', [['question', 'з питанням'], ['answer', 'з відповіддю'], ['host', 'лише ведучому']], 'question'),
         el('button', { class: 'small ghost', 'aria-label': 'Прибрати файл', onclick: () => { q.media.splice(i, 1); if (!q.media.length) delete q.media; this.changed(); this.renderForm(); } }, '×')));
     });
-    const add = async files => {
+    const add = files => this.addFiles(async () => {
       for (const f of files) {
         if ((q.media || []).length >= 16) { notify('Забагато файлів', 'До одного питання — до 16 файлів.'); break; }
         const pkg = this.pkg, ref = await this.storeMedia(f);
-        if (!ref || this.pkg !== pkg) return;
+        if (!ref || this.pkg !== pkg) break;
         (q.media ||= []).push(ref);
+        this.changed();
       }
-      this.changed(); this.renderForm();
-    };
+      if (App.tab === 'editor' && this.pkg.blocks[this.sel.b]?.questions?.[this.sel.q] === q) this.renderForm();
+    });
     const input = el('input', { type: 'file', accept: 'image/*,audio/*,video/*', multiple: true, class: 'hidden-file' });
     input.addEventListener('change', () => { const files = [...input.files]; input.value = ''; add(files); });
     const drop = el('label', { class: 'drop' }, el('b', {}, 'Картинка, звук або відео'), el('span', {}, 'Перетягніть файл сюди або натисніть, щоб вибрати'), input);
@@ -548,7 +675,7 @@ const Editor = {
   moveQuestion(bi, qi, d) { const a = this.pkg.blocks[bi].questions; [a[qi], a[qi + d]] = [a[qi + d], a[qi]]; this.changed(); this.go({ kind: 'q', b: bi, q: qi + d }); },
   // ---------------------------------------------------------------- save
   async save() {
-    if (this.saving) return;
+    if (this.saving || this.mediaBusy) return;
     if (this.pkg.id === 'knopky') { notify('Зарезервований ID', 'Експортуйте гру і змініть ID копії перед імпортом.'); return; }
     this.revalidate(); this.renderStatus();
     if (this.check.errors.length) { notify('Спершу виправте помилки', this.check.errors.slice(0, 12).join('\n')); return; }
@@ -572,6 +699,7 @@ const Editor = {
       if (r.ok) {
         if (this.pkg === pkg && this.pkg.id === id) { this.baseRev = r.rev; this.remoteId = id; this.dirty = this.revision !== revision; this.persistDraft(); this.renderStatus(); }
         toast(`Збережено на лампу: ${plural(r.questions, 'питання', 'питання', 'питань')}`);
+        if (typeof preferGame === 'function') preferGame(id, r.rev);
         if (typeof loadLibrary === 'function') loadLibrary(true).catch(() => {});
       } else await notify('Лампа не прийняла гру', `${explain(r)}${r.line ? ` (рядок ${r.line})` : ''}`);
     } catch (e) { await notify('Не вдалося зберегти', `${e.message}. Чернетка залишається в редакторі.`); }
@@ -594,19 +722,26 @@ async function shrinkImage(file) {
   } catch (e) { return file; }
 }
 window.Editor = Editor;
+window.addEventListener('resize', () => Editor.showCurrentSection());
 window.addEventListener('pagehide', () => { if (Editor.dirty) Editor.persistDraft(); });
-window.addEventListener('beforeunload', e => { if (Editor.dirty) { Editor.persistDraft(); e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (Editor.dirty || Editor.mediaBusy) { Editor.persistDraft(); e.preventDefault(); e.returnValue = ''; } });
 
 // Length of a video as m:ss for the editor.
 function clockText(sec) { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; }
-// Loads only the metadata of a local video: true when this browser can open it.
+// A container may have valid metadata but only an audio stream. Require a
+// decodable first frame before replacing the team's existing clip.
 function playableVideo(file) {
   return new Promise(done => {
     const v = document.createElement('video'), u = URL.createObjectURL(file);
-    const finish = ok => { clearTimeout(timer); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(u); done(ok); };
-    const timer = setTimeout(() => finish(true), 10000); // slow disk: do not refuse a file we could not judge
-    v.preload = 'metadata'; v.muted = true;
-    v.addEventListener('loadedmetadata', () => finish(true), { once: true });
+    let settled = false;
+    const finish = ok => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(u); done(ok);
+    };
+    const timer = setTimeout(() => finish(false), 10000);
+    v.preload = 'auto'; v.muted = true; v.playsInline = true;
+    v.addEventListener('loadeddata', () => finish(v.videoWidth > 0 && v.videoHeight > 0), { once: true });
     v.addEventListener('error', () => finish(false), { once: true });
     v.src = u;
   });

@@ -750,6 +750,11 @@ inline void publicState(Out &o, const State &st, const ControllerCore &core, uin
   o.raw(",\"scenariosActive\":"); o.boolean(f.scenariosActive);
   o.raw(",\"scenariosSession\":"); o.unum(f.scenariosSession);
   if(f.scenariosActive){o.raw(",\"live\":false}");return;}
+  if(core.hallHeld()){
+    // Closing without announcing the remaining places is not an invitation
+    // to publish them via the old Classic screen selection or result phase.
+    o.raw(",\"live\":false,\"screen\":\"splash\",\"phase\":\"pause\",\"scores\":false,\"teams\":[]}");return;
+  }
   const bool live = f.available && !f.maintenance && !core.lamp.mode;
   o.raw(","); o.key("live"); o.boolean(live);
   if (!live) {

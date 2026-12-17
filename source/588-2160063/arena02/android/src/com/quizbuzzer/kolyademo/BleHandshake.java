@@ -79,6 +79,8 @@ final class BleHandshake {
     host.step("пошук сервісів");
     host.operationAt = android.os.SystemClock.elapsedRealtime();
     try {
+      // Only invalidations received after this point need another discovery.
+      host.serviceRefresh = false;
       host.discoveryStarted = true;
       if (source.discoverServices()) {
         host.discoveryStartFailures = 0;
@@ -121,6 +123,10 @@ final class BleHandshake {
     if (source != host.gatt || host.subscriptionWritePending)
       return;
     if (!host.foregroundAllowed) {
+      // Android refused the previous start; no descriptor callback will
+      // release this timer's reservation when the app returns.
+      host.subscribing = false;
+      host.busy = false;
       host.rediscoverServices(source);
       return;
     }
@@ -181,10 +187,10 @@ final class BleHandshake {
       host.audioError = "Зв’язок оновився — повторіть завантаження";
     host.soundTransfer = null;
     host.audioAvailable = false;
-    host.indicatorCharacteristic=host.indicatorCapability=false;host.lastIndicator=null;
-    host.classicRetryCapability=false;
-    host.teamNameCodepoints=24;
-    host.suiteAvailable = host.deviceMetadata = host.profilesAvailable = false;
+    host.indicatorCharacteristic=false;host.lastIndicator=null;
+    host.clearFirmwareCapabilities();
+    host.metadataUnavailable=false;host.metadataRetryAt=0;
+    host.deviceMetadata = host.profilesAvailable = false;
     host.h.removeCallbacks(host.readRetry);host.h.removeCallbacks(host.writeRetry);host.h.removeCallbacks(host.subscribeRetry);
     host.subscribing=false;host.subscriptionWritePending=false;
     host.readGate.cancel();

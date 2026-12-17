@@ -83,12 +83,14 @@ final class ManualUpdatePlan {
  boolean sameController(){return attached()&&!address.isEmpty()&&address.equals(h.mini.reconnectAddress())&&h.mini.connected()&&!h.mini.userDetached;}
  static boolean validMac(byte[] m){if(m==null||m.length!=6||(m[0]&1)!=0)return false;int bits=0;for(byte b:m)bits|=b;return bits!=0;}
  static byte[] decodeMac(String s){if(s.isEmpty())return null;if(!s.matches("[0-9a-f]{12}"))throw new IllegalArgumentException("MAC");byte[] m=new byte[6];for(int i=0;i<6;i++)m[i]=(byte)Integer.parseInt(s.substring(i*2,i*2+2),16);if(!validMac(m))throw new IllegalArgumentException("MAC");return m;}
+ // Catalogue lookup existed one version before a targeted button update.
+ static boolean supportsButtons(int controller){return controller>=2160025;}
  static boolean validTargets(int app,int lamp,int button,int controller,String address,byte[] mac){
   if(app<0||lamp<0||button<0||app==0&&lamp==0&&button==0)return false;
   if(mac!=null&&(button==0||!validMac(mac)))return false;
   if(lamp>0||button>0){
    if(address==null||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)||controller<=0)return false;
-   if(lamp>0&&controller!=lamp||button>0&&controller<2160025)return false;
+   if(lamp>0&&controller!=lamp||button>0&&!supportsButtons(controller))return false;
   }
   return true;
  }
@@ -132,7 +134,7 @@ final class ManualUpdatePlan {
   if(lamp<0||button<0||selected!=null&&(button==0||!validMac(selected)))return false;
   int installed=PhoneOtaCatalog.installed(h.mini.firmwareVersion);
   if((lamp>0||button>0)&&(!h.mini.connected()||h.mini.userDetached||h.mini.reconnectAddress()==null))return false;
-  if(button>0&&Math.max(installed,lamp)<2160025){h.toast("Спочатку оновіть лампу до версії 0.2.16 (25)");return false;}
+  if(button>0&&!supportsButtons(Math.max(installed,lamp))){h.toast("Спочатку оновіть лампу до версії 0.2.16 (25)");return false;}
   address=h.mini.reconnectAddress()==null?"":h.mini.reconnectAddress();controllerRelease=lamp>0?lamp:installed;mac=selected==null?null:selected.clone();
   int requestedApp=app==null?0:app.code;
   if(!validTargets(requestedApp,lamp,button,controllerRelease,address,mac))return false;
@@ -202,7 +204,7 @@ final class ManualUpdatePlan {
 
   if(phase==BUTTON){
    if(buttonTarget==0){finish("Оновлення завершено");return;}
-   if(installed!=controllerRelease||installed<2160025){finish("Лампа змінилася. Перевірте оновлення.");return;}
+   if(installed!=controllerRelease||!supportsButtons(installed)){finish("Лампа змінилася. Перевірте оновлення.");return;}
    if(!h.otaNotice.appCatalogueChecked){h.otaNotice.nextCheck=0;return;}
    if(!move(BUTTON_DOWNLOAD,"Перевіряємо збережений BIN кнопок"))return;LocalWifiUpdater.startButtonCache(h);
    if((LocalWifiUpdater.get(h)==null))finish("Не вдалося підготувати прошивку кнопок");return;
@@ -254,7 +256,7 @@ final class ManualUpdatePlan {
   work.removeCallbacks(buttonStartRetry);
   if(phase!=BUTTON_SEND||!attached()||sending)return;
   if(expired()||startTimedOut(h.now(),buttonSendUntil)){
-   finish("Не вдалося надіслати команду за 15 секунд. Натисніть «Оновити все» повторно.");return;
+   finish("Не вдалося надіслати команду за 15 секунд. Повторіть оновлення кнопок.");return;
   }
   if(!h.foreground||!sameController()||laneBusy()||!LocalWifiUpdater.idle(h)){
    message="Очікуємо Bluetooth та готовність лампи";render();work.postDelayed(buttonStartRetry,200);return;

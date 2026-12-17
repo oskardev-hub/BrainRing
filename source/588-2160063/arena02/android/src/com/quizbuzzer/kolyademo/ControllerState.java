@@ -6,6 +6,10 @@ final class ControllerState {
   if(s[1]>0&&s[1]<=Game.MAX_TEAMS)required=Math.max(required,s[1]);
   for(int n=9;n<13;n++)if(s[n]>=0&&s[n]<Game.MAX_TEAMS)required=Math.max(required,s[n]+1);
   if(required>game.teamCount)game.resize(required);
+  // ScopedBle carries the full question independently of the 8-bit input
+  // token. On a restored session the two need not match; a retry can also
+  // advance just the token. Leave the older 17-field fallback untouched.
+  if(s.length>=19&&s[18]>0){game.anchorQuestion=s[18];game.anchorToken=s[2];}
   game.externalControl=true;game.adoptController(s[0],s[1],s[2],s[4],now);
   for(int i=0;i<Math.min(4,game.teamCount);i++){
    game.manual[i]=false;game.penaltyThrough[i]=0;

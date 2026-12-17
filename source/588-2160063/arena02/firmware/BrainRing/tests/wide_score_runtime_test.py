@@ -27,6 +27,8 @@ bool notifyFrame(const uint8_t *p,size_t n,uint32_t epoch=UINT32_MAX) {
 }
 bool managedLocalWifi() { return false; }
 bool managedButtonWifi() { return false; }
+uint8_t ownerFlags=0x80;
+uint8_t scenarioTeamFlagsLocked(){return ownerFlags;}
 uint8_t cachedSnapshot[20]={0x54};
 }
 ''' + teams + r'''
@@ -86,6 +88,55 @@ int main() {
   ++blePeer.epoch;tick(502);assert(frames.size()==6);
   statusSubscribed=false;tick(503);assert(frames.size()==6);
   statusSubscribed=true;tick(504);assert(frames.size()==8);
+  // A scenario owns its eligibility, even if Classic would admit a team.
+  // Alternate the two channels a phone receives on the same connection.
+  core.live.phase=4;core.live.scene=5;core.live.mask=0;ownerFlags=0xf0;
+  assert(core.eligible(0));frames.clear();
+  for(uint32_t at=12000;at<17000;at+=100)teamRuntime(at);
+  unsigned pausedTeams=0;
+  for(const auto &f:frames)if(f[0]==0x70){
+    uint8_t snapshot[20];core.snapshot(snapshot,12000);
+    assert(f[13]==4&&snapshot[2]==4&&snapshot[5]==0);
+    assert(!(f[4]&2)&&"a paused roster must not re-enable teams between snapshots");
+    assert((f[4]&0xf0)==0xf0);pausedTeams|=1u<<f[2];
+  }
+  assert(pausedTeams==0xfff);
+  core.live.phase=2;core.live.mask=1u<<11;ownerFlags=0x90;frames.clear();
+  for(uint32_t at=17000;at<20000;at+=100)teamRuntime(at);
+  unsigned resumed=0;
+  for(const auto &f:frames)if(f[0]==0x70){
+    assert((f[4]&0xf0)==0x90);
+    if(f[4]&2)resumed|=1u<<f[2];
+  }
+  assert(resumed==1u<<11);
+  for(uint8_t flags : {0x80,0xa0}){
+    ownerFlags=flags;core.live.mask=0;frames.clear();
+    for(uint32_t at=20000+(flags-128)*100;at<22800+(flags-128)*100;at+=100)teamRuntime(at);
+    unsigned confirmed=0;
+    for(const auto &f:frames)if(f[0]==0x70){
+      assert((f[4]&0xf0)==flags&&bool(f[4]&2)==core.eligible(f[2]));confirmed|=1u<<f[2];
+    }
+    assert(confirmed==0xfff);
+  }
+  // A parked invalid checkpoint may announce recovery, but regular dirty
+  // scores and outstanding ACKs must not escape before their save.
+  frames.clear();core.dirty=true;core.live.phase=7;
+  for(uint8_t flags : {0x80,0x90,0xa0,0xb0,0xf0}){
+    ownerFlags=flags;teamRuntime(30000);assert(frames.empty());
+  }
+  ownerFlags=0xc0;pendingAck=true;teamRuntime(30100);assert(frames.empty());
+  pendingAck=false;core.live.phase=4;teamRuntime(30200);assert(frames.empty());
+  core.live.phase=7;teamRuntime(30300);assert(frames.size()==1);
+  assert(core.resizeTeams(32));core.dirty=false;frames.clear();
+  core.live.phase=2;core.live.mask=uint32_t(1)<<31;ownerFlags=0x90;
+  for(uint32_t at=30400;at<50000;at+=100)teamRuntime(at);
+  uint32_t full=0,allowed=0;
+  for(const auto &f:frames)if(f[0]==0x70){
+    assert(f[2]<32&&f[3]==32&&(f[4]&0xf0)==0x90);
+    full|=uint32_t(1)<<f[2];if(f[4]&2)allowed|=uint32_t(1)<<f[2];
+  }
+  assert(full==UINT32_MAX&&allowed==(uint32_t(1)<<31));
+  puts("PASS production BLE ownership: technical pause, blocked checkpoint, 12/32-team masks, Classic and Arena tournament");
   puts("PASS production BLE wide scores: 12 team frames, exact signed range, subscribe/reconnect hydration and repeated recovery");
   puts("PASS production team names: rename refresh on existing connection and coherent restart during chunk transfer");
 }

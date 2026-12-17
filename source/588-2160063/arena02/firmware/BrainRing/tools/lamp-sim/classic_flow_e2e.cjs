@@ -17,7 +17,8 @@ async function get(path){const r=await fetch(base+path);assert.equal(r.status,20
   const t=setTimeout(()=>reject(Error('model start timeout')),45000);
   model.stdout.on('data',d=>{const v=/pairing code (\d+)/.exec(String(d));if(v){clearTimeout(t);resolve(v[1]);}});
  });
- await post('/sim/setup','teams=4&answer=120&wait=180&auto=0');
+ // Wait times over 120 s are invalid in the controller settings codec.
+ await post('/sim/setup','teams=4&answer=120&wait=120&auto=0');
  const browser=await chromium.launch({executablePath:process.env.BR_CHROMIUM});
  try{
   const ctx=await browser.newContext({reducedMotion:'reduce',viewport:{width:1280,height:720}});
@@ -59,6 +60,7 @@ async function get(path){const r=await fetch(base+path);assert.equal(r.status,20
   await pair();
   const restored=await get('/sim/board');
   assert.deepEqual(restored.scores,scored.scores);
+  assert.deepEqual(await p.evaluate(()=>[state.rules.wait,state.rules.answer,state.rules.auto]),[120,120,false]);
   await hall.waitForSelector('#veil.off');
   console.log('PASS simulated lamp reboot: a new console session sees the same stored score');
  } finally {await browser.close();}

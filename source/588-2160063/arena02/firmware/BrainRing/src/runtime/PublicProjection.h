@@ -30,7 +30,7 @@ inline void encode(uint8_t *out, const uint8_t *request, const ControllerCore &c
   out[8] = Reply; out[9] = Version; out[10] = request[10];
   memcpy(out + 12, request + 12, 4);
   put32(out + 16, boot);
-  if (!unavailable && !core.lamp.mode) {
+  if (!unavailable && !core.lamp.mode && !core.hallHeld()) {
     out[11] = 1; // active classic game
     put32(out + 20, core.generation);
     put16(out + 24, core.question);

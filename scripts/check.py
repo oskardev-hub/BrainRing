@@ -87,6 +87,7 @@ if 'web' in groups:
                  'original_import_test.cjs', 'auction_entry_render_test.cjs'):
         checks.append(('web', Path(name).stem, 'cmd', node(sim / name), False))
     checks.append(('web', 'stage_popup.test', 'cmd', ['node', '--test', str(sim / 'stage_popup.test.cjs')], False))
+    checks.append(('web', 'package_integrity', 'cmd', node(ROOT / 'scripts/journey/package_integrity.cjs', FW), False))
 
 if 'radio' in groups:
     runner = COMMON / 'tests/run_all.py'
@@ -96,7 +97,7 @@ if 'radio' in groups:
         print('NOTE radio: %s is not in this tree yet; radio group skipped' % runner.relative_to(ROOT))
 
 if 'shared' in groups:
-    for test in ('diagnostic_replay_test', 'catalog_local_test', 'release_full_bundle_test'):
+    for test in ('diagnostic_replay_test', 'catalog_local_test', 'release_full_bundle_test', 'verify_update_test'):
         checks.append(('shared', test, 'cmd', py(ROOT / 'tests' / (test + '.py')), False))
     checks.append(('shared', 'signed-ota-checkpoint', 'cmd', py(ROOT / 'tests/run_native.py'), False))
     checks.append(('shared', 'release-gate', 'cmd', py(ROOT / 'tests/release_gate_test.py'), False))
@@ -115,14 +116,30 @@ if 'browser' in groups:
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, operator), True))
     # The one web app (web/arena): laptop console, hall screen, editor.
     for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs',
-                 'web_each_auction_e2e.cjs'):
+                 'web_each_auction_e2e.cjs', 'web_live_e2e.cjs', 'web_director_e2e.cjs', 'web_show_e2e.cjs', 'web_resume_e2e.cjs',
+                 'web_handoff_focus_e2e.cjs', 'scenario_board_e2e.cjs', 'scenario_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, FW, out / 'screens' / Path(name).stem), True))
+    checks.append(('browser', 'web_final_interrupt_e2e', 'cmd', node(sim / 'web_final_interrupt_e2e.cjs', simulator, FW), True))
+    checks.append(('browser', 'web_closed_final_e2e', 'cmd', node(sim / 'web_closed_final_e2e.cjs', simulator,
+                                                                 FW, out / 'screens/web_closed_final_e2e'), True))
+    checks.append(('browser', 'web_sealed_auction_e2e', 'cmd', node(sim / 'web_sealed_auction_e2e.cjs', simulator,
+                                                                    FW, out / 'screens/web_sealed_auction_e2e'), True))
     # The lamp's real login (request -> phone approves -> claim, BrowserAccess.h) end to end,
     # and the main games again under that login instead of the 4-digit code (audit: both modes).
     checks.append(('browser', 'web_login_e2e', 'cmd', node(sim / 'web_login_e2e.cjs', simulator, FW, out / 'screens/web_login_e2e'), True))
+    checks.append(('browser', 'web_timer_correction_e2e', 'cmd', node(sim / 'web_timer_correction_e2e.cjs', simulator,
+                                                                      FW, out / 'screens/web_timer_correction_e2e'), True))
     # Long game: pult + hall + phone, lamp restart mid-question, no lost or doubled points, latency.
     checks.append(('browser', 'web_long_run', 'cmd', node(sim / 'web_long_run.cjs', simulator, FW, 60), True))
     checks.append(('browser', 'verdict_recovery', 'cmd', node(ROOT / 'tests/verdict_recovery.cjs', simulator, FW), True))
+    checks.append(('browser', 'source_recovery', 'cmd', node(ROOT / 'scripts/journey/source_recovery.cjs', simulator,
+                                                            FW, out / 'screens/source_recovery'), True))
+    checks.append(('browser', 'host_hall_recovery', 'cmd', node(ROOT / 'scripts/journey/host_hall_recovery.cjs', simulator,
+                                                               FW, out / 'screens/host_hall_recovery'), True))
+    # Synthetic only. The private original_live.cjs replay is always opt-in.
+    for name in ('board_handoff', 'show_media', 'projector_intro', 'projector_cue', 'projector_frames'):
+        checks.append(('browser', name, 'cmd', node(ROOT / ('scripts/journey/' + name + '.cjs'),
+                                                    simulator, FW, out / 'screens' / name), True))
     for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs'):
         checks.append(('browser', Path(name).stem + '@phone-login', 'cmd',
                        ['env', 'BR_WEB_LOGIN=browser', *node(sim / name, simulator, FW)], True))
@@ -244,10 +261,14 @@ for c in serial:
         # Browser scenarios run against real timers; one retry separates a flaky race
         # from a real failure. A pass on retry is reported as FLAKY, never as PASS.
         retry = run(c)
+        combined = result['log'] + '\n--- retry ---\n' + retry['log']
+        # run() writes the per-test file for each attempt. Keep both reasons
+        # for later diagnosis even when the second attempt passes.
+        (out / (result['group'] + '.' + result['test'] + '.log')).write_text(combined, encoding='utf-8')
         if retry['passed']:
             retry['flaky'] = True
-            retry['log'] = result['log'] + '\n--- retry ---\n' + retry['log']
             result = retry
+        result['log'] = combined
     results.append(result)
 
 broken = []

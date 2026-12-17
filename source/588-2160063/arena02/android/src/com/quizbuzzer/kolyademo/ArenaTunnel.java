@@ -94,6 +94,8 @@ final class ArenaTunnel {
  }
  void wrote(int code){
   if(!active||!awaitWrite)return;awaitWrite=false;
+  if(host.retireFailedAtt(code))return;
+  if(host.serviceRefresh){servicesChanged();return;}
   if(code==17&&writeRetries<2){host.h.postDelayed(retryWrite,350L*(++writeRetries));return;}
   if(code!=0){fail("Bluetooth відхилив запис: "+code);return;}
   int type=frame[0];
@@ -116,6 +118,8 @@ final class ArenaTunnel {
  static long u32(byte[]b,int at){return (b[at]&255L)|((b[at+1]&255L)<<8)|((b[at+2]&255L)<<16)|((b[at+3]&255L)<<24);}
  void readDone(byte[] b,int code){
   if(!active||!awaitRead)return;awaitRead=false;
+  if(host.retireFailedAtt(code))return;
+  if(host.serviceRefresh){servicesChanged();return;}
   if(code==17&&readRetries<3){host.h.postDelayed(retryRead,350L*(++readRetries));return;}
   if(code!=0||b==null||b.length<11){fail("Bluetooth відхилив читання: "+code);return;}
   readRetries=0;int state=b[0]&255;
@@ -137,6 +141,13 @@ final class ArenaTunnel {
  }
  boolean valid(){if(!active)return false;if(host.gatt!=session||!host.ready){fail("Зв’язок перервано");return false;}return true;}
  boolean outstanding(){return awaitWrite||awaitRead;}
+ // A retry timer can be cancelled immediately. An accepted ATT request still
+ // owns this GATT until its matching callback or the existing call timeout.
+ void servicesChanged(){
+  if(!active||outstanding())return;
+  fail("Сервіси лампи змінилися. Перевірте стан гри перед повторною дією.");
+  if(host.gatt==session&&host.serviceRefresh)host.rediscoverServices(session);
+ }
  private void clear(){
   active=false;host.h.removeCallbacks(timeout);host.h.removeCallbacks(retryWrite);host.h.removeCallbacks(retryRead);
   boolean retire=outstanding()&&host.gatt==session;awaitWrite=awaitRead=false;

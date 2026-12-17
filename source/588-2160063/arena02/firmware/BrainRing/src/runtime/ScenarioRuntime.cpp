@@ -66,7 +66,9 @@ TaskMemory::Object<Scenario::Service> scenario;
 bool takeGame(void *){return lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(30))==pdTRUE;}
 void releaseGame(void *){xSemaphoreGive(lock);}
 bool unavailable(void *){return suiteActive()||managedBusy()||desktopActive()||operatorFixedArenaActive()||originalActiveLocked();}
-bool resizeAllowed(void *,unsigned count){return canResizeTeams(count);}
+bool resizeAllowed(void *,unsigned count,bool starting){
+  return starting?canStartScenarioRoster(count):canResizeTeams(count);
+}
 bool sha(const uint8_t *in,size_t n,uint8_t *out){return mbedtls_sha256_ret(in,n,out,0)==0;}
 uint32_t randomSession(){return esp_random();}
 struct FilesGuard {
@@ -79,7 +81,7 @@ int cueFor(Scenario::Result result,uint8_t phase,bool hold) {
   return phase==Scenario::Answer?(hold?7:6):phase==Scenario::Ready?1:phase==Scenario::Open?4:2;
 }
 bool canRecord(uint32_t now) {
-  if(!scenario||!scenario->game)return false;
+  if(!scenario||!scenario->game||scenario->recoveryFailed)return false;
   if(scenario->room()||scenario->game->state!=Scenario::Running)return true;
   auto &g=*scenario->game;
   if(!g.paused){g.timerWasRunning=g.timer.running;g.consultWasRunning=g.consult.running;Scenario::timerFreeze(g.timer,now);Scenario::timerFreeze(g.consult,now);g.paused=g.technical=true;Scenario::touch(g,core);Scenario::project(g,core,now);}
@@ -94,11 +96,28 @@ bool sameOrigin(const char *origin,const char *host,bool tls) {
 }
 void scenarioBegin() {
   if(!scenarioFilesLock)scenarioFilesLock=xSemaphoreCreateMutex();
-  if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->hash=sha;scenario->random=randomSession;}}
+  if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->bindClassicHall();scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->hash=sha;scenario->random=randomSession;}}
 }
 bool scenarioActiveLocked(){return scenario&&scenario->active();}
+// BLE 0x70 byte 4 (Android TeamRosterState): 0x80 says the high nibble
+// is authoritative. 80=Classic, A0=fixed tournament, 90=Scenario,
+// B0=paused Scenario, F0=technical pause, C0=checkpoint unreadable
+// (parked, not a final result). Legacy lamps leave it zero.
+uint8_t scenarioTeamFlagsLocked(){
+  if(sessionRecoveryBlockedLocked())return TeamRecoveryBlocked;
+  if(!scenarioActiveLocked())return operatorFixedArenaActive()?0xa0:0x80;
+  const auto &g=*scenario->game;
+  if(g.state!=Scenario::Running||!g.paused)return 0x90;
+  return g.technical?0xf0:0xb0;
+}
 uint32_t scenarioSessionLocked(){return scenarioActiveLocked()?scenario->game->sessionId:0;}
 bool scenarioCurrentLocked(){return !scenario||scenario->current();}
+bool scenarioRecoveryFailedLocked(){
+  // A missing question file still permits an explicit score-only finish.
+  // Until then, never save this temporary fault over the good checkpoint.
+  return scenarioActiveLocked()&&(scenario->recoveryFailed||
+         (scenario->game->state==Scenario::Running&&!scenario->package));
+}
 void scenarioSyncLocked(uint32_t now){if(scenario)scenario->sync(now);}
 void scenarioClassicRulesLocked(ControllerCore &copy){if(scenarioActiveLocked())Scenario::restoreClassic(*scenario->game,copy);}
 int scenarioPressLocked(unsigned t,uint32_t now) {
@@ -143,8 +162,10 @@ bool scenarioSave(const uint8_t *classic,const ControllerCore &captured,const Sc
   FilesGuard guard(pdMS_TO_TICKS(2000));return guard.held&&scenario&&scenario->save(classic,captured,g,ledger);
 }
 bool scenarioLoad(uint8_t *record,bool &exists) {
-  FilesGuard guard(pdMS_TO_TICKS(2000));if(!guard.held){exists=false;return false;}
-  Scenario::CheckpointStore storage(scenarioFiles);exists=storage.exists();return storage.load(record);
+  // Only permit legacy migration after verified absence, not an I/O outage.
+  FilesGuard guard(pdMS_TO_TICKS(2000));if(!guard.held){exists=true;return false;}
+  Scenario::CheckpointStore storage(scenarioFiles);exists=!quizFilesystemReady()||storage.exists();
+  return storage.load(record); // NVS can still supply a good checkpoint.
 }
 bool scenarioRestoreLocked(const Scenario::Game &g,const Scenario::CommandLedger &ledger,uint32_t now) {
   FilesGuard guard(pdMS_TO_TICKS(2000));return guard.held&&scenario&&scenario->restore(g,ledger,now);
@@ -156,11 +177,11 @@ Scenario::Response scenarioWeb(const Scenario::Request &original,const char *tok
   FilesGuard files(pdMS_TO_TICKS(20));if(!files.held)return Scenario::error("busy",503);
   if(!scenario)return Scenario::error("memory",503);
   xSemaphoreTake(lock,portMAX_DELAY);
-  const bool recovery=sessionRecoveryBlockedLocked();const uint32_t oldSession=scenario->game?scenario->game->sessionId:0;
-  if(recovery)scenario->recoveryFailed=true;
+  request.recoveryBlocked=sessionRecoveryBlockedLocked();
+  const uint32_t oldSession=scenario->game?scenario->game->sessionId:0;
   xSemaphoreGive(lock);
   auto result=scenario->handle(request);
-  if(recovery&&result.status==200){xSemaphoreTake(lock,portMAX_DELAY);if(scenario->active()&&scenario->game->sessionId!=oldSession&&!scenario->recoveryFailed)sessionRecoveryResetLocked();xSemaphoreGive(lock);}
+  if(request.recoveryBlocked&&result.status==200){xSemaphoreTake(lock,portMAX_DELAY);if(scenario->active()&&scenario->game->sessionId!=oldSession&&!scenario->recoveryFailed)sessionRecoveryResetLocked();xSemaphoreGive(lock);}
   return result;
 }
 } // namespace BrainRingRuntime

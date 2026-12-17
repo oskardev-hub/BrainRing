@@ -30,6 +30,14 @@ const errors = [];
     await card.getByRole('button', { name: 'Змінити' }).click();
     await p.locator('#edTree').waitFor();
     await shot(p, '01_game');
+    const logo = p.locator('.pic-field', { hasText: 'Логотип на заставці' });
+    const oldLogo = await p.evaluate(() => Editor.pkg.logo);
+    for (const [name, mimeType] of [['wrong.webm', 'video/webm'], ['damaged.png', 'image/png']]) {
+      await logo.locator('input[type=file]').setInputFiles({ name, mimeType, buffer: Buffer.from('not an image') });
+      await p.locator('.modal', { hasText: 'Не вдалося відкрити зображення' }).waitFor({ timeout: 4000 });
+      await p.locator('.modal button', { hasText: 'Зрозуміло' }).click();
+      assert.deepEqual(await p.evaluate(() => Editor.pkg.logo), oldLogo, 'a bad replacement must not erase the previous logo');
+    }
 
     await p.locator('#edTree button', { hasText: 'Поле 1' }).click();
     await p.locator('.ed-cell').first().click();
@@ -38,6 +46,20 @@ const errors = [];
     await p.locator('.drop input[type=file]').setInputFiles({ name: 'fish.png', mimeType: 'image/png', buffer: PNG });
     await p.locator('.media-list img, .media-list video, .media-list .thumb').first().waitFor({ timeout: 8000 });
     await shot(p, '02_question');
+    for (const width of [320, 390, 768, 1024]) {
+      await p.setViewportSize({ width, height: 844 });
+      const excess = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(excess <= 1, 'editor overflow at ' + width + ': ' + excess + 'px');
+      assert.ok(await p.locator('.ed-title').evaluate(n => n.clientWidth >= 120), 'editor title remains editable');
+      await p.waitForFunction(() => {
+        const nav = document.getElementById('edTree'), chosen = nav.querySelector('[aria-current=true]');
+        if (!chosen) return false;
+        const track = nav.getBoundingClientRect(), box = chosen.getBoundingClientRect();
+        return box.left >= track.left && box.right <= track.right;
+      }, null, { timeout: 2000 });
+      if (width === 390) await shot(p, '02_question_phone');
+    }
+    await p.setViewportSize({ width: 1440, height: 900 });
     for (const part of ['Карти', 'Фінал', 'Правила']) { await p.locator('#edTree button', { hasText: part }).click(); await p.locator('#edForm').waitFor(); await shot(p, '03_' + part); }
     assert.equal(await p.locator('#edStatus').innerText(), 'Є незбережені зміни');
     await p.locator('#edSave').click();

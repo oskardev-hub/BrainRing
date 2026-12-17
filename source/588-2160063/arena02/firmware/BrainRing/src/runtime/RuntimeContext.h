@@ -119,7 +119,7 @@ void updateArtNet(const MiniState &frame, bool lamp, uint32_t now,bool maintenan
 void artNetEvent(uint8_t id,uint32_t now);
 void initializeWifi();
 void initializeWireless();
-bool saveExtraTeams(const ControllerCore&);void loadExtraTeams();void requestTeamInfo(uint8_t);void invalidateTeamNames();void teamRuntime(uint32_t);bool canResizeTeams(uint8_t);bool canRemoveTeam(uint8_t);
+bool saveExtraTeams(const ControllerCore&);void loadExtraTeams();void requestTeamInfo(uint8_t);void invalidateTeamNames();void teamRuntime(uint32_t);bool canStartScenarioRoster(uint8_t);bool canResizeTeams(uint8_t);bool canRemoveTeam(uint8_t);
 bool suiteBleWrite(const uint8_t*,size_t,uint32_t);void suiteBleRead(uint8_t*,uint32_t);bool setupSuiteBle();
 size_t buttonDiagnosticPage(uint8_t*,uint32_t,uint32_t,bool);
 // Display-only snapshot of the paired buttons for the operator console.

@@ -17,7 +17,7 @@ static void originalPresentation(){
     {"id":"number-boolean","col":0,"row":4,"ext":{"original_question":{"hide_points":1}}},
     {"id":"hide-only","col":0,"row":5,"ext":{"original_question":{"hide_points":true}}},
     {"id":"number-label","col":0,"row":6,"ext":{"original_question":{"board_cell_label":63,"hide_points":false}}},
-    {"id":"invalid-ext","col":0,"row":7,"ext":{"original_question":["SECRET_INVALID_EXT"]}}
+    {"id":"native","col":0,"row":7,"price":9087,"label":"!","hidePrice":true,"ext":{"original_question":["SECRET_INVALID_EXT"]}}
   ]}]})JSON";
   Package p;assert(p.load(source,strlen(source)));ControllerCore core;assert(core.resizeTeams(2));
   Game g;g.state=Running;g.questions=p.count;g.sessionId=7;g.textShown=true;strcpy(g.scenario,p.id());
@@ -25,19 +25,26 @@ static void originalPresentation(){
   Document pub(192*1024),priv(192*1024);
   assert(privateState(priv,g,&p,core,1,1000,true,100000));
   auto questions=priv["arena"]["questions"].as<JsonArrayConst>();assert(questions.size()==8);
-  const size_t privateSizes[]={5,7,5,6,5,7,5,5},publicSizes[]={5,6,5,6,5,5,5,5};
+  const size_t privateSizes[]={5,7,5,6,5,7,5,7};
   for(unsigned i=0;i<p.count;++i){
     const auto tuple=questions[i].as<JsonArrayConst>();const auto &ref=p.questions[i];
     assert(tuple.size()==privateSizes[i]);
     assert(tuple[0]==p.question(i)["id"]&&tuple[1]==0&&tuple[2]==0&&tuple[3]==i&&tuple[4]==ref.price);
     g.q=i;g.price=ref.price;assert(publicState(pub,g,&p,core,1,1000));
     assert(pub["cells"].size()==8);
-    const auto cell=pub["cells"][i].as<JsonArrayConst>();assert(cell.size()==publicSizes[i]);
-    assert(cell[0]==i&&cell[1]==0&&cell[2]==i&&cell[3]==ref.price&&cell[4].as<bool>()==(i==1));
-    assert(pub["question"].containsKey("hidePrice")==(i==1||i==5));
-    if(i==1||i==5)assert(pub["question"]["hidePrice"].is<bool>()&&pub["question"]["hidePrice"].as<bool>());
+    const auto cell=pub["cells"][i].as<JsonArrayConst>();assert(cell.size()==privateSizes[i]);
+    assert(cell[0]==i&&cell[1]==0&&cell[2]==i&&cell[4].as<bool>()==(i==1));
+    const bool hidden=i==1||i==5||i==7;
+    assert(pub["question"].containsKey("hidePrice")==hidden);
+    const auto row=pub["scenario"]["blocks"][0]["rows"][i];
+    if(hidden){
+      assert(cell[3].isNull() && cell[6]==true && cell[5]==(i==7?"!":"?"));
+      assert(row.isNull() && priv["arena"]["header"]["blocks"][0]["rows"][i]==(i+1)*100);
+      assert(pub["question"]["hidePrice"]==true && !pub["question"].containsKey("price"));
+    }else assert(cell[3]==ref.price && row==ref.price && pub["question"]["price"]==ref.price);
+    assert(!has(json(pub),"9087"));
     if(i==1||i==3){assert(tuple[5]=="?"&&cell[5]=="?");}
-    if(i==1||i==5)assert(tuple[6].is<bool>()&&tuple[6].as<bool>());
+    if(hidden)assert(tuple[6].is<bool>()&&tuple[6].as<bool>());
     if(i==5)assert(tuple[5].isNull()); // Keep the hidePrice position even without a label.
     assert(!has(json(pub),"SECRET_"));
   }
@@ -63,6 +70,26 @@ int main(){
   g.answerShown=true;assert(publicState(pub,g,&p,core,7,1000));
   auto reveal=json(pub);assert(has(reveal,"SECRET_ANSWER")&&has(reveal,"SECRET_ANSWER_MEDIA"));
   for(const char *s:{"SECRET_NOTES","SECRET_PROPS","SECRET_HOST_MEDIA","SECRET_EXTENSION","SECRET_MEDIA_EXTRA","SECRET_ABILITY","SECRET_FUTURE_INFO","SECRET_FUTURE_CLUE"})assert(!has(reveal,s));
+  // A different scene closes the public answer, even if the question's
+  // reveal flags remain set. The pult can return to exactly the same reveal.
+  const auto checkCurtain=[&](){
+    assert(publicState(pub,g,&p,core,7,1000));
+    const auto hidden=json(pub);
+    assert(!pub.containsKey("question"));
+    for(const char *token:{"PUBLIC_QUESTION","PUBLIC_MEDIA","SECRET_ANSWER","1234.5"})assert(!has(hidden,token));
+    assert(privateState(priv,g,&p,core,7,1000,true,100000));
+    assert(priv["arena"]["answerShown"]==true&&priv["teams"][0]["score"]==70000);
+  };
+  for(auto scene:{BlankView,LogoView,TeamView,BoardView,ScoresView,IntroView,DiceView,PrizeView}){
+    g.view=scene;checkCurtain();
+    if(scene==BoardView)assert(pub["currentCell"]==0);
+    if(scene==BlankView||scene==LogoView||scene==TeamView||scene==PrizeView||scene==IntroView)
+      assert(!pub["teams"][0].containsKey("score"));
+
+  }
+  g.view=AutoView;g.paused=true;checkCurtain();g.paused=false;
+  g.technical=true;checkCurtain();g.technical=false;
+  assert(publicState(pub,g,&p,core,7,1000)&&json(pub)==reveal);
   g.q=1;g.phase=Bidding;g.entries[1].hasBid=true;g.entries[1].bid=17;g.player=1;
   assert(publicState(pub,g,&p,core,7,1000));assert(!pub.containsKey("bid"));
   g.bidsClosed=true;assert(publicState(pub,g,&p,core,7,1000));assert(pub["bid"]["team"]==1&&pub["bid"]["value"]==17);
@@ -86,6 +113,13 @@ int main(){
   g.state=Finished;assert(publicState(pub,g,&p,core,7,1000));
   assert(pub["view"]=="results"&&pub["ranking"][0]==2);
   core.scores[1]=90000;assert(publicState(pub,g,&p,core,7,1000));assert(pub["ranking"][0]==1);
+  g.show.finalShown=1;
+  for(auto scene:{BlankView,LogoView,TeamView,PrizeView}){
+    g.view=scene;g.show.viewTeam=0;
+    assert(publicState(pub,g,&p,core,7,1000));
+    assert(!has(json(pub),"\"score\":")&&!pub.containsKey("ranking"));
+  }
+  g.view=AutoView;
   assert(privateState(priv,g,nullptr,core,7,1000,false,0));assert(priv["arena"]["packageMissing"]==true);
   assert(publicState(pub,g,nullptr,core,7,1000));assert(pub["view"]=="pause"&&!pub.containsKey("question"));
   assert(summary(priv,g,&p,core));assert(priv["file"]=="99"&&priv["teams"][1]["score"]==90000);

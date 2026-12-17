@@ -1,4 +1,5 @@
 #include "RuntimeContext.h"
+#include "ScenarioRuntime.h"
 namespace BrainRingRuntime {
 namespace {
 bool namesPending[ControllerCore::TEAMS]={};
@@ -13,7 +14,12 @@ void teamRuntime(uint32_t now){
  if(uint32_t(now-sentAt)<100)return;
  uint8_t p[20]={};unsigned take=0,n=0;bool naming=false;uint32_t revision=0;
  xSemaphoreTake(lock,portMAX_DELAY);
- if(!connected||!statusSubscribed||!core.remoteEnabled||!tx||core.dirty||pendingAck){xSemaphoreGive(lock);return;}
+ if(!connected||!statusSubscribed||!core.remoteEnabled||!tx||pendingAck){xSemaphoreGive(lock);return;}
+ const uint8_t owner=scenarioTeamFlagsLocked();
+ // A failed recovery parks phase 7. Switching out of lamp mode can mark
+ // the core dirty, but storage must not overwrite the unread checkpoint.
+ // Publish the warning even then; all ordinary dirty rows still wait.
+ if(core.dirty&&!(owner==TeamRecoveryBlocked&&core.live.phase==7)){xSemaphoreGive(lock);return;}
  revision=core.generation;
  if(blePeer.epoch!=lastEpoch){lastEpoch=blePeer.epoch;nameAt=0;nameTeam=255;for(unsigned i=0;i<ControllerCore::TEAMS;i++)namesPending[i]=i<core.teamCount;}
  if(nameTeam>=core.teamCount){nameTeam=255;nameAt=0;}
@@ -27,7 +33,11 @@ void teamRuntime(uint32_t now){
  }else{
   unsigned i=cursor%core.teamCount;p[0]=0x70;p[1]=4;p[2]=i;p[3]=core.teamCount;
   bool queued=false;p[6]=255;for(unsigned j=0;j<core.queueCount;j++)if(core.queue[j]==i){queued=true;p[6]=j;break;}
-  p[4]=(core.activeMask&(1u<<i)?1:0)|(core.eligible(i)?2:0)|(queued?4:0)|(core.leadingTeams()&(1u<<i)?8:0);
+  // Scenario projects the same 32-bit eligibility mask used by the status
+  // snapshot. Classic eligibility would re-enable teams between paused frames.
+  const uint32_t bit=uint32_t(1)<<i;
+  const bool allowed=(owner&0x10)?bool(core.live.mask&bit):core.eligible(i);
+  p[4]=owner|(core.activeMask&bit?1:0)|(allowed?2:0)|(queued?4:0)|(core.leadingTeams()&bit?8:0);
   const uint16_t score=uint16_t(ControllerCore::legacyScore(core.scores[i]));
   p[5]=core.attempts[i];p[7]=score;p[8]=score>>8;p[9]=core.colors[i]>>16;p[10]=core.colors[i]>>8;p[11]=core.colors[i];p[12]=core.live.roundToken;p[13]=core.live.phase;
   ScoreJournal::put(p+14,uint32_t(core.scores[i]),4);p[18]=1;

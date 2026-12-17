@@ -2,35 +2,39 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <title>BrainRing · USB</title>
 <style>
-*{box-sizing:border-box}body{margin:0;color:#f3f6fc;background:radial-gradient(ellipse at 50% 0,#183446,transparent 65%),#0a101b;min-height:100vh;font:15px/1.5 system-ui,sans-serif}
-main{max-width:490px;margin:auto;padding:clamp(20px,6vh,72px) 18px}header{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:750}svg{width:36px;color:#ffc456}
-small{margin-left:auto;color:#86e4d4;border:1px solid #35545d;border-radius:8px;padding:4px 10px;font:700 12px system-ui;letter-spacing:1px}
-h1{font-size:30px;margin:27px 0 6px;letter-spacing:-.8px}p{margin:0 0 16px;color:#b4c5d9}section{border:1px solid #334256;background:#151e2d;border-radius:22px;padding:20px;margin:18px 0}
-button,input{font:inherit;width:100%;border-radius:13px;min-height:50px;border:1px solid #36475c;background:#233146;color:inherit;padding:10px;font-weight:700}
-button{cursor:pointer;margin-top:10px}button:hover{border-color:#85e1d1}button:disabled{opacity:.48;cursor:default}.primary{background:#ffc456;color:#131b26;border:0}
-input,output{background:#0b1421;letter-spacing:7px;font-size:23px;text-align:center;display:block;margin:6px 0 14px;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}body{margin:0;color:#f4f1ea;background:#0c0d10;min-height:100vh;font:15px/1.5 system-ui,sans-serif}
+main{max-width:490px;margin:auto;padding:clamp(20px,6vh,72px) 18px}header{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:750}svg{width:36px;color:#ffb224}
+small{margin-left:auto;color:#ffb224;border:1px solid #664918;border-radius:8px;padding:4px 10px;font:700 12px system-ui;letter-spacing:1px}
+h1{font-size:30px;margin:27px 0 6px;letter-spacing:-.8px}p{margin:0 0 16px;color:#b3b8c3}section{border:1px solid #2a2e36;background:#16181d;border-radius:22px;padding:20px;margin:18px 0}
+button,input{font:inherit;width:100%;border-radius:13px;min-height:50px;border:1px solid #363a43;background:#22252c;color:inherit;padding:10px;font-weight:700}
+button{cursor:pointer;margin-top:10px}button:hover{border-color:#ffb224}button:disabled{opacity:.48;cursor:default}.primary{background:#ffb224;color:#1a1103;border:0}
+input,output{background:#101216;letter-spacing:7px;font-size:23px;text-align:center;display:block;margin:6px 0 14px;font-variant-numeric:tabular-nums}
 output{padding:12px;border-radius:12px;font-weight:750;font-size:27px}
-label,footer{color:#afc0d6;font-size:13px}#status{font-size:14px;color:#8de5cc}#error{color:#ffb2a8;margin-top:10px}#error:empty{display:none}
+label,footer{color:#adb3c0;font-size:13px}#status{font-size:14px;color:#80ddb3}#error{color:#ff9898;margin-top:10px}#error:empty{display:none}
 [hidden]{display:none!important}h2{font-size:20px;margin:0 0 8px}
+button:focus-visible,input:focus-visible{outline:2px solid #ffb224;outline-offset:3px}
+@media(max-height:720px){main{padding:20px 16px}h1{margin:15px 0 4px;font-size:26px}section{margin:14px 0;padding:16px}}
 </style>
 <main><header><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4"><circle cx="20" cy="20" r="17" stroke-dasharray="89 18" transform="rotate(-60 20 20)"/><circle cx="20" cy="20" r="9"/></svg>BrainRing Arena<small>USB</small></header>
-<h1>Доступ до лампи</h1><div id="status" role="status">Підключіть лампу кабелем USB з передачею даних.</div>
-<section id="start"><h2>З’єднання через USB</h2><p id="help">Виберіть порт лампи у вікні браузера. Закрийте інші програми, що використовують цей порт.</p><button class="primary" id="connect">Підключити лампу</button></section>
-<section id="controls" hidden><label>PIN для Bluetooth</label><output id="code">••••••</output>
-<button id="show">Показати на 15 секунд</button><button class="primary" id="edit">Змінити PIN</button></section>
-<section id="form" hidden><h2>Новий PIN</h2><p>Після перезапуску всі телефони й браузери втратять доступ. Їх потрібно буде підключити знову.</p>
-<label>Шість цифр<input id="first" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
-<label>Повторіть PIN<input id="second" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+<h1>PIN для Bluetooth</h1><div id="status" role="status">Підключіть лампу USB-кабелем для передачі даних.</div>
+<section id="start"><h2>Код вашої лампи</h2><p id="help">Виберіть порт лампи у вікні браузера. Закрийте інші програми, що використовують цей порт.</p><button class="primary" id="connect">Підключити лампу</button></section>
+<section id="controls" hidden><h2>Код цієї лампи</h2><p>Введіть код у вікні Bluetooth на телефоні. Це не пароль Wi-Fi.</p>
+<output id="code" aria-label="PIN для Bluetooth" aria-live="off">••••••</output>
+<button class="primary" id="show">Показати PIN на 15 с</button><button id="edit">Задати свій PIN</button></section>
+<section id="form" hidden><h2>Свій PIN</h2><p>Оберіть 6 цифр, перша не нуль. Після перезапуску знову підключіть телефони й браузери.</p>
+<label>Шість цифр<input id="first" enterkeyhint="next" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+<label>Повторіть PIN<input id="second" enterkeyhint="done" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
 <button class="primary" id="save">Зберегти новий PIN</button><button id="cancel">Скасувати</button></section>
-<section id="done" hidden><h2>Застосуйте новий PIN</h2><p>До перезапуску діє старий код. Лампу можна перезапустити звідси — живлення вимикати не потрібно. Поточна гра збережеться й продовжиться з паузи. Потім у налаштуваннях Bluetooth забудьте старе підключення та створіть нове.</p><button class="primary" id="reboot">Перезапустити лампу зараз</button></section>
-<div id="error" role="alert"></div><footer>Доступ власника має кожен, хто може під’єднатися до USB лампи. Тримайте порт під наглядом.</footer></main>
+<section id="done" hidden><h2>Застосуйте новий PIN</h2><p id="restartHelp">До перезапуску діє старий код. Завершіть гру, потім перезапустіть лампу. Скидати налаштування не потрібно.</p><button class="primary" id="reboot">Перезапустити лампу</button></section>
+<div id="error" role="alert"></div><footer>Лампа пам’ятає PIN після вимкнення. Задайте свій один раз або залиште початковий.</footer></main>
 <script>
 'use strict';
 const el=id=>document.getElementById(id), native=window.OwnerUSB;
-let port, timer, busy=false, screen='start', seq=0, foreground=true;
-function conceal(){clearTimeout(timer);el('code').textContent='••••••';el('show').textContent='Показати на 15 секунд';}
+let port, timer, busy=false, screen='start', seq=0, foreground=true, reveal=false;
+function conceal(){clearTimeout(timer);reveal=false;el('code').textContent='••••••';el('show').textContent='Показати PIN на 15 с';}
 function panel(id){
  screen=id;conceal();
+ document.querySelector('footer').hidden=id==='done';
  for(const key of ['start','controls','form','done'])el(key).hidden=key!==id;
  el('first').value=el('second').value='';el('error').textContent='';
 }
@@ -38,17 +42,22 @@ function lock(v){busy=v;document.querySelectorAll('button,input').forEach(b=>b.d
 window.usbReply=function(s){
  lock(false);
  if(s==='READY'){panel('controls');el('status').textContent='●  Лампа BrainRing підключена';return;}
- if(s==='BR-PIN REBOOT'){panel('done');el('status').textContent='Новий PIN збережено';return;}
+ if(s==='BR-PIN REBOOT'){panel('done');el('status').textContent='PIN очікує перезапуску.';return;}
  if(s==='BR-PIN ERROR'){el('error').textContent='Код не змінено. Виберіть інший PIN.';return;}
- if(s==='BR-REBOOT OK'){el('status').textContent='Лампа перезапускається. Новий PIN уже діє.';el('reboot').hidden=true;return;}
+ if(s==='BR-REBOOT OK'){
+   el('status').textContent='Лампа перезапускається.';
+   el('restartHelp').textContent='Після запуску забудьте старе підключення лампи в налаштуваннях Bluetooth. Знову підключіть лампу в BrainRing і введіть свій PIN.';
+   el('reboot').hidden=true;return;
+ }
  if(s==='BR-REBOOT BUSY'){el('error').textContent='Зараз відкриті кнопки або команда відповідає. Завершіть питання й повторіть.';return;}
- if(s==='BR-REBOOT NONE'){el('error').textContent='Новий PIN не очікує застосування — лампу вже перезапущено.';return;}
+ if(s==='BR-REBOOT NONE'){panel('controls');el('status').textContent='Немає змін для застосування. Перевірте PIN.';return;}
  if(/^BR-PIN [0-9]{6}$/.test(s)){
-   if(screen==='controls'&&!document.hidden&&foreground){el('code').textContent=s.slice(7);el('show').textContent='Приховати PIN';timer=setTimeout(conceal,15000);}
+   if(reveal&&screen==='controls'&&!document.hidden&&foreground){el('code').textContent=s.slice(7);el('show').textContent='Приховати PIN';timer=setTimeout(conceal,15000);}
+   reveal=false;
    return;
  }
- if(screen==='done'&&(s==='DETACHED'||s==='ERROR'))return; // a restarting lamp drops the USB link
- panel('start');el('status').textContent=({DETACHED:'Підключіть лампу кабелем USB.',DENIED:'Дозвольте доступ до USB.',MANY:'Залиште підключеною лише одну лампу.'})[s]||'Немає підтвердження. Перевірте кабель і прошивку R4. Повторіть між питаннями.';
+ if(screen==='done'&&el('reboot').hidden&&(s==='DETACHED'||s==='ERROR'))return; // confirmed restart drops USB
+ panel('start');el('status').textContent=({DETACHED:'Лампу не знайдено. Перевірте кабель USB і спробуйте ще раз.',DENIED:'Android не надав доступу до USB. Перевірте дозвіл і повторіть.',MANY:'Залиште підключеною лише одну лампу.'})[s]||'Лампа не відповіла. Завершіть питання, перевірте кабель і закрийте інші програми, які використовують USB.';
 };
 async function ask(cmd){
  const reader=port.readable.getReader(),writer=port.writable.getWriter();
@@ -91,10 +100,15 @@ async function send(cmd){
  }
 }
 el('connect').onclick=()=>send('BR-OWNER?');
-el('show').onclick=()=>el('code').textContent==='••••••'?send('BR-PIN?'):conceal();
+el('show').onclick=()=>{
+ if(el('code').textContent!=='••••••'){conceal();return;}
+ reveal=true;send('BR-PIN?');
+};
 el('edit').onclick=()=>{panel('form');el('first').focus();};
 el('cancel').onclick=()=>panel('controls');
 el('reboot').onclick=()=>send('BR-REBOOT');
+el('first').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();el('second').focus();}};
+el('second').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();el('save').click();}};
 el('save').onclick=()=>{
  const pin=el('first').value;
  if(!/^[1-9][0-9]{5}$/.test(pin)||pin==='123456'||/^(.)\1+$/.test(pin)){el('error').textContent='Введіть 6 цифр без нуля на початку. Уникайте 123456 та однакових цифр.';return;}
@@ -103,7 +117,7 @@ el('save').onclick=()=>{
 };
 window.onblur=()=>{foreground=false;conceal();};window.onfocus=()=>foreground=true;
 document.onvisibilitychange=()=>{if(document.hidden)conceal();};
-if(native){el('help').textContent='Підключіть лампу до телефону та дозвольте доступ до USB.';send('BR-OWNER?');}
+if(native){el('help').textContent='Дозвольте Android доступ до USB, щоб переглянути PIN або задати свій.';}
 else if(navigator.serial){
  navigator.serial.addEventListener('disconnect',e=>{if(e.target===port){seq++;port=null;usbReply('DETACHED');}});
 }else{el('help').textContent='Відкрийте цей файл у Chrome або Edge на комп’ютері.';lock(true);}

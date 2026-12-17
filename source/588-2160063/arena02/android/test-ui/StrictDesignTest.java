@@ -11,7 +11,27 @@ public class StrictDesignTest {
  void visible(View v){android.graphics.Rect r=new android.graphics.Rect();assertTrue(v.getGlobalVisibleRect(r));assertEquals(v.getHeight(),r.height());assertTrue(v.getHeight()>=48);}
  @Test public void answerVerdictsStayVisibleWhileScoreboardScrolls(){a.game.open(a.now());a.game.press(0,a.now());a.build();layout();visible(a.yes);visible(a.no);a.mainScroll.scrollTo(0,100000);layout();visible(a.yes);visible(a.no);assertTrue(a.mainScroll.getHeight()>100);}
  @Test public void allowAnswersIsReachableBeforeAnyScrolling(){a.build();layout();visible(a.primary);assertSame(a.root,a.primary.getParent());}
- @Test public void settingsTabsStayInOneRowAtLargeFont(){a.page=2;a.build();layout();TextView game=ActivitySmokeTest.findText(a.root,"Гра"),device=ActivitySmokeTest.findText(a.root,"Пристрій"),help=ActivitySmokeTest.findText(a.root,"Як грати");assertNotNull(game);assertNotNull(device);assertNotNull(help);assertSame(device.getParent(),help.getParent());assertEquals(LinearLayout.HORIZONTAL,((LinearLayout)help.getParent()).getOrientation());}
- @Test public void repeatedSettingsTabDoesNotDiscardFocus(){a.page=2;a.build();a.ruleInputs[0].requestFocus();View root=a.body;EditText input=a.ruleInputs[0];ActivitySmokeTest.findText(a.root,"Гра").performClick();assertSame(root,a.body);assertSame(input,a.ruleInputs[0]);}
+ @Test public void settingsTabsStayInOneRowAtLargeFont(){
+  a.page=2;a.build();layout();
+  LinearLayout navigation=(LinearLayout)a.root.getChildAt(a.root.getChildCount()-1);
+  assertEquals(LinearLayout.HORIZONTAL,navigation.getOrientation());
+  String[] names={"Гра","Команди","Правила","Пристрої"};
+  assertEquals(names.length,navigation.getChildCount());
+  for(int i=0;i<names.length;i++){
+   View target=navigation.getChildAt(i);
+   TextView label=ActivitySmokeTest.findText(target,names[i]);
+   assertNotNull(names[i],label);
+   assertEquals(names[i],1,label.getLineCount());
+   assertTrue(target.isClickable());
+   visible(target);
+  }
+ }
+ @Test public void repeatedSettingsTabDoesNotDiscardFocus(){
+  a.page=2;a.settingsSection=0;a.build();layout();a.ruleInputs[0].requestFocus();
+  View root=a.body;EditText input=a.ruleInputs[0];
+  ViewGroup navigation=(ViewGroup)a.root.getChildAt(a.root.getChildCount()-1);
+  assertTrue(navigation.getChildAt(2).performClick());
+  assertSame(root,a.body);assertSame(input,a.ruleInputs[0]);assertTrue(input.isFocused());
+ }
  @Test public void backgroundingPreservesDisabledControlAppearance(){a.page=1;a.localMode=false;a.build();TextView add=ActivitySmokeTest.findText(a.root,"+ Додати команду");assertFalse(add.isEnabled());float alpha=add.getAlpha();c.pause();assertEquals(alpha,add.getAlpha(),.001f);c.resume();}
 }

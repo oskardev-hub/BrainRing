@@ -12,8 +12,12 @@ constexpr uint32_t GameMagic=0x53434731u; // SCG1
 constexpr unsigned JournalCapacity=192;
 enum State : uint8_t { Off=0, Running=1, Finished=2 };
 enum Phase : uint8_t { Idle, Ready, Open, Answer, Writing, Entry, Bidding, Resolved };
-enum View : uint8_t { AutoView, ScoresView, BoardView, BlankView, LogoView, TeamView, IntroView, DiceView, FinalView, PrizeView };
-constexpr uint8_t LastView=PrizeView;
+enum View : uint8_t { AutoView, ScoresView, BoardView, BlankView, LogoView, TeamView, IntroView, DiceView, FinalView, PrizeView, CardView, LineupView };
+constexpr uint8_t LastView=LineupView;
+constexpr const char *ViewNames[]={"auto","scores","board","blank","logo","team","intro","dice","final","prize","card","lineup"};
+static_assert(sizeof(ViewNames)/sizeof(*ViewNames)==LastView+1,"scene names must match the view enum");
+inline bool guestScene(uint8_t view){return view==CardView||view==LineupView;}
+enum FinalMode : uint8_t { FinalUnspecified, FinalStaged, FinalPublished };
 enum Mark : uint8_t { NoMark, CorrectMark, WrongMark, PointsMark };
 enum JournalKind : uint8_t { Award, Penalty, FalseStart, Adjust, Purchase, AbilityUse, Grant, Undo, Void, Reset, Stake };
 enum JournalFlags : uint8_t { Undone=1, Consumed=2, ScoreReversed=4 };
@@ -98,9 +102,17 @@ struct Game {
     int8_t viewTeam=-1,prize=-1;
     uint8_t finalShown=0,diceCount=0,diceSides=6,dice[3]={};
     uint16_t diceSeq=0;
-    uint8_t reserved[22]={};
+    uint8_t finalMode=FinalUnspecified; // previously reserved, BRS2 layout unchanged
+    uint8_t checkpointCover=AutoView,checkpointCoverRev[4]={}; // encoder/decoder only
+    // Distinct from the open ceremony's checkpointCover bytes. Persist only
+    // with this exact revision so a 603 writer cannot carry a stale hold.
+    uint8_t closedHall=0,checkpointClosedHallRev[4]={};
+    uint8_t reserved[11]={};
   } show;
 };
+static_assert(sizeof(Game::Show)==80,"show persistence layout changed");
+static_assert(offsetof(Game::Show,closedHall)==offsetof(Game::Show,checkpointCover)+5,
+              "the closed-session hold must not overlap the open ceremony");
 static_assert(sizeof(JournalEntry)==40,"journal persistence layout changed");
 static_assert(std::is_trivially_copyable<Game>::value,"scenario state must be serializable");
 static_assert(sizeof(Game)<=12*1024,"scenario state exceeds bounded checkpoint budget");
@@ -109,6 +121,15 @@ constexpr size_t LegacyGameSize=10960;
 static_assert(offsetof(Game,show)==LegacyGameSize,"588 scenario checkpoint prefix changed");
 
 inline bool active(const Game &g) { return g.magic==GameMagic&&g.state!=Off; }
+// Legacy checkpoints can still identify a final that was on screen or had
+// already opened a place. A real staged final no longer depends on View.
+inline bool stagedFinal(const Game &g) {
+  return g.show.finalMode==FinalStaged || (g.show.finalMode==FinalUnspecified &&
+    (g.view==FinalView||g.show.finalShown!=0));
+}
+inline bool finalOnScreen(const Game &g) {
+  return g.view==FinalView || (g.state==Finished&&g.view<=BoardView&&stagedFinal(g));
+}
 inline uint32_t timerLeft(const Timer &t,uint32_t now) {
   const uint32_t age=t.running?ControllerCore::elapsed(now,t.anchor):0;
   return age<t.remaining?t.remaining-age:0;
@@ -116,6 +137,16 @@ inline uint32_t timerLeft(const Timer &t,uint32_t now) {
 inline void timerStart(Timer &t,uint32_t duration,uint32_t now) {t.remaining=t.total=duration;t.anchor=now;t.running=duration!=0;}
 inline void timerFreeze(Timer &t,uint32_t now) {t.remaining=timerLeft(t,now);t.anchor=now;t.running=false;}
 inline void timerResume(Timer &t,uint32_t now) {t.anchor=now;t.running=t.total!=0;}
+// Only a clock that was actively counting before recovery may be corrected.
+// The full duration (including granted extra time) is unchanged and remains
+// the bound for repeated corrections. A consultation's suspended main clock
+// was not counting; its already-resolved duration needs no repair.
+inline uint32_t timerCorrectionMax(const Game &g,bool consult) {
+  if(g.state!=Running||!g.paused||!g.technical||g.q<0||g.q>=int(g.questions)||
+     (g.phase!=Open&&g.phase!=Answer&&g.phase!=Writing&&g.phase!=Bidding))return 0;
+  if(consult)return g.consultWasRunning&&g.consultTeam>=0&&g.consultTeam<int(g.teams)?g.consult.total:0;
+  return g.timerWasRunning&&!g.consultSuspends&&!(g.phase==Answer&&g.answerExpired)?g.timer.total:0;
+}
 inline bool team(const Game &g,const ControllerCore &core,int t) {return t>=0&&t<g.teams&&t<core.teamCount&&(core.activeMask&(1u<<t));}
 inline bool sittingOut(const Game &g,int t) {return t>=0&&t<int(MaxTeams)&&(g.show.sitOut&(1u<<t));}
 inline bool eligible(const Game &g,const ControllerCore &core,int t) {
@@ -227,7 +258,7 @@ inline uint32_t blockAffected(const Game &g,const ControllerCore &c,const Abilit
 inline void rebuildSitOut(Game &g,const Package &p,uint32_t ignoreSeq=0) {
   uint32_t m=g.show.carried;
   for(unsigned i=0;i<g.journalCount;++i){const auto &e=g.journal[i];
-    if(e.kind==AbilityUse&&e.q==g.q&&e.seq!=ignoreSeq&&!(e.flags&Undone)&&e.ability<p.abilityCount&&p.abilities[e.ability].effect==Block)m|=uint32_t(e.aux);}
+    if(e.kind==AbilityUse&&e.q==g.q&&e.seq!=ignoreSeq&&!(e.flags&(Undone|Consumed))&&e.ability<p.abilityCount&&p.abilities[e.ability].effect==Block)m|=uint32_t(e.aux);}
   g.show.sitOut=m;
 }
 inline void restoreConsumedBlocks(Game &g) {
@@ -251,6 +282,29 @@ inline Result start(Game &g,ControllerCore &c,const Package &p,uint32_t sessionI
     for(unsigned a=0;a<p.abilityCount;++a)g.cards[i][a].have=p.abilities[a].grant;}
   c.scoreJournal.clear();c.cueActive=false;c.resultsAt=0;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
 }
+// The same question index can be played repeatedly. Retire old effect receipts
+// without changing the checkpoint layout or the append-only score history.
+// No effect has aux=-1: even a 32-team block always excludes its owner.
+constexpr int32_t PreviousPlay=-1;
+inline void retirePreviousPlay(Game &g,const Package &p,int q) {
+  for(unsigned i=0;i<g.journalCount;++i){
+    auto &e=g.journal[i];
+    if(e.kind!=AbilityUse||e.q!=q||e.ability>=p.abilityCount)continue;
+    e.aux=PreviousPlay;
+    // Bonus is a score transaction, not a transient effect. Keep its refund.
+    if(p.abilities[e.ability].effect!=Bonus)e.flags|=Consumed;
+  }
+}
+// Existing imported Bible Arena packages have no named provenance. Their
+// hidden block is the declaration; custom open blocks retain normal reveal.
+inline bool blindAuction(const Package &p,int q) {
+  if(q<0||q>=p.count||p.questions[q].type!=Auction)return false;
+  const auto override=p.question(q)["auction"]["blind"];
+  return override.is<bool>()?override.as<bool>():(p.block(p.questions[q].block)["hidden"]|false);
+}
+inline bool questionSealed(const Game &g,const Package &p) {
+  return g.state==Running&&!g.bidsClosed&&blindAuction(p,g.q);
+}
 inline Result select(Game &g,ControllerCore &c,const Package &p,int q,bool replay,uint32_t now,const int64_t *previousNet=nullptr) {
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;
   if(q<0||q>=p.count)return BadArg;
@@ -260,6 +314,7 @@ inline Result select(Game &g,ControllerCore &c,const Package &p,int q,bool repla
   int64_t net[MaxTeams]={};if(previousNet)memcpy(net,previousNet,sizeof net);else if(g.q==q)memcpy(net,g.questionNet,sizeof net);
   const int64_t netLimit=int64_t(uint64_t(g.nextSeq)*uint64_t(INT32_MAX));
   for(unsigned t=0;t<MaxTeams;++t)if(net[t]<-netLimit||net[t]>netLimit)return BadArg;
+  retirePreviousPlay(g,p,q);
   const auto &ref=p.questions[q];g.q=int16_t(q);enterBlock(g,ref.block);g.phase=Ready;
   // Each newly selected question consumes one pending Block turn per team.
   g.show.sitOut=g.show.carried=g.show.consumed=0;
@@ -267,8 +322,11 @@ inline Result select(Game &g,ControllerCore &c,const Package &p,int q,bool repla
   g.show.sitOut=g.show.consumed=g.show.carried;g.rules=ref.rules;g.price=ref.price;
   g.player=-1;g.circle=1;g.clue=0;g.clues=ref.type==Cascade?uint8_t(p.question(q)["clues"].size()):0;
   if(g.clues&&p.question(q)["clues"][0].containsKey("price"))g.price=p.question(q)["clues"][0]["price"];
-  g.textShown=g.rules.reveal==0;g.answerShown=false;g.answerExpired=g.bidsClosed=g.entriesCommitted=g.touched=false;
+  g.textShown=g.rules.reveal==0&&!blindAuction(p,q);g.answerShown=false;g.answerExpired=g.bidsClosed=g.entriesCommitted=g.touched=false;
   g.falseStartSeen=g.falseStartBlocked=0;g.queueCount=0;stopTimers(g,now);
+  // Ready and manual questions have no clock of their own yet. Don't show
+  // the last team's frozen answer or carry it into a later clue.
+  g.timer=Timer();g.consult=Timer();g.captureRemaining=g.captureTotal=0;
   memset(g.attempts,0,sizeof g.attempts);memset(g.usedAbilities,0,sizeof g.usedAbilities);
   for(unsigned i=0;i<MaxTeams;++i){g.entries[i]=TeamEntry();g.effects[i]=EffectState();g.questionNet[i]=net[i];}
   c.cueActive=false;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
@@ -290,7 +348,7 @@ inline bool valid(const Game &g,const Package &p,const ControllerCore &c) {
   if(g.queueCount>g.teams||g.circle<1||g.circle>10||g.clues>8||g.clue>7)return false;
   const auto &x=g.show;const uint32_t teamBits=g.teams>=32?UINT32_MAX:(1u<<g.teams)-1;
   if((x.sitOut|x.carried|x.consumed)&~teamBits||(x.carried&~x.sitOut)||x.viewTeam<-1||x.viewTeam>=int(g.teams)||x.prize<-1||x.prize>=int(MaxTeams)||
-     x.finalShown>g.teams||x.diceCount>3||x.diceSides<2||x.diceSides>20)return false;
+     x.finalShown>g.teams||x.finalMode>FinalPublished||x.diceCount>3||x.diceSides<2||x.diceSides>20)return false;
   for(unsigned i=0;i<3;++i)if(x.dice[i]>x.diceSides||(i<x.diceCount&&!x.dice[i]))return false;
   for(unsigned i=0;i<MaxTeams;++i)if(x.blockLeft[i]>99||(i>=g.teams&&x.blockLeft[i]))return false;
   for(unsigned i=0;i<MaxQuestions;++i)if(g.status[i]>2)return false;
@@ -303,6 +361,7 @@ inline bool valid(const Game &g,const Package &p,const ControllerCore &c) {
 }
 inline bool recover(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   if(!valid(g,p,c))return false;
+  if(questionSealed(g,p))g.textShown=g.answerShown=false; // 604 could persist early disclosure
   if(g.state==Running){if(!g.paused){g.timerWasRunning=g.timer.running;g.consultWasRunning=g.consult.running;}g.paused=g.technical=true;g.timer.running=g.consult.running=false;g.timer.anchor=g.consult.anchor=now;}
   boundary(c,now);touch(g,c);project(g,c,now);return true;
 }
@@ -339,7 +398,7 @@ inline Result open(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;if(g.phase!=Ready||g.q<0)return BadPhase;
   const Kind k=currentType(g,p);
   if(isBuzzer(k)&&!eligibleMask(g,c))return Waiting;
-  if(g.rules.reveal==1)g.textShown=true;
+  if(g.rules.reveal==1&&!questionSealed(g,p))g.textShown=true;
   g.touched=true;g.answerExpired=false;c.cueActive=false;
   if(isBuzzer(k)){g.phase=Open;replaceClock(g,p,uint32_t(g.rules.captureSeconds)*1000u,now);}
   else if(k==Written||k==Numeric){g.phase=Writing;replaceClock(g,p,uint32_t(g.rules.writeSeconds)*1000u,now);}
@@ -413,8 +472,16 @@ inline bool auctionEach(const Package &p,int q) {return q>=0&&!strcmp(p.question
 // Old checkpoints can contain a bid from a team sitting this question out.
 // Use the same filter for ranking, stake records and settlement. Otherwise
 // a blocked team can win or strand the operator waiting for an illegal mark.
+inline bool participating(const Game &g,const ControllerCore &c,int t) {
+  return team(g,c,t)&&!sittingOut(g,t);
+}
 inline bool participatingBid(const Game &g,const ControllerCore &c,int t) {
-  return team(g,c,t)&&!sittingOut(g,t)&&g.entries[t].hasBid;
+  return participating(g,c,t)&&g.entries[t].hasBid;
+}
+// Only after validation succeeds: keep the adjudicated set stable even if
+// the host reactivates an absent team while the result is still on screen.
+inline void discardIneligibleEntries(Game &g,const ControllerCore &c) {
+  for(unsigned t=0;t<g.teams;++t)if(!participating(g,c,int(t)))g.entries[t]=TeamEntry();
 }
 inline int32_t auctionBase(const Package &p,const Game &g,unsigned t,bool ok) {
   const auto a=p.question(g.q)["auction"].as<JsonObjectConst>();
@@ -495,7 +562,7 @@ inline Result entriesCommit(Game &g,ControllerCore &c,const Package &p,int q,uin
   unsigned entered=0;
   if(k==Numeric){
     uint8_t order[MaxTeams];Distance distances[MaxTeams];const double target=p.question(q)["target"].as<double>();
-    for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].hasValue){
+    for(unsigned t=0;t<g.teams;++t)if(participating(g,c,int(t))&&g.entries[t].hasValue){
       if(!isfinite(g.entries[t].value))return BadArg;distances[t]=distance(g.entries[t].value,target);
       unsigned at=entered;while(at&&compare(distances[t],distances[order[at-1]])<0){order[at]=order[at-1];--at;}order[at]=uint8_t(t);++entered;
     }
@@ -512,7 +579,7 @@ inline Result entriesCommit(Game &g,ControllerCore &c,const Package &p,int q,uin
       const uint8_t m=g.entries[t].mark;if(m!=CorrectMark&&m!=WrongMark)return Waiting;
       ++entered;base[t]=auctionBase(p,g,t,m==CorrectMark);apply[t]=m==CorrectMark?1:2;
     }
-  }else for(unsigned t=0;t<g.teams;++t)if(team(g,c,int(t))&&g.entries[t].mark!=NoMark){
+  }else for(unsigned t=0;t<g.teams;++t)if(participating(g,c,int(t))&&g.entries[t].mark!=NoMark){
     const auto &e=g.entries[t];++entered;
     if(e.mark==CorrectMark){base[t]=correctBase(g);apply[t]=1;}
     else if(e.mark==WrongMark){base[t]=wrongBase(g);apply[t]=2;}
@@ -524,6 +591,7 @@ inline Result entriesCommit(Game &g,ControllerCore &c,const Package &p,int q,uin
     if(delta[t]<ControllerCore::ScoreMin||delta[t]>ControllerCore::ScoreMax||!canScore(c,t,delta[t]))return Limit;++logs;
   }
   if(!journalRoom(g,logs?logs:1))return Limit;
+  discardIneligibleEntries(g,c);
   int winner=-1;int64_t best=0;bool tied=false;
   for(unsigned t=0;t<g.teams;++t)if(apply[t]){
     score(g,c,apply[t]==2?Penalty:apply[t]==3?Adjust:Award,t,q,int32_t(delta[t]));
@@ -545,6 +613,15 @@ inline Result bid(Game &g,ControllerCore &c,const Package &p,int q,int t,bool cl
   }
   g.entries[t].hasBid=!clear;g.entries[t].bid=clear?0:value;g.touched=true;touch(g,c);project(g,c,now);return Accepted;
 }
+inline void commitBidReveal(Game &g,const Package &p) {
+  g.bidsClosed=g.touched=true;
+  if(blindAuction(p,g.q)){
+    // The automatic selection/open cues both become valid only at a
+    // successful close; manual stays hidden until the host explicitly cues.
+    g.textShown=g.rules.reveal!=2;
+    g.answerShown=false;
+  }
+}
 inline Result bidsClose(Game &g,ControllerCore &c,const Package &p,int q,int selected,uint32_t now) {
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;if(q!=g.q)return Stale;
   if(currentType(g,p)!=Auction||g.phase!=Bidding||g.bidsClosed)return BadPhase;
@@ -560,7 +637,8 @@ inline Result bidsClose(Game &g,ControllerCore &c,const Package &p,int q,int sel
       ++bids;
     }
     if(!journalRoom(g,bids?bids:1))return Limit;
-    g.bidsClosed=g.touched=true;
+    discardIneligibleEntries(g,c);
+    commitBidReveal(g,p);
     if(!bids){ // everybody passed: the topic is opened, no score changes
       append(g,Award,-1,q,0);g.entriesCommitted=true;resolve(g,c,-1,3,now);touch(g,c);project(g,c,now);return Accepted;
     }
@@ -576,7 +654,8 @@ inline Result bidsClose(Game &g,ControllerCore &c,const Package &p,int q,int sel
   const auto a=p.question(q)["auction"].as<JsonObjectConst>();
   if(!strcmp(a["stake"]|"points","points")&&highest>c.scores[best])return Funds;
   if(!journalRoom(g,1))return Limit;
-  g.bidsClosed=g.touched=true;auto &e=append(g,Stake,best,q);e.aux=highest;
+  discardIneligibleEntries(g,c);
+  commitBidReveal(g,p);auto &e=append(g,Stake,best,q);e.aux=highest;
   answer(g,c,p,best,now);touch(g,c);project(g,c,now);return Accepted;
 }
 inline Result timerAdd(Game &g,ControllerCore &c,uint32_t seconds,uint32_t now) {
@@ -625,7 +704,7 @@ inline Result ability(Game &g,ControllerCore &c,const Package &p,JournalKind ope
     case ExtraTime:{const Timer &timer=g.consult.running?g.consult:g.timer;if(!timer.running||!timerLeft(timer,now)||def.value<=0||
       (g.phase==Answer&&g.player!=t)||(g.consult.running&&g.consultTeam!=t))return BadPhase;
       if(uint64_t(timer.total)+uint64_t(def.value)*1000u>86400000u)return Limit;aux=g.consult.running?1:0;break;}
-    case Consult:if(def.value<=0||g.consultTeam>=0||(g.phase!=Answer&&g.phase!=Writing&&g.phase!=Bidding)||
+    case Consult:if(def.value<=0||g.consultTeam>=0||(g.timer.total&&!timerLeft(g.timer,now))||(g.phase!=Answer&&g.phase!=Writing&&g.phase!=Bidding)||
       (g.phase==Answer&&g.player!=t))return BadPhase;break;
     case Bonus:delta=def.value;if(!canScore(c,ti,delta))return Limit;break;
     case ManualEffect:break;
@@ -672,7 +751,7 @@ inline Result undo(Game &g,ControllerCore &c,const Package &p,uint32_t sequence,
         case ExtraTime:addedTimer=old.aux?&g.consult:&g.timer;
           if(!addedTimer->running||timerLeft(*addedTimer,now)<uint32_t(def->value)*1000u||addedTimer->total<uint32_t(def->value)*1000u||
             (old.aux&&g.consultTeam!=int(t)))return Locked;break;
-        case Consult:if(g.consultTeam!=int(t)||!g.consult.running)return Locked;break;
+        case Consult:if(g.consultTeam!=int(t)||!g.consult.running||!timerLeft(g.consult,now))return Locked;break;
         case Block:if(g.phase!=Ready)return Locked;
           for(unsigned i=0;i<g.teams;++i)if((uint32_t(old.aux)&(1u<<i))&&g.show.blockLeft[i]<def->questions-1u)return Locked;break;
         case Bonus:case ManualEffect:break;
@@ -699,7 +778,7 @@ inline Result undo(Game &g,ControllerCore &c,const Package &p,uint32_t sequence,
   target->flags|=Undone;c.scores[t]=int32_t(int64_t(c.scores[t])+inverse);
   if(old.q==g.q&&old.q>=0)g.questionNet[t]+=inverse;
   // Public receipts show uses that actually remain applied in this question.
-  if(old.kind==AbilityUse&&old.q==g.q){bool stillUsed=false;for(unsigned i=0;i<g.journalCount;++i){const auto &e=g.journal[i];if(e.kind==AbilityUse&&e.team==old.team&&e.q==g.q&&e.ability==old.ability&&!(e.flags&Undone))stillUsed=true;}
+  if(old.kind==AbilityUse&&old.q==g.q){bool stillUsed=false;for(unsigned i=0;i<g.journalCount;++i){const auto &e=g.journal[i];if(e.kind==AbilityUse&&e.team==old.team&&e.q==g.q&&e.ability==old.ability&&e.aux!=PreviousPlay&&!(e.flags&Undone))stillUsed=true;}
     if(!stillUsed)g.usedAbilities[t]&=uint16_t(~(1u<<old.ability));}
   auto &e=append(g,Undo,old.team,old.q,inverse,old.seq);e.ability=old.ability;e.count=int16_t(-old.count);
   // Score compensation never fabricates another physical press or reopens
@@ -731,6 +810,10 @@ inline bool argumentInt(JsonObjectConst a,const char *key,int32_t &out,int32_t l
   if(!integer(a[key],lo,hi))return false;out=a[key].as<int32_t>();return true;
 }
 inline unsigned rankedTeams(const ControllerCore &c,const Game &g) {unsigned n=0;for(unsigned i=0;i<g.teams&&i<c.teamCount;++i)if(c.activeMask&(1u<<i))++n;return n;}
+inline void sealClosedHall(Game &g,const ControllerCore &c) {
+  // Reveal counts are over the active lineup, not over spare button slots.
+  g.show.closedHall=stagedFinal(g)&&g.show.finalShown<rankedTeams(c,g);
+}
 using Random=uint32_t(*)();
 inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst args,uint32_t now,const int64_t *previousNet=nullptr,Random rng=nullptr) {
   const char *op=args["op"]|"";if(!*op)return BadArg;
@@ -740,13 +823,20 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
      (args.containsKey("expectedRev")&&(!args["expectedRev"].is<uint32_t>()||args["expectedRev"].as<uint32_t>()!=g.rev)))return Stale;
   if(!strcmp(op,"view")){
     if(!active(g))return NotRunning;
-    static const char *names[]={"auto","scores","board","blank","logo","team","intro","dice","final","prize"};const int v=choice(args["view"],names,LastView+1);
+    const int v=choice(args["view"],ViewNames,LastView+1);
     if(v<0)return BadArg;int32_t t=-1,place=0;
-    if(v==TeamView&&!argumentInt(args,"team",t,0,int32_t(g.teams)-1))return BadArg;
+    if((v==TeamView||v==CardView)&&!argumentInt(args,"team",t,0,int32_t(g.teams)-1))return BadArg;
+    if(v==CardView&&!(c.activeMask&(uint32_t(1)<<t)))return BadArg;
     if(v==PrizeView&&args.containsKey("place")&&!argumentInt(args,"place",place,1,MaxTeams))return BadArg;
     if(v==IntroView&&!p.root().containsKey("intro"))return BadPhase;
-    if(v==TeamView)g.show.viewTeam=int8_t(t);if(v==PrizeView)g.show.prize=int8_t(place-1);
-    g.view=uint8_t(v);touch(g,c);project(g,c,now);return Accepted;
+    if(args.containsKey("publishFinal")&&(v!=AutoView||g.state!=Finished||!args["publishFinal"].is<bool>()))return BadArg;
+    if(v==TeamView||v==CardView)g.show.viewTeam=int8_t(t);if(v==PrizeView)g.show.prize=int8_t(place-1);
+    if(stagedFinal(g)||v==FinalView)g.show.finalMode=FinalStaged;
+    if(args["publishFinal"]|false){g.show.finalMode=FinalPublished;g.show.finalShown=uint8_t(rankedTeams(c,g));}
+    // A generic return-to-game command is not permission to expose the
+    // remaining places. Only the finished host's explicit publish may do it.
+    g.view=(g.state==Finished&&v<=BoardView&&stagedFinal(g))?uint8_t(FinalView):uint8_t(v);
+    touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"dice.roll")){
     if(!active(g))return NotRunning;int32_t count=2,sides=6;
@@ -754,24 +844,47 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
     if(!rng)return BadPhase;
     g.show.diceCount=uint8_t(count);g.show.diceSides=uint8_t(sides);memset(g.show.dice,0,sizeof g.show.dice);
     for(int i=0;i<count;++i)g.show.dice[i]=uint8_t(1+rng()%uint32_t(sides));
+    if(stagedFinal(g))g.show.finalMode=FinalStaged;
     ++g.show.diceSeq;if(!g.show.diceSeq)++g.show.diceSeq;g.view=DiceView;touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"final.next")||!strcmp(op,"final.prev")){
     if(!active(g))return NotRunning;const unsigned n=rankedTeams(c,g);
     if(!strcmp(op,"final.next")){if(g.show.finalShown>=n)return Limit;++g.show.finalShown;}
     else {if(!g.show.finalShown)return Limit;--g.show.finalShown;}
-    g.view=FinalView;touch(g,c);project(g,c,now);return Accepted;
+    g.show.finalMode=FinalStaged;g.view=FinalView;touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"session.close")){
-    if(g.state!=Finished)return BadPhase;restoreClassic(g,c);g.state=Off;g.paused=g.technical=false;c.question=1;c.reading(false,now,true);c.cueActive=false;touch(g,c);return Accepted;
+    if(g.state!=Finished)return BadPhase;sealClosedHall(g,c);restoreClassic(g,c);g.state=Off;g.paused=g.technical=false;c.question=1;c.reading(false,now,true);c.cueActive=false;touch(g,c);return Accepted;
   }
   if(g.state!=Running)return NotRunning;
   if(!strcmp(op,"session.finish")){
-    stopTimers(g,now);g.state=Finished;g.paused=g.technical=false;g.player=-1;c.resultsAt=now;c.cueActive=false;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
+    // End a temporary presentation, not an intentional blackout or a final
+    // already being revealed. Explicit scenes are still available afterwards.
+    if(g.view>=TeamView&&g.view!=FinalView)endScene(g);
+    if(g.view<=BoardView&&stagedFinal(g))g.view=FinalView;
+    stopTimers(g,now);g.state=Finished;g.paused=g.technical=false;g.player=-1;g.queueCount=0;
+    c.resultsAt=now;c.cueActive=false;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"session.pause")){
     if(g.paused)return Accepted;g.timerWasRunning=g.timer.running;g.consultWasRunning=g.consult.running;
     timerFreeze(g.timer,now);timerFreeze(g.consult,now);g.paused=true;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
+  }
+  if(!strcmp(op,"timer.correct")){
+    int32_t q;if(!argumentInt(args,"q",q,0,int32_t(g.questions)-1))return BadArg;
+    if(q!=g.q)return Stale;
+    const char *lane=args["clock"]|"";
+    const bool consult=!strcmp(lane,"consult");
+    if(!consult&&strcmp(lane,"main"))return BadArg;
+    if(!args["remainingMs"].is<uint32_t>()||args["remainingMs"].is<bool>())return BadArg;
+    const auto max=timerCorrectionMax(g,consult);
+    if(!max)return BadPhase;
+    const uint32_t ms=args["remainingMs"];
+    if(ms>max)return BadArg;
+    Timer &clock=consult?g.consult:g.timer;
+    clock.remaining=ms;
+    // Do not resume here: even a zero correction stays paused. On the next
+    // explicit Resume, the existing one-shot expiry handles this clock.
+    touch(g,c);return Accepted;
   }
   if(!strcmp(op,"session.resume")){
     if(!g.paused)return BadPhase;g.paused=g.technical=false;
@@ -807,6 +920,7 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
   if(!strcmp(op,"timer.add")){if(!argumentInt(args,"seconds",value,1,3600))return BadArg;return timerAdd(g,c,unsigned(value),now);}
   if(!strcmp(op,"reveal")){
     if(g.q<0||(!args.containsKey("text")&&!args.containsKey("answer")))return BadPhase;
+    if(questionSealed(g,p))return BadPhase;
     if((args.containsKey("text")&&!args["text"].is<bool>())||(args.containsKey("answer")&&!args["answer"].is<bool>()))return BadArg;
     if(args.containsKey("text"))g.textShown=args["text"];if(args.containsKey("answer"))g.answerShown=args["answer"];
     touch(g,c);project(g,c,now);return Accepted;
@@ -854,8 +968,12 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
   if(!strcmp(op,"score.adjust")){
     if(!argumentInt(args,"team",t,0,int32_t(g.teams)-1)||!argumentInt(args,"delta",value,ControllerCore::ScoreMin,ControllerCore::ScoreMax))return BadArg;
     q=g.q;if(args.containsKey("q")&&!argumentInt(args,"q",q,-1,int32_t(p.count)-1))return BadArg;
+    // An unplayed question has no replay journal to reconstruct its net.
+    // Global (q=-1) and prior played-question corrections remain supported.
+    if(q>=0&&q!=g.q&&!g.status[q])return Stale;
     if(args.containsKey("reason")&&!args["reason"].is<const char*>())return BadArg;
     if(!canScore(c,unsigned(t),value)||!journalRoom(g,1))return Limit;
+    if(q>=0&&q==g.q)g.touched=true;
     score(g,c,Adjust,unsigned(t),int(q),value,0,args["reason"]|"");touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"undo")){

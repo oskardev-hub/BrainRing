@@ -1,4 +1,4 @@
-#include "../src/arena/ScenarioEngine.h"
+#include "../src/arena/ScenarioProjection.h"
 #include <cassert>
 #include <cstdio>
 
@@ -93,6 +93,17 @@ void allPassedWithBlockedLegacyBid() {
   m.recoverOldBid(500);
   assert(m.close()==Accepted && m.g.phase==Resolved);
   assert(m.c.scores[1]==500 && m.g.entriesCommitted);
+  Document pub(64*1024);assert(publicState(pub,m.g,&m.p,m.c,1,m.now));
+  assert(pub["bids"].size()==0);
+  Match absent;absent.begin(1);
+  assert(absent.offer(1,120)==Accepted);
+  assert(absent.cmd(R"({"op":"team.active","team":1,"on":false})")==Accepted);
+  assert(absent.close()==Accepted);
+  assert(absent.cmd(R"({"op":"team.active","team":1,"on":true})")==Accepted);
+  assert(publicState(pub,absent.g,&absent.p,absent.c,1,absent.now)&&pub["bids"].size()==0);
+  assert(!pub["journal"].size());
+  Document host(64*1024);assert(privateState(host,absent.g,&absent.p,absent.c,1,absent.now,true,10000));
+  assert(host["arena"]["journal"].size()==1&&host["arena"]["journal"][0]["undoable"]==false);
 }
 }
 int main() {

@@ -77,8 +77,13 @@ bool restoreSession(uint32_t now) {
     auto data=TaskMemory::buffer(Scenario::Checkpoint::Size);
     auto next=TaskMemory::make<ControllerCore>(core);auto arena=TaskMemory::make<Arena::Game>();
     auto scenario=TaskMemory::make<Scenario::Game>();Scenario::CommandLedger ledger;
-    bool exists=false;
-    if(data&&next&&arena&&scenario&&scenarioLoad(reinterpret_cast<uint8_t*>(data.get()),exists)){
+    // Failure to inspect the newest format is not evidence that it is absent.
+    // Never replace an unread checkpoint with a stale migration snapshot.
+    if(!data||!next||!arena||!scenario){
+      completeRecoveryInvalid=true;quizLog("SESSION 533 recovery: no scratch space");return false;
+    }
+    bool exists=true;
+    if(scenarioLoad(reinterpret_cast<uint8_t*>(data.get()),exists)){
       ClassicProgress recovered;const auto *record=reinterpret_cast<const uint8_t*>(data.get());
       if(!Scenario::Checkpoint::decode(record,*next,recovered,*arena,*scenario,ledger,now)){completeRecoveryInvalid=true;return false;}
       const bool bootLamp=core.lamp.mode;core=*next;core.lamp.mode=bootLamp;
@@ -91,18 +96,19 @@ bool restoreSession(uint32_t now) {
     }
     if(exists){completeRecoveryInvalid=true;quizLog("SESSION 533 recovery: no valid complete replica");return false;}
   }
+  SettingsNvs nvs("brsession1");
+  SettingsFiles files("/brainring-session-");
+  if (!nvs.readSize(0) && !nvs.readSize(1) && !files.exists(0) && !files.exists(1)) return false;
   auto memory = TaskMemory::internalBuffer(SessionProgress::Size);
   auto next = TaskMemory::make<ControllerCore>(core);
   auto arena = TaskMemory::make<Arena::Game>();
-  if (!memory || !next || !arena) return false;
+  if (!memory || !next || !arena) {completeRecoveryInvalid=true;return false;}
   auto *record = reinterpret_cast<uint8_t *>(memory.get());
-  SettingsNvs nvs("brsession1");
-  SettingsFiles files("/brainring-session-");
   SessionNvs<SettingsNvs> compressed(nvs);
   SessionStorage<SessionNvs<SettingsNvs>, SettingsFiles> storage(compressed, files);
   ClassicProgress recovered;
-  if (!storage.load(record)) return false;
-  if (!SessionProgress::decode(record, *next, recovered, *arena, now)) {
+  if (!storage.load(record) || !SessionProgress::decode(record, *next, recovered, *arena, now)) {
+    completeRecoveryInvalid=true;
     quizLog("SESSION recovery: incompatible record");
     return false;
   }
@@ -111,7 +117,7 @@ bool restoreSession(uint32_t now) {
   core = *next;
   core.lamp.mode = bootLamp;
   durableClassicReceipt = recovered.receipt;
-  if (!operatorArenaRestore(record + SessionProgress::ArenaOffset, now)) return false;
+  if (!operatorArenaRestore(record + SessionProgress::ArenaOffset, now)) {completeRecoveryInvalid=true;return false;}
   committedGame = ClassicProgress::capture(core, durableClassicReceipt);
   committedRoster = ClassicProgress::roster(core);
   sessionRestored = gameStored = sessionNeedsMigration = true;
@@ -266,6 +272,12 @@ void serviceSettings(bool allowSave) {
   }
 
   xSemaphoreTake(lock, portMAX_DELAY);
+  // Never overwrite the last good checkpoint with a fault placeholder.
+  // A damaged journal also stays parked until explicit replacement.
+  if (scenarioRecoveryFailedLocked()) {
+    const SettingsWork::Ack key{pendingAck,pendingSequence,pendingAckEpoch};
+    xSemaphoreGive(lock);sendResult(key,false);return;
+  }
   if(originalActiveLocked()){
     originalServiceLocked(millis());
     const SettingsWork::Ack key{pendingAck,pendingSequence,pendingAckEpoch};

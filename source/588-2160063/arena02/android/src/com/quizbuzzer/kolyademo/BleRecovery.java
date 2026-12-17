@@ -189,8 +189,16 @@ final class BleRecovery {
       host.status(host.foregroundAllowed ? (retry ? "Відновлюємо зв’язок…" : "Очікуємо лампу · повтор через " + (delay / 1000) + " с") : "Відновимо зв’язок після повернення в застосунок");
       if (host.foregroundAllowed)
         host.h.postDelayed(host.retryConnect, delay);
-    } else
-      host.status(failure + ". Спробуйте підключити лампу ще раз.");
+    } else {
+      // Only a real Android status can justify a radio-specific hint. A
+      // synthetic 257 is also used to retire our own timed-out ATT requests.
+      String next = "Спробуйте підключити лампу ще раз.";
+      if (nativeStatus && code == 147)
+        next = "Перевірте живлення лампи, підійдіть ближче й спробуйте знову.";
+      else if (nativeStatus && code == 257)
+        next = "Перевірте, чи лампа не підключена до іншого телефона, і спробуйте знову.";
+      host.status(failure + ". " + next);
+    }
     host.record(failure);
   }
 
@@ -289,12 +297,10 @@ final class BleRecovery {
     host.resetScoreHistory();
     host.readIds[0] = MiniBle.TX;
     host.namesAvailable = false;
-    host.suiteAvailable = host.deviceMetadata = host.profilesAvailable = host.fastWrites = false;
-    host.indicatorCharacteristic = host.indicatorCapability = false;
-    host.classicRetryCapability = false;
-    host.teamNameCodepoints=24;
+    host.clearFirmwareCapabilities();
+    host.deviceMetadata = host.profilesAvailable = false;
+    host.indicatorCharacteristic = false;
     host.lastIndicator = null;
-    host.firmwareVersion = "";
     host.checkpointProbeRequested=false;
     host.stopScan();
     host.h.removeCallbacks(host.connectTimeout);

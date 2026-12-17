@@ -34,6 +34,10 @@ final class FloatingPageLayout extends LinearLayout {
     if(body.getPaddingTop()!=top||body.getPaddingBottom()!=bottom)body.setPadding(body.getPaddingLeft(),top,body.getPaddingRight(),bottom);
    }
    s.measure(MeasureSpec.makeMeasureSpec(Math.max(0,w-getPaddingLeft()-getPaddingRight()),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
+   if(s instanceof EdgeFadeScrollView){
+    int upperEdge = safeTop + (notice > 0 ? topSpace + notice : 0);
+    ((EdgeFadeScrollView)s).visibleArea(upperEdge, safeBottom+bottomSpace+dock+topSpace/2);
+   }
   }
  }
  @Override protected void onLayout(boolean changed,int l,int t,int r,int b){

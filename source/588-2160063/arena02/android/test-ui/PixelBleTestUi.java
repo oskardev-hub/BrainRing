@@ -16,12 +16,15 @@ public class PixelBleTestUi {
  @Test public void connectionPageHasNoTestControls(){
   ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.page=0;a.build();
   assertNull(ActivitySmokeTest.findText(a.root,"Bluetooth: сумісний · Test 4"));assertNull(ActivitySmokeTest.findText(a.root,"Звіт Bluetooth"));
-  assertNotNull(ActivitySmokeTest.findText(a.root,"Підключити пристрій"));c.pause().stop().destroy();
+  assertNotNull(ActivitySmokeTest.findText(a.root,"Знайти лампу"));c.pause().stop().destroy();
  }
  @Test public void settingsAreProductFocused(){
   ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.page=2;a.settingsSection=1;a.build();
   assertNull(ActivitySmokeTest.findText(a.root,"Світильник"));assertNull(ActivitySmokeTest.findText(a.root,"Підключення та оновлення"));
-  assertNotNull(ActivitySmokeTest.findText(a.root,"Оновлення ПЗ"));assertNotNull(ActivitySmokeTest.findText(a.root,"Wi-Fi"));c.pause().stop().destroy();
+  assertNotNull(ActivitySmokeTest.findText(a.root,"Оновлення"));
+  assertNull(ActivitySmokeTest.findText(a.root,"Wi‑Fi лампи"));
+  a.mini.ready=true;a.mini.physicalConnected=true;a.build();
+  assertNotNull(ActivitySmokeTest.findText(a.root,"Wi‑Fi лампи"));a.mini.ready=false;c.pause().stop().destroy();
  }
  @Test public void firmwareRateUsesConfirmedBytesAndHandlesZeroProgress(){
   SuiteUpdater u=new SuiteUpdater(null);u.began=android.os.SystemClock.elapsedRealtime()-123000;u.at=35968;

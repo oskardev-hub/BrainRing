@@ -227,7 +227,7 @@ public:
     touchPeer(info);
     uint8_t b[20];
     xSemaphoreTake(lock, portMAX_DELAY);
-    core.config(kind, b);
+    ScopedBle::config(core,kind,b,sessionRecoveryBlockedLocked());
     xSemaphoreGive(lock);
     c->setValue(b, sizeof(b));
   }

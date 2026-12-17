@@ -185,7 +185,7 @@
       for (const q of cat.qs || []) {
         // Original: each team bids 0..score or passes, each bid judged on its own.
         const rules = profile === 'original' ? { stake: 'points', win: 'bid', judge: 'each', step: 1 } : { stake: 'points', win: 'bid', step: 50 };
-        const item = { id: qid('a'), type: 'auction', price: 0, auction: rules };
+        const item = { id: qid('a'), type: 'auction', price: 0, auction: { ...rules, blind: true } };
         if (text(get(q, 'q'))) item.text = text(q.q);
         if (text(get(q, 'a'))) item.answer = text(q.a);
         const ref = media('image', get(q, 'img'), 'question');
@@ -213,6 +213,28 @@
     return [...out];
   }
 
-  const api = { convert, isOriginal, mediaPaths };
+  // Resolve the same folder on the host and on an independent projector.
+  // Photos outside that folder, unrelated files and conflicting case variants
+  // must not become a team's picture just because the basename matches.
+  function archiveMedia(game, entries, main) {
+    const base = main.name.slice(0, main.name.lastIndexOf('/') + 1);
+    const files = new Map();
+    const key = path => {
+      const parts = path.replace(/\\/g, '/').split('/');
+      if (!parts[0] || parts.includes('..') || parts[0].includes(':')) return '';
+      return parts.filter(p => p && p !== '.').join('/').normalize('NFC').toLowerCase();
+    };
+    for (const e of entries) if (!e.dir && e.name.startsWith(base)) {
+      const path = key(e.name.slice(base.length));
+      if (path) files.set(path, files.has(path) ? null : e);
+    }
+    return mediaPaths(game).filter(p => !/^(https?:|data:)/i.test(p)).map(src => {
+      const entry = files.get(key(src));
+      const error = entry ? '' : entry === null ? 'Кілька копій «' + src + '» у ZIP.' :
+        'У папці з game.json немає «' + src + '». Виберіть повний архів гри.';
+      return { src, entry, error, absent: entry === undefined && !!key(src) };
+    });
+  }
+  const api = { convert, isOriginal, mediaPaths, archiveMedia };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BROriginal = api;
 })(typeof self !== 'undefined' ? self : this);

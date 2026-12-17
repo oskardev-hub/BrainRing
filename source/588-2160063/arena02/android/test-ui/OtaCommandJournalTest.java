@@ -220,12 +220,64 @@ public class OtaCommandJournalTest {
  static void signedOffset(MainActivity a,int op,int offset,int error){
   byte[] reply=status(3,0,0);reply[4]=(byte)error;FirmwareFile.word(reply,9,offset);respondFrame(a,op,reply);
  }
+ static LocalWifiUpdater localStart(MainActivity a)throws Exception{
+  a.otaNotice.stop();connect(a);
+  LocalWifiUpdater u=new LocalWifiUpdater(a,1,TARGET);
+  u.file=signedFixture();u.config=new byte[113];assertTrue(u.register());
+  u.link=FirmwareBleLink.acquire(a.mini,u::recoverBle);assertNotNull(u.link);
+  u.link.mtu=247;u.sendMetadata();capability(a);return u;
+ }
+ @Test public void localMetadataRejectsUnexpectedCursorBeforeSendingWifi()throws Exception{
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
+  MainActivity a=c.get();LocalWifiUpdater u=null;
+  try{
+   u=localStart(a);signedOffset(a,38,0,0);
+   int n=u.link.sent.length-4;signedOffset(a,33,n,0);
+   n+=u.link.sent.length-4;signedOffset(a,33,n,0);
+   assertEquals(n,u.confirmedMeta);
+   assertEquals(266,n+u.link.sent.length-4);
+   signedOffset(a,33,n,0); // current nonce/sequence, final envelope chunk not committed
+   assertEquals("stop before sending credentials",37,a.mini.ota.sent[1]&255);
+   assertTrue(u.closed);assertFalse(u.launchIssued);assertEquals(n,u.confirmedMeta);assertEquals(n,u.at);
+   signedOffset(a,37,0,0);
+   assertNull(a.mini.ota);assertTrue(a.mini.connected());
+  }finally{if(u!=null)u.finish(null);a.finish();c.pause().stop().destroy();}
+ }
+ @Test public void localWifiProgressWaitsForMatchingReplies()throws Exception{
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
+  MainActivity a=c.get();LocalWifiUpdater u=null;
+  try{
+   u=localStart(a);signedOffset(a,38,0,0);
+   for(int at=0;at<266;){
+    assertEquals(at,u.at);assertEquals(at,u.confirmedMeta);
+    at+=u.link.sent.length-4;signedOffset(a,33,at,0);
+   }
+   assertEquals(0,u.at);assertEquals(266,u.confirmedMeta);assertFalse(u.launchIssued);
+   // Field 9 stays at the envelope length during op 39, not the Wi-Fi cursor.
+   signedOffset(a,39,266,0);
+   assertEquals(379,u.confirmedMeta);assertTrue(u.launchIssued);assertEquals(40,u.link.sent[1]&255);
+   signedOffset(a,40,0,5);assertTrue(u.closed);assertFalse(u.started);
+   signedOffset(a,37,0,0);assertNull(a.mini.ota);assertTrue(a.mini.connected());
+  }finally{if(u!=null)u.finish(null);a.finish();c.pause().stop().destroy();}
+ }
+ @Test public void localPreparationRefusalExplainsNextStepAndDoesNotCancelAnotherOwner()throws Exception{
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
+  MainActivity a=c.get();LocalWifiUpdater u=null;
+  try{
+   u=localStart(a);signedOffset(a,38,0,5);
+   assertTrue(u.closed);assertFalse(u.ownsMetadata);assertFalse(u.launchIssued);
+   assertNull(a.mini.ota);assertTrue(a.mini.connected());assertFalse(UpdateCoordinator.busy(a));
+   assertTrue(a.otaNotice.preparationMessage.contains("код 5"));
+   assertTrue(a.otaNotice.preparationMessage.contains("Перепідключіть"));
+  }finally{if(u!=null)u.finish(null);a.finish();c.pause().stop().destroy();}
+ }
  @Test public void signedBleUnsupportedReceiverStopsWithoutCancelOrActivation()throws Exception{
   ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();SignedFirmwareUploader u=null;
   try{
    u=signedStart(a);signedOffset(a,32,0,5);
    assertTrue(u.closed);assertFalse(u.staged);assertFalse(u.retained());assertFalse(UpdateCoordinator.busy(a));assertNull(a.mini.ota);
    assertTrue(a.otaNotice.preparationMessage.contains("код 5"));
+   assertTrue(a.otaNotice.preparationMessage.contains(".brota"));
   }finally{if(u!=null)u.finish(null);a.finish();c.pause().stop().destroy();}
  }
  @Test public void signedBleAcknowledgedCursorAndCancelSurviveActivityRecreation()throws Exception{

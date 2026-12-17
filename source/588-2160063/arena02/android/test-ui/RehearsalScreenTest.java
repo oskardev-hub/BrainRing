@@ -86,12 +86,50 @@ public class RehearsalScreenTest {
     ReflectionHelpers.setField(repository, "preferences", failing); return original;
   }
 
+  private static final String LAMP = "AA:BB:CC:DD:EE:FA";
+  private SharedPreferences rememberLamp() {
+    SharedPreferences live = a.getSharedPreferences("demo",0);
+    assertTrue(live.edit().putString("controllerAddress",LAMP).putBoolean("rememberController",true).commit());
+    return live;
+  }
+  private static void stillPaired(SharedPreferences live) {
+    assertTrue("Temporary offline mode cannot forget paired equipment",live.getBoolean("rememberController",false));
+    assertEquals(LAMP,live.getString("controllerAddress",""));
+  }
+  @Test public void cancellingFilePickerCannotForgetTheRealKit() {
+    SharedPreferences live=rememberLamp();
+    a.trainingOptions(); choose("Імпортувати тренування");
+    a.onActivityResult(RehearsalScreen.IMPORT,Activity.RESULT_CANCELED,null);
+    assertFalse(a.localMode); stillPaired(live);
+  }
+  @Test public void practiceAndRestoreDoNotRequirePairingAgain() throws Exception {
+    SharedPreferences live=rememberLamp();
+    startPractice(); stillPaired(live);
+    a.game.adjustScore(1,5,a.now()); assertTrue(screen.exit());
+    stillPaired(live);
+    a.trainingOptions(); choose("Продовжити тренування"); await(() -> a.localMode);
+    assertEquals(5,a.game.scores[1]); stillPaired(live);
+    assertTrue(screen.exit());
+    assertTrue(a.mini.mayRestore(LAMP));
+    a.disconnectController();
+    assertFalse(live.contains("controllerAddress")); assertFalse(live.getBoolean("rememberController",false));
+    assertFalse(a.mini.mayRestore(LAMP));
+  }
+  @Test public void stoppingSearchDoesNotDeletePairingOrRestartItAtOnce() {
+    SharedPreferences live=rememberLamp();
+    a.mini.scanning=true; a.build();
+    ActivitySmokeTest.findText(a.root,"Скасувати пошук").performClick();
+    assertFalse(a.mini.active()); stillPaired(live);
+    a.recoverKnownController();
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    assertFalse(a.mini.active()); assertTrue(a.mini.userDetached);
+  }
   @Test public void realEntryStartsSeparatePlayableGameAndExitRestoresLiveCopy() throws Exception {
-    View entry = ActivitySmokeTest.findText(a.root, "Тренування без контролера"); assertNotNull(entry);
+    View entry = ActivitySmokeTest.findText(a.root, "Спробувати без лампи"); assertNotNull(entry);
     a.game.scores[0] = 91; a.game.seconds = 47; assertTrue(a.save(true));
     final Game live = a.game; final String saved = a.getSharedPreferences("demo",0).getString("game","");
-    entry.performClick(); choose("Нове тренування");
-    ShadowAlertDialog.getLatestAlertDialog().getButton(-1).performClick(); await(() -> a.localMode);
+    entry.performClick(); await(() -> a.localMode);
+    assertEquals("Скільки секунд в одній хвилині?", a.game.question);
     assertNotSame(live,a.game); assertSame(live,a.localBackup); assertEquals(47,a.game.seconds);
     assertEquals(0,a.game.scores[0]); assertFalse(a.game.externalControl);
     a.primary.performClick(); assertEquals(Game.OPEN,a.game.phase);
@@ -102,9 +140,135 @@ public class RehearsalScreenTest {
     assertEquals(1,GameCodec.decode(a.getSharedPreferences("rehearsal",0).getString("game",""),a.now()).scores[0]);
     assertTrue(a.mini.commands.isEmpty());
   }
+  private void coldReopenWithoutActivityState() {
+    MiniBle old=a.mini;
+    a.mini.ready=false;
+    controller.pause().stop().destroy();
+    // Discard the process owner and both snapshot repositories, not merely
+    // the Activity. Only the two persisted preference domains survive.
+    GamePersistence store=ReflectionHelpers.getStaticField(GamePersistence.class,"instance");
+    ReflectionHelpers.callInstanceMethod(store,"shutdown");
+    ReflectionHelpers.setStaticField(GamePersistence.class,"instance",null);
+    setup();
+    assertNotSame(old,a.mini);
+  }
+
+  @Test public void visibleExitAndColdReopenKeepBothGamesAndTheOwnersRules() throws Exception {
+    SharedPreferences real=rememberLamp();
+    Game live=a.game;
+    live.round=17;live.scores[1]=32;live.question="Основна гра";
+    assertTrue(a.save(true));
+    Game draft=live.detachedCopy();draft.seconds=77;
+    assertTrue(ControllerRulesDraft.save(real,LAMP,draft));
+    String expected=real.getString(ControllerRulesDraft.VALUE,"");
+    ActivitySmokeTest.findText(a.root,"Спробувати без лампи").performClick();
+    await(() -> a.localMode);
+    assertTrue(a.headerBadge.isShown());
+    assertTrue(a.headerBadge.getText().toString().contains("вийти"));
+    assertTrue(a.headerBadge.getMinHeight()>=a.dp(48));
+    assertTrue(a.headerBadge.getContentDescription().toString().contains("зберегти"));
+    a.game.adjustScore(0,5,a.now());
+    a.primary.performClick();
+    assertEquals(Game.OPEN,a.game.phase);
+    a.tap(1);
+    assertEquals(Game.WON,a.game.phase);
+    String question=a.game.question;
+    assertTrue(a.headerBadge.performClick());
+    assertFalse(a.localMode);
+    assertSame(live,a.game);
+    assertEquals(17,live.round);
+    assertEquals(32,live.scores[1]);
+    assertEquals("Основна гра",live.question);
+    assertTrue(a.mini.commands.isEmpty());
+    stillPaired(real);
+    assertTrue(a.persistence.flush(false));
+    assertTrue(a.persistence.flush(true));
+    coldReopenWithoutActivityState();
+    assertFalse(a.localMode);
+    assertEquals(17,a.game.round);
+    assertEquals(32,a.game.scores[1]);
+    assertEquals("Основна гра",a.game.question);
+    assertNotNull(ActivitySmokeTest.findText(a.root,"Відновити зв’язок"));
+    assertFalse(a.mini.active());
+    ActivitySmokeTest.findText(a.root,"Продовжити тренування").performClick();
+    await(() -> a.localMode);
+    assertEquals(question,a.game.question);
+    assertEquals(1,a.game.round);
+    assertEquals(5,a.game.scores[0]);
+    assertEquals(Game.PAUSED,a.game.phase);
+    assertEquals(Game.WON,a.game.pausedPhase);
+    assertEquals(1,a.game.winner);
+    assertTrue(a.headerBadge.performClick());
+    assertFalse(a.localMode);
+    stillPaired(real);
+    assertTrue(a.mini.mayRestore(LAMP));
+    assertEquals(expected,real.getString(ControllerRulesDraft.VALUE,""));
+    assertTrue(real.getBoolean(ControllerRulesDraft.PENDING,false));
+    assertEquals(LAMP,real.getString(ControllerRulesDraft.ADDRESS,""));
+  }
+
+  @Test public void staleTrainingButtonCannotOverwriteAnExistingBackup() throws Exception {
+    View first=ActivitySmokeTest.findText(a.root,"Спробувати без лампи");
+    Game prior=new Game();prior.round=6;prior.scores[1]=8;prior.question="Раніше";
+    assertTrue(a.getSharedPreferences("rehearsal",0).edit()
+        .putString("game_backup",GameCodec.encode(prior,a.now())).commit());
+    first.performClick();
+    await(() -> a.localMode);
+    assertEquals(6,a.game.round);assertEquals("Раніше",a.game.question);assertEquals(8,a.game.scores[1]);
+  }
+
+  @Test public void delayedLampEventsCannotTurnTrainingIntoTheLiveGame() throws Exception {
+    Game live=a.game;
+    live.scores[1]=14;
+    ActivitySmokeTest.findText(a.root,"Спробувати без лампи").performClick();
+    await(() -> a.localMode);
+    final Game practice=a.game;
+    final String practiceName=practice.names[0], liveName=live.names[0];
+    // Even a previously scoped event already handed to the subscriber may
+    // not update either copy once the separate practice surface has opened.
+    a.mini.listener.settings(new byte[]{0x4e,0,'N','O'});
+    byte[] name=new byte[20];name[0]=0x71;name[1]=4;name[4]=3;
+    name[5]='O';name[6]='L';name[7]='D';MiniPacket.checksum(name);
+    a.mini.listener.settings(name);
+    assertEquals(practiceName,practice.names[0]);
+    assertEquals(liveName,live.names[0]);
+    a.mini.listener.hardware(0,true,1,12);
+    assertEquals("A delayed physical false start is not a practice press",0,practice.falseStarts[0]);
+    int[] old={Game.OPEN,0,9,10,0,0,12,1,100,255,255,255,255,1,15,0,0,824,38};
+    a.mini.listener.snapshot(old);
+    assertTrue(a.localMode);
+    assertSame(live,a.localBackup);
+    assertSame(practice,a.game);
+    assertFalse(practice.externalControl);
+    assertEquals(1,practice.round);
+    assertTrue(screen.exit());
+    assertEquals(14,a.game.scores[1]);
+  }
+
+  @Test public void aNewHostOnlySeesAvailableActionsAndBackupOnlyPracticeCanResume() throws Exception {
+    a.trainingOptions();
+    AlertDialog menu = ShadowAlertDialog.getLatestAlertDialog();
+    assertEquals("Нове тренування",menu.getListView().getItemAtPosition(0));
+    assertEquals(2,menu.getListView().getCount());
+    menu.dismiss();
+    Game practice = new Game(); practice.scores[1] = 7;
+    a.getSharedPreferences("rehearsal",0).edit()
+        .putString("game_backup",GameCodec.encode(practice,a.now())).commit();
+    a.trainingOptions();
+    assertEquals("Продовжити тренування",ShadowAlertDialog.getLatestAlertDialog().getListView().getItemAtPosition(0));
+    choose("Продовжити тренування");
+    await(() -> !screen.busy);
+    assertTrue(a.localMode);
+    assertEquals(7,a.game.scores[1]);
+  }
   @Test public void emptyResumeAndPickerCancellationLeaveBothGamesUntouched() throws Exception {
     Game original = a.game;
-    a.trainingOptions(); choose("Продовжити тренування"); await(() -> !screen.busy);
+    // The menu is a hint only. A copy may disappear before the ordered restore.
+    SharedPreferences store = a.getSharedPreferences("rehearsal",0);
+    store.edit().putString("game",GameCodec.encode(new Game(),a.now())).commit();
+    a.trainingOptions();
+    store.edit().remove("game").commit();
+    choose("Продовжити тренування"); await(() -> !screen.busy);
     assertFalse(a.localMode); assertSame(original,a.game);
     assertTrue(ShadowToast.getTextOfLatestToast().contains("Збереженого тренування немає"));
     a.trainingOptions(); choose("Імпортувати тренування");

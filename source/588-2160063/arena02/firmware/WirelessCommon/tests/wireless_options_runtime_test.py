@@ -101,7 +101,7 @@ int main(){
   assert(!invoke(request(1,0,102)));assert(!pairToken);
   assert(!invoke(request(3,0,103)));assert(roster.find(macA)==0);
   assert(!invoke(request(7,1,104)));assert(inputMode==2);
-  assert(!canResizeTeams(4));
+  assert(!canResizeTeams(4)&&!canStartScenarioRoster(2));
   assert(invoke(request(6,0,105)));expectBasePull(81,2);
   coldBoot();expectBasePull(81,2);assert(optionsTransaction.pending);
   // Even a stray pre-existing CLAIM cannot change the binding before replay.
@@ -157,7 +157,7 @@ int main(){
   seed(false);
   auto pendingPair=request(1,1,400);pendingPair.packet[4]=3;ControllerCore::checksum(pendingPair.packet);
   assert(invoke(pendingPair));assert(pairToken&&pairRole==3);
-  assert(!canResizeTeams(3)&&canResizeTeams(4));
+  assert(!canResizeTeams(3)&&canResizeTeams(4)&&!canStartScenarioRoster(4));
   // Revalidate at CLAIM too, in case an old/independent controller changed
   // the roster without observing the current admission guard.
   assert(core.resizeTeams(3));

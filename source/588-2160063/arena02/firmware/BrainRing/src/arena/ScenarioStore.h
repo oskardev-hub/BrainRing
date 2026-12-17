@@ -33,14 +33,15 @@ inline std::string sourcePath(uint32_t session){return std::string("/sg-")+std::
 
 struct Library {
   Files &files;
-  uint32_t owner=0,updated=0,base=0;
+  uint32_t owner=0,updated=0,base=0,uploadCrc=0;
   size_t written=0;
   char uploadId[16]={};
   char uploadKey[33]={};
   static constexpr const char *Stage="/scenario-upload.tmp";
   explicit Library(Files &f):files(f){}
-  struct Reply { const char *error;uint32_t rev;unsigned questions;
-    Reply(const char *e=nullptr,uint32_t r=0,unsigned q=0):error(e),rev(r),questions(q){}
+  struct Reply { const char *error;uint32_t rev;unsigned questions;bool hasRevision;
+    Reply(const char *e=nullptr):error(e),rev(0),questions(0),hasRevision(false){}
+    Reply(const char *e,uint32_t r,unsigned q=0):error(e),rev(r),questions(q),hasRevision(true){}
     bool ok()const{return !error;} };
   TaskMemory::Buffer bytes(const std::string &path,size_t &n) {
     n=files.size(path);if(n==Missing||n>MaxPackage)return nullptr;
@@ -65,7 +66,7 @@ struct Library {
     if(rev)*rev=revisionOf(data.get(),n);
     return true;
   }
-  void reset(){owner=updated=base=0;written=0;uploadId[0]=uploadKey[0]=0;files.remove(Stage);}
+  void reset(){owner=updated=base=uploadCrc=0;written=0;uploadId[0]=uploadKey[0]=0;files.remove(Stage);}
   Reply upload(uint32_t device,const char *id,size_t offset,const char *data,size_t n,
                bool final,uint32_t expected,uint32_t now,const char *key="native") {
     if(!device||!identifier(id)||!data||!n||n>ChunkSize||offset>MaxPackage||n>MaxPackage-offset||!key||!*key||strlen(key)>32)return {"bad_arg"};
@@ -81,6 +82,7 @@ struct Library {
       if(!files.write(Stage,data,n,true)){reset();return {"storage"};}
       written+=n;updated=now;
     }
+    uploadCrc=SettingsRecord::crc(reinterpret_cast<const uint8_t*>(data),n,offset?uploadCrc:0);
     if(!final)return {};
     // `base` is checked at commit, not when an editor initially opened. Two
     // operators can never accidentally replace one another's newer document.
@@ -90,13 +92,16 @@ struct Library {
     if(current!=base){reset();return {"conflict",current};}
     auto p=TaskMemory::make<Package>();size_t count=0;auto input=bytes(Stage,count);
     if(!p||!input){reset();return {"memory"};}
-    if(count!=written||!p->load(input.get(),count)||strcmp(p->id(),id)){reset();return {"invalid"};}
+    // A changed digit can leave the JSON valid while changing a question's
+    // price or answer. Verify all staged bytes against the received chunks.
+    if(count!=written||SettingsRecord::crc(reinterpret_cast<const uint8_t*>(input.get()),count)!=uploadCrc){reset();return {"storage"};}
+    if(!p->load(input.get(),count)||strcmp(p->id(),id)){reset();return {"invalid"};}
     const unsigned questions=p->count;
-    const uint32_t crc=revisionOf(input.get(),count);
+    const uint32_t crc=uploadCrc?uploadCrc:1;
     // LittleFS rename replaces the destination atomically. Never remove the
     // old source first: an interrupted upload must leave it playable.
     if(!files.replace(Stage,destination)){reset();return {"storage"};}
-    owner=updated=base=0;written=0;uploadId[0]=uploadKey[0]=0;
+    owner=updated=base=uploadCrc=0;written=0;uploadId[0]=uploadKey[0]=0;
     return {nullptr,crc,questions};
   }
   Reply erase(const char *id,uint32_t expected,const char *activeId) {

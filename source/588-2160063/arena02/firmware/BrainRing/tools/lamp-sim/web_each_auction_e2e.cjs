@@ -19,7 +19,7 @@ async function main(){
   assert.equal(upload.ok,true,JSON.stringify(upload));
   await p.reload();
   await p.locator('.game-card',{hasText:fixture.title}).getByRole('button',{name:'Грати',exact:true}).click();
-  await p.waitForFunction(()=>App.state.arena.state==='running'&&!App.busy);
+  await p.waitForFunction(()=>App.state?.arena?.state==='running'&&!App.busy);
   for(const team of [0,1]) {
    const r=await p.evaluate(t=>act('score.adjust',{team:t,delta:50,q:App.state.arena.q}),team);
    assert.equal(r.ok,true,r.err);

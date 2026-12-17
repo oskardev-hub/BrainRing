@@ -699,7 +699,8 @@
       "stake": "points",
       "win": "bid",
       "judge": "each",
-      "step": 1
+      "step": 1,
+      "blind": true
      },
      "text": "Питання аукціону 1 (заповніть у редакторі)",
      "answer": "Рішення приймає ведучий"
@@ -712,7 +713,8 @@
       "stake": "points",
       "win": "bid",
       "judge": "each",
-      "step": 1
+      "step": 1,
+      "blind": true
      },
      "text": "Питання аукціону 2 (заповніть у редакторі)",
      "answer": "Рішення приймає ведучий"
@@ -725,7 +727,8 @@
       "stake": "points",
       "win": "bid",
       "judge": "each",
-      "step": 1
+      "step": 1,
+      "blind": true
      },
      "text": "Питання аукціону 3 (заповніть у редакторі)",
      "answer": "Рішення приймає ведучий"
@@ -738,7 +741,8 @@
       "stake": "points",
       "win": "bid",
       "judge": "each",
-      "step": 1
+      "step": 1,
+      "blind": true
      },
      "text": "Питання аукціону 4 (заповніть у редакторі)",
      "answer": "Рішення приймає ведучий"

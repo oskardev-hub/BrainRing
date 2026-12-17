@@ -46,9 +46,9 @@ public class Other480Test {
   a.localMode=true;a.game.newGame();a.page=1;a.build();
   a.liveScores[0].performClick();dialog("43-score");
   View team=(View)a.liveTeamNames[0].getParent().getParent();assertTrue(team.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_DISMISS,null));dialog("44-remove-team");
-  a.page=0;a.build();click("Дії гри  ···");dialog("45-game-actions");a.endMatch.performClick();dialog("46-finish");
+  a.page=0;a.build();HostUiPath.openActions(a);dialog("45-game-actions");a.endMatch.performClick();dialog("46-finish");
   a.localMode=false;a.remoteMode=true;a.mini.ready=true;a.mini.physicalConnected=true;a.mini.audioAvailable=true;a.mini.firmwareVersion="OTA2_LOCAL_2160033";
-  a.page=0;a.build();click("Дії гри  ···");AlertDialog m=ShadowAlertDialog.getLatestAlertDialog();int last=m.getListView().getCount()-1;m.getListView().performItemClick(null,last,last);dialog("47-disconnect");
+  a.page=0;a.gameHub.chooseButtons();HostUiPath.openActions(a);AlertDialog m=ShadowAlertDialog.getLatestAlertDialog();int last=m.getListView().getCount()-1;m.getListView().performItemClick(null,last,last);dialog("47-disconnect");
   a.soundUi.show();a.soundUi.settings(SoundUi532Test.status(true,37));a.mini.commands.clear();idle(350);AlertDialog sound=ShadowAlertDialog.getLatestAlertDialog();ActivitySmokeTest.findText(sound.getWindow().getDecorView(),"Звуки подій  ›").performClick();ActivitySmokeTest.findText(sound.getWindow().getDecorView(),"Власний аудіофайл  ›").performClick();ActivitySmokeTest.findText(sound.getWindow().getDecorView(),"Видалити файл цієї події").performClick();dialog("48-delete-sound");sound.dismiss();
   a.page=2;a.settingsSection=0;a.build();a.dSeconds=a.game.seconds==30?31:30;a.selectPage(1);dialog("49-unsaved");
  }

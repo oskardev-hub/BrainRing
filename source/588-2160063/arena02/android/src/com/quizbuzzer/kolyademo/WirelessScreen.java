@@ -73,7 +73,11 @@ final class WirelessScreen {
     if(!ok)host.toast("Підключіть лампу або дочекайтесь завершення передачі");
     return ok;
   }
-  String roleName(int r){return r<Game.MAX_TEAMS?host.game.names[r]:r==Game.MAX_TEAMS?"Ведучий":"Не прив’язана";}
+  private boolean parked(int role){return role>=host.game.teamCount&&role<Game.MAX_TEAMS;}
+  String roleName(int r){
+    if(parked(r))return "Команда №"+(r+1)+" · у резерві";
+    return r>=0&&r<host.game.teamCount?host.game.names[r]:r==Game.MAX_TEAMS?"Ведучий":"Не прив’язана";
+  }
   String description(int index){
     byte[] p=rows[index];if(p==null)return (index+1)+" · Очікування даних";
     int r=p[6]&255;if(r==255)return (index+1)+" · Вільне місце";
@@ -92,6 +96,7 @@ final class WirelessScreen {
         : sleep ? "Сон" : "Не на зв’язку";
     String battery=percent>=0?String.format(Locale.ROOT,"≈%d%% · %d,%d В",percent,mv/1000,(mv%1000)/100):"заряд невідомий";
     String result=(index+1)+" · "+roleName(r)+"\n"+connection+" · "+battery;
+    if(parked(r))result+="\nДодайте команду №"+(r+1)+" до гри. Прив’язувати кнопку знову не потрібно.";
     if(meta&&percent>=0&&age>=2)result+="\nОстаннє вимірювання: "+(!extended&&age>=255?"≥":"")+age+" с тому";
     if(meta&&percent>=0&&(p[18]&2)!=0)result+=" · Еко";
     if(meta&&(p[18]&8)==0)result+="\nПараметри очікують пробудження кнопки";
@@ -139,8 +144,9 @@ final class WirelessScreen {
     if(index<128){rows[index]=p.clone();rowAt[index]=SystemClock.elapsedRealtime();}
     if(dialog!=null&&dialog.isShowing()){
       if(index<128)updateLabel(index);
-      updateEmpty();
-      String text=state==1?"Натисніть фізичну кнопку → "+roleName(role)+". Очікування до 30 секунд.":state==2?"Кнопку прив’язано. Роль збережено на лампі.":state==3?"Час прив’язки минув. Спробуйте ще раз.":state==4?"Помилка збереження. Прив’язку не підтверджено.":state==5?"Прив’язку скасовано.":state==6?"Кнопку відв’язано.":"Додайте кнопку та виберіть її роль.";
+      int bound=updateEmpty();
+      String text=state==1?"Натисніть фізичну кнопку → "+roleName(role)+". Очікування до 30 секунд.":state==2?"Кнопку прив’язано. Роль збережено на лампі.":state==3?"Час прив’язки минув. Спробуйте ще раз.":state==4?"Помилка збереження. Прив’язку не підтверджено.":state==5?"Прив’язку скасовано.":state==6?"Кнопку відв’язано.":
+          !listed?"Отримуємо список…":bound>0?"Натисніть кнопку у списку, щоб змінити її роль або налаштування.":"Додайте кнопку та виберіть її роль.";
       host.put(pairing,text+"\nВходи: "+new String[]{"Безпроводові","Проводові","Безпроводові","Проводові й безпроводові"}[((p[16]&255)>>4)&3]);
       cancelPair.setVisibility(state==1?View.VISIBLE:View.GONE);
       if(readProgress!=null)readProgress.busy(awaiting>=0||state==1);
@@ -206,13 +212,15 @@ final class WirelessScreen {
       label.setContentDescription(description(i)+", налаштування");
     }
   }
-  void updateEmpty(){
-    int count=0;for(byte[] row:rows)if(row!=null&&(row[6]&255)!=255)count++;
+  int updateEmpty(){
+    int count=0,reserve=0;
+    for(byte[] row:rows)if(row!=null&&(row[6]&255)!=255){count++;if(parked(row[6]&255))reserve++;}
     if(empty!=null){empty.setVisibility(count==0 && (listed || !host.mini.connected())?View.VISIBLE:View.GONE);host.put(empty,!host.mini.connected()?"Підключіть лампу на головному екрані.":!listed?"Завантажуємо список…":"Виберіть «Додати кнопку», призначте роль і натисніть фізичну кнопку.");}
     if(addButton!=null){addButton.setEnabled(host.mini.connected());addButton.setAlpha(host.mini.connected()?1:.45f);}
     for(TextView control:new TextView[]{refreshButton,inputsButton})if(control!=null){control.setEnabled(host.mini.connected());control.setAlpha(host.mini.connected()?1:.45f);}
     if(dialog!=null&&dialog.isShowing()&&dialog.getButton(AlertDialog.BUTTON_NEUTRAL)!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(host.mini.connected());
-    if(countLabel!=null){host.put(countLabel,listed||count>0?"Ваші кнопки · "+count:"Список кнопок");countLabel.setVisibility(count>0?View.VISIBLE:View.GONE);}
+    if(countLabel!=null){host.put(countLabel,listed||count>0?"Ваші кнопки · "+count+(reserve>0?"  ·  У резерві: "+reserve:""):"Список кнопок");countLabel.setVisibility(count>0?View.VISIBLE:View.GONE);}
+    return count;
   }
   void chooseRole(final int target){
     final Selection selected=new Selection(target);
@@ -476,7 +484,7 @@ final class WirelessScreen {
         else {rosterRequested=false;host.put(pairing,"Немає відповіді · повторюємо читання списку");}
       }
     }
-    for(int i=0;i<128;i++)if(labels[i]!=null&&labels[i].getVisibility()==View.VISIBLE)updateLabel(i);host.handler.postDelayed(this,1000);}};
+    for(int i=0;i<128;i++)if(labels[i]!=null&&labels[i].getVisibility()==View.VISIBLE)updateLabel(i);updateEmpty();host.handler.postDelayed(this,1000);}};
     host.handler.postDelayed(refresh,1000);
   }
   void transportStatus(String value){

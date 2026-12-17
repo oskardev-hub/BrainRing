@@ -7,6 +7,10 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.graphics.Rect;
+import android.view.View;
+import android.view.ViewTreeObserver;
+import android.widget.ScrollView;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.ref.WeakReference;
@@ -30,7 +34,9 @@ final class RehearsalScreen {
     if (!available()) return;
     String[] items = host.localMode
         ? new String[]{"Нове тренування", "Імпортувати тренування", "Експортувати тренування"}
-        : new String[]{"Продовжити тренування", "Нове тренування", "Імпортувати тренування"};
+        : host.persistence != null && host.persistence.mayResumePractice()
+            ? new String[]{"Продовжити тренування", "Нове тренування", "Імпортувати тренування"}
+            : new String[]{"Нове тренування", "Імпортувати тренування"};
     new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Тренування")
         .setItems(items, (dialog, which) -> {
           String selected = items[which];
@@ -50,32 +56,109 @@ final class RehearsalScreen {
     return true;
   }
 
-  private void offline() {
-    // Explicitly stop discovery/reconnect before entering an isolated model.
-    // The existing user-disconnect path leaves the match on the lamp intact.
-    host.disconnectController();
+  private boolean offline() {
+    if (host.localMode) return true;
+    SessionRepository.Lease lease = host.updateSessionLease();
+    if (lease == null || !lease.repository.stopSearch(lease, SessionRepository.SearchStop.PRACTICE)) {
+      host.toast("Стан лампи змінився. Спробуйте ще раз");
+      return false;
+    }
+    host.cancelDestination();
     host.resumeAddress = null;
     host.pendingMiniScan = false;
+    return true;
+  }
+
+  /** No destructive shortcuts: recheck on tap, never create over an existing
+   * rehearsal (including a backup), even if the button was drawn earlier. */
+  void quickStart() {
+    if (!available() || !host.foreground || host.localMode || host.mini.active()) return;
+    if (host.persistence == null) return;
+    if (host.persistence.mayResumePractice()) restore();
+    else beginNew(host.game, true);
+  }
+
+  /** Auto-reconnection must not turn practice into an unpair operation.
+   * Offer it only on the exact, idle classic board the host is looking at.
+   * No stop/pause/game packet is sent to the lamp. */
+  private String practiceScope() {
+    if (host.destroyed || !host.foreground || !host.ownsSession() || host.page != 0 ||
+        host.practicing() || host.controllerLampMode || !host.mini.connected() ||
+        host.gameHub.blocked() || host.gameHub.scenario() || host.remote.visible() ||
+        host.mini.receivingSettings() || host.mini.ota != null || UpdateCoordinator.busy(host)) return "";
+    String peer=SessionRepository.savedController(host);
+    if (peer==null || !peer.equals(host.mini.reconnectAddress())) return "";
+    int[] board=host.mini.boardSnapshot;
+    ControllerSnapshot current=ControllerSnapshot.decode(board);
+    if (current==null || current.lampMode() || !current.idleForUpdate() ||
+        board[0]!=host.game.phase || board[2]!=host.game.lastToken ||
+        board.length>=19 && board[18]!=host.game.round) return "";
+    return peer+"/"+host.mini.connectionGeneration+"/"+board[0]+"/"+board[2]+"/"+
+        (board.length>=19 ? board[17] : 0)+"/"+host.game.round;
+  }
+
+  void offerConnected() {
+    if (!host.foreground || !host.ownsSession() || !host.mini.connected() || host.page!=0) return;
+    final String displayed=practiceScope();
+    final boolean saved=host.persistence!=null && host.persistence.mayResumePractice();
+    final ProductDialog.Builder prompt=new ProductDialog.Builder(host,R.style.ProductDialog);
+    prompt.setNegativeButton("Залишитися в грі",null);
+    if (displayed.isEmpty()) {
+      prompt.setTitle("Тренування між питаннями");
+      prompt.setMessage("Завершіть поточне питання й дочекайтеся даних лампи. Телефон залишається підключеним.");
+    } else {
+      prompt.setTitle("Тренування без лампи?");
+      prompt.setMessage("Телефон тимчасово від’єднається. Рахунок на лампі не зміниться. Після тренування натисніть «Відновити зв’язок».");
+      prompt.setPositiveButton(saved?"Продовжити тренування":"Почати тренування",(dialog,which)->{
+        if (!displayed.equals(practiceScope())) {
+          host.toast("Стан гри змінився. Телефон не від’єднано");return;
+        }
+        if (host.mini.pendingChanges() || host.mini.writePending || host.mini.busy) {
+          host.toast("Лампа зайнята. Дочекайтеся завершення дії");return;
+        }
+        if (!host.save(true)) return;
+        SessionRepository.Lease lease=host.updateSessionLease();
+        if (lease==null || !lease.repository.stopSearch(lease,SessionRepository.SearchStop.TEMPORARY)) {
+          host.toast("Не вдалося від’єднатися. Перевірте зв’язок із лампою");return;
+        }
+        quickStart();
+      });
+    }
+    prompt.show();
+  }
+
+  private void beginNew(Game source, boolean example) {
+    Game next = source.detachedCopy();
+    if (next.seconds < 5 || next.seconds > 300) next.seconds = 30;
+    if (next.points < 1 || next.points > 20) next.points = 1;
+    next.newGame(); next.externalControl = false;
+    // A new host can actually read the first question and practise a verdict.
+    // A saved or imported rehearsal always keeps its own question and teams.
+    if (example) {
+      next.question = "Скільки секунд в одній хвилині?";
+      if (!next.anyEligible()) next.active[0] = true;
+    }
+    if (offline()) commit(next);
   }
 
   private void confirmNew() {
     if (!available()) return;
     final Game source = host.game;
+    String note = "Це окрема гра на телефоні. Відкрийте кнопки, торкніться команди й оцініть відповідь. Гра на лампі не зміниться.";
+    if (source.seconds < 5 || source.seconds > 300) note += " На відповідь буде 30 секунд.";
+    if (source.points < 1 || source.points > 20) note += " За правильну відповідь — 1 бал.";
+    if (host.localMode || host.persistence != null && host.persistence.mayResumePractice())
+      note += " Попереднє тренування буде замінено.";
     confirmation = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Нове тренування?")
-        .setMessage("На телефоні почнеться окрема класична гра з поточними командами й правилами. Для турнірних значень поза межами класичної гри використовуються 30 секунд і 1 бал. Попереднє тренування буде замінено; гра на лампі не зміниться.")
+        .setMessage(note)
         .setNegativeButton("Скасувати", null).setPositiveButton("Почати", (d, w) -> {
           if (!available() || host.game != source) { host.toast("Стан змінився. Відкрийте тренування знову"); return; }
-          Game next = source.detachedCopy();
-          if (next.seconds < 5 || next.seconds > 300) next.seconds = 30;
-          if (next.points < 1 || next.points > 20) next.points = 1;
-          next.newGame(); next.externalControl = false;
-          offline(); commit(next);
+          beginNew(source, false);
         }).show();
   }
 
   private void restore() {
-    if (!available()) return;
-    offline();
+    if (!available() || !offline()) return;
     final long token = ++operation, now = host.now();
     final GamePersistence.Lease store = host.persistence;
     busy = true; host.toast("Відкриваємо збережене тренування…");
@@ -100,7 +183,7 @@ final class RehearsalScreen {
 
   private void pick() {
     if (!available()) return;
-    offline();
+    // Merely browsing files, including cancellation, must not touch the kit.
     try {
       host.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
           .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json"), IMPORT);
@@ -142,7 +225,7 @@ final class RehearsalScreen {
                 "\nФайл замінить лише тренування на цьому телефоні. Активні таймери відкриються на паузі; на лампу нічого не надсилається.")
             .setNegativeButton("Скасувати", null).setPositiveButton("Імпортувати", (d, w) -> {
               if (!current(token) || !available()) return;
-              offline(); commit(next);
+              if (offline()) commit(next);
             }).show();
       });
     }, "br-rehearsal-import");
@@ -175,6 +258,44 @@ final class RehearsalScreen {
     host.resumeAddress = null; host.pendingMiniScan = false; host.draftLoaded = false;
     host.timeoutPlayed = false; host.page = 0; host.lastSaved = host.now();
     host.build();
+  }
+
+  /** Move only after the host asks for the next step, never on the timer
+   * ticks. At large font sizes the first team otherwise sits below the dock.
+   * This is deliberately a one-shot layout adjustment, not a focus trap. */
+  void revealStep() {
+    if (!host.localMode || host.page != 0 || host.mainScroll == null) return;
+    final ScrollView page=host.mainScroll;
+    final Game game=host.game;
+    final int phase=game.phase, round=game.round;
+    page.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+      @Override public boolean onPreDraw() {
+        page.getViewTreeObserver().removeOnPreDrawListener(this);
+        if (page != host.mainScroll || !host.foreground || !host.localMode || host.game != game ||
+            phase != game.phase || round != game.round || !host.ownsSession()) return true;
+        int upper=host.body.getPaddingTop(), lower=page.getHeight()-host.body.getPaddingBottom();
+        if (phase == Game.OPEN && host.teamGrid != null) {
+          // Keep the instruction and at least one available team in view.
+          for (int i=0;i<game.teamCount;i++) {
+            View tile=host.tiles[i];
+            if (tile == null || game.blocked(i) || !tile.isShown()) continue;
+            Rect bounds=new Rect();
+            tile.getDrawingRect(bounds);
+            host.body.offsetDescendantRectToMyCoords(tile,bounds);
+            if (bounds.bottom > page.getScrollY()+lower || bounds.top < page.getScrollY()+upper) {
+              int y=Math.min(bounds.top-upper,Math.max(host.teamGrid.getTop()-upper,bounds.bottom-lower));
+              page.scrollTo(0,Math.max(0,y));
+            }
+            break;
+          }
+        } else if (phase==Game.READING || phase==Game.GAME_OVER || phase==Game.DONE) {
+          page.scrollTo(0,0);
+        } else if (host.hero!=null && host.hero.getTop() < upper+page.getScrollY()) {
+          page.scrollTo(0,Math.max(0,host.hero.getTop()-upper));
+        }
+        return true;
+      }
+    });
   }
 
   boolean exit() {

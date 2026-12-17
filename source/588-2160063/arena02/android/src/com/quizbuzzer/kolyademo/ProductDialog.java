@@ -84,7 +84,9 @@ public final class ProductDialog {
   public static void onShow(final AlertDialog dialog, final DialogInterface.OnShowListener action) {
     dialog.setOnShowListener(new DialogInterface.OnShowListener() {
       public void onShow(DialogInterface shown) {
-        if (action != null) action.onShow(shown);
+        // Android posts this callback. On Activity recreation a retained OTA
+        // operation may already have detached or replaced the old dialog.
+        if (action != null && shown == dialog && dialog.isShowing()) action.onShow(shown);
       }
     });
   }

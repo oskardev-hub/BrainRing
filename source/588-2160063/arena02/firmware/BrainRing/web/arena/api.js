@@ -80,6 +80,13 @@ const BR = {
     }
     return { ok: false, err: 'busy' };
   },
+  // Pin all chunks either to the library revision the host chose, or to the
+  // immutable source of the match. Equal byte counts do not imply equal files.
+  scenario(id, { rev, boot, session } = {}) {
+    const target = Number.isInteger(session) && Number.isInteger(boot) ? `&session=${session}&boot=${boot}` :
+      Number.isInteger(rev) && rev > 0 ? '&base=' + rev : '';
+    return this.download('scenario?id=' + encodeURIComponent(id) + target, 96 * 1024);
+  },
   // Chunked download of a raw controller file (scenario, history, journal).
   async download(path, limit = 1024 * 1024) {
     let text = '', offset = 0;
@@ -89,7 +96,12 @@ const BR = {
     for (let guard = 0; guard < Math.ceil(limit / 1024) + 2; guard++) {
       const sep = path.includes('?') ? '&' : '?';
       const r = await this.request('GET', `${path}${sep}offset=${offset}`);
-      if (!r.ok) throw new Error(`download failed (${r.status})`);
+      if (!r.ok) {
+        let reason = '';
+        try { reason = (await r.json()).err; } catch (e) { /* non-JSON error */ }
+        if (reason === 'conflict') throw new Error('Гру змінили на іншому пристрої. Оновіть список і повторіть.');
+        throw new Error(ERR[reason] || `Не вдалося прочитати файл з лампи (${r.status}).`);
+      }
       const buf = new Uint8Array(await r.arrayBuffer());
       const total = Number(r.headers.get('X-Total') || 0);
       if (total && (!Number.isSafeInteger(total) || total < 0 || total > limit)) throw new Error('Файл завеликий');
@@ -180,24 +192,43 @@ const Access = {
     return { message: r.status === 429 ? 'Забагато спроб. Зачекайте хвилину.' : 'Код не підходить. Перевірте його в застосунку BrainRing.' };
   }
 };
-// The classic controller API (button check before a game). It authorizes by
+// The classic controller API (button check and in-place continuation). It authorizes by
 // a session token, which the lamp issues for this browser's cookie.
 const Classic = {
   cid: requestIdentity().slice(0, 16), n: 0,
   async call(method, path, fields) {
     if (!Access.token) await Access.resume();
-    const send = () => fetch('/arena/api/v2/' + path, { method, credentials: 'same-origin', cache: 'no-store',
-      headers: Object.assign({ 'X-BrainRing': '1' }, Access.token ? { 'X-BR-Token': Access.token } : {}, fields ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
-      body: fields ? Object.entries(fields).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&') : undefined });
-    let r = await send();
-    if (r.status === 401) { Access.token = ''; await Access.resume(); r = await send(); }
-    let data = {}; try { data = await r.json(); } catch (e) { /* not JSON */ }
-    return Object.assign({ status: r.status }, data);
+    const controller = new AbortController(), deadline = setTimeout(() => controller.abort(), 5000);
+    try {
+      const send = () => fetch('/arena/api/v2/' + path, { method, credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+        headers: Object.assign({ 'X-BrainRing': '1' }, Access.token ? { 'X-BR-Token': Access.token } : {}, fields ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+        body: fields ? Object.entries(fields).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&') : undefined });
+      let r = await send();
+      // A new login may refer to a different lamp boot. Never replay a bound
+      // game action with a refreshed credential; re-read the game first.
+      if (r.status === 401 && fields?.g === undefined) { Access.token = ''; await Access.resume(); r = await send(); }
+      const data = await r.json();
+      return Object.assign({}, data, { status: r.status });
+    } finally { clearTimeout(deadline); }
   },
   state() { return this.call('GET', 'state'); },
   cmd(op) { return this.call('POST', 'cmd', { cid: this.cid, n: ++this.n, op }); }
 };
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+// The same competition ranking as the controller, including ties (1, 2, 2, 4).
+function rankedTeams(teams) {
+  let place = 0;
+  return teams.filter(t => t && t.active !== false).sort((a, b) => b.score - a.score).map((t, i, sorted) => {
+    if (!i || sorted[i - 1].score !== t.score) place = i + 1;
+    return { ...t, place };
+  });
+}
+// Old lamps omit the cue. Reject zero, fractions and strings instead of
+// interpreting malformed identities as real commands.
+function showCueId(stage) {
+  const id = stage?.cueId;
+  return Number.isInteger(id) && id > 0 && id <= 0xffffffff ? id : null;
+}
 function el(tag, attrs, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -238,20 +269,25 @@ function ask(title, text, okLabel, opts) {
         controls[(at + (e.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
       }
     };
-    const ok = el('button', { class: opts.danger ? 'bad' : 'primary', onclick: () => close(true) }, okLabel || 'Гаразд');
+    const ok = el('button', { class: opts.danger ? 'bad' : 'primary',
+      onclick: () => { if (!opts.validate || opts.validate()) close(true); } }, okLabel || 'Гаразд');
     const cancel = opts.alert ? null : el('button', { class: 'ghost', onclick: () => close(false) }, opts.cancel || 'Скасувати');
     const m = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, el('div', {},
       el('h2', {}, title), text ? el('p', {}, text) : null,
       el('div', { class: 'row' }, cancel, ok)));
-    document.body.append(m); document.addEventListener('keydown', key, true); (opts.danger && cancel ? cancel : ok).focus();
+    m.addEventListener('dismiss', () => close(false), { once: true });
+    document.body.append(m); document.addEventListener('keydown', key, true); (opts.focus || (opts.danger && cancel ? cancel : ok)).focus();
   });
 }
 function notify(title, text) { return ask(title, text, 'Зрозуміло', { alert: true }); }
 function fmtTime(ms) { const s = Math.ceil(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : String(s); }
 const ERR = {
+  timer_unsaved: 'Залишок часу ще не збережено. Залиште гру на паузі й перевірте повідомлення над грою.',
+  source_unavailable: 'Рахунок не змінився. Перевірте вільне місце й оригінал гри в розділі «Ігри». Інша версія не підійде.',
   stale: 'Стан змінився (інший оператор або кнопка вже діяли). Дія не виконана.',
   bad_phase: 'Зараз ця дія недоступна.', paused: 'Гра на паузі.', not_running: 'Сценарій не запущено.',
   locked: 'Неможливо: запис уже скасовано.', limit: 'Ліміт досягнуто.', bad_arg: 'Невірні дані.', funds: 'Недостатньо балів.', waiting: 'Очікування дії гравців.', bad_request: 'Невірний запит.', forbidden: 'Заборонено.', storage: 'Помилка сховища лампи.', conflict: 'Сценарій змінено на іншому пристрої.', invalid: 'Сценарій не пройшов перевірку.', tie: 'Нічия: оберіть команду.',
+  other_mode_active: 'На лампі триває інша гра. Дочекайтеся її завершення.',
   network: 'Немає зв\'язку з лампою.', busy: 'Лампа зайнята, повторіть.', unauthorized: 'Цей комп\'ютер не авторизовано.', upload_conflict: 'Завантаження перервано або замінено іншою спробою. Чернетка збережена — повторіть збереження.'
 };
 function explain(r) { return (r && (r.message || ERR[r.err])) || (r && r.err) || 'Помилка'; }
@@ -272,8 +308,9 @@ const Media = {
     }).finally(() => { this.opening = null; });
     return this.opening;
   },
-  async put(blob) {
+  async put(blob, alias = true, accept) {
     const hash = await hashBlob(blob);
+    if (accept && !accept(hash)) return null;
     const db = await this.open();
     await new Promise((ok, fail) => {
       const t = db.transaction('files', 'readwrite'), files = t.objectStore('files');
@@ -284,7 +321,7 @@ const Media = {
         const prior = current.result;
         if (!(prior instanceof Blob) || prior.size !== blob.size || prior.type !== blob.type) files.put(blob, hash);
       };
-      const name = this.filename(blob.name); if (name) files.put({ sha256: hash }, 'name:' + name);
+      const name = this.filename(blob.name); if (alias && name) files.put({ sha256: hash }, 'name:' + name);
       t.oncomplete = ok; t.onerror = t.onabort = () => fail(t.error || Error('Локальне сховище недоступне'));
     });
     return hash;
@@ -319,32 +356,108 @@ const Media = {
     return blob.text();
   }
 };
-async function prepareMediaFiles(files, progress) {
+function gameMediaRefs(pkg) {
+  const refs = [];
+  for (const b of pkg.blocks || []) for (const q of b.questions || []) for (const m of q.media || []) refs.push(m);
+  for (const key of ['logo', 'intro']) if (pkg[key] && typeof pkg[key] === 'object') refs.push(pkg[key]);
+  for (const t of pkg.teams || []) {
+    if (!t || typeof t !== 'object') continue;
+    for (const ref of [t.photo, t.video, t.mentor?.photo]) if (ref && typeof ref === 'object') refs.push(ref);
+    for (const member of t.members || []) if (member?.photo && typeof member.photo === 'object') refs.push(member.photo);
+  }
+  for (const prize of pkg.final?.prizes || []) if (prize?.image && typeof prize.image === 'object') refs.push(prize.image);
+  return refs;
+}
+const mediaPath = m => String(m.src || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^media\//i, '');
+function mediaNames(pkg) {
+  const names = new Map();
+  for (const m of gameMediaRefs(pkg)) {
+    const name = Media.filename(m.src), path = mediaPath(m);
+    if (name) names.set(name, names.has(name) && names.get(name) !== path ? null : path);
+  }
+  return names;
+}
+function requireUniqueMedia(pkg) {
+  const names = mediaNames(pkg);
+  for (const m of gameMediaRefs(pkg)) if (!m.sha256 && names.get(Media.filename(m.src)) === null)
+    throw Error(`Кілька різних файлів мають однакову назву. Додайте «${m.src}» до гри або вкажіть його sha256.`);
+}
+// Archive preparation is local: a projector never uploads a scenario or
+// requests private lamp data. Only the referenced files belong on this screen.
+async function prepareArchive(file, publicOnly) {
+  const entries = await BRZip.read(file);
+  const main = BRZip.gameEntry(entries);
+  if (!main) {
+    // A plain ZIP of media also works on older projectors. New exports
+    // encode only an expected digest and a type, never the original name.
+    const roots = new Set(), files = [];
+    for (const entry of entries) {
+      const match = !entry.dir && entry.name.match(/^((?:[^/]+\/)*?)media\/(.+)$/i);
+      if (!match) continue;
+      roots.add(match[1]);
+      const digest = /^([a-f0-9]{64})\.[a-z0-9]+$/i.exec(match[2])?.[1].toLowerCase();
+      files.push({ entry, digest, alias: !digest && !match[2].includes('/') });
+    }
+    if (roots.size !== 1) throw Error('Виберіть архів гри або ZIP з однією папкою media.');
+    return { files };
+  }
+  const pkg = BRPack.parse(await (await main.blob()).text());
+  if (BROriginal.isOriginal(pkg)) return { files: BROriginal.archiveMedia(pkg, entries, main) };
+  if (pkg.format !== BRPack.FORMAT || BRPack.validate(pkg).errors.length) throw Error('Перевірте файл гри на пульті.');
+  requireUniqueMedia(pkg);
+  const base = main.name.slice(0, main.name.lastIndexOf('/') + 1);
+  const refs = gameMediaRefs(pkg).filter(m => !publicOnly || !m.show || m.show === 'question' || m.show === 'answer');
+  const needed = new Set(refs.map(m => m.sha256 || 'name:' + mediaPath(m)));
+  const files = [];
+  for (const entry of entries) {
+    if (entry.dir || !entry.name.startsWith(base)) continue;
+    const path = entry.name.slice(base.length);
+    if (!/^media\//i.test(path)) continue;
+    const key = 'name:' + path.slice(6);
+    files.push({ entry, key, alias: needed.has(key) });
+  }
+  return { files, needed };
+}
+async function prepareMediaFiles(files, progress, publicOnly = false) {
   let added = 0; const failed = [];
-  const list = [];
-  for (const file of Array.from(files || [])) {
-    if (window.BRZip && /\.(brainring|zip)$/i.test(file.name)) {
-      try {
-        for (const entry of await BRZip.read(file)) if (!entry.dir && /^media\//i.test(entry.name)) list.push({ entry, name: entry.name.split('/').pop() });
-      } catch (e) { failed.push(`${file.name}: ${e.message}`); }
-    } else list.push(file);
-  }
-  for (let file of list) {
-    if (file.entry) { if (progress) progress(`Підготовка: ${file.name}…`); file = new File([await file.entry.blob()], file.name, { type: mimeOf(file.name) }); }
+  for (const source of Array.from(files || [])) {
+    let group;
     try {
-      if (!file.size || file.size > 512 * 1024 * 1024) throw Error('допустимо до 512 МБ на файл');
-      if (!/^(image|audio|video)\//.test(file.type) && file.type !== 'text/plain' && !/\.(txt|mp3|wav|ogg|m4a|mp4|webm|mov|mkv|png|jpe?g|gif|webp|svg)$/i.test(file.name)) throw Error('не медіафайл');
-      if (file.type === 'text/plain' && file.size > 1024 * 1024) throw Error('текстовий файл більший за 1 МБ');
-      if (progress) progress(`Підготовка: ${file.name}…`);
-      await Media.put(file); added++;
-    } catch (e) { failed.push(`${file.name}: ${e.message || 'немає місця у сховищі'}`); }
+      if (source.size > 512 * 1024 * 1024) throw Error('допустимо до 512 МБ на файл');
+      group = window.BRZip && /\.(brainring|zip)$/i.test(source.name) ? await prepareArchive(source, publicOnly) : { files: [{ alias: true }] };
+    } catch (e) { failed.push(`${source.name}: ${e.message}`); continue; }
+    const { files: items, needed } = group;
+    let n = 0;
+    for (const item of items) {
+      if (needed && !needed.size) break;
+      if (progress) progress(`Підготовка медіа: ${++n} з ${items.length}…`);
+      if (item.error) { failed.push(item.error); continue; }
+      const name = item.entry ? item.entry.name.split('/').pop() : source.name;
+      try {
+        const file = item.entry ? new File([await item.entry.blob()], name, { type: mimeOf(name) }) : source;
+        if (!file.size || file.size > 512 * 1024 * 1024) throw Error('допустимо до 512 МБ на файл');
+        if (!/^(image|audio|video)\//.test(file.type) && file.type !== 'text/plain' && mimeOf(file.name) === 'application/octet-stream') throw Error('не медіафайл');
+        if (file.type === 'text/plain' && file.size > 1024 * 1024) throw Error('текстовий файл більший за 1 МБ');
+        // A renamed asset may match by digest. Filter before persisting any
+        // bytes, aliases or private filenames on an independent projector.
+        const data = publicOnly && !item.alias ? file.slice(0, file.size, file.type) : file;
+        const hash = await Media.put(data, item.alias === true, h =>
+          item.digest ? h === item.digest : !needed || needed.has(h) || needed.has(item.key));
+        if (!hash && item.digest) throw Error('вміст не збігається з контрольним відбитком');
+        if (hash) { needed?.delete(hash); needed?.delete(item.key); added++; }
+      } catch (e) { failed.push(`${name}: ${e.message || 'немає місця у сховищі'}`); }
+    }
+    if (needed?.size) failed.push(`Бракує медіафайлів: ${needed.size}. Виберіть повний архів гри.`);
   }
-  if (BR.channel) BR.channel.postMessage({ media: Date.now() });
+  if (added && BR.channel) BR.channel.postMessage({ media: Date.now() });
   return { added, failed };
 }
+const MEDIA_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+  svg: 'image/svg+xml', avif: 'image/avif', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', txt: 'text/plain' };
 function mimeOf(name) {
   const ext = (String(name).split('.').pop() || '').toLowerCase();
-  return { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', txt: 'text/plain' }[ext] || 'application/octet-stream';
+  return Object.prototype.hasOwnProperty.call(MEDIA_TYPES, ext) ? MEDIA_TYPES[ext] : 'application/octet-stream';
 }
 // crypto.subtle exists only in secure contexts; plain http://lamp uses the JS fallback.
 async function sha256(buffer) {

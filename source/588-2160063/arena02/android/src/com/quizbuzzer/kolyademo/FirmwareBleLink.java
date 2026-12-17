@@ -4,6 +4,7 @@ import java.util.UUID;
 /** Exclusive, acknowledged ATT lane. All calls and completions run on MiniBle.h. */
 final class FirmwareBleLink {
  static final UUID ID=UUID.fromString("91510017-19aa-4410-b503-74da6065c010");
+ static final String LEGACY_OTA_REFUSED="Лампа відхилила передавання через Bluetooth (код 5). Відкрийте «Оновлення» → «Оновити з файлу .brota». Файли USB_ONLY призначені лише для USB.";
  interface Reply{void received(byte[] status);}
  interface Failure{void failed(String why);}
  final MiniBle host;final BluetoothGatt session;final BluetoothGattCharacteristic c;final Failure failure;
@@ -68,6 +69,7 @@ final class FirmwareBleLink {
  void wrote(int code){
   if(!active||!awaitWrite)return;awaitWrite=false;
   host.record("OTA WRITE seq="+seq+" status="+code);
+  if(host.retireFailedAtt(code))return;
   if(code==17&&writeRetries<2){
    // Lamp's bleCommand deduplicates the exact frame by epoch + seq + bytes.
    // Never advance seq, payload, file offset or the updater on a failed write.
@@ -101,6 +103,7 @@ final class FirmwareBleLink {
  void readDone(byte[]b,int code){
   if(!active||!awaitRead)return;awaitRead=false;
   host.record("OTA READ seq="+seq+" status="+code+" bytes="+(b==null?-1:b.length));
+  if(host.retireFailedAtt(code))return;
   if(code==17&&readRetries<2){
    int delay=350*(++readRetries);host.record("OTA retry READ seq="+seq+" attempt="+readRetries+" delay="+delay);
    host.h.postDelayed(retryRead,delay);return;
@@ -116,7 +119,10 @@ final class FirmwareBleLink {
    case FirmwareAck.WAIT:
     if(android.os.SystemClock.elapsedRealtime()>deadline){fail("Немає підтвердження запису");return;}
     host.h.postDelayed(new Runnable(){public void run(){if(active&&reply!=null)read();}},50);return;
-   case FirmwareAck.REJECTED:rejected("Лампа відхилила оновлення ("+(b[4]&255)+"). Перевірте APP і стан пристрою");return;
+   case FirmwareAck.REJECTED:
+    rejected(operation==1&&b[4]==5?LEGACY_OTA_REFUSED:
+        "Лампа відхилила оновлення ("+(b[4]&255)+"). Перевірте APP і стан пристрою");
+    return;
    default:break;
   }
   host.ackTime=android.os.SystemClock.elapsedRealtime();host.h.removeCallbacks(commandTimeout);Reply r=reply;reply=null;if(r!=null)r.received(b);

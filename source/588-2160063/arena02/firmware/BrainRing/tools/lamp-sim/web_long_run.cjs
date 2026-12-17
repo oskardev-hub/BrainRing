@@ -60,9 +60,18 @@ const stats = list => {
       await hall.locator('.call', { hasText: 'Тисніть' }).waitFor({ timeout: 8000 });
       if (round === Math.floor(rounds / 2) && !restarted) {
         // Power cut while the buttons are open: the lamp comes back with the game.
-        await sim.post('/sim/reboot', ''); restarted = true;
-        await pult.locator('#dock').waitFor();
-        await sleep(1500);
+        const saved = await pult.evaluate(() => ({ boot: App.state.boot, session: App.state.arena.session, q: App.state.arena.q }));
+        assert.ok((await sim.post('/sim/reboot', '')).ok);
+        await Promise.all([pult, phone].map(page => page.waitForFunction(saved =>
+          App.state?.boot !== saved.boot && App.state?.arena?.session === saved.session &&
+          App.state.arena.q === saved.q && App.state.arena.technical && App.state.arena.paused,
+        saved, { timeout: 8000 })));
+        await hall.locator('.pause').waitFor({ timeout: 8000 });
+        assert.equal((await (await sim.post('/sim/press', 'team=1')).json()).result, -1);
+        await pult.locator('#banners button.primary').click();
+        await pult.waitForFunction(() => !App.busy && !App.state.arena.paused && App.state.arena.phase === 'open', null, { timeout: 8000 });
+        await hall.locator('.call', { hasText: 'Тисніть' }).waitFor({ timeout: 8000 });
+        restarted = true;
       }
       if (round === Math.floor(rounds / 3) && !hallReloaded) { await hall.reload(); hallReloaded = true; }
       if (rand(10) === 0) { // nobody presses

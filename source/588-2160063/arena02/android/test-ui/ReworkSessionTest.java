@@ -2,20 +2,129 @@ package com.quizbuzzer.kolyademo;
 import org.junit.*;import org.junit.runner.RunWith;import static org.junit.Assert.*;
 import org.robolectric.*;import org.robolectric.annotation.*;import org.robolectric.android.controller.ActivityController;
 import android.view.*;import android.widget.*;import android.os.*;
-@RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35},qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
+import android.bluetooth.*;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import org.robolectric.util.ReflectionHelpers;
+@RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35},qualifiers="w360dp-h800dp-mdpi",shadows=ReadableGattShadow.class) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class ReworkSessionTest {
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void start(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();}
- @After public void stop(){a.mini.ready=false;c.pause().stop().destroy();}
+ @Before public void start(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();a.otaNotice.stop();}
+ @After public void stop(){a.mini.detachByUser();c.pause().stop().destroy();}
  @Test public void renderAndSerializationCannotAdvanceTheGame()throws Exception{
   a.localMode=true;a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.game.open(a.now());a.game.press(0,a.now());a.game.answerLeft=1;a.game.lastTick=a.now()-1000;a.build();a.render();GameCodec.encode(a.game,a.now());assertEquals(Game.WON,a.game.phase);assertEquals(1,a.game.answerLeft);a.tickSession();assertEquals(Game.EXPIRED,a.game.phase);
  }
+ // The fixture supplies replies from the already connected lamp. It does not
+ // request Bluetooth permissions, simulate pairing, or call a model reducer.
+ private final class Peer {
+  final BluetoothDevice device;
+  final BluetoothGatt gatt;
+  final BluetoothGattService service;
+  final BluetoothGattCharacteristic name, scoped, legacy;
+  Peer(String address) {
+   device=BluetoothAdapter.getDefaultAdapter().getRemoteDevice(address);
+   gatt=device.connectGatt(a.getApplicationContext(),false,new BluetoothGattCallback(){});
+   service=new BluetoothGattService(MiniBle.SERVICE,BluetoothGattService.SERVICE_TYPE_PRIMARY);
+   name=add(a.mini.readIds[6],BluetoothGattCharacteristic.PROPERTY_READ);
+   scoped=add(MiniBle.SCOPED_TX,BluetoothGattCharacteristic.PROPERTY_NOTIFY);
+   legacy=add(MiniBle.TX,BluetoothGattCharacteristic.PROPERTY_NOTIFY);
+   Shadows.shadowOf(gatt).addDiscoverableService(service);
+   gatt.discoverServices();
+   // The API 23 shadow's discovery does not populate the Android service list.
+   if (Build.VERSION.SDK_INT==23) {
+    ReflectionHelpers.setField(service,"mDevice",device);
+    ReflectionHelpers.setField(gatt,"mServices",new java.util.ArrayList<>(java.util.Collections.singletonList(service)));
+   }
+   assertSame(service,gatt.getService(MiniBle.SERVICE));
+  }
+  BluetoothGattCharacteristic add(UUID id,int properties) {
+   BluetoothGattCharacteristic c=new BluetoothGattCharacteristic(id,properties,BluetoothGattCharacteristic.PERMISSION_READ);
+   service.addCharacteristic(c);
+   ReflectionHelpers.setField(c,"mService",service);
+   return c;
+  }
+  void current() {
+   a.mini.gatt=gatt;a.mini.retryDevice=device;a.mini.ready=a.mini.physicalConnected=true;
+   a.mini.readIds[0]=MiniBle.SCOPED_TX;
+   a.game.externalControl=a.remoteMode=true;
+  }
+  void reply(String text) {
+   byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
+   if(Build.VERSION.SDK_INT>=33) a.mini.callbacks.onCharacteristicRead(gatt,name,bytes,BluetoothGatt.GATT_SUCCESS);
+   else { name.setValue(bytes);a.mini.callbacks.onCharacteristicRead(gatt,name,BluetoothGatt.GATT_SUCCESS); }
+  }
+  void notify(BluetoothGattCharacteristic characteristic,byte[] frame) {
+   if(Build.VERSION.SDK_INT>=33) a.mini.callbacks.onCharacteristicChanged(gatt,characteristic,frame);
+   else { characteristic.setValue(frame);a.mini.callbacks.onCharacteristicChanged(gatt,characteristic); }
+  }
+ }
+ private static final String KIT="AA:BB:CC:DD:EE:01", OTHER="AA:BB:CC:DD:EE:02";
+ private static void idle(){Shadows.shadowOf(Looper.getMainLooper()).idle();}
+ private static byte[] namePart(int team,int offset,byte[] text) {
+  byte[] frame=new byte[20];frame[0]=0x71;frame[1]=4;frame[2]=(byte)team;frame[3]=(byte)offset;frame[4]=(byte)text.length;
+  System.arraycopy(text,offset,frame,5,Math.min(12,text.length-offset));MiniPacket.checksum(frame);return frame;
+ }
+
  @Test public void incomingNamePreservesFocusedRulesAndScreen(){
-  a.localMode=true;a.page=2;a.build();a.ruleInputs[0].setText("47");a.ruleInputs[0].requestFocus();View root=a.root;EditText input=a.ruleInputs[0];byte[] n=new byte[]{0x4e,0,65,66};a.mini.listener.settings(n);assertSame(root,a.root);assertSame(input,a.ruleInputs[0]);assertEquals("47",a.ruleInputs[0].getText().toString());assertEquals("AB",a.game.names[0]);
+  Peer old=new Peer(OTHER),current=new Peer(KIT);current.current();
+  a.page=2;a.settingsSection=0;a.build();
+  EditText input=a.ruleInputs[0];assertNotNull(input);
+  input.setText("47");assertTrue(input.requestFocus());input.setSelection(1,2);
+  assertTrue(input.isFocused());assertSame(input,a.mainScroll.findFocus());
+  ScrollView visiblePage=a.mainScroll;
+  String previous=a.game.names[0];
+  a.mini.readStage=6;
+  a.mini.requestRead(current.gatt);
+  assertTrue("The real ATT name read reserved its slot: "+a.mini.diagnostics(),a.mini.readGate.pending());
+  old.reply("Інша лампа");idle();
+  assertEquals(previous,a.game.names[0]);
+  assertTrue("An old handle cannot consume the current read",a.mini.readGate.pending());
+  current.reply("Синя команда");idle();
+  assertFalse(a.mini.readGate.pending());
+  assertEquals("Синя команда",a.game.names[0]);
+  assertSame(visiblePage,a.mainScroll);assertSame(input,a.ruleInputs[0]);
+  assertTrue(input.isFocused());assertSame(input,visiblePage.findFocus());
+  assertEquals("47",input.getText().toString());assertEquals(1,input.getSelectionStart());assertEquals(2,input.getSelectionEnd());
  }
+
  @Test public void incomingExtendedNameUpdatesTeamInPlace(){
-  a.localMode=true;a.game.resize(32);a.page=1;a.build();View root=a.root;byte[] n=new byte[20];n[0]=0x71;n[1]=4;n[2]=31;n[4]=2;n[5]=65;n[6]=66;MiniPacket.checksum(n);a.mini.listener.settings(n);assertSame(root,a.root);assertEquals("AB",a.liveTeamNames[31].getText().toString());
+  Peer old=new Peer(OTHER),current=new Peer(KIT);current.current();
+  byte[] roster=new byte[20];roster[0]=0x70;roster[1]=4;roster[2]=31;roster[3]=32;roster[4]=3;roster[6]=(byte)255;MiniPacket.checksum(roster);
+  current.notify(current.scoped,roster);idle();assertEquals(32,a.game.teamCount);
+  a.page=1;a.build();
+  TextView label=a.liveTeamNames[31];assertNotNull(label);
+  ScrollView visiblePage=a.mainScroll;
+  String previous=label.getText().toString();
+  String next="Команда Світла";
+  byte[] text=next.getBytes(StandardCharsets.UTF_8),foreign={'N','O'};
+  old.notify(old.scoped,namePart(31,0,foreign));
+  current.notify(current.legacy,namePart(31,0,foreign));
+  idle();
+  assertEquals(previous,a.game.names[31]);
+  current.notify(current.scoped,namePart(31,0,text));idle();
+  assertEquals(previous,label.getText().toString());
+  for(int offset=12;offset<text.length;offset+=12)current.notify(current.scoped,namePart(31,offset,text));
+  idle();
+  assertEquals(next,a.game.names[31]);assertEquals(next,label.getText().toString());
+  assertSame(visiblePage,a.mainScroll);assertSame(label,a.liveTeamNames[31]);
  }
+
+ @Test public void queuedOldGattCallbacksCannotReachOfflinePractice() throws Exception{
+  Peer old=new Peer(KIT);old.current();
+  Game live=a.game;String liveName=live.names[0];
+  a.mini.readStage=6;a.mini.requestRead(old.gatt);assertTrue(a.mini.diagnostics(),a.mini.readGate.pending());
+  old.reply("Не моє ім’я");
+  old.notify(old.scoped,namePart(0,0,new byte[]{'N','O'}));
+  // Both callbacks were posted to the real main handler before disconnect.
+  a.mini.detachByUser();
+  a.build();
+  ActivitySmokeTest.findText(a.root,"Спробувати без лампи").performClick();
+  RehearsalScreenTest.await(()->a.localMode);
+  assertSame(live,a.localBackup);assertEquals(liveName,live.names[0]);
+  assertEquals(liveName,a.game.names[0]);assertNotSame(live,a.game);
+  assertNull(a.mini.gatt);assertFalse(a.mini.readGate.pending());
+ }
+
  @Test public void rehearsalDoesNotOverwriteTheControllerRecoveryCopy(){
   a.game.scores[0]=91;assertTrue(a.save(true));String live=a.getSharedPreferences("demo",0).getString("game","");a.localMode=true;a.game.scores[0]=2;assertTrue(a.save(true));assertEquals(live,a.getSharedPreferences("demo",0).getString("game",""));assertTrue(a.getSharedPreferences("rehearsal",0).getString("game","").contains("\"score\":2"));
  }

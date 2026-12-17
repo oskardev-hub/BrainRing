@@ -19,6 +19,12 @@ final class GameRepository {
  }
  GameRepository(SharedPreferences preferences){this(preferences,null);}
  GameRepository(SharedPreferences preferences,Runnable onFailure){this.preferences=preferences;this.onFailure=onFailure;}
+ /** A menu hint only: never decode a snapshot or wait for the writer on the UI thread.
+  * A pending save or a recovery copy must keep the resume route available. */
+ boolean mayHaveSnapshot(){
+  synchronized(queueLock){if(pending>0)return true;}
+  return preferences.contains("game")||preferences.contains("game_backup");
+ }
  boolean save(Game game,long now,boolean wait){
   return save(game,now,wait,false,false);
  }

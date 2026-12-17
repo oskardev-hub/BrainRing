@@ -69,6 +69,7 @@ final class ControllerEvents {
         if(kind==0x53||kind==0x73){
           for(int i=0;i<4;i++)if(host.page==1&&host.liveScores[i]!=null)host.put(host.liveScores[i],String.valueOf(host.game.scores[i]));
           if(result.changed)host.save(false);
+          host.gameHub.scoresReceived(kind==0x53);
           return;
         }
         host.getSharedPreferences("demo", 0).edit().putString("ledSettings", host.led.encode()).apply();

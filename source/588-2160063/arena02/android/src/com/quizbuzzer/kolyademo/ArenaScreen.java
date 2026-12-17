@@ -16,8 +16,11 @@ final class ArenaScreen {
  private final MainActivity host;
  private final BrowserAccessFrame[] devices=new BrowserAccessFrame[BrowserAccessFrame.LIMIT];
  private AlertDialog dialog,request;
- private LinearLayout pendingBox,devicesBox,ipBox;
- private TextView status,addressLabel;
+ private LinearLayout pendingBox,devicesBox,ipBox,hotspotBox;
+ private TextView status,addressLabel,ipLabel,networkLabel,setupNetwork;
+ private TextView copyControl,copyHall,openRemote;
+ private HotspotPassword password;
+ private String shownIp = "";
  private BrowserAccessFrame pending;
  private int nextRead,action;
  private long hotspotReadAt;
@@ -35,6 +38,7 @@ final class ArenaScreen {
  void tick(){
   if(host.destroyed||!host.foreground||host.mini==null||!host.mini.connected())return;
   final long now=SystemClock.elapsedRealtime();
+  if(open() && !shownIp.equals(lampIp())) renderNetwork();
   if(action!=0&&now>=actionUntil){
    snoozedId=actionId;snoozedUntil=now+4000;action=0;
    if(quiet){quiet=false;}
@@ -147,7 +151,7 @@ final class ArenaScreen {
   }
   nextAt=SystemClock.elapsedRealtime()+1500;
  }
- void backgrounded(){closeRequest();}
+ void backgrounded(){hidePassword();closeRequest();}
  void foregrounded(){
   if(host.updateSessionLease()!=null)host.updateSessionLease().repository.accessNotifications.clear();
   pending=null;tapRequested=approvedFlow;nextAt=0;renderPending();
@@ -164,6 +168,10 @@ final class ArenaScreen {
  void pollAccessSoon(){tapRequested=true;nextAt=0;}
  void revokeQuietly(long id){pendingRevoke=id;nextAt=0;}
  void linkChanged(){
+  if (host.mini == null || !host.mini.connected()) {
+   hidePassword();
+   renderNetwork();
+  }
   if(host.mini==null||host.mini.linkEstablished())return;
   // A self-approval remembered for the old link must not approve a request on the next lamp.
   quiet=false;pendingRevoke=0;ownCode=0;ownUntil=0;
@@ -172,6 +180,7 @@ final class ArenaScreen {
   closeRequest();renderNetwork();renderPending();renderDevices();
  }
  void destroy(){
+  hidePassword();
   closeRequest();
   if(dialog!=null)dialog.dismiss();
  }
@@ -224,29 +233,58 @@ final class ArenaScreen {
   if(open())return;
   if(!host.mini.connected()){host.toast("Підключіть лампу, щоб відкрити цей розділ");return;}
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(4),host.dp(16),host.dp(12));
-  LampHotspot spot=host.mini.hotspot;
-  if(spot.known&&spot.up&&!spot.ssid.isEmpty()){
-   // The laptop joins the lamp's own network like any Wi‑Fi: show name and password.
-   box.addView(section("Мережа лампи"));
-   TextView wifi=host.text("Мережа: "+spot.ssid+"\nПароль: "+spot.password,16,host.INK);wifi.setTextIsSelectable(true);
-   box.addView(wifi);host.gap(box,4);
-   box.addView(host.text("Підключіть ноутбук до цієї мережі, потім відкрийте адресу нижче.",13,host.MUTED));host.gap(box,6);
-  }
-  box.addView(section("На ноутбуці"));
-  status=host.text("",14,host.ACC);box.addView(status);host.gap(box,8);
-  box.addView(host.text("Основна адреса",12,host.MUTED));
-  addressLabel=host.text("",18,host.INK);addressLabel.setTypeface(UiType.medium());addressLabel.setTextIsSelectable(true);box.addView(addressLabel);host.gap(box,8);
-  box.addView(host.button("Копіювати адресу пульта",host.ACC,host.ON_ACC,v->copy(nameUrl())));
-  ipBox=host.col();box.addView(ipBox);
-  box.addView(host.button("Копіювати адресу екрана залу",host.SOFT,host.ACC,v->copy(nameUrl()+"/public")));
-  box.addView(host.text("1. Відкрийте адресу в Chrome на комп’ютері. Телефон, лампа й комп’ютер мають бути в одній Wi‑Fi мережі.\n"+
-      "2. Натисніть «Запросити доступ» і підтвердьте код тут, на телефоні.\n"+
-      "3. Натисніть «Екран залу» й перетягніть це вікно на проектор.",13,host.MUTED));host.gap(box,14);
-  box.addView(section("На цьому телефоні"));
-  box.addView(host.button("Відкрити пульт ведучого",host.SOFT,host.INK,v->{
-   if(dialog!=null)dialog.dismiss();
+  box.addView(section("1. Спільна мережа"));
+  status=host.text("",14,host.INK);
+  status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  box.addView(status);
+  hotspotBox=host.col();
+  networkLabel=host.text("",15,host.INK);
+  host.bold(networkLabel);
+  hotspotBox.addView(networkLabel);
+  password = new HotspotPassword(host, null);
+  hotspotBox.addView(password);
+  box.addView(hotspotBox);
+  setupNetwork=host.button("Налаштувати Wi‑Fi",host.ACC,host.ON_ACC,v->{
+   if(v!=setupNetwork||!open()||!host.mini.connected()||!host.foreground||!host.ownsSession())return;
+   if(!lampIp().isEmpty()){renderNetwork();return;}
+   dialog.dismiss();
+   host.wifiScreen.showForProjector();
+  });
+  LinearLayout.LayoutParams setup=new LinearLayout.LayoutParams(-1,-2);
+  setup.topMargin=host.dp(10);
+  box.addView(setupNetwork,setup);
+  box.addView(section("2. Відкрийте пульт на ноутбуці"));
+  addressLabel=host.text("",17,host.INK);
+  addressLabel.setTypeface(UiType.medium());
+  addressLabel.setTextIsSelectable(true);
+  box.addView(addressLabel);
+  host.gap(box,6);
+  box.addView(host.text("Введіть адресу в Chrome. Якщо ноутбук запросить доступ, звірте код із телефоном.",14,host.MUTED));
+  host.gap(box,10);
+  copyControl=host.button("Копіювати адресу пульта",host.SOFT,host.INK,v->copy(nameUrl()));
+  box.addView(copyControl);
+  ipBox=host.col();
+  ipLabel=host.text("",14,host.MUTED);
+  ipLabel.setTextIsSelectable(true);
+  ipBox.addView(ipLabel);
+  ipBox.addView(host.textAction("Копіювати IP-адресу",v->copy(ipUrl())));
+  box.addView(ipBox);
+  box.addView(section("3. Покажіть гру в залі"));
+  box.addView(host.text("Розширте робочий стіл. Перенесіть на проєктор лише вікно «Екран залу».",14,host.INK));
+  host.gap(box,6);
+  TextView privacy=host.text("Не дублюйте екран: відповіді має бачити лише ведучий.",14,host.INK);
+  host.bold(privacy);
+  box.addView(privacy);
+  host.gap(box,10);
+  copyHall=host.button("Копіювати адресу екрана залу",host.SOFT,host.INK,v->copy(nameUrl()+"/public"));
+  box.addView(copyHall);
+  host.gap(box,12);
+  openRemote=host.button("Керувати з телефона",host.ACC,host.ON_ACC,v->{
+   if(v!=openRemote||!open()||!host.foreground||!host.ownsSession()||!host.mini.connected())return;
+   dialog.dismiss();
    host.remote.show();
-  }));
+  });
+  box.addView(openRemote);
   host.gap(box,14);
   box.addView(section("Доступ браузерів"));
   box.addView(host.text("Запит на підтвердження",15,host.INK));
@@ -256,39 +294,78 @@ final class ArenaScreen {
   box.addView(host.textAction("Сповіщати про нові запити",v->requestNotifications()));
   box.addView(host.text("Доступ діє для цього профілю браузера й тієї самої адреси. Після відкликання або очищення даних браузера знадобиться нове підтвердження.",12,host.MUTED));
   ProductScrollView scroll=new ProductScrollView(host);scroll.addView(box);
-  AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Гра на ноутбуці")
+  AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Ноутбук і проєктор")
       .setView(scroll).setPositiveButton("Готово",null).create();
   dialog=window;
-  window.setOnDismissListener(d->{if(dialog==window){dialog=null;pendingBox=devicesBox=ipBox=null;status=addressLabel=null;}});
+  window.setOnDismissListener(d->{
+   if(dialog!=window)return;
+   hidePassword();
+   dialog=null;
+   pendingBox=devicesBox=ipBox=hotspotBox=null;
+   status=addressLabel=ipLabel=networkLabel=setupNetwork=null;
+   copyControl=copyHall=openRemote=null;
+   password=null;
+   shownIp="";
+  });
   window.show();nextAt=0;nextRead=0;
   renderNetwork();renderPending();renderDevices();tick();
  }
  private TextView section(String title){
-  TextView t=host.text(title.toUpperCase(java.util.Locale.ROOT),11,host.MUTED);t.setLetterSpacing(.12f);t.setTypeface(UiType.medium());t.setPadding(0,host.dp(10),0,host.dp(6));return t;
+  TextView t=host.text(title,16,host.ACC);
+  host.bold(t);
+  if(Build.VERSION.SDK_INT>=28)t.setAccessibilityHeading(true);
+  t.setPadding(0,host.dp(12),0,host.dp(6));
+  return t;
  }
+ private boolean hotspotAvailable(){
+  return host.mini!=null && host.mini.connected() && host.mini.hotspot.joinable();
+ }
+ private void hidePassword(){if(password!=null)password.hide();}
  private String lampIp(){
-  LampNetwork lan=host.mini==null?null:host.mini.lampNetwork;
-  return lan!=null&&lan.fresh(SystemClock.elapsedRealtime())&&ArenaOperatorLan.privateAddress(lan.address)?lan.address:"";
+  if(host.mini==null||!host.mini.connected())return "";
+  LampNetwork lan=host.mini.lampNetwork;
+  if(lan.fresh(SystemClock.elapsedRealtime())&&ArenaOperatorLan.privateAddress(lan.address))return lan.address;
+  return hotspotAvailable()?LampHotspot.ADDRESS:"";
  }
  private String nameUrl(){return (https?"https":"http")+"://brainring.local/arena";}
  private String ipUrl(){String ip=lampIp();return ip.isEmpty()?"":"http://"+ip+"/arena";}
  private void copy(String url){
+  if(url.isEmpty()||host.mini==null||!host.mini.connected()){
+   host.toast("Перевірте підключення лампи");
+   renderNetwork();
+   return;
+  }
   ClipboardManager clipboard=host.getSystemService(ClipboardManager.class);
   if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("BrainRing",url));host.toast("Адресу скопійовано");}
  }
  void renderNetwork(){
   if(!open()||status==null)return;
+  boolean linked=host.mini!=null&&host.mini.connected();
+  boolean ap=hotspotAvailable();
   String ip=lampIp();
-  String screens="";
-  status.setText((ip.isEmpty()?"Підключіть лампу до Wi‑Fi для доступу з комп’ютера.":"Лампа в мережі · "+ip)+(screens.isEmpty()?"":"\n"+screens));
-  addressLabel.setText(nameUrl().replace("https://","").replace("http://","")+(legacyCode>=1000?"\nКод для попередньої версії лампи: "+legacyCode:""));
-  if(ipBox!=null){
-   ipBox.removeAllViews();
-   if(!ip.isEmpty()){
-    ipBox.addView(host.text("Не відкривається? Спробуйте IP-адресу: "+ip+"/arena",12,host.MUTED));
-    ipBox.addView(host.textAction("Копіювати IP-адресу",v->copy(ipUrl())));
-   }
+  shownIp=ip;
+  password.refresh();
+  for(TextView button:new TextView[]{copyControl,copyHall,openRemote}){
+   button.setEnabled(linked);
+   button.setAlpha(linked?1f:.5f);
   }
+  hotspotBox.setVisibility(ap?View.VISIBLE:View.GONE);
+  host.put(networkLabel,ap?"Wi‑Fi лампи: "+host.mini.hotspot.ssid:"");
+  setupNetwork.setVisibility(linked&&ip.isEmpty()?View.VISIBLE:View.GONE);
+  // Leave a manual phone route for legacy lamps, but do not suggest that
+  // everything is ready when the lamp has not confirmed a usable address.
+  boolean ready=linked&&!ip.isEmpty();
+  host.style(openRemote,ready?host.ACC:host.SOFT,0);
+  openRemote.setTextColor(ready?host.ON_ACC:host.INK);
+  String message;
+  if(!linked)message="Зв’язок із лампою втрачено. Підключіть її через Bluetooth.";
+  else if(ip.isEmpty())message="Під’єднайте лампу, телефон і ноутбук до однієї мережі Wi‑Fi.";
+  else if(ap&&LampHotspot.ADDRESS.equals(ip))message="Під’єднайте ноутбук і телефон до мережі лампи.";
+  else message="Лампа в мережі. Під’єднайте ноутбук і телефон до того самого Wi‑Fi.";
+  host.put(status,message);
+  host.put(addressLabel,nameUrl()+(linked&&legacyCode>=1000?"\nКод для попередньої версії лампи: "+legacyCode:""));
+  ipBox.setVisibility(ip.isEmpty()?View.GONE:View.VISIBLE);
+  host.put(ipLabel,ip.isEmpty()?"":"Якщо не відкривається: "+ip+"/arena");
  }
  private void renderPending(){
   if(!open()||pendingBox==null)return;

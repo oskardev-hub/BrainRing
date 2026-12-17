@@ -18,6 +18,7 @@ public final class UsbOwnerActivity extends Activity {
   private final ExecutorService io=Executors.newSingleThreadExecutor();
   private volatile UsbDevice selected;
   private volatile int epoch;
+  private boolean awaitingGrant;
   private String grant;
   private final BroadcastReceiver events=new BroadcastReceiver(){
     public void onReceive(Context c,Intent i){
@@ -25,10 +26,10 @@ public final class UsbOwnerActivity extends Activity {
       if(grant.equals(i.getAction()) && d==null)d=selected;
       if(d==null || !d.equals(selected)) return;
       if(UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction())){
-        epoch++; selected=null; display("DETACHED");
-      } else if(grant.equals(i.getAction())){
-        if(usb.hasPermission(d)) execute("BR-OWNER?");
-        else display("DENIED");
+        epoch++; awaitingGrant=false; selected=null; display("DETACHED");
+      } else if(grant.equals(i.getAction())&&awaitingGrant){
+        // Check the device originally selected, never enumerate or prompt again on a callback.
+        execute("BR-OWNER?",true);
       }
     }
   };
@@ -54,14 +55,14 @@ public final class UsbOwnerActivity extends Activity {
     page.addJavascriptInterface(new Object(){
       @JavascriptInterface public void send(String cmd){
         if(cmd==null || !cmd.matches("BR-OWNER[?]|BR-PIN[?]|BR-PIN [1-9][0-9]{5}|BR-REBOOT"))return;
-        runOnUiThread(()->{if(page!=null)execute(cmd);});
+        runOnUiThread(()->{if(page!=null)execute(cmd,false);});
       }
     },"OwnerUSB");
     setContentView(page);
     page.loadUrl("file:///android_asset/owner.html");
   }
   @Override protected void onNewIntent(Intent i){
-    super.onNewIntent(i);setIntent(i);epoch++;selected=null;page.reload();
+    super.onNewIntent(i);setIntent(i);epoch++;awaitingGrant=false;selected=null;page.reload();
   }
   @Override protected void onPause(){
     if(page!=null)page.evaluateJavascript("window.conceal && conceal()",null);
@@ -74,31 +75,44 @@ public final class UsbOwnerActivity extends Activity {
   private void display(String result){
     if(page!=null)page.evaluateJavascript("window.usbReply && usbReply("+JSONObject.quote(result)+")",null);
   }
-  private void execute(String cmd){
-    boolean probe=cmd.equals("BR-OWNER?");
-    if(probe){
-      selected=null;
-      if(usb!=null)for(UsbDevice d:usb.getDeviceList().values()){
-        if(d.getVendorId()!=0x303a || d.getProductId()!=0x1001) continue;
-        if(selected!=null){selected=null;display("MANY");return;}
-        selected=d;
-      }
+  private void execute(String cmd,boolean grantReply){
+    final int generation=++epoch;
+    awaitingGrant=false;
+    try{
+      if(!canUseUsb(!grantReply&&cmd.equals("BR-OWNER?")))return;
+    }catch(SecurityException denied){
+      awaitingGrant=false;selected=null;display("DENIED");return;
+    }catch(IllegalArgumentException detached){
+      // Unplugged between enumeration and the system permission request.
+      awaitingGrant=false;selected=null;display("DETACHED");return;
     }
     final UsbDevice d=selected;
-    if(d==null){display("DETACHED");return;}
-    if(!usb.hasPermission(d)){
-      if(!probe){display("DENIED");return;}
-      usb.requestPermission(d,PendingIntent.getBroadcast(this,0,new Intent(grant).setPackage(getPackageName()),
-          PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
-      return;
-    }
-    final int generation=++epoch;
     io.execute(()->{
       String answer;
       try{answer=exchange(d,cmd,generation);}catch(Exception e){answer="ERROR";}
       final String result=answer;
       runOnUiThread(()->{if(epoch==generation)display(result);});
     });
+  }
+  private boolean canUseUsb(boolean probe){
+    if(probe){
+      selected=null;
+      if(usb!=null)for(UsbDevice d:usb.getDeviceList().values()){
+        if(d.getVendorId()!=0x303a || d.getProductId()!=0x1001) continue;
+        if(selected!=null){selected=null;display("MANY");return false;}
+        selected=d;
+      }
+    }
+    final UsbDevice d=selected;
+    if(d==null){display("DETACHED");return false;}
+    if(!usb.hasPermission(d)){
+      if(!probe){selected=null;display("DENIED");return false;}
+      awaitingGrant=true;
+      usb.requestPermission(d,PendingIntent.getBroadcast(this,0,new Intent(grant).setPackage(getPackageName()),
+          PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
+      return false;
+    }
+    return true;
   }
   private String exchange(UsbDevice d,String cmd,int generation)throws IOException{
     UsbInterface data=null,control=null;

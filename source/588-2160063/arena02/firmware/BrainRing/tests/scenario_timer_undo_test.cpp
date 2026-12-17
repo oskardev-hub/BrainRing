@@ -9,7 +9,10 @@ const char source[] = R"({
   "rules":{"captureSeconds":20,"answerSeconds":15,"queue":true,"attempts":2},
   "abilities":[
     {"id":"extra","effect":"extraTime","value":5,"grant":3},
-    {"id":"help","effect":"consult","value":10,"grant":3}
+    {"id":"help","effect":"consult","value":10,"grant":3},
+    {"id":"shield","effect":"shield","grant":3},
+    {"id":"block","effect":"block","grant":3},
+    {"id":"bonus","effect":"bonus","value":50,"grant":3}
   ],
   "blocks":[{"id":"round","questions":[
     {"id":"buzz","type":"buzzer","price":100},
@@ -79,6 +82,51 @@ void consultation() {
   assert(undo(r.g,r.c,r.p,answerTime,r.now)==Accepted);
   assert(timerLeft(r.g.timer,r.now)==15000);
 }
+void replayCards() {
+  Round r;
+  const auto shield=r.play(2),bonus=r.play(4);
+  assert(press(r.g,r.c,r.p,0,++r.now)==1);
+  assert(judge(r.g,r.c,r.p,0,0,true,++r.now)==Accepted);
+  assert(select(r.g,r.c,r.p,0,true,++r.now)==Accepted);
+  const auto fresh=r.play(2);
+  r.oldUndo(shield);
+  assert(r.g.effects[0].shield && r.g.cards[0][2].have==1);
+  assert(undo(r.g,r.c,r.p,fresh,r.now)==Accepted);
+  assert(!r.g.effects[0].shield && !(r.g.usedAbilities[0]&(1u<<2)));
+  const auto score=r.c.scores[0];
+  assert(undo(r.g,r.c,r.p,bonus,r.now)==Accepted && r.c.scores[0]==score-50);
+  const auto block=r.play(3);
+  assert(open(r.g,r.c,r.p,++r.now)==Accepted);
+  assert(press(r.g,r.c,r.p,0,++r.now)==1);
+  assert(judge(r.g,r.c,r.p,0,0,true,++r.now)==Accepted);
+  assert(select(r.g,r.c,r.p,0,true,++r.now)==Accepted);
+  const auto current=r.play(3);
+  assert(undo(r.g,r.c,r.p,current,r.now)==Accepted && !r.g.show.sitOut);
+  r.oldUndo(block);
+  assert(valid(r.g,r.p,r.c));
+}
+void consultAtCutoff() {
+  Round r;
+  assert(press(r.g,r.c,r.p,0,r.now)==1);
+  r.now+=15000;
+  for(int i=0;i<2;++i) {
+    const auto rev=r.g.rev;
+    assert(ability(r.g,r.c,r.p,AbilityUse,0,1,1,r.now)==BadPhase);
+    assert(r.g.rev==rev && r.g.cards[0][1].have==3 && r.g.consultTeam==-1);
+    if(!i)assert(tick(r.g,r.c,r.p,r.now) && r.g.answerExpired);
+  }
+  Round untimed;
+  untimed.g.rules.answerSeconds=0;
+  assert(press(untimed.g,untimed.c,untimed.p,0,untimed.now)==1);
+  untimed.play(1);
+  Round expired;
+  assert(press(expired.g,expired.c,expired.p,0,expired.now)==1);
+  const auto mentor=expired.play(1);
+  expired.now+=12000; // no loop tick during the final 2 seconds
+  expired.oldUndo(mentor);
+  assert(tick(expired.g,expired.c,expired.p,expired.now));
+  assert(timerLeft(expired.g.timer,expired.now)==13000&&expired.g.cards[0][1].have==2);
+}
 void continuingCountdown() {
   Round r(1);
   const auto extra=r.play(0);
@@ -88,6 +136,6 @@ void continuingCountdown() {
 }
 }
 int main() {
-  queuedAnswer(); captureAndReplay(); consultation(); continuingCountdown();
+  replayCards(); consultAtCutoff(); queuedAnswer(); captureAndReplay(); consultation(); continuingCountdown();
   puts("PASS time cards belong to one countdown across queued answers, repeats, consultations and clues");
 }

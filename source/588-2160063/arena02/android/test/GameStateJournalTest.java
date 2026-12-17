@@ -2,6 +2,7 @@ import com.quizbuzzer.kolyademo.Game;
 import com.quizbuzzer.kolyademo.GameStateJournal;
 import com.quizbuzzer.kolyademo.GameCodec;
 import java.util.HashMap;
+import org.json.JSONObject;
 
 public final class GameStateJournalTest {
  static int checks=0;
@@ -28,6 +29,20 @@ public final class GameStateJournalTest {
   restored.points=2;
   ok(!GameStateJournal.matchesRules(restored,rules),"stale controller settings detected");
   ok(GameStateJournal.restore("",storage.get("game_backup"),100).points==6,"missing primary recovered");
+  Game latest=new Game();latest.adjustScore(0,73,10);
+  JSONObject saved=new JSONObject(GameCodec.encode(latest,20));
+  saved.put("undo",new JSONObject().put("round",1));
+  Game noUndo=GameStateJournal.restore(saved.toString(),storage.get("game_backup"),25);
+  ok(!noUndo.undo(26)&&noUndo.scores[0]==73,"a partial undo cannot clear a valid scoreboard");
+  for(Number bad:new Number[]{0.5,2147483648L,-2147483648L}){
+    saved.getJSONArray("teams").getJSONObject(0).put("score",bad);
+    ok(GameStateJournal.restore(saved.toString(),storage.get("game_backup"),30).points==6,
+       "invalid score uses the backup, not a silently rounded score");
+  }
+  saved.getJSONArray("teams").getJSONObject(0).put("score",Integer.MAX_VALUE);
+  ok(GameStateJournal.restore(saved.toString(),null,40).scores[0]==Integer.MAX_VALUE,"valid wide score remains exact");
+  saved.put("phase","bad");
+  ok(GameStateJournal.restore(saved.toString(),storage.get("game_backup"),50).points==6,"invalid phase uses backup");
   System.out.println("PASS "+checks+" GameStateJournal tests");
  }
 }

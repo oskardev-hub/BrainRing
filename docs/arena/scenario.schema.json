@@ -706,6 +706,10 @@
         "auction": {
          "type": "object",
          "properties": {
+          "blind": {
+           "type": "boolean",
+           "description": "Приховати питання до прийнятого закриття ставок. Без явного значення це правило діє в раунді з hidden=true."
+          },
           "stake": {
            "enum": [
             "points",

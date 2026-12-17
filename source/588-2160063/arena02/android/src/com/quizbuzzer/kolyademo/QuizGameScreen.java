@@ -17,8 +17,10 @@ final class QuizGameScreen {
 
   private final MainActivity host;
   final RehearsalScreen rehearsal;
-  private TextView returnHint,returnButton,retryQuestion;
+  private TextView returnHint,returnButton,retryQuestion,changeGame;
   private VerdictBar verdict;
+  private FinalScores results;
+  private boolean sideClock;
 
   void refreshReturnToQuiz() {
     if(returnHint==null||returnButton==null||host.mini==null)return;
@@ -37,13 +39,13 @@ final class QuizGameScreen {
 
   /** One wording for the link state on every tab: what is happening, never protocol details. */
   static String connectionBadge(MainActivity host) {
-    if (host.localMode) return "Тренування · без лампи";
-    if (host.mini.connected()) return "● Лампа на зв’язку";
+    if (host.localMode) return host.page == 0 ? "Тренування · вийти" : "Тренування";
+    if (host.mini.connected()) return "● Лампа · Bluetooth";
     if (host.mini.active()) {
       String label = DeviceScreen.connectionLabel(host.mini.label(), true);
       return "● " + (label.isEmpty() ? "Підключаємося до лампи…" : label);
     }
-    return "● Лампу не підключено · торкніться, щоб знайти";
+    return "● Підключити лампу";
   }
   boolean result(int request, int result, Intent data) { return rehearsal.result(request, result, data); }
   void destroy() { rehearsal.destroy(); }
@@ -56,7 +58,7 @@ final class QuizGameScreen {
   }
 
   void roundView() {
-    returnHint=returnButton=null;secondaryRow=null;
+    returnHint=returnButton=changeGame=null;secondaryRow=null;
     if(BuildInfo.TOUR&&GameHub.tourPreview){host.gameHub.render();return;}
     if (!host.mini.connected() && !host.localMode) {
       host.connectionView();
@@ -77,10 +79,10 @@ final class QuizGameScreen {
     if(host.gameHub.showing()){host.gameHub.render();return;}
     host.dashboardReady = true;
     if(!host.localMode && host.mini.connected()){
-      TextView change=host.textAction("Лише кнопки · змінити гру",v->host.gameHub.backToChooser());
-      change.setGravity(android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.START);
+      TextView change=host.textAction("Змінити гру",v->host.gameHub.backToChooser());
+      change.setGravity(Gravity.CENTER);
       change.setContentDescription("Зараз гра лише з кнопками. Змінити гру");
-      host.body.addView(change);host.gap(host.body,6);
+      changeGame=change;
     }
     TextView localExit=null;
     if (host.localMode) {
@@ -108,10 +110,27 @@ final class QuizGameScreen {
     host.questionLimit.setContentDescription("Кількість питань у грі");
     // The limit sits beside the question number in the page header: "Питання 3 · з 10".
     ViewGroup header=host.gameActions!=null&&host.gameActions.getParent() instanceof ViewGroup?(ViewGroup)host.gameActions.getParent():null;
-    if(header!=null){
-      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,host.dp(48));lp.rightMargin=host.dp(8);
-      header.addView(host.questionLimit,header.indexOfChild(host.gameActions),lp);
-    }else{
+    if (header != null && host.compact()) {
+      // The full question title needs its own line at large font scales.
+      // Keep the mode and question limit together on a second line.
+      ((ViewGroup) host.headerBadge.getParent()).removeView(host.headerBadge);
+      meta.addView(host.headerBadge, new LinearLayout.LayoutParams(0, -2, 1));
+      meta.addView(host.questionLimit, new LinearLayout.LayoutParams(-2, -2));
+      host.body.addView(meta);
+      host.brandTitle.setSingleLine(false);
+      host.brandTitle.setMaxLines(2);
+      host.brandTitle.setEllipsize(null);
+    } else if (header != null) {
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+      lp.leftMargin = lp.rightMargin = host.dp(8);
+      header.addView(host.questionLimit, header.indexOfChild(host.gameActions), lp);
+      if (changeGame != null) {
+        ((ViewGroup) host.headerBadge.getParent()).removeView(host.headerBadge);
+        meta.addView(host.headerBadge, new LinearLayout.LayoutParams(0, -2, 1));
+        meta.addView(changeGame, new LinearLayout.LayoutParams(-2, -2));
+        host.body.addView(meta);
+      }
+    } else {
       meta.addView(host.questionLimit, new LinearLayout.LayoutParams(-2, -2));
       host.body.addView(meta);
     }
@@ -120,33 +139,48 @@ final class QuizGameScreen {
     host.body.addView(host.caption);
     host.gap(host.body, 8);
     host.hero = host.col();
-    host.hero.setPadding(host.dp(16),host.dp(24),host.dp(16),host.dp(24));
+    int inset = host.dp(host.compact() ? 12 : 18);
+    host.hero.setPadding(host.dp(14), inset, host.dp(14), inset);
     host.hero.setGravity(Gravity.CENTER_HORIZONTAL);
     host.hero.setBackground(host.shape(host.DARK,26,host.LINE));
+    // On the lamp keep four scores above the dock. A narrow/large-text phone
+    // uses the fixed verdict clock; training keeps its separate timer tools.
+    sideClock = host.mini.connected() && !host.localMode && !host.compact();
+    LinearLayout stage=sideClock?host.row():host.hero;
+    LinearLayout details=sideClock?host.col():host.hero;
+    if(sideClock) {
+      host.hero.addView(stage,new LinearLayout.LayoutParams(-1,-2));
+      stage.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+    }
     LinearLayout state = host.row();state.setGravity(Gravity.CENTER);
     host.signal = new View(host);
     state.addView(host.signal, new LinearLayout.LayoutParams(host.dp(10), host.dp(10)));
-    host.status = host.text("", 12, host.MUTED);
+    host.status = host.text("", 13, host.MUTED);
+    host.status.setGravity(Gravity.CENTER);
     LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
     sp.leftMargin = host.dp(8);
     state.addView(host.status, sp);
-    host.hero.addView(state);
-    host.gap(host.hero, 10);
+    details.addView(state);
+    host.gap(details, 8);
     host.title = host.text("",titleSize(),host.TEXT);
     host.title.setGravity(Gravity.CENTER);
     host.title.setTypeface(UiType.display(host));
     host.title.setLetterSpacing(-.01f);
-    host.title.setMaxLines(2);
-    host.title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    host.hero.addView(host.title);
+    host.title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    if (Build.VERSION.SDK_INT >= 28) host.title.setAccessibilityHeading(true);
+    details.addView(host.title);
     host.hint = host.text("", 14, host.MUTED);
-    host.hint.setGravity(Gravity.CENTER);host.hero.addView(host.hint);
+    host.hint.setGravity(Gravity.CENTER);
+    host.hint.setPadding(0,host.dp(6),0,0);
+    details.addView(host.hint);
     host.timerDial=new FrameLayout(host);
     host.clock=host.text("",40,host.TEXT);host.clock.setTypeface(UiType.display(host));host.clock.setGravity(Gravity.CENTER);
     host.meter=host.new Meter();
     host.timerDial.addView(host.meter,new FrameLayout.LayoutParams(-1,-1));
     host.timerDial.addView(host.clock,new FrameLayout.LayoutParams(-1,-1));
-    host.hero.addView(host.timerDial,new LinearLayout.LayoutParams(-1,host.dp(84)));
+    LinearLayout.LayoutParams timer = new LinearLayout.LayoutParams(sideClock?host.dp(110):-1, host.dp(84));
+    if(sideClock)timer.leftMargin=host.dp(10);else timer.topMargin=host.dp(8);
+    stage.addView(host.timerDial, timer);
     host.body.addView(host.hero);
     host.gap(host.body, 4);
     host.earlyBox = host.card();
@@ -170,7 +204,8 @@ final class QuizGameScreen {
     host.yes = verdict.yes;
     host.no = verdict.no;
     host.body.addView(host.decisionRow);
-    host.utilityRow = host.row();
+    boolean stackedHelpers = host.compact() && host.getResources().getConfiguration().fontScale > 1.3f;
+    host.utilityRow = stackedHelpers ? host.col() : host.row();
     host.pause = host.button("Пауза", host.WHITE, host.INK, new View.OnClickListener() {
 
       public void onClick(View v) {
@@ -185,12 +220,8 @@ final class QuizGameScreen {
         host.confirmUndo();
       }
     });
-    host.finish = host.button("Пропустити питання", host.WHITE, host.MUTED, new View.OnClickListener() {
-
-      public void onClick(View v) {
-        host.confirmFinish();
-      }
-    });
+    host.finish = host.button("Пропустити питання", host.WHITE, host.MUTED, null);
+    VerdictBar.protect(host,host.finish,this::actionScope,host::confirmFinish);
     host.addTime = host.button("+10 с", host.WHITE, host.ACC, new View.OnClickListener() {
 
       public void onClick(View v) {
@@ -200,15 +231,20 @@ final class QuizGameScreen {
         host.render();
       }
     });
+    host.undo.setContentDescription("Скасувати останню дію");
+    host.addTime.setContentDescription("Додати 10 секунд для відповіді");
     // Timer helpers live inside the timer card: quiet ghost chips right under the dial.
     host.utilityRow.setGravity(Gravity.CENTER);
     for (TextView v : new TextView[] { host.pause, host.undo, host.addTime }) {
-      LinearLayout.LayoutParams u=new LinearLayout.LayoutParams(0,-2,1);u.leftMargin=host.dp(4);u.rightMargin=host.dp(4);
+      LinearLayout.LayoutParams u = stackedHelpers ? new LinearLayout.LayoutParams(-1, -2)
+          : new LinearLayout.LayoutParams(0, -2, 1);
+      if (stackedHelpers) u.topMargin = host.dp(4);
+      else u.leftMargin = u.rightMargin = host.dp(4);
       host.style(v,0x14ffffff,0);
       v.setTextColor(v==host.addTime?host.ACC:host.INK);
       v.setPadding(host.dp(4),host.dp(10),host.dp(4),host.dp(10));
       v.setTextSize(13);
-      v.setMinHeight(host.dp(44));
+      v.setMinHeight(host.dp(48));
       host.utilityRow.addView(v, u);
     }
     LinearLayout.LayoutParams ul=new LinearLayout.LayoutParams(-1,-2);ul.topMargin=host.dp(14);
@@ -217,7 +253,7 @@ final class QuizGameScreen {
     for(TextView v:new TextView[]{retryQuestion,host.finish}){
       LinearLayout.LayoutParams q=new LinearLayout.LayoutParams(0,-2,1);q.topMargin=host.dp(4);
       host.style(v,android.graphics.Color.TRANSPARENT,0);v.setTextColor(v==retryQuestion?host.ACC:host.MUTED);
-      v.setTextSize(14);v.setMinHeight(host.dp(44));secondaryRow.addView(v,q);
+      v.setTextSize(14);v.setMinHeight(host.dp(48));secondaryRow.addView(v,q);
     }
     LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(-1,-2);dl.bottomMargin=host.dp(4);
     secondaryRow.setBackground(host.shape(0xe60b0c10,16,0));
@@ -229,7 +265,8 @@ final class QuizGameScreen {
     host.bold(host.teamHeading);
     label.addView(host.teamHeading, new LinearLayout.LayoutParams(0, -2, 1));
     host.teamGrid.addView(label);
-    host.teamInstruction = host.text("Дотик — натиснути. Утримання — затиснути кнопку.", 12, host.MUTED);
+    host.teamInstruction = host.text("", 14, host.MUTED);
+    host.teamInstruction.setPadding(0, host.dp(4), 0, 0);
     host.teamGrid.addView(host.teamInstruction);
     host.gap(host.teamGrid, 8);
     ArrayList<Integer> playing = new ArrayList<Integer>();
@@ -250,7 +287,7 @@ final class QuizGameScreen {
           int i = playing.get(n + k);
           host.tiles[i] = host.new TeamTile(i);
           host.tiles[i].setMinimumHeight(host.dp(host.compact()?64:92));
-          LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1);
+          LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1);
           if (k == 0 && columns > 1)
             tp.rightMargin = host.dp(10);
           rr.addView(host.tiles[i], tp);
@@ -269,18 +306,21 @@ final class QuizGameScreen {
     host.queueText.setTextSize(12);
     host.teamGrid.addView(host.queueText);
     host.body.addView(host.teamGrid);
+    results = new FinalScores(host);
+    host.body.addView(results);
+    // Let the current question, not a second setup row, lead on short phones.
+    if(changeGame!=null&&changeGame.getParent()==null)host.body.addView(changeGame);
     // Secondary actions are reachable through the game menu, not duplicate rows.
     host.endMatch = host.button("Завершити гру", host.WHITE, host.MUTED, new View.OnClickListener() {
 
       public void onClick(View v) {
         if (host.game.phase == Game.GAME_OVER)
           return;
-        final Game displayed = host.game;
-        final Object connection = host.mini.gatt;
+        ClassicDecision decision = new ClassicDecision();
         new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Завершити гру?").setMessage("Рахунок збережеться. Нові відповіді не прийматимуться.").setNegativeButton("Продовжити", null).setPositiveButton("Підсумки", new DialogInterface.OnClickListener() {
 
           public void onClick(DialogInterface d, int which) {
-            if (host.game != displayed || host.mini.gatt != connection || displayed.phase == Game.GAME_OVER) {
+            if (!decision.current() || host.game.phase == Game.GAME_OVER) {
               host.toast("Стан гри змінився. Перевірте рахунок");
               return;
             }
@@ -299,28 +339,40 @@ final class QuizGameScreen {
 
     final TextView exitTraining=localExit;
     host.gameActions.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
+      final ClassicDecision opened = new ClassicDecision();
       final boolean canFinish=host.endMatch.getVisibility()==View.VISIBLE;
       final ArrayList<String> items=new ArrayList<String>();
       // Order: this question, then the whole game, then the session (training or lamp link).
       if(canRetry())items.add("Повторити це питання");
       if(host.finish.getVisibility()==View.VISIBLE)items.add("Пропустити питання");
       if(host.localMode&&host.editable())items.add("Назва питання");
+      if(host.game.phase==Game.GAME_OVER)items.add("Кількість питань");
       items.add("Історія гри");
       if(canFinish)items.add("Завершити гру");
       if(host.game.phase!=Game.GAME_OVER&&host.localMode)items.add("Нова гра");
       if(host.localMode)items.add("Файл тренування");
       if(exitTraining!=null)items.add("Завершити тренування");
       if(host.mini.connected())items.add("Пауза й скасування");
+      if(changeGame!=null&&host.compact())items.add("Змінити гру");
       if(host.mini.connected())items.add("Від’єднати лампу");
       new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Дії гри").setItems(items.toArray(new String[0]),new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){
         String action=items.get(which);
+        if ((action.equals("Пропустити питання") || action.equals("Повторити це питання") ||
+            action.equals("Завершити гру")) && !opened.current()) {
+          host.toast("Стан гри змінився. Перевірте питання та команду.");
+          return;
+        }
         if(action.equals("Історія гри"))host.selectPage(3);
         else if(action.equals("Повторити це питання"))confirmRetry();
         else if(action.equals("Завершити гру"))host.endMatch.performClick();
         else if(action.equals("Нова гра"))host.confirmNewGame();
         else if(action.equals("Файл тренування"))trainingOptions();
         else if(action.equals("Назва питання"))editQuestion();
-        else if(action.equals("Пропустити питання"))host.finish.performClick();
+        else if(action.equals("Кількість питань"))questionLimitOptions();
+        else if(action.equals("Пропустити питання"))host.confirmFinish();
+        else if(action.equals("Змінити гру")){
+          if(!host.gameHub.scenario()&&!host.gameHub.blocked()&&host.mini.connected())host.gameHub.backToChooser();
+        }
         else if(action.equals("Завершити тренування")&&exitTraining!=null)exitTraining.performClick();
         else if(action.equals("Пауза й скасування"))new ProductDialog.Builder(host,R.style.ProductDialog)
           .setTitle("Дії під час гри")
@@ -392,10 +444,13 @@ final class QuizGameScreen {
 
   /** Stable across timer ticks. A different question, player, mode or lamp
    * must never inherit a gesture started on the previous screen. */
-  private String actionScope() {
+  String actionScope() {
     if (!host.dashboardReady || host.page != 0) return "";
     Game game = host.game;
+    if ((game.phase == Game.WON || game.phase == Game.EXPIRED)
+        && (game.winner < 0 || game.winner >= game.teamCount)) return "";
     String step = game.round + "/" + game.phase + "/" + game.winner;
+    if (host.gameHub.scenario()) return "scenario/" + host.mini.connectionGeneration;
     if (host.localMode) return host.mini.connected() || game.externalControl ? "" : "local/" + step;
     if (!host.mini.connected() || !host.remoteMode || host.controllerLampMode) return "";
     int[] board = host.mini.boardSnapshot;
@@ -406,6 +461,10 @@ final class QuizGameScreen {
   }
 
   private void primaryAction() {
+    if (host.gameHub.scenario()) {
+      host.remote.show();
+      return;
+    }
     if (noEligibleTeams()) return;
     if (host.game.phase == Game.GAME_OVER) {
       host.confirmNewGame();
@@ -432,6 +491,7 @@ final class QuizGameScreen {
     }
     host.save(false);
     host.render();
+    rehearsal.revealStep();
   }
 
   void judge(boolean correct) {
@@ -457,6 +517,7 @@ final class QuizGameScreen {
     host.timeoutPlayed = false;
     host.save(false);
     host.render();
+    rehearsal.revealStep();
   }
 
   void tap(int i) {
@@ -478,6 +539,7 @@ final class QuizGameScreen {
     host.game.release(i, host.now());
     host.save(false);
     host.render();
+    if (accepted) rehearsal.revealStep();
   }
 
   void feedback(int i) {
@@ -499,6 +561,19 @@ final class QuizGameScreen {
   void render() {
     if (host.root == null)
       return;
+    if (host.gameHub.recoveryNotice != host.gameHub.needsNotice()) {
+      host.build();
+      return;
+    }
+    if (host.gameHub.recoveryNotice) {
+      host.mini.cancelScoreHistoryRequest();
+      host.put(host.headerBadge, connectionBadge(host));
+      if (host.primary != null) {
+        int[] board = host.mini.boardSnapshot;
+        host.primary.setEnabled(board != null && board.length >= 19 && board[0] == Game.GAME_OVER);
+      }
+      return;
+    }
     if(host.page==3&&!host.localMode&&host.mini.supportsScoreHistory()){
       ControllerScoreHistory history=host.mini.scoreHistory;
       if(history==null||!history.current(host.mini.boardSnapshot)||!history.durable)host.mini.requestScoreHistory();
@@ -507,8 +582,9 @@ final class QuizGameScreen {
       host.build();
       return;
     }
-    if (host.miniStatus != null) {
-      if(host.localMode)host.miniStatus.setVisibility(View.GONE);
+    if (host.connectionProgress != null) {
+      host.deviceScreen.renderConnectionStatus(host.mini.label());
+    } else if (host.miniStatus != null) {
       String connectionNote = host.mini.label();
       host.put(host.miniStatus, connectionNote);
       boolean problem = connectionNote.startsWith("Не ") || connectionNote.startsWith("Лампа не прийняла") || connectionNote.contains("перервано");
@@ -535,8 +611,35 @@ final class QuizGameScreen {
     }
     host.put(host.headerBadge, connectionBadge(host));
     host.headerBadge.setTextColor(host.localMode ? host.MUTED : host.mini.connected() ? UiPalette.SUCCESS : host.mini.active() ? host.ACC : host.MUTED);
-    host.headerBadge.setVisibility(View.VISIBLE);
-    if (host.page != 0 || !host.dashboardReady) return;
+    host.headerBadge.setVisibility(host.connectionProgress == null ? View.VISIBLE : View.GONE);
+    if (host.page != 0) return;
+    // A live ownership transition can arrive over BLE while the chooser is
+    // visible. Rebuild only if switching surfaces, never for repeated rows.
+    if (!host.localMode && host.mini.connected() && !host.controllerLampMode &&
+        host.dashboardReady == host.gameHub.showing()) {
+      host.build();
+      return;
+    }
+    if (!host.dashboardReady) {
+      host.gameHub.refreshNetwork();
+      return;
+    }
+    for (int i=0; i<host.game.teamCount; i++) {
+      if (host.game.active[i] != (host.tiles[i] != null)) {
+        host.build();
+        return;
+      }
+    }
+    TeamRosterState.Owner owner = host.gameHub.owner();
+    boolean classic = host.mini.connected() && !host.localMode &&
+        (owner==TeamRosterState.Owner.CLASSIC || owner==TeamRosterState.Owner.UNKNOWN && host.game.points>0);
+    if (changeGame != null) changeGame.setVisibility(owner.scenario() ? View.GONE : View.VISIBLE);
+    host.gameActions.setVisibility(owner.scenario() ? View.GONE : View.VISIBLE);
+    if (owner.scenario()) {
+      ResponderCue.bind(host, host.hero, 26, -1, 0);
+      renderScenario(owner);
+      return;
+    }
     GameScreen screen = GameScreen.from(host.game);
     int p = host.game.phase, w = host.game.winner;
     boolean showingFalseStart = p == Game.READING &&
@@ -551,20 +654,47 @@ final class QuizGameScreen {
     host.shownWinner = w;
     host.shownRound = host.game.round;
     host.put(host.questionTitle, "Питання " + host.game.round);
-    if (host.brandTitle != null) host.put(host.brandTitle, "Питання " + host.game.round);
+    if (host.brandTitle != null) host.put(host.brandTitle,
+        p == Game.GAME_OVER ? "Підсумки" : "Питання " + host.game.round);
     host.put(host.questionLimit, host.game.maxQuestions > 0 ? "з " + host.game.maxQuestions : "без ліміту");
     boolean canSetLimit = host.game.phase == Game.READING || host.game.phase == Game.DONE || host.game.phase == Game.GAME_OVER;
+    host.questionLimit.setVisibility(p == Game.GAME_OVER || classic && host.compact() &&
+        !canSetLimit && host.game.maxQuestions == 0 ? View.GONE : View.VISIBLE);
     host.questionLimit.setEnabled(canSetLimit);
     host.questionLimit.setAlpha(canSetLimit ? 1f : .5f);
-    String note = host.game.question;
+    String note = p == Game.GAME_OVER ? "" : host.game.question;
     if (host.game.outcomeUntil > host.now() && host.game.phase == Game.READING)
       note = host.game.outcome == 1 ? "Правильна відповідь · бал зараховано" : host.game.outcome == 3 ? "Попереднє питання без відповіді" : "Попереднє питання завершено";
     host.put(host.caption, note);
     host.caption.setVisibility(note.length() > 0 ? View.VISIBLE : View.GONE);
-    host.put(host.status, screen.status);
-    host.put(host.title, p==Game.EXPIRED&&host.game.winner>=0&&host.game.winner<host.game.teamCount?host.game.names[host.game.winner]:screen.title);
-    String hint = host.mini.connected() && p == Game.EXPIRED
+    String state = screen.status;
+    boolean reading = classic && p == Game.READING && !showingFalseStart;
+    host.put(host.title, reading ? "Читайте вголос" :
+        p==Game.EXPIRED&&host.game.winner>=0&&host.game.winner<host.game.teamCount?host.game.names[host.game.winner]:screen.title);
+    String hint = host.mini.connected() && p == Game.EXPIRED && screen.answering
         ? "Час вийшов · оцініть відповідь" : screen.hint;
+    boolean liveAnswer = classic && screen.answering;
+    ResponderCue.bind(host, host.hero, 26, liveAnswer ? w : -1, liveAnswer ? host.game.colors[w] : 0);
+    if (liveAnswer) {
+      // The previous team's red lamp animation outlives a queue handoff.
+      // Keep the name, colour and clock tied to the actual active responder.
+      state = p == Game.EXPIRED ? "Час вийшов" : "Відповідає";
+      if (host.gameHub.scoreSeen(w)) {
+        int score = host.game.scores[w];
+        state += " · " + score + " " + GameScreen.points(score);
+      }
+      hint = nextInLine();
+    } else if (host.mini.connected()) {
+      if (showingFalseStart) state = "Фальстарт · дочекайтесь дозволу";
+      else if (host.lastBoardScene == 3) state = "Правильно · бал зараховано";
+      else if (host.lastBoardScene == 4) state = "Попередня відповідь — помилка";
+    }
+    host.put(host.status, state);
+    if (p == Game.READING && !showingFalseStart)
+      hint = !host.localMode && host.gameHub.retainedClassicScore()
+          ? GameHub.RETAINED_SCORE_HINT : reading ? "Потім відкрийте кнопки." : "Прочитайте питання й відкрийте кнопки.";
+    if (p == Game.GAME_OVER)
+      hint = host.game.endReason.isEmpty() ? "Гру завершено" : host.game.endReason;
     boolean noEligible=noEligibleTeams();
     if(noEligible)hint=canRetry()?"Немає доступних команд: повторіть це питання або пропустіть його через «Дії гри»."
         :(host.game.falseStartBlock?"Усі команди натиснули кнопку до дозволу й пропускають це питання. Повторіть питання або пропустіть його через «Дії гри»."
@@ -572,12 +702,12 @@ final class QuizGameScreen {
     host.put(host.hint, hint);
     host.hint.setVisibility(hint.isEmpty() || showingFalseStart&&!noEligible ? View.GONE : View.VISIBLE);
     if(retryQuestion!=null)retryQuestion.setVisibility(noEligible&&canRetry()?View.VISIBLE:View.GONE);
-    int color = p == Game.GAME_OVER ? host.game.resultColor(host.now()) : w >= 0 && (screen.answering || p == Game.DONE) ? host.game.colors[w] : p == Game.OPEN ? 0xff80d6af : p == Game.EXPIRED || p == Game.PAUSED ? 0xffffd34f : 0xffb9c4c1;
+    int color = p == Game.GAME_OVER ? host.game.resultColor(host.now()) : w >= 0 && w < host.game.teamCount && (screen.answering || p == Game.DONE) ? host.game.colors[w] : p == Game.OPEN ? 0xff80d6af : p == Game.EXPIRED || p == Game.PAUSED ? 0xffffd34f : 0xffb9c4c1;
     if (showingFalseStart)
       color = 0xffff1218;
-    else if (host.mini.connected() && host.lastBoardScene == 3)
+    else if (!liveAnswer && host.mini.connected() && host.lastBoardScene == 3)
       color = 0xff00ff3e;
-    else if (host.mini.connected() && host.lastBoardScene == 4)
+    else if (!liveAnswer && host.mini.connected() && host.lastBoardScene == 4)
       color = 0xffff1218;
     Object last = host.signal.getTag();
     if (!(last instanceof Integer) || ((Integer) last) != color) {
@@ -585,17 +715,31 @@ final class QuizGameScreen {
       host.signal.setBackground(host.shape(color, 8, 0));
     }
     host.signal.setAlpha(host.game.brightness / 100f);
-    int maxLines=p==Game.GAME_OVER?4:3;if(host.title.getMaxLines()!=maxLines)host.title.setMaxLines(maxLines);
     boolean waiting = p == Game.OPEN && host.game.waitSeconds > 0;
     boolean answerTimer = screen.timed && host.game.seconds > 0;
-    boolean showTimer = waiting || answerTimer;
+    // On short screens the verdict bar already keeps the live clock in sight.
+    // Avoid a second large dial pushing pause and extra time off the screen.
+    boolean useVerdictClock = answerTimer && host.compact()
+        && host.getResources().getConfiguration().screenHeightDp < 740
+        && (host.localMode || host.remoteMode) && screen.answering;
+    boolean showTimer = waiting || answerTimer && !useVerdictClock;
     host.timerDial.setVisibility(showTimer ? View.VISIBLE : View.GONE);
     host.put(host.clock, waiting
         ? host.time(Math.max(0, host.game.waitSeconds * 1000L - (host.now() - host.game.openedAt)))
         : host.time(host.game.answerLeft));
     boolean largeText = host.getResources().getConfiguration().fontScale > 1.3f;
-    float clockSp=largeText?28:answerTimer?42:36;if(Math.abs(host.clock.getTextSize()-android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,clockSp,host.getResources().getDisplayMetrics()))>.1f)host.clock.setTextSize(clockSp);
-    int desired = host.dp(answerTimer ? (largeText ? 150 : 168) : 64);
+    // Keep the widest timer value inside the painted ring. A sp-only
+    // threshold clips digits at intermediate Android font scales.
+    int desired = host.dp(answerTimer ? (sideClock ? 110 : host.compact() ? 144 : 158) : 64);
+    if (showTimer) {
+      float requested = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+          largeText ? 28 : 36, host.getResources().getDisplayMetrics());
+      float limit = answerTimer ? desired - host.dp(sideClock ? 30 : 38) : host.dp(sideClock ? 104 : 164);
+      float measured = host.clock.getPaint().measureText("00:00");
+      float fitted = Math.min(requested, host.clock.getTextSize() * limit / Math.max(1f, measured));
+      if (Math.abs(host.clock.getTextSize() - fitted) > .5f)
+        host.clock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, fitted);
+    }
     ViewGroup.LayoutParams dial = host.timerDial.getLayoutParams();
     if (dial.height != desired) {
       dial.height = desired;
@@ -612,9 +756,11 @@ final class QuizGameScreen {
     boolean resume = p == Game.PAUSED;
     boolean showPrimary=allow||next||resume||over;boolean primaryWasVisible=host.primary.getVisibility()==View.VISIBLE;
     host.primary.setVisibility(showPrimary?View.VISIBLE:View.GONE);if(phaseChanged&&showPrimary&&!primaryWasVisible)Motion.appear(host.primary);
-    host.primary.setEnabled(!noEligible);
-    host.put(host.primary, over ? "Нова гра" : allow ? "Відкрити кнопки" : next ? "Наступне питання" : "Продовжити раунд");
-    host.primary.setAlpha(allow&&noEligible?.5f:1f);
+    boolean waitingForSync = showPrimary && host.mini.connected() && host.remoteMode && actionScope().isEmpty();
+    host.primary.setEnabled(!noEligible && !waitingForSync);
+    host.put(host.primary, waitingForSync ? "Оновлюємо стан гри…" : over ? "Нова гра" :
+        allow ? "Відкрити кнопки" : next ? "Наступне питання" : "Продовжити раунд");
+    host.primary.setAlpha(host.primary.isEnabled() ? 1f : .6f);
     if (screen.answering && w >= 0 && w < host.game.teamCount) {
       verdict.bind(host.game.names[w], host.game.colors[w], !actionScope().isEmpty());
       verdict.clock(answerTimer ? host.clock.getText().toString() : "");
@@ -623,41 +769,100 @@ final class QuizGameScreen {
     host.decisionRow.setVisibility(screen.answering?View.VISIBLE:View.GONE);if(phaseChanged&&screen.answering&&!verdictWasVisible)Motion.appear(host.decisionRow);
     host.pause.setVisibility(p == Game.OPEN || p == Game.ARMING || screen.answering ? View.VISIBLE : View.GONE);
     host.undo.setVisibility(host.game.canUndo() ? View.VISIBLE : View.GONE);
+    host.put(host.undo, over ? "Скасувати останню дію" : "Скасувати");
+    boolean noAnswer = classic && p == Game.OPEN;
+    host.put(host.finish, noAnswer ? "Ніхто не відповів" : "Пропустити питання");
+    host.style(host.finish, noAnswer ? host.SOFT : Color.TRANSPARENT, noAnswer ? host.LINE : 0);
+    int finishText = noAnswer ? host.INK : host.MUTED;
+    if(host.finish.getCurrentTextColor()!=finishText)host.finish.setTextColor(finishText);
     host.finish.setVisibility(p != Game.GAME_OVER && p != Game.DONE && (!host.mini.connected() || host.remoteMode) ? View.VISIBLE : View.GONE);
     host.utilityRow.setVisibility(host.pause.getVisibility() == View.VISIBLE || host.undo.getVisibility() == View.VISIBLE || screen.answering ? View.VISIBLE : View.GONE);
     host.addTime.setVisibility(screen.answering ? View.VISIBLE : View.GONE);
     if (host.mini.connected()) {
-      if (host.lastBoardScene == 3) {
-        host.put(host.status, "Правильно · бал зараховано");
-      } else if (host.lastBoardScene == 4) {
-        host.put(host.status, "Попередня відповідь — помилка");
-      }
-      if (showingFalseStart)
-        host.put(host.status, "Фальстарт · дочекайтесь дозволу");
       host.utilityRow.setVisibility(View.GONE);
       if (!host.remoteMode) {
         host.primary.setVisibility(View.GONE);
         host.decisionRow.setVisibility(View.GONE);
       }
-      host.endMatch.setVisibility(host.remoteMode ? View.VISIBLE : View.GONE);
-      host.put(host.teamHeading, "Команди · рахунок");
-      host.put(host.teamInstruction, !host.remoteMode || host.led.pin == 10 ? "Натискайте фізичні кнопки команд. Ведучий керує кнопкою ведучого." : "Торкніться команди, щоб перевірити її кнопку.");
     }
     if(secondaryRow!=null)
       secondaryRow.setVisibility(host.decisionRow.getVisibility()!=View.VISIBLE&&(retryQuestion.getVisibility()==View.VISIBLE||host.finish.getVisibility()==View.VISIBLE)?View.VISIBLE:View.GONE);
+    // Short training screens keep skip in Дії гри. Live manual rounds
+    // always have an exit if nobody buzzes in.
+    if (secondaryRow != null && host.compact() && p == Game.OPEN && !classic)
+      secondaryRow.setVisibility(View.GONE);
     host.earlyBox.setVisibility(showingFalseStart ? View.VISIBLE : View.GONE);
     if (showingFalseStart)
       host.put(host.earlyText, host.game.earlyTeam >= 0 && host.game.earlyTeam < host.game.teamCount
           ? GameScreen.falseStartHint(host.game, host.game.earlyTeam)
           : "Фальстарт · кнопку натиснуто до дозволу");
-    host.put(host.teamHeading,"Команди");
-    host.teamGrid.setVisibility(p==Game.GAME_OVER?View.GONE:View.VISIBLE);
-    host.teamInstruction.setVisibility(View.GONE);
+    host.put(host.teamHeading, liveAnswer ? "Рахунок" : "Команди");
+    host.teamHeading.setVisibility(host.compact() && p == Game.OPEN ? View.GONE : View.VISIBLE);
+    host.teamGrid.setVisibility(over ? View.GONE : View.VISIBLE);
+    boolean guide = p == Game.OPEN;
+    host.teamInstruction.setVisibility(guide ? View.VISIBLE : View.GONE);
+    if (guide) {
+      String instruction = host.localMode
+          ? "Торкніться команди, яка відповідає."
+          : host.remoteMode && host.led.pin == 48
+              ? "Дотик до команди зараховується як натискання кнопки."
+              : "Чекайте на натискання кнопки команди.";
+      host.put(host.teamInstruction, instruction);
+    }
+    results.setVisibility(over ? View.VISIBLE : View.GONE);
+    if (over) results.bind(host.game, screen.hint);
     host.endMatch.setVisibility(p == Game.GAME_OVER || host.mini.connected() && !host.remoteMode ? View.GONE : View.VISIBLE);
     for (int i = 0; i < host.game.teamCount; i++) if (host.tiles[i] != null)
       host.tiles[i].bind();
     host.queueText.setVisibility(host.waitingTeams() == 0 ? View.GONE : View.VISIBLE);
     host.put(host.queueText, "Черга · " + host.waitingTeams() + "  →");
+  }
+
+  private String nextInLine() {
+    Game game=host.game;
+    if(game.wrongMode==1)return "Помилка завершує питання";
+    if(game.useQueue)for(int team:game.order)
+      if(team>=0&&team<game.teamCount&&team!=game.winner&&!game.blocked(team))
+        return "У черзі: "+game.names[team];
+    return "Оцініть відповідь";
+  }
+
+  /** Scenario::project uses a classic result frame to freeze the buttons.
+   * Keep the score visible and direct the host to the actual controls. */
+  private void renderScenario(TeamRosterState.Owner owner) {
+    boolean paused = owner == TeamRosterState.Owner.PAUSED || owner == TeamRosterState.Owner.TECHNICAL;
+    boolean finished = host.game.phase == Game.GAME_OVER;
+    host.put(host.brandTitle, "Гра з питаннями");
+    host.put(host.status, finished ? "Підсумки" : paused ? "Прийом відповідей зупинено" : "Грою керує пульт");
+    host.put(host.title, finished ? "Гру завершено" :
+        owner == TeamRosterState.Owner.TECHNICAL ? "Технічна пауза" : paused ? "Гра на паузі" : "Гра триває");
+    host.put(host.hint, finished ? "Закрийте гру на пульті, щоб перейти до режиму «Лише кнопки»." :
+        "Відкрийте пульт через Wi‑Fi, щоб продовжити гру або завершити її й перейти до режиму «Лише кнопки».");
+    host.hint.setVisibility(View.VISIBLE);
+    int color = paused ? 0xffffba2d : host.ACC;
+    if (!Integer.valueOf(color).equals(host.signal.getTag())) {
+      host.signal.setTag(color);
+      host.signal.setBackground(host.shape(color, 8, 0));
+    }
+    host.signal.setAlpha(1f);
+    host.questionLimit.setVisibility(View.GONE);
+    host.caption.setVisibility(View.GONE);
+    host.timerDial.setVisibility(View.GONE);
+    host.utilityRow.setVisibility(View.GONE);
+    host.earlyBox.setVisibility(View.GONE);
+    host.decisionRow.setVisibility(View.GONE);
+    secondaryRow.setVisibility(View.GONE);
+    host.queueText.setVisibility(View.GONE);
+    results.setVisibility(View.GONE);
+    host.teamGrid.setVisibility(View.VISIBLE);
+    host.teamHeading.setVisibility(View.VISIBLE);
+    host.put(host.teamHeading, "Рахунок");
+    host.teamInstruction.setVisibility(View.GONE);
+    for (int i = 0; i < host.game.teamCount; i++) if (host.tiles[i] != null) host.tiles[i].bind();
+    host.put(host.primary, "Відкрити пульт");
+    host.primary.setVisibility(View.VISIBLE);
+    host.primary.setEnabled(true);
+    host.primary.setAlpha(1f);
   }
 
   String time(long ms) {
@@ -669,43 +874,41 @@ final class QuizGameScreen {
     return Color.rgb((int) (Color.red(a) * (1 - f) + Color.red(b) * f), (int) (Color.green(a) * (1 - f) + Color.green(b) * f), (int) (Color.blue(a) * (1 - f) + Color.blue(b) * f));
   }
 
+  // A confirmation targets the board that was shown, not whichever board the
+  // transport sees on the later click. Round and phase alone both repeat.
+  private final class ClassicDecision {
+    private final Game displayed = host.game;
+    private final Object connection = host.mini.gatt;
+    private final String scope = actionScope();
+
+    boolean current() {
+      return !host.destroyed && host.foreground && host.ownsSession()
+          && host.game == displayed && host.mini.gatt == connection
+          && !host.gameHub.scenario() && !host.gameHub.blocked()
+          && !scope.isEmpty() && scope.equals(actionScope());
+    }
+
+    void restart(boolean useDraft) {
+      if (current() && (host.localMode || host.game.phase == Game.GAME_OVER))
+        host.resetGame(useDraft);
+      else
+        host.toast("Стан гри змінився. Перевірте рахунок");
+    }
+  }
+
   void confirmNewGame() {
-    final Game displayed = host.game;
-    final Object connection = host.mini.gatt;
-    final int phase=displayed.phase, round=displayed.round;
-    final boolean training=host.localMode;
+    ClassicDecision decision = new ClassicDecision();
     AlertDialog.Builder dialog = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Почати нову гру?");
     if (host.draftDirty()) {
-      dialog.setMessage("Рахунок і журнал очистяться. У вас є змінені правила: застосувати їх до нової гри?").setPositiveButton("Зберегти й почати", new DialogInterface.OnClickListener() {
-
-        public void onClick(DialogInterface d, int w) {
-          if (host.game == displayed && host.mini.gatt == connection && displayed.phase == phase && displayed.round == round
-              && ((training && host.localMode && !host.mini.connected()) || (!training && phase==Game.GAME_OVER && host.mini.connected())))
-            host.resetGame(true);
-          else
-            host.toast("Стан гри змінився. Перевірте рахунок");
-        }
-      }).setNegativeButton("Старі правила", new DialogInterface.OnClickListener() {
-
-        public void onClick(DialogInterface d, int w) {
-          if (host.game == displayed && host.mini.gatt == connection && displayed.phase == phase && displayed.round == round
-              && ((training && host.localMode && !host.mini.connected()) || (!training && phase==Game.GAME_OVER && host.mini.connected())))
-            host.resetGame(false);
-          else
-            host.toast("Стан гри змінився. Перевірте рахунок");
-        }
-      }).setNeutralButton("Скасувати", null);
-    } else
-      dialog.setMessage("Рахунок і журнал очистяться. Назви команд і правила залишаться.").setNegativeButton("Скасувати", null).setPositiveButton("Нова гра", new DialogInterface.OnClickListener() {
-
-        public void onClick(DialogInterface d, int w) {
-          if (host.game == displayed && host.mini.gatt == connection && displayed.phase == phase && displayed.round == round
-              && ((training && host.localMode && !host.mini.connected()) || (!training && phase==Game.GAME_OVER && host.mini.connected())))
-            host.resetGame(false);
-          else
-            host.toast("Стан гри змінився. Перевірте рахунок");
-        }
-      });
+      dialog.setMessage("Рахунок і журнал очистяться. У вас є змінені правила: застосувати їх до нової гри?")
+          .setPositiveButton("Зберегти й почати", (d, w) -> decision.restart(true))
+          .setNegativeButton("Старі правила", (d, w) -> decision.restart(false))
+          .setNeutralButton("Скасувати", null);
+    } else {
+      dialog.setMessage("Рахунок і журнал очистяться. Назви команд і правила залишаться.")
+          .setNegativeButton("Скасувати", null)
+          .setPositiveButton("Нова гра", (d, w) -> decision.restart(false));
+    }
     dialog.show();
   }
 
@@ -873,15 +1076,12 @@ final class QuizGameScreen {
         }).show();
   }
   void confirmFinish() {
-    final Game displayed = host.game;
-    final Object connection = host.mini.gatt;
-    final int question = host.game.round;
+    ClassicDecision decision = new ClassicDecision();
     new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Пропустити питання?")
-      .setMessage("Перейти до наступного питання без балів за відповідь? Уже застосовані штрафи залишаться.")
+      .setMessage("Завершити це питання без балів за відповідь? Уже застосовані штрафи залишаться.")
       .setNegativeButton("Залишити", null).setPositiveButton("Пропустити", new DialogInterface.OnClickListener() {
         public void onClick(DialogInterface d, int w) {
-          if (host.game != displayed || host.mini.gatt != connection || host.game.round != question
-              || host.game.phase == Game.DONE || host.game.phase == Game.GAME_OVER) {
+          if (!decision.current() || host.game.phase == Game.DONE || host.game.phase == Game.GAME_OVER) {
             host.toast("Питання вже змінилося");
             return;
           }
@@ -900,7 +1100,7 @@ final class QuizGameScreen {
 
   int queuePlace(int team) {
     int place = 0;
-    for (int i : host.game.order) if (i != host.game.winner && !host.game.blocked(i)) {
+    for (int i : host.game.order) if (i >= 0 && i < host.game.teamCount && i != host.game.winner && !host.game.blocked(i)) {
       place++;
       if (i == team)
         return place;
@@ -912,16 +1112,16 @@ final class QuizGameScreen {
     if (host.game.phase != Game.WON && host.game.phase != Game.EXPIRED && host.game.phase != Game.PAUSED)
       return 0;
     int count = 0;
-    for (int i : host.game.order) if (i != host.game.winner && !host.game.blocked(i))
+    for (int i : host.game.order) if (i >= 0 && i < host.game.teamCount && i != host.game.winner && !host.game.blocked(i))
       count++;
     return count;
   }
 
   void showOrder() {
     StringBuilder list = new StringBuilder();
-    if (host.game.winner >= 0)
+    if (host.game.winner >= 0 && host.game.winner < host.game.teamCount)
       list.append("Зараз відповідає: ").append(host.game.names[host.game.winner]).append("\n\n");
-    for (int i : host.game.order) if (i != host.game.winner && !host.game.blocked(i)) {
+    for (int i : host.game.order) if (i >= 0 && i < host.game.teamCount && i != host.game.winner && !host.game.blocked(i)) {
       list.append(host.queuePlace(i)).append(". ").append(host.game.names[i]);
       if (!host.game.externalControl)
         list.append(" · ").append(host.game.pressTimes[i]).append(" мс");

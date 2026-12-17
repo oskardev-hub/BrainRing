@@ -227,7 +227,40 @@ static void historyReplayRosterAndManualCapture() {
   printf("PASS replay aggregate, bounded journal drain contract, 32-team-safe roster, manual capture, rehearsal; Game=%zu bytes\n",sizeof(Game));
 }
 
+static void questionScopedAdjustments() {
+  World w;w.pick(0);
+  w.ok(R"({"op":"score.adjust","team":0,"delta":25,"q":-1})");
+  w.ok(R"({"op":"unselect"})");w.pick(0);
+  w.ok(R"({"op":"score.adjust","team":0,"delta":50,"q":0})");
+  assert(w.cmd(R"({"op":"unselect"})")==Locked);
+  const auto rev=w.g.rev;
+  assert(w.cmd(R"({"op":"score.adjust","team":0,"delta":100,"q":1})")==Stale);
+  assert(w.g.rev==rev&&w.c.scores[0]==75&&w.g.questionNet[0]==50);
+  w.ok(R"({"op":"question.close","q":0})");
+  w.ok(R"({"op":"question.void","q":0})");
+  assert(w.c.scores[0]==25&&!w.g.questionNet[0]);
+  puts("PASS global corrections survive void; a question correction cannot be orphaned by unselect");
+}
+
+static void recoveredEntriesAndTimers(){
+  World w;w.open(0);assert(w.hit(0)==1);w.step(500);w.judge(0,true);
+  w.pick(2);assert(!w.g.timer.total&&!w.g.timer.remaining&&!w.g.captureRemaining);
+  w.go();w.go();
+  w.g.show.sitOut=2;w.g.entries[1].mark=CorrectMark;
+  assert(w.cmd(R"({"op":"entries.commit","q":2})")==Waiting);
+  w.ok(R"({"op":"mark","q":2,"team":0,"mark":"correct"})");
+  w.ok(R"({"op":"entries.commit","q":2})");
+  assert(w.c.scores[0]==300&&w.c.scores[1]==0);
+  w.open(3);w.go();
+  w.g.show.sitOut=2;w.g.entries[1].hasValue=true;w.g.entries[1].value=100;
+  w.ok(R"({"op":"value","q":3,"team":0,"value":99})");
+  w.ok(R"({"op":"entries.commit","q":3})");
+  assert(w.c.scores[0]==600&&w.c.scores[1]==0&&!w.g.entries[1].hasValue);
+  puts("PASS fresh question clocks and stale ineligible written/numeric entries ignored");
+}
+
 int main() {
+  questionScopedAdjustments();recoveredEntriesAndTimers();
   physicalAndCompensation();timersCirclesAndCascade();entriesNumericAndAtomicity();
   auctionAndAllTypes();cardsAndRecovery();historyReplayRosterAndManualCapture();
 }

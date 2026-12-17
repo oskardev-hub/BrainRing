@@ -51,6 +51,7 @@ final class TransportEvents implements MiniBle.Listener {
  public void settings(byte[] frame){
   if(retired)return;
   MiniBle.Listener s=subscriber;
+  if(frame!=null&&frame.length>0&&frame[0]==0x53)roster.observeScores(frame);
   if(MiniPacket.configValid(frame,0x73))wideScores=frame.clone();
   if(TeamRosterState.response(frame)){
    TeamRosterState.Update u=roster.receive(frame);

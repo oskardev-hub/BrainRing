@@ -10,6 +10,14 @@ import org.json.JSONException;
 public final class GameCodec {
 
   public static String encode(Game game, long now) throws JSONException {
+    // A lifecycle save/export can occur between frames, even on a deadline.
+    // Resolve the local clock on a copy so its score, queue and undo describe
+    // one instant. Never infer a verdict for a lamp-owned game.
+    if (!game.externalControl && (game.phase == Game.WON ||
+        game.phase == Game.OPEN && game.waitSeconds > 0)) {
+      game = game.detachedCopy();
+      game.tick(now);
+    }
     JSONObject root = node(game, now);
     root.put("formatVersion", 5);
     if (game.canUndo()) {
@@ -49,7 +57,11 @@ public final class GameCodec {
     o.put("result", g.result);
     o.put("reaction", g.reactionMs);
     o.put("answerLeft", g.answerLeft);
-    o.put("elapsedOpen", Math.max(0, (g.phase == Game.PAUSED ? g.pausedAt : now) - g.openedAt));
+    // An idle game can have openedAt == 0 on a phone with weeks of uptime.
+    // Keep the same seven-day bound as the importer and the legacy decoder.
+    long observedAt = g.phase == Game.PAUSED ? g.pausedAt :
+        g.externalControl && g.phase == Game.OPEN ? g.lastTick : now;
+    o.put("elapsedOpen", bound(observedAt - g.openedAt, 0, 604800000L));
     o.put("earlyTeam", g.earlyTeam);
     JSONArray ts = new JSONArray();
     for (int i = 0; i < g.teamCount; i++) {
@@ -76,21 +88,45 @@ public final class GameCodec {
     return o;
   }
 
+  private static boolean integer(Object value, int min, int max) {
+    if (!(value instanceof Number)) return false;
+    double n = ((Number) value).doubleValue();
+    return n >= min && n <= max && n == Math.rint(n);
+  }
+
+  // A current save always has a complete scoreboard. Avoid turning a malformed
+  // number into a different result through optInt/optLong conversions.
+  private static boolean completeScoreboard(JSONObject node) {
+    if (!integer(node.opt("teamCount"), 1, Game.MAX_TEAMS)
+        || !integer(node.opt("phase"), Game.READING, Game.GAME_OVER)
+        || !integer(node.opt("round"), 1, 1000000)) return false;
+    JSONArray teams = node.optJSONArray("teams");
+    if (teams == null || teams.length() != node.optInt("teamCount")) return false;
+    for (int i = 0; i < teams.length(); i++) {
+      JSONObject t = teams.optJSONObject(i);
+      if (t == null || !(t.opt("name") instanceof String)
+          || !integer(t.opt("score"), -Integer.MAX_VALUE, Integer.MAX_VALUE)) return false;
+    }
+    return true;
+  }
+
   public static Game decode(String text, long now) throws JSONException {
     JSONObject root = new JSONObject(text);
     int version=root.optInt("formatVersion",1);
     if(version<1||version>5)throw new JSONException("Unsupported game state version");
-    if(version==5){
-      JSONArray teams=root.optJSONArray("teams");int count=root.optInt("teamCount",-1);
-      if(!root.has("phase")||!root.has("round")||count<1||count>Game.MAX_TEAMS||teams==null||teams.length()!=count)throw new JSONException("Incomplete game state");
-      for(int i=0;i<count;i++)if(teams.optJSONObject(i)==null)throw new JSONException("Incomplete team state");
-    }
+    if(version==5 && !completeScoreboard(root)) throw new JSONException("Incomplete game state");
     Game game = read(root, now);
     JSONObject previous = root.optJSONObject("undo");
-    if (previous != null)
+    // An incomplete optional undo must not wipe a valid current scoreboard.
+    // Keep the v1–4 migration path, where older snapshots may omit fields.
+    if (previous != null && (version < 5 || completeScoreboard(previous)))
       game.restoreUndo(read(previous, now), safe(root.optString("undoLabel", "Остання дія"), 80), now);
-    if (game.phase == Game.OPEN || game.phase == Game.ARMING || game.phase == Game.WON || game.phase == Game.EXPIRED)
-      game.pause(now);
+    if (game.phase == Game.OPEN || game.phase == Game.ARMING || game.phase == Game.WON || game.phase == Game.EXPIRED) {
+      // Restore is not a host action. pause() would tick an expired reading
+      // from an older lamp snapshot and could advance to the next question.
+      game.pausedPhase = game.phase;
+      game.phase = Game.PAUSED;
+    }
     game.releaseAll(now);
     return game;
   }

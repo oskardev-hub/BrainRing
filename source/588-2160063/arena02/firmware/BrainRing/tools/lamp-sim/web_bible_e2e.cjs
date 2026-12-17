@@ -40,6 +40,10 @@ const errors = [];
     await login(pult, sim);
     const zip = await originalZip();
     await pult.locator('.game-card.add input[type=file]').setInputFiles({ name: 'BibleArena.zip', mimeType: 'application/zip', buffer: zip.buffer });
+    // This fixture lists five clips but only ships photos. Never silently
+    // resolve those clips to similarly named files from a different event.
+    const missing = pult.getByRole('dialog', {name:'У ZIP бракує відео'});
+    await missing.getByRole('button', {name:'Продовжити без відео'}).click();
     const card = pult.locator('.game-card', { hasText: 'Bible Arena' }).first();
     await card.waitFor({ timeout: 15000 });
     await shot(pult, '01_imported');
@@ -73,7 +77,24 @@ const errors = [];
     await hall.locator('.board .cell').first().waitFor({ timeout: 8000 });
     await shot(hall, '05_hall_board');
     await pult.locator('.arena-board .cell').first().click();
+    await pult.locator('details.host-answer summary').waitFor();
+    await hall.locator('.q-wrap').waitFor();
     await shot(pult, '05_pult_selected');
+    await pult.locator('details.host-answer summary').click();
+    assert.equal(await hall.locator('.answer').count(), 0, 'host disclosure is private');
+    const current = () => hall.evaluate(() => BR.json('GET', 'public'));
+    assert.equal((await current()).question.answer, undefined);
+    const reveal = pult.getByRole('button', { name: 'Показати відповідь', exact: true });
+    await reveal.click();
+    const warning = pult.getByRole('dialog', { name: 'Показати відповідь у залі?' });
+    await warning.waitFor({ timeout: 3000 });
+    await pult.keyboard.press('Enter');
+    assert.equal((await current()).question.answer, undefined, 'Enter cancels an early reveal by default');
+    await reveal.click();
+    await warning.getByRole('button', { name: 'Показати в залі' }).click();
+    await hall.locator('.answer').waitFor({ timeout: 3000 });
+    await pult.getByRole('button', { name: 'Відповідь показано', exact: true }).click();
+    await hall.locator('.answer').waitFor({ state: 'detached', timeout: 3000 });
 
     const cards = pult.locator('div.panel', { has: pult.locator('h2', { hasText: 'Карти' }) });
     await cards.locator('select').first().selectOption({ index: 1 });
@@ -94,12 +115,13 @@ const errors = [];
 
     await pult.getByRole('button', { name: 'Завершити гру' }).first().click();
     await pult.getByRole('dialog',{name:'Завершити гру?'}).getByRole('button',{name:/^Завершити( гру)?$/}).click();
-    await panel.getByRole('button', { name: /Оголосити переможців/ }).click();
+    await panel.getByRole('button', { name: /Оголосити наступну команду/ }).click();
     await hall.locator('.final-row:not(.hidden)').first().waitFor({ timeout: 8000 });
-    for (let i = 0; i < 3; i++) { await panel.getByRole('button', { name: /Відкрити наступне місце/ }).click(); await sleep(500); }
+    for (let i = 0; i < 3; i++) { await panel.getByRole('button', { name: /Оголосити наступну команду/ }).click(); await sleep(500); }
     await hall.locator('.final-row.first').waitFor({ timeout: 8000 });
     assert.equal(await hall.locator('.final-row:not(.hidden)').count(), 4, 'all four places revealed');
     assert.match(await hall.locator('.final-row.first').innerText(), /Команда 1/, 'team 1 answered and won');
+    assert.equal(await panel.getByRole('button', { name: 'Оголосити наступну команду' }).count(), 0, 'no out-of-range reveal action');
     await shot(hall, '07_hall_final');
 
     await panel.getByRole('button', { name: /Призи/ }).click();

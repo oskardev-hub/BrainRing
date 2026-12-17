@@ -70,6 +70,16 @@ async function main() {
   let offset = 0;
   BR.request = async () => { const n = offset++ ? 3 : 2; return new Response(new Uint8Array(n), { headers: { 'X-Total': '4' } }); };
   await assert.rejects(BR.download('history?file=1', 16), /пошкоджений/);
+  const pulls = [];
+  BR.request = async (_, route) => {
+    pulls.push(route);
+    return pulls.length === 1 ? new Response('{', { headers: { 'X-Total': '2' } }) :
+      new Response(JSON.stringify({ err: route.includes('session=') ? 'stale' : 'conflict' }), { status: 409 });
+  };
+  await assert.rejects(BR.scenario('roundtrip', { rev: 1234 }), /змінили|змінилася/);
+  assert.deepEqual(pulls, ['scenario?id=roundtrip&base=1234&offset=0', 'scenario?id=roundtrip&base=1234&offset=1']);
+  await assert.rejects(BR.scenario('roundtrip', { boot: 123, session: 456 }), /Стан змінився/);
+  assert.equal(pulls.at(-1), 'scenario?id=roundtrip&session=456&boot=123&offset=0');
   console.log('PASS scenario package integrity, Unicode limits, streaming media hashes, isolated uploads/cancel and unknown-outcome no replay');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
