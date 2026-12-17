@@ -22,6 +22,7 @@ final class GamePersistence {
   private long restoreGeneration;
   private Lease(GamePersistence r,long id,Runnable failure){repository=r;this.id=id;onFailure=failure;}
   boolean owns(){return repository.owner==this;}
+  boolean mayResumePractice(){return owns()&&repository.rehearsal.mayHaveSnapshot();}
   Game restore(boolean local,long now)throws Exception{if(!owns())throw new IllegalStateException("Retired game owner");return repository.store(local).restore(now);}
   void restorePairAsync(boolean includeRehearsal,long now,PairRestored callback){
    if(!owns())return;

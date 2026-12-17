@@ -107,7 +107,7 @@ public class ConnectedRules532Test {
     assertTrue(original.getBoolean(ControllerRulesDraft.PENDING,false));assertEquals(30,a.game.seconds);
   }
   android.app.AlertDialog questionLimit(){
-    a.page=0;a.build();a.questionLimit.performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    a.page=0;a.gameHub.chooseButtons();assertNotNull(a.questionLimit);a.questionLimit.performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
     android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertTrue(dialog.isShowing());
     ActivitySmokeTest.findEdit(dialog.getWindow().getDecorView()).setText("12");return dialog;
   }

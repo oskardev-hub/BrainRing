@@ -30,10 +30,10 @@ public class SmallWindow479Test {
   Set<String> unique=new HashSet<>();for(int ms=0;ms<=duration;ms+=16){if(ms!=0)idle(16);unique.add(frame(view,name,ms,dialog));}
   System.out.println("SEQUENCE "+name+" duration_ms="+duration+" frames="+(duration/16+1)+" unique="+unique.size());
  }
- View click(String label){View v=ActivitySmokeTest.findText(label.equals("Пристрій")||label.equals("Як грати")||label.equals("Гра")?a.root:a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
+ View click(String label){View v=ActivitySmokeTest.findText(a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
  @Test public void deviceMenuVideos()throws Exception{
-  a.otaNotice.stop();a.mini.ready=true;a.mini.audioAvailable=true;a.mini.physicalConnected=true;a.mini.profilesAvailable=true;a.mini.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_2160029";a.remoteMode=true;a.goPage(2);click("Пристрій");
-  String[] labels={"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Оновлення ПЗ"};
+  a.otaNotice.stop();a.mini.ready=true;a.mini.audioAvailable=true;a.mini.physicalConnected=true;a.mini.profilesAvailable=true;a.mini.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_2160029";a.remoteMode=true;HostUiPath.openDevices(a);
+  String[] labels=HostUiPath.PANELS;
   for(int i=0;i<labels.length;i++){
    String id="menu-"+i;click(labels[i]);AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());
    View v=d.getWindow().getDecorView();

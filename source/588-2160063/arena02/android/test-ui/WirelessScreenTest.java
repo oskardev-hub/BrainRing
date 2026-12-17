@@ -7,6 +7,18 @@ public class WirelessScreenTest {
  ActivityController<MainActivity> controller;MainActivity a;
  @Before public void before(){controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.mini.ready=true;}
  @After public void after(){if(a.wirelessScreen.dialog!=null)a.wirelessScreen.dialog.dismiss();a.mini.ready=false;controller.pause().stop().destroy();}
+ @Test public void parkedButtonReturnsWithoutRebinding(){
+  WirelessScreen s=a.wirelessScreen;a.game.resize(2);s.show();
+  byte[] row=MiniPacket.packet(0x6b,0);row[2]=3;row[6]=3;row[7]=1;row[8]=2;MiniPacket.checksum(row);
+  s.receive(row);int commands=a.mini.commands.size();
+  assertTrue(s.labels[3].getText().toString().contains("у резерві"));
+  assertTrue(s.labels[3].getText().toString().contains("На зв’язку"));
+  assertTrue(s.countLabel.getText().toString().contains("У резерві: 1"));
+  a.game.resize(4);s.updateLabel(3);s.updateEmpty();
+  assertTrue(s.labels[3].getText().toString().contains(a.game.names[3]));
+  assertFalse(s.labels[3].getText().toString().contains("у резерві"));
+  assertEquals(commands,a.mini.commands.size());assertArrayEquals(row,s.rows[3]);
+ }
  @Test public void voltagePresenceAndPairingUpdateWithoutReplacingRows(){
   WirelessScreen s=a.wirelessScreen;s.show();assertTrue(s.dialog.isShowing());TextView label=s.labels[15];
   byte[]p=new byte[20];p[0]=0x6b;p[1]=4;p[2]=15;p[3]=1;p[4]=15;p[5]=32;p[6]=32;p[7]=1;p[8]=2;p[14]=(byte)0x22;p[15]=0x10;MiniPacket.checksum(p);

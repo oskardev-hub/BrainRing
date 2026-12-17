@@ -5,6 +5,11 @@
 struct SettingsFiles {
   const char *prefix;
   explicit SettingsFiles(const char *name) : prefix(name) {}
+  bool exists(int slot) {
+    if (!quizFilesystemReady()) return false;
+    char name[48]; snprintf(name, sizeof(name), "%s%d.bin", prefix, slot);
+    return LittleFS.exists(name);
+  }
   bool read(int slot, uint8_t *data, size_t size) {
     if (!quizFilesystemReady()) return false;
     char name[48]; snprintf(name, sizeof(name), "%s%d.bin", prefix, slot);

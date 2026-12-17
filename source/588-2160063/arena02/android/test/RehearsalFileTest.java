@@ -41,6 +41,16 @@ public final class RehearsalFileTest {
     value = RehearsalFile.decode(legacy.toString(), 10);
     ok(value.teamCount == 4 && value.round == 7 && value.scores[1] == 17 && value.phase == Game.PAUSED, "complete legacy file migrates");
 
+    // A 602 export made before the first question used uptime for an unused
+    // elapsedOpen, including in the optional undo. No clock is running here.
+    JSONObject idle = sample();idle.put("elapsedOpen", 9L * 86400000);
+    idle.put("undo",sample().put("elapsedOpen", 8L * 86400000));
+    idle.getJSONArray("teams").getJSONObject(0).put("score",91);
+    value=RehearsalFile.decode(idle.toString(),15);
+    ok(value.scores[0]==91&&value.undo(16)&&value.scores[0]==0,"602 idle export after long phone uptime");
+    final String invalidElapsed=idle.put("phase",Game.OPEN).toString();
+    rejects(()->RehearsalFile.decode(invalidElapsed,15),"active clock remains bounded");
+
     JSONObject bad = sample(); bad.put("formatVersion", 6); final String future = bad.toString();
     rejects(() -> RehearsalFile.decode(future, 0), "unknown version rejected");
     bad = sample(); bad.remove("teams"); final String missing = bad.toString();

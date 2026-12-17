@@ -24,7 +24,7 @@ COMMON = HERE.parent
 RUNTIME = COMMON.parent / 'BrainRing/src/runtime'
 
 CPP = sorted(p for p in HERE.glob('*_test.cpp'))
-PY = ['current_receiver_test.py', 'full_radio_runtime_test.py', 'wireless_options_runtime_test.py',
+PY = ['current_receiver_test.py', 'scenario_roster_runtime_test.py', 'full_radio_runtime_test.py', 'wireless_options_runtime_test.py',
       'rebind_lamp_test.py', 'ordered_input_test.py', 'team_store_test.py', 'wifi_update_test.py']
 STRESS = ['radio_stress_test.py']
 

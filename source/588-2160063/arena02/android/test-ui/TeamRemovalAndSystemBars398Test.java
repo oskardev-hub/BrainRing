@@ -88,10 +88,11 @@ public class TeamRemovalAndSystemBars398Test {
    View dock=a.root.getChildAt(a.root.getChildCount()-1);assertEquals(a.dp(800)-24-a.dp(8),dock.getBottom());if(pass==0)a.build();
   }
  }
- @Test public void noOfflineEntryButHardwareControlsStay(){
+ @Test public void trainingIsSeparateFromFindingTheLamp(){
   MainActivity a=open();
-  assertNull(ActivitySmokeTest.findText(a.root,"Спробувати без обладнання"));
-  assertNotNull(ActivitySmokeTest.findText(a.root,"Підключити пристрій"));
+  assertNotNull(ActivitySmokeTest.findText(a.root,"Спробувати без лампи"));
+  assertNotNull(ActivitySmokeTest.findText(a.root,"Знайти лампу"));
+  assertFalse(a.localMode);
  }
  @Test public void deletionHasConfirmationAndKeepsClientRosterUntilAck(){
   MainActivity a=open();a.mini.ready=true;a.mini.suiteAvailable=true;a.mini.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_2160005";
@@ -113,7 +114,13 @@ public class TeamRemovalAndSystemBars398Test {
  @Test public void exactDeviceMenuOrderAndNoFooter(){
   MainActivity a=open();a.page=2;a.settingsSection=1;a.build();
   java.util.List<String> labels=new java.util.ArrayList<>();collect(a.body,labels);
-  String[] expected={"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Історія гри","Оновлення ПЗ"};
+  assertTrue(labels.contains("Підключити лампу"));
+  assertFalse(labels.contains("Індикатори команд"));
+  assertFalse(labels.contains("Wi‑Fi лампи"));
+  a.mini.ready=true;a.build();
+  ActivitySmokeTest.findText(a.body,"Технічні налаштування").performClick();
+  labels.clear();collect(a.body,labels);
+  String[] expected={"Кнопки команд і ведучого","Світло гри","Звуки","Wi‑Fi лампи","Історія гри","Оновлення","Індикатори команд","MagicQ / Art‑Net"};
   int previous=-1;for(String name:expected){int at=labels.indexOf(name);assertTrue(name,at>previous);previous=at;}
   assertFalse(labels.contains("BrainRing "+BuildInfo.VERSION));
  }

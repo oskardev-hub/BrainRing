@@ -13,17 +13,32 @@ public final class GameScreen {
 
   public boolean answering, timed;
 
+  static String points(int value) {
+    int v = Math.abs(value % 100), d = v % 10;
+    if (v >= 11 && v <= 14) return "балів";
+    return d == 1 ? "бал" : d >= 2 && d <= 4 ? "бали" : "балів";
+  }
+
   public static String falseStartHint(Game g, int team) {
     String name = team >= 0 && team < g.teamCount ? g.names[team] : "Команда";
     String suffix = "";
     if (g.falseStartBlock) suffix += " Пропуск цього питання.";
-    if (g.falseStartPoint) suffix += " Штраф: −" + g.falseStartPenalty + " балів.";
+    if (g.falseStartPoint) suffix += " Штраф: −" + g.falseStartPenalty + " " + points(g.falseStartPenalty) + ".";
     if (suffix.isEmpty()) suffix = " Без штрафу.";
-    return name + " натиснула до дозволу відповідей." + suffix;
+    return name + ": кнопку натиснуто до дозволу відповідей." + suffix;
   }
 
   public static GameScreen from(Game g) {
     GameScreen s = new GameScreen();
+    // A partial roster or a session switch must never present the previous
+    // team's name and verdict, or index a missing team.
+    boolean hasWinner = g.winner >= 0 && g.winner < g.teamCount && g.winner < g.names.length;
+    if (!hasWinner && (g.phase == Game.WON || g.phase == Game.EXPIRED)) {
+      s.status = "Чекаємо на дані";
+      s.title = "Уточнюємо команду";
+      s.hint = "Оцініть відповідь після підтвердження команди.";
+      return s;
+    }
     switch(g.phase) {
       case Game.READING:
         s.title = "Читання питання";
@@ -76,7 +91,7 @@ public final class GameScreen {
         break;
       case Game.DONE:
         s.title = "Питання завершено";
-        s.hint = g.winner >= 0 ? g.names[g.winner] + " · " + g.result : g.result;
+        s.hint = hasWinner ? g.names[g.winner] + " · " + g.result : g.result;
         s.status = "Підсумок питання";
         s.action = "Наступне питання";
         s.primary = NEXT;

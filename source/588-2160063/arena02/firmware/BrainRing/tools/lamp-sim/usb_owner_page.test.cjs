@@ -52,6 +52,50 @@ const fakeSerial = () => {
   const browser = await chromium.launch(process.env.BR_CHROMIUM ? {executablePath: process.env.BR_CHROMIUM} : {});
   const errors = [];
   try {
+    // Android bridge: loading the page is not permission to talk to USB.
+    const phone=await browser.newPage({viewport:{width:320,height:640}});
+    await phone.clock.install();
+    phone.setDefaultTimeout(4000);
+    phone.on('pageerror',e=>errors.push(String(e)));
+    await phone.addInitScript(()=>{
+      window.__sent=[];
+      window.OwnerUSB={send(cmd){window.__sent.push(cmd);}};
+    });
+    await phone.goto('file://'+html);
+    assert.deepEqual(await phone.evaluate(()=>window.__sent),[],'USB must be opened by a deliberate tap');
+    await phone.locator('#connect').click();
+    assert.deepEqual(await phone.evaluate(()=>window.__sent),['BR-OWNER?']);
+    await phone.evaluate(()=>usbReply('DENIED'));
+    assert(await phone.locator('#connect').isEnabled());
+    await phone.locator('#connect').click();
+    await phone.evaluate(()=>usbReply('READY'));
+    assert.equal(await phone.locator('#code').innerText(),'••••••');
+    await phone.locator('#show').click();
+    assert.equal(await phone.evaluate(()=>window.__sent.at(-1)),'BR-PIN?');
+    // An old reply must not reveal the PIN after switching away and back.
+    await phone.evaluate(()=>{window.onblur();window.onfocus();usbReply('BR-PIN 482913');});
+    assert.equal(await phone.locator('#code').innerText(),'••••••');
+    await phone.locator('#show').click();await phone.evaluate(()=>usbReply('BR-PIN 482913'));
+    assert.equal(await phone.locator('#code').innerText(),'482913');
+    await phone.clock.fastForward(15001);
+    assert.equal(await phone.locator('#code').innerText(),'••••••');
+    await phone.locator('#show').click();await phone.evaluate(()=>usbReply('BR-PIN 482913'));
+    await phone.evaluate(()=>window.onblur());
+    assert.equal(await phone.locator('#code').innerText(),'••••••');
+    await phone.evaluate(()=>window.onfocus());
+    await phone.locator('#show').click();await phone.evaluate(()=>usbReply('BR-PIN REBOOT'));
+    assert(await phone.locator('#done').isVisible());
+    await phone.evaluate(()=>usbReply('BR-REBOOT NONE'));
+    assert(await phone.locator('#controls').isVisible());
+    await phone.locator('#edit').click();
+    await phone.locator('#first').fill('705318');await phone.locator('#second').fill('705318');
+    await phone.evaluate(()=>usbReply('DETACHED'));
+    assert.equal(await phone.locator('#first').inputValue(),'');
+    assert.equal(await phone.locator('#second').inputValue(),'');
+    assert(await phone.locator('#start').isVisible());
+    assert(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    assert(await phone.evaluate(()=>window.__sent.every(c=>c==='BR-OWNER?'||c==='BR-PIN?')));
+    await phone.close();
     const page = await browser.newPage({viewport: {width: 412, height: 860}});
     page.setDefaultTimeout(6000);
     page.on('pageerror', e => errors.push(String(e)));
@@ -72,8 +116,9 @@ const fakeSerial = () => {
     await page.locator('#first').fill('705318'); await page.locator('#second').fill('705319');
     await page.locator('#save').click();
     assert.match(await page.locator('#error').innerText(), /не збігаються/);
-    await page.locator('#first').fill('705318'); await page.locator('#second').fill('705318');
-    await page.locator('#save').click();
+    await page.locator('#first').fill('705318');await page.locator('#first').press('Enter');
+    assert(await page.locator('#second').evaluate(e=>document.activeElement===e));
+    await page.locator('#second').fill('705318');await page.locator('#second').press('Enter');
     await page.locator('#done:not([hidden])').waitFor();
     assert.equal(await page.evaluate(() => window.__lamp.pending), '705318');
     await shot('usb-2-saved');

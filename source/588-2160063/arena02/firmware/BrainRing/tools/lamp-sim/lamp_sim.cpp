@@ -109,15 +109,43 @@ static bool saveScenario() {
   if(scenarios->current())return true;
   static uint8_t arena[Arena::RecordSize],session[SessionProgress::Size];
   Arena::capture(api.arena,core);Arena::encode(api.arena,arena);
-  const auto classic=ClassicProgress::capture(core);SessionProgress::encode(core,classic,arena,session);
-  const bool ok=scenarios->save(session,core,*scenarios->game,scenarios->ledger);scenarios->stored(*scenarios->game,ok);return ok;
+  // Match SettingsRuntime: the active scenario projects zero points and
+  // timeouts onto the live controller. Those are NOT valid classic settings.
+  auto settings=core;
+  if(api.arena.stage!=Arena::Off)Arena::classicRules(api.arena,settings);
+  auto snapshot=*scenarios->game;
+  if(Scenario::active(snapshot))Scenario::restoreClassic(snapshot,settings);
+  Scenario::prepareCheckpoint(snapshot,now());
+  SessionProgress::encode(settings,ClassicProgress::capture(core),arena,session);
+  const bool ok=scenarios->save(session,settings,snapshot,scenarios->ledger);
+  scenarios->stored(snapshot,ok);return ok;
 }
 static bool restoreScenario(uint32_t t) {
   auto record=TaskMemory::buffer(Scenario::Checkpoint::Size);if(!record)return false;
   Scenario::CheckpointStore store(scenarioFiles);if(!store.load(reinterpret_cast<uint8_t*>(record.get())))return false;
-  ClassicProgress classic;Scenario::Game game;Scenario::CommandLedger ledger;
-  if(!Scenario::Checkpoint::decode(reinterpret_cast<uint8_t*>(record.get()),core,classic,api.arena,game,ledger,t))return false;
+  ControllerCore next;Arena::Game arena;ClassicProgress classic;Scenario::Game game;Scenario::CommandLedger ledger;
+  if(!Scenario::Checkpoint::decode(reinterpret_cast<uint8_t*>(record.get()),next,classic,arena,game,ledger,t))return false;
+  core=next;api.arena=arena;
   return scenarios->restore(game,ledger,t);
+}
+static bool startScenarios(uint32_t t) {
+  // A simulated restart must not keep Game, receipts or a cached journal
+  // alive in RAM when the on-disk checkpoint cannot be decoded.
+  // The device generates distinct boot ids in scenarioBegin / operatorBegin.
+  // Keep the two namespaces disjoint even in deterministic test runs.
+  scenarios=std::make_unique<Scenario::Service>(scenarioFiles,core,boot^2u);
+  scenarios->bindClassicHall();scenarios->hash=digest;scenarios->random=random32;scenarios->busy=fixedArenaBusy;
+  if(restoreScenario(t)){
+    // recover() advances the revision even for an already finished show.
+    // Match the lamp's SettingsRuntime autosave after a healthy restore:
+    // otherwise /state says "pending" forever until the next host action.
+    // Do not replace a damaged checkpoint or commit a missing package.
+    if(scenarios->active()&&scenarios->package&&scenarios->storageOK&&
+       !scenarios->recoveryFailed&&!scenarios->current())saveScenario();
+    return true;
+  }
+  if(!Scenario::CheckpointStore(scenarioFiles).exists())return true;
+  scenarios->storageOK=false;scenarios->recoveryFailed=true;return false;
 }
 
 struct Request { std::string method, path, query, body, token, cookie, origin, host; bool brHeader = false; };
@@ -214,8 +242,12 @@ static void handle(int fd, const Request &r) {
   }
   if(r.path=="/arena/og"||r.path.rfind("/arena/og/",0)==0)return send(fd,410,"application/json","{\"res\":\"removed\"}");
   if(r.method=="GET"&&r.path=="/arena/android-local.js")return send(fd,200,"application/javascript","// Native transport is injected by Android.\n");
-  if (r.method == "GET" && (r.path == "/" || r.path == "/arena" || r.path == "/arena/")) return send(fd, 200, "text/html; charset=utf-8", file("console.html"));
-  if (r.method == "GET" && (r.path == "/arena/public" || r.path == "/arena/public/")) return send(fd, 200, "text/html; charset=utf-8", file("public.html"));
+  // Exercise the exact shell embedded by operator_web_build.py when requested.
+  // Keep legacy operator fixtures available for their compatibility suite.
+  const char *shell = getenv("BR_SIM_EMBEDDED_WEB");
+  const bool embedded = shell && !strcmp(shell, "1");
+  if (r.method == "GET" && (r.path == "/" || r.path == "/arena" || r.path == "/arena/")) return send(fd, 200, "text/html; charset=utf-8", file(embedded ? "console-redirect.html" : "console.html"));
+  if (r.method == "GET" && (r.path == "/arena/public" || r.path == "/arena/public/")) return send(fd, 200, "text/html; charset=utf-8", file(embedded ? "public-redirect.html" : "public.html"));
   if (r.method == "GET" && r.path == "/arena/api/v2/public")
     return send(fd, 200, "application/json", json([](Out &o) { publicState(o, api, core, now(), flags()); }));
   if (r.path.rfind("/arena/api/v2/", 0) == 0 && r.method == "POST" && !r.brHeader)
@@ -334,7 +366,7 @@ static void handle(int fd, const Request &r) {
     { const auto kept = browser.trusted; browser = OperatorApi::BrowserAccess(); browser.trusted = kept; } // NVS keeps trusted browsers, RAM loses requests and sessions
     core.reading(false, t, true); memcpy(core.scores, scores, sizeof scores); // running timers are not restored
     if (!Arena::decode(api.arena, record, core, t)) fprintf(stderr, "arena record not restored\n");
-    scenarios->boot=boot;restoreScenario(t);
+    if(!startScenarios(t))return send(fd,500,"application/json","{\"err\":\"recovery\"}");
     return send(fd, 200, "application/json", "{}");
   }
   if (r.method == "POST" && r.path == "/sim/setup") {
@@ -409,8 +441,7 @@ int main(int argc, char **argv) {
   { const char *mode = getenv("BR_SIM_ACCESS"); browserLogin = mode && !strcmp(mode, "browser"); }
   api.access.rotate(random32);
   core.newGame(now(), true);
-  scenarios=std::make_unique<Scenario::Service>(scenarioFiles,core,boot);scenarios->hash=digest;scenarios->random=random32;scenarios->busy=fixedArenaBusy;
-  restoreScenario(now());
+  if(!startScenarios(now()))fprintf(stderr,"scenario checkpoint not restored\n");
   const int s = socket(AF_INET, SOCK_STREAM, 0); int one = 1;
   setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
   sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(uint16_t(port)); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);

@@ -63,7 +63,144 @@ public class MiniBleForegroundTest {
   env.ble.close();
  }
 
+ private static void invalidatedDiscovery() {
+  MiniBleTransportTest.Env env = new MiniBleTransportTest.Env();
+  BluetoothGatt g = MiniBleTransportTest.open(env, MiniBleTransportTest.device(), true);
+  MiniBleTransportTest.finish(env,g);
+  int subscriptions=g.subscriptions, discoveries=g.discoveries;
+  g.cb.onServiceChanged(g);Handler.advance(0);
+  g.cb.onServiceChanged(g);g.cb.onServiceChanged(g);Handler.advance(0);
+  check(g.discoveries==discoveries+1,"repeat invalidation must not overlap discovery");
+  g.cb.onServicesDiscovered(g,0);Handler.advance(0);
+  check(g.discoveries==discoveries+2 && g.subscriptions==subscriptions,
+      "coalesce changes during discovery and never subscribe to stale services");
+  g.cb.onServicesDiscovered(g,0);Handler.advance(0);
+  check(g.subscriptions==subscriptions+1,"only current services subscribe");
+  g.cb.onDescriptorWrite(g,g.service.getCharacteristic(MiniBle.TX).getDescriptor(MiniBle.CCCD),0);
+  Handler.advance(0);MiniBleTransportTest.finish(env,g);env.ble.close();
+ }
+
+ private static void rejectedSubscriptionWhilePaused() {
+  MiniBleTransportTest.Env env = new MiniBleTransportTest.Env();
+  BluetoothGatt g = MiniBleTransportTest.open(env, MiniBleTransportTest.device(), true);
+  MiniBleTransportTest.finish(env,g);
+  g.refuseDescriptors=1;
+  g.cb.onServiceChanged(g);g.cb.onServicesDiscovered(g,0);Handler.advance(0);
+  int subscriptions=g.subscriptions, discoveries=g.discoveries, reads=g.reads;
+  env.ble.pauseDiscovery();Handler.advance(300);
+  check(!g.closed && g.discoveries==discoveries && g.subscriptions==subscriptions,
+      "rejected CCCD retry cannot use ATT in background");
+  env.ble.resumeDiscovery();Handler.advance(0);
+  check(g.discoveries==discoveries+1 && g.reads==reads,
+      "parked CCCD retry releases the ATT reservation on resume");
+  g.cb.onServicesDiscovered(g,0);Handler.advance(0);
+  check(g.subscriptions==subscriptions+1,"fresh discovery retries CCCD");
+  g.cb.onDescriptorWrite(g,g.service.getCharacteristic(MiniBle.TX).getDescriptor(MiniBle.CCCD),0);
+  Handler.advance(0);MiniBleTransportTest.finish(env,g);env.ble.close();
+ }
+
+ private static void completedSubscriptionWhilePaused(){
+  MiniBleTransportTest.Env env=new MiniBleTransportTest.Env();
+  BluetoothGatt g=MiniBleTransportTest.open(env,MiniBleTransportTest.device(),true);
+  MiniBleTransportTest.finish(env,g);
+  g.cb.onServiceChanged(g);g.cb.onServicesDiscovered(g,0);Handler.advance(0);
+  int reads=g.reads,discoveries=g.discoveries;
+  env.ble.pauseDiscovery();
+  g.cb.onDescriptorWrite(g,g.service.getCharacteristic(MiniBle.TX).getDescriptor(MiniBle.CCCD),0);
+  Handler.advance(0);
+  check(g.reads==reads && g.discoveries==discoveries,"background CCCD completion does not start hydration");
+  env.ble.resumeDiscovery();Handler.advance(0);
+  check(g.discoveries==discoveries+1 && !g.disconnected,"resume subscription on original GATT");
+  env.ble.close();
+ }
+
+ private static void staleNotificationsDuringDiscovery(){
+  MiniBleTransportTest.Env env=new MiniBleTransportTest.Env();
+  BluetoothGatt g=MiniBleTransportTest.open(env,MiniBleTransportTest.device(),true);
+  MiniBleTransportTest.finish(env,g);
+  BluetoothGattCharacteristic old=g.service.getCharacteristic(MiniBle.TX);
+  byte[] event=MiniPacket.packet(0x67,0);MiniPacket.checksum(event);
+  int before=env.configs;
+  g.cb.onServiceChanged(g);Handler.advance(0);
+  g.cb.onCharacteristicChanged(g,old,event);Handler.advance(0);
+  old.setValue(event);g.cb.onCharacteristicChanged(g,old);Handler.advance(0);
+  check(env.configs==before,"discard notifications from invalidated services during discovery");
+  g.cb.onServicesDiscovered(g,0);Handler.advance(0);
+  g.cb.onDescriptorWrite(g,old.getDescriptor(MiniBle.CCCD),0);Handler.advance(0);
+  MiniBleTransportTest.finish(env,g);
+  before=env.configs;
+  MiniBleTransportTest.changed(g,event);
+  check(env.configs==before+1,"accept fresh notifications after recovery");
+  env.ble.close();
+ }
+
+ private static void failedRediscovery(int code){
+  MiniBleTransportTest.Env env=new MiniBleTransportTest.Env();
+  BluetoothDevice d=MiniBleTransportTest.device();
+  BluetoothGatt g=MiniBleTransportTest.open(env,d,true);
+  MiniBleTransportTest.finish(env,g);
+  int subscriptions=g.subscriptions;
+  g.cb.onServiceChanged(g);g.cb.onServiceChanged(g);g.cb.onServicesDiscovered(g,code);
+  Handler.advance(0);
+  check(g.disconnected && !env.ble.connected(),"a real GATT failure still retires the invalidated session");
+  g.cb.onServicesDiscovered(g,0);Handler.advance(5000);
+  check(d.clients.size()==2 && g.subscriptions==subscriptions,"one recovery, no late subscription: "+code);
+  check(env.ble.diagnostics().contains("origin=android status="+code),"retain native status: "+code);
+  env.ble.close();
+ }
+
+ private static void failedHandshakeMtu(){
+  for(int code:new int[]{147,257}){
+   MiniBleTransportTest.Env env=MiniBlePixel2Test.env();
+   BluetoothGatt g=MiniBlePixel2Test.start(env,MiniBleTransportTest.device(),true,true);
+   check(g.mtuRequests==1 && g.subscriptions==0,"MTU pending");
+   g.cb.onMtuChanged(g,23,code);g.cb.onMtuChanged(g,247,0);Handler.advance(0);
+   check(g.disconnected && g.subscriptions==0 && env.ble.diagnostics().contains("origin=android status="+code),
+       "terminal MTU error is not a fallback to 23 bytes: "+code);
+   env.ble.close();
+  }
+ }
+
+ private static void invalidatedReadFailure(){
+  for(int code:new int[]{147,257}){
+   MiniBleTransportTest.Env env=new MiniBleTransportTest.Env();
+   BluetoothGatt g=MiniBleTransportTest.open(env,MiniBleTransportTest.device(),true);
+   g.cb.onServiceChanged(g);g.cb.onCharacteristicRead(g,g.reading,null,code);Handler.advance(0);
+   check(g.disconnected && g.discoveries==1 && env.ble.diagnostics().contains("origin=android status="+code),
+       "failed pending read retires GATT instead of starting stale rediscovery: "+code);
+   env.ble.close();
+  }
+ }
+
+ private static void exhaustedNativeFailure(int code){
+  MiniBleTransportTest.Env env=new MiniBleTransportTest.Env();
+  BluetoothDevice d=MiniBleTransportTest.device();
+  env.ble.connect(d);Handler.advance(350);
+  for(int n=0;n<3;n++){
+   check(d.clients.size()==n+1,"one client per connection attempt: "+code);
+   BluetoothGatt g=d.clients.get(n);
+   g.cb.onConnectionStateChange(g,code,BluetoothProfile.STATE_DISCONNECTED);
+   Handler.advance(5000);
+   if(n==1){
+    check(env.manager.adapter.scanner.starts==1,"the last retry requires a fresh advertisement");
+    env.manager.adapter.scanner.callback.onScanResult(0,MiniBleTransportTest.advertisement(d));Handler.advance(350);
+   }
+  }
+  check(!env.ble.active()&&d.clients.size()==3,"stop after two retries: "+code);
+  check(env.ble.label().contains(code==147?"живлення":"іншого телефона"),
+      "give a next step specific to the native failure: "+code+" "+env.ble.label());
+  check(env.ble.diagnostics().contains("origin=android status="+code),"keep diagnostic detail: "+code);
+  env.ble.close();
+ }
+
  public static void main(String[] args) {
+  exhaustedNativeFailure(147);exhaustedNativeFailure(257);
+  failedHandshakeMtu();invalidatedReadFailure();
+  invalidatedDiscovery();
+  rejectedSubscriptionWhilePaused();
+  completedSubscriptionWhilePaused();
+  staleNotificationsDuringDiscovery();
+  failedRediscovery(147);failedRediscovery(257);
   accessDuringRediscovery();
   accessFailure(147, true);
   accessFailure(257, true);

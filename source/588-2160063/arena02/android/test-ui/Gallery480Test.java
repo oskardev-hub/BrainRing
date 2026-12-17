@@ -44,9 +44,9 @@ public class Gallery480Test {
   a.game.falseStartPoint=true;a.game.falseStartBlock=true;a.game.falseStartPenalty=3;a.game.press(1,a.now());
   page("50-false-start",0,0);assertTrue(a.earlyText.getText().toString().contains("−3"));
   for(int phase=0;phase<=7;phase++){a.game.newGame();a.game.phase=phase;a.game.winner=phase==Game.WON||phase==Game.EXPIRED?0:-1;a.game.pausedPhase=Game.OPEN;a.game.answerLeft=15000;a.game.waitSeconds=10;page("51-phase-"+phase,0,0);assertNotNull(a.title);assertEquals(phase==Game.GAME_OVER?View.GONE:View.VISIBLE,a.teamGrid.getVisibility());assertTrue(a.utilityRow.getVisibility()!=View.VISIBLE||a.pause.getVisibility()==View.VISIBLE||a.undo.getVisibility()==View.VISIBLE||a.addTime.getVisibility()==View.VISIBLE);}
-  a.game.newGame();a.game.press(0,a.now());a.game.release(0,a.now());page("52-game-action-menu",0,0);assertNull(ActivitySmokeTest.findText(a.root,"Пропустити питання"));click("Дії гри  ···");dialog("53-game-action-menu");
+  a.game.newGame();a.game.press(0,a.now());a.game.release(0,a.now());page("52-game-action-menu",0,0);assertTrue(a.finish.isShown());HostUiPath.openActions(a);dialog("53-game-action-menu");
   a.localMode=false;a.mini.scanning=true;page("54-scanning",0,0);a.mini.scanning=false;
-  a.mini.ready=true;a.mini.physicalConnected=true;a.remoteMode=true;a.mini.firmwareVersion="OTA2_LOCAL_2160034";page("55-connected",0,0);a.wifiScreen.show();assertEquals(View.GONE,a.wifiScreen.forgetButton.getVisibility());WifiScreenTest.savedNetwork(a.wifiScreen,"Home");assertEquals(View.VISIBLE,a.wifiScreen.forgetButton.getVisibility());dialog("56-known-wifi");a.wifiScreen.close();
+  a.mini.ready=true;a.mini.physicalConnected=true;a.remoteMode=true;a.mini.firmwareVersion="OTA2_LOCAL_2160034";a.gameHub.chooseButtons();page("55-connected",0,0);a.wifiScreen.show();assertEquals(View.GONE,a.wifiScreen.forgetButton.getVisibility());WifiScreenTest.savedNetwork(a.wifiScreen,"Home");assertEquals(View.VISIBLE,a.wifiScreen.forgetButton.getVisibility());dialog("56-known-wifi");a.wifiScreen.close();
  }
  @Test public void updateStates()throws Exception{
   a.otaNotice.stop();a.mini.ready=true;a.mini.physicalConnected=true;a.remoteMode=true;a.mini.firmwareVersion="OTA2_LOCAL_2160034";
@@ -61,12 +61,12 @@ public class Gallery480Test {
  @Test public void gallery()throws Exception{
   a.otaNotice.stop();page("01-connect",0,0);
   a.localMode=true;a.game.externalControl=false;a.game.newGame();
-  page("02-game",0,0);page("03-teams",1,0);page("04-rules",2,0);page("05-guide",2,2);page("06-history",3,0);
+  page("02-game",0,0);page("03-teams",1,0);page("04-rules",2,0);a.localMode=false;page("05-guide",0,0);click("Як підключити лампу");frame(screen(),"05-guide-open",0,false);a.localMode=true;page("06-history",3,0);
   TeamScreen teams=new TeamScreen(a);teams.teamOptions(0);dialog("07-team");teams.colorPicker(0);dialog("08-color");
   QuizGameScreen game=new QuizGameScreen(a);game.showOrder();dialog("09-queue");game.confirmNewGame();dialog("10-new-game");
   a.localMode=false;a.remoteMode=true;a.mini.ready=true;a.mini.physicalConnected=true;a.mini.audioAvailable=true;a.mini.profilesAvailable=true;a.mini.firmwareVersion="OTA2_LOCAL_2160033";
-  page("11-device",2,1);
-  String[] labels={"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Оновлення ПЗ"};
+  page("11-device",2,1);HostUiPath.openDevices(a);
+  String[] labels=HostUiPath.PANELS;
   String[] names={"12-wireless","13-wifi","14-effects","15-indicators","16-sound","17-artnet","18-update"};
   for(int i=0;i<labels.length;i++){click(labels[i]);dialog(names[i]);}
   a.wirelessScreen.show();a.wirelessScreen.chooseRole(255);dialog("19-role");

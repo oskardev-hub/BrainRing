@@ -12,6 +12,19 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const pult = await ctx.newPage(); watch(pult, errors, 'pult');
     await login(pult, sim);
+    await pult.waitForFunction(() => App.library && !App.libraryLoading);
+    const readFailures = await pult.evaluate(async () => {
+      const read = BR.scenarios;
+      let count = 0;
+      BR.scenarios = async () => { if (++count <= 3) throw Error('offline'); return read.call(BR); };
+      try {
+        App.library = null; await loadLibrary(true); await sleep(100);
+        return count;
+      } finally { BR.scenarios = read; }
+    });
+    assert.equal(readFailures, 1, 'a failed library read must not trigger a render/request loop');
+    await pult.locator('.game-card').getByRole('button', { name: 'Повторити' }).click();
+    await pult.waitForFunction(() => App.library && !App.libraryLoading);
     // The installed 588 Android app still opens /arena/og: it must land on the new pages.
     for (const [from, to] of [['/arena/og', '/arena/scenarios"'], ['/arena/og/hall', '/arena/scenarios/public"']]) assert.ok((await (await fetch(sim.base + from)).text()).includes('url=' + to), from + ' redirects');
     await shot(pult, 'quick-01-home');
@@ -52,7 +65,13 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const season = await pult.evaluate(() => ['snow','snow','spring','spring','spring','summer','summer','summer','autumn','autumn','autumn','snow'][new Date().getMonth()]);
     await hall.waitForFunction(n => document.documentElement.dataset.season === n, season);
     await pult.locator('[data-tab="game"]').click();
-    await pult.locator('.game-card.quick button.primary').click();
+    // The raised buzzer is a real target of the same accessible Play button.
+    const buzzer = await pult.locator('.game-card.quick').evaluate(card => {
+      const r = card.getBoundingClientRect(), x = r.x + r.width * .82, y = r.y + r.height * .48;
+      return { x, y, play: document.elementFromPoint(x, y) === card.querySelector('.primary') };
+    });
+    assert.ok(buzzer.play);
+    await pult.mouse.click(buzzer.x, buzzer.y);
     await pult.locator('#dock button.primary').waitFor();
     // A second controller can replace the game while a confirmation remains open.
     const previousSession = await pult.evaluate(() => App.state.arena.session);
@@ -80,7 +99,19 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     await shot(hall, 'quick-02-hall-open');
     await sim.post('/sim/press', 'team=2');
     await pult.locator('#dock button.ok').waitFor({ timeout: 5000 });
-    await hall.locator('.floor', { hasText: 'Сокіл' }).waitFor({ timeout: 5000 });
+    const actor = hall.locator('.scores .team.floor',{hasText:'Сокіл'});
+    await actor.locator('.role',{hasText:'Відповідає'}).waitFor({timeout:5000});
+    assert.equal(await hall.locator('.floor-card').count(),0,'do not repeat the answering team above its public score');
+    const oldSize=hall.viewportSize();
+    for(const [width,height] of [[1920,1080],[320,640]]) {
+      await hall.setViewportSize({width,height});
+      const {x,width:w}=await hall.locator('.timer').boundingBox();
+      assert.ok(Math.abs(x+w/2-width/2)<1,'centred digits at '+width);
+      assert.ok(await actor.isVisible());
+    }
+    await hall.setViewportSize(oldSize);
+    await pult.waitForFunction(() => document.querySelector('.stage-line').getBoundingClientRect().top >= document.querySelector('header').getBoundingClientRect().bottom, null, { timeout: 2500 });
+    await pult.locator('.toast').first().waitFor({ state: 'detached', timeout: 6000 });
     await shot(pult, 'quick-03-pult-answer'); await shot(hall, 'quick-04-hall-answer');
     await pult.locator('#dock button.ok').click();
     await pult.locator('.stage-line', { hasText: 'Сокіл: +1' }).waitFor({ timeout: 5000 });
@@ -92,6 +123,10 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     await pult.getByRole('button', { name: 'Завершити гру' }).first().click();
     await pult.getByRole('dialog',{name:'Завершити гру?'}).locator('button.bad').click();
     await hall.locator('.podium .first', { hasText: 'Сокіл' }).waitFor({ timeout: 5000 });
+    assert.deepEqual(await pult.locator('.standings tbody tr td:first-child').allTextContents(), ['1','2','2','2'], 'equal scores share one place on the pult');
+    assert.deepEqual(await hall.locator('.podium .block').allTextContents().then(a => a.sort()), ['1','2','2','2'], 'the hall agrees with the controller');
+    assert.equal(await pult.locator('.team .adj button, .journal button, #adjStep').count(), 0, 'finished games cannot be edited');
+    assert.equal(await pult.getByRole('button', { name: 'Закрити гру' }).count(), 1);
     // The first place appears last. Presence in the DOM alone can still
     // capture an empty winner's spot during the podium entrance.
     await hall.waitForFunction(() => {
@@ -106,9 +141,15 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const pp = await phone.newPage(); watch(pp, errors, 'phone');
     await login(pp, sim);
+    assert.ok(await pp.locator('#openPublic').isVisible(), 'the mobile host can open the hall');
     const overflow = await pp.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(overflow <= 1, `phone page scrolls sideways by ${overflow}px`);
     await shot(pp, 'quick-07-phone-home');
+    for (const width of [320,360,412,768,1024]) {
+      await pp.setViewportSize({ width, height: 800 });
+      assert.ok(await pp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'home overflow at ' + width);
+      assert.ok(await pp.locator('.game-card.quick button.primary').evaluate(b => b.offsetHeight >= 44));
+    }
     const collision = await pp.evaluate(async () => {
       const pkg = BRPack.newPackage(BRPack.slug('Кнопки'), 'Кнопки');
       pkg.blocks[0].questions.push({id:'q1',type:'buzzer',price:10});

@@ -8,8 +8,10 @@
 // corrupt record can never partially replace the running configuration.
 struct SettingsRecord {
   static constexpr size_t LEGACY_SIZE = 480, SIZE = 700;
-  static uint32_t crc(const uint8_t *data, size_t size) {
-    uint32_t value = 0xffffffff;
+  // Passing the preceding chunk's finalized CRC is equivalent to hashing
+  // the concatenation. The default keeps every persisted CRC unchanged.
+  static uint32_t crc(const uint8_t *data, size_t size, uint32_t preceding = 0) {
+    uint32_t value = ~preceding;
     while (size--) {
       value ^= *data++;
       for (uint8_t i = 0; i < 8; i++)

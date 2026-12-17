@@ -58,6 +58,7 @@ struct SettingsNvs : Backend {
 };
 struct SettingsFiles : Backend {
   explicit SettingsFiles(const char *prefix) : Backend{fsSlots, prefix, failFiles} {}
+  bool exists(int slot) {return slots.count({name,slot})!=0;}
 };
 
 struct CompleteFiles:Scenario::Files {
@@ -73,9 +74,11 @@ struct CompleteFiles:Scenario::Files {
   bool writeReplica(const std::string &p,const void *data,size_t n)override{const auto *s=static_cast<const uint8_t*>(data);nvsSlots[{p,0}]=std::vector<uint8_t>(s,s+(failNvs?n/2:n));return !failNvs;}
 } completeFiles;
 
+#ifndef BR_SCENARIO_INTEGRATION
 constexpr int lock = 0, portMAX_DELAY = 0;
 void xSemaphoreTake(int, int) {}
 void xSemaphoreGive(int) {}
+#endif
 void quizLog(const char *, ...) {}
 void quizDiag(uint8_t,uint32_t,uint32_t,int32_t,int32_t,int32_t) {}
 uint32_t clockMs = 100;
@@ -115,13 +118,17 @@ void operatorArenaStored(uint32_t, bool) { arenaDirty=false; }
 bool operatorArenaRestore(const uint8_t *data, uint32_t now) {
   return Arena::decode(arena, data, core, now);
 }
+#ifndef BR_SCENARIO_INTEGRATION
 bool scenarioCurrentLocked(){return true;}
+bool journalFault=false;
+bool scenarioRecoveryFailedLocked(){return journalFault;}
 void scenarioStoredLocked(const Scenario::Game &,bool){}
 void scenarioClassicRulesLocked(ControllerCore &){}
 void scenarioCaptureLocked(Scenario::Game &game,Scenario::CommandLedger &ledger,uint32_t){game=Scenario::Game();ledger=Scenario::CommandLedger();}
 bool scenarioSave(const uint8_t *classic,const ControllerCore &,const Scenario::Game &game,const Scenario::CommandLedger &ledger){Scenario::CheckpointStore store(completeFiles);return store.save(classic,game,ledger);}
 bool scenarioLoad(uint8_t *record,bool &exists){Scenario::CheckpointStore store(completeFiles);exists=store.exists();return store.load(record);}
 bool scenarioRestoreLocked(const Scenario::Game &,const Scenario::CommandLedger &,uint32_t){return true;}
+#endif
 
 bool notifyFrame(const uint8_t *p, size_t n, uint32_t epoch) {
   assert(epoch == blePeer.epoch && n == 4 && p[0] == 0x41);
@@ -131,7 +138,21 @@ bool notifyFrame(const uint8_t *p, size_t n, uint32_t epoch) {
 }
 '''
 
+faults = r'''
+// Inject allocation failure at the restore boundary, not into the test's map,
+// legacy fixtures, or the independent storage worker tests.
+namespace TestMemory {
+using namespace TaskMemory;
+bool failComplete=false;
+TaskMemory::Buffer buffer(size_t n){
+  if(failComplete&&n==Scenario::Checkpoint::Size)return nullptr;
+  return TaskMemory::buffer(n);
+}
+}
+#define TaskMemory TestMemory
+'''
 scenarios = r'''
+#undef TaskMemory
 using namespace BrainRingRuntime;
 
 static void stepStorage() {
@@ -305,9 +326,27 @@ int main() {
   uint8_t oldPayload[ClassicProgress::LegacySize];
   legacyPayload(finished, ClassicProgress::roster(show), oldPayload, false);
   assert(ClassicProgress::LegacyJournal::save(legacyNvs, oldPayload));
+  // A 530 save must not be reported as the current result when a newer
+  // checkpoint is inaccessible, or when both of the 532 replicas are torn.
+  TestMemory::failComplete=true;
+  core = ControllerCore();restoreClassicProgress(clockMs);
+  assert(sessionRecoveryBlockedLocked() && core.scores[0]==0);
+  core.dirty=true;serviceSettings(true);assert(!scheduled);
+  TestMemory::failComplete=false;
+  for (bool file : {true,false}) {
+    auto &slots=file?fsSlots:nvsSlots;
+    const auto key=std::make_pair(std::string(file?"/brainring-session-":"brsession1"),1);
+    slots[key]={1,2,3};
+    core=ControllerCore();restoreClassicProgress(clockMs);
+    assert(sessionRecoveryBlockedLocked() && core.scores[0]==0);
+    serviceSettings(true);assert(!scheduled && slots.at(key).size()==3);
+    slots.erase(key);
+  }
   core = ControllerCore();
   restoreClassicProgress(clockMs);
-  assert(core.scores[0] == 1 && core.live.phase == 7);
+  assert(!sessionRecoveryBlockedLocked() && core.scores[0] == 1 && core.live.phase == 7);
+  journalFault=true;serviceSettings(true);assert(!scheduled);journalFault=false;
+  puts("PASS blocked stale fallback on allocation failure and torn 532 saves; failed journal not auto-saved");
   assert(!durableClassicReceipt.valid());
   request[28] = 6;
   durableClassicReceipt.record(3, 1, request);
@@ -389,7 +428,7 @@ int main() {
 with tempfile.TemporaryDirectory() as directory:
     source = Path(directory) / "classic_recovery.cpp"
     binary = Path(directory) / "classic_recovery"
-    source.write_text(fakes + implementation + scenarios)
+    source.write_text(fakes + faults + implementation + scenarios)
     subprocess.run(
         ["g++", "-std=c++11", "-O1", "-fsanitize=undefined", "-I" + str(runtime),
          str(source), "-o", str(binary)], check=True

@@ -22,6 +22,8 @@ final class BleGattCallbacks extends BluetoothGattCallback {
     host.h.post(new Runnable() {
 
       public void run() {
+        if (source == host.gatt && (host.handshakeMtuPending || host.ota != null && host.ota.mtuReady != null)
+            && host.retireFailedAtt(code)) return;
         if(source==host.gatt&&host.ota!=null)host.ota.mtuDone(mtu,code);
         if (source == host.gatt) {
           host.record("ANDROID MTU=" + mtu + " status=" + code);
@@ -57,13 +59,21 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           return;
         host.record("ANDROID Service Changed · pending write=" + host.awaitingAck);
         if(host.ota!=null){host.ota.fail("Bluetooth: сервіси лампи змінилися під час OTA");return;}
-        if(host.busy&&!host.writePending&&!host.readGate.pending()&&!host.subscriptionWritePending&&!host.handshakeMtuPending&&!host.servicesRequested){
-          host.h.removeCallbacks(host.writeRetry);host.h.removeCallbacks(host.readRetry);host.h.removeCallbacks(host.subscribeRetry);host.busy=false;
-        }
         host.serviceRefresh = true;
         host.ready = false;
         host.awaitingAck = false;
         host.status("Оновлюємо сервіси пристрою…");
+        // Do not replay queued operations against a different service database.
+        host.h.removeCallbacks(host.arenaPump);
+        ArenaTunnel.dropQueued(host);
+        if (source != host.gatt) return;
+        if (host.arena != null) {
+          host.arena.servicesChanged();
+          return;
+        }
+        if(host.busy&&!host.writePending&&!host.readGate.pending()&&!host.subscriptionWritePending&&!host.handshakeMtuPending&&!host.servicesRequested){
+          host.h.removeCallbacks(host.writeRetry);host.h.removeCallbacks(host.readRetry);host.h.removeCallbacks(host.subscribeRetry);host.busy=false;
+        }
         if (!host.busy && !host.servicesRequested && !host.readGate.pending())
           host.rediscoverServices(source);
       }
@@ -122,12 +132,22 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         if (source != host.gatt || !host.servicesRequested || !host.discoveryStarted)
           return;
         host.discoveryStarted = false;
+        if (code != 0) {
+          host.servicesRequested = false;
+          host.gattFailure(code);
+          return;
+        }
+        if (host.foregroundAllowed && host.serviceRefresh) {
+          // Changes after discovery began invalidate its entire result. Start
+          // exactly one replacement under the same handshake deadline.
+          host.startDiscovery(source);
+          return;
+        }
         host.servicesRequested = false;
         if (!host.foregroundAllowed) {
           host.rediscoverServices(source);
           return;
         }
-        host.serviceRefresh = false;
         BluetoothGattService service = source.getService(host.SERVICE);
         BluetoothGattCharacteristic scoped = service == null ? null : service.getCharacteristic(MiniBle.SCOPED_TX);
         boolean supportsScope = scoped != null && scoped.getDescriptor(MiniBle.CCCD) != null;
@@ -135,10 +155,6 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         BluetoothGattCharacteristic tx = supportsScope ? scoped : service == null ? null : service.getCharacteristic(MiniBle.TX);
         host.rx = service == null ? null : service.getCharacteristic(MiniBle.RX);
         BluetoothGattDescriptor descriptor = tx == null ? null : tx.getDescriptor(MiniBle.CCCD);
-        if (code != 0) {
-          host.gattFailure(code);
-          return;
-        }
         if (host.rx == null || descriptor == null) {
           host.disconnect();
           host.status("На цьому пристрої вікторина недоступна. Оберіть іншу лампу");
@@ -215,12 +231,12 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         host.subscriptionWritePending = false;
         host.subscribing = false;
         host.busy = false;
-        if (host.serviceRefresh) {
-          host.rediscoverServices(source);
-          return;
-        }
         if (code != 0) {
           host.gattFailure(code);
+          return;
+        }
+        if (!host.foregroundAllowed || host.serviceRefresh) {
+          host.rediscoverServices(source);
           return;
         }
         host.readStage = 0;
@@ -235,11 +251,12 @@ final class BleGattCallbacks extends BluetoothGattCallback {
       public void run() {
         if(ACCESS.equals(id)) {
           if (source != host.gatt || !host.readGate.complete(ACCESS)) return;
+          if (host.retireFailedAtt(code)) return;
           if (host.serviceRefresh || !host.foregroundAllowed) {
             host.rediscoverServices(source);
             return;
           }
-          if (code == 133 || code == 147 || code == 257) {
+          if (code == 133) {
             host.gattFailure(code);
             return;
           }
@@ -266,6 +283,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         if (source != host.gatt || !host.readGate.complete(id))
           return;
         host.busy = false;
+        if (host.retireFailedAtt(code)) return;
         if (host.serviceRefresh) {
           host.rediscoverServices(source);
           return;
@@ -354,21 +372,31 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             host.status("Не вдалося отримати дані лампи");
             return;
           }
+          String metadataText = new String(value, java.nio.charset.StandardCharsets.UTF_8);
+          // Capabilities must come from the same complete JSON object, never a
+          // matching prefix of an interrupted long read or a nested object.
+          org.json.JSONObject metadata;
+          try {
+            metadata = new org.json.JSONObject(metadataText);
+          } catch (org.json.JSONException invalid) {
+            host.record("OPTIONAL metadata invalid; retry metadata in60s");
+            host.clearFirmwareCapabilities();
+            host.metadataUnavailable = true;
+            host.metadataRetryAt = android.os.SystemClock.elapsedRealtime() + 60000;
+            advanceRead(source);
+            return;
+          }
           if(host.metadataUnavailable && host.ready) host.status("Лампу підключено");
           host.metadataUnavailable=false;host.metadataRetryAt=0;
-          String metadataText = new String(value, java.nio.charset.StandardCharsets.UTF_8);
           host.record("ESP metadata · " + metadataText);
-          try{org.json.JSONObject metadata=new org.json.JSONObject(metadataText);host.bindDiagnosticPeer(metadata.optLong("diagBoot",-1),metadata.optLong("diagEpoch",-1));host.observeLampWifi(metadata);host.indicatorCapability=metadata.optInt("wiredIndicatorSettings",0)==1;host.classicRetryCapability=metadata.optInt("classicRetry",0)==1;host.teamNameCodepoints=metadata.optInt("teamNameCodepoints",24)==40?40:24;}catch(org.json.JSONException ignored){host.indicatorCapability=false;host.classicRetryCapability=false;host.teamNameCodepoints=24;}
-          String key = "\"quizVersion\":\"";
-          int start = metadataText.indexOf(key);
-          host.suiteAvailable=metadataText.contains("\"suiteUpdate\":true");
-          host.firmwareVersion = "";
-          if (start >= 0) {
-            start += key.length();
-            int end = metadataText.indexOf('"', start);
-            if (end > start)
-              host.firmwareVersion = metadataText.substring(start, end);
-          }
+          host.bindDiagnosticPeer(metadata.optLong("diagBoot",-1),metadata.optLong("diagEpoch",-1));
+          host.observeLampWifi(metadata);
+          host.indicatorCapability=metadata.optInt("wiredIndicatorSettings",0)==1;
+          host.classicRetryCapability=metadata.optInt("classicRetry",0)==1;
+          host.teamNameCodepoints=metadata.optInt("teamNameCodepoints",24)==40?40:24;
+          host.suiteAvailable = Boolean.TRUE.equals(metadata.opt("suiteUpdate"));
+          Object version = metadata.opt("quizVersion");
+          host.firmwareVersion = version instanceof String ? (String) version : "";
           host.fastWrites = FirmwareVersion.build(host.firmwareVersion) >= 2160005;
           if (!host.firmwareVersion.isEmpty())
             host.record("COMPONENT versions: lamp=" + host.firmwareVersion + "; app=" + BuildInfo.VERSION);
@@ -487,6 +515,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           return;
         host.writePending = false;
         host.busy = false;
+        if (host.retireFailedAtt(code)) return;
         if (host.serviceRefresh) {
           host.rediscoverServices(source);
           return;
@@ -520,24 +549,22 @@ final class BleGattCallbacks extends BluetoothGattCallback {
 
   @Override
   public void onCharacteristicChanged(final BluetoothGatt source, BluetoothGattCharacteristic characteristic, byte[] value) {
-    final byte[] b = value == null ? null : value.clone();
-    host.h.post(new Runnable() {
-
-      public void run() {
-        if (source == host.gatt && host.readIds[0].equals(characteristic.getUuid()))
-          host.notifyAck(b);
-      }
-    });
+    notification(source, characteristic.getUuid(), value);
   }
 
   @Override
   public void onCharacteristicChanged(final BluetoothGatt source, BluetoothGattCharacteristic characteristic) {
-    final byte[] value=characteristic.getValue();
-    final byte[] b=value==null?null:value.clone();
+    notification(source, characteristic.getUuid(), characteristic.getValue());
+  }
+
+  private void notification(final BluetoothGatt source, final UUID id, byte[] value) {
+    final byte[] b = value == null ? null : value.clone();
     host.h.post(new Runnable() {
 
       public void run() {
-        if (source == host.gatt && host.readIds[0].equals(characteristic.getUuid()))
+        // Old handles can still send queued notifications during discovery.
+        // Once discovery finishes allow live updates even during hydration.
+        if (source == host.gatt && !host.serviceRefresh && !host.servicesRequested && host.readIds[0].equals(id))
           host.notifyAck(b);
       }
     });

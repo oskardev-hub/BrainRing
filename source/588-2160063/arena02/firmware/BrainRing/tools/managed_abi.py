@@ -31,6 +31,9 @@ compatible_layouts["4942eef9046a2d934f28d7eea0612dd3"]="65728fd8114ff198de568a60
 # BRS2 scenario envelope is never captured by this maintenance codec: active
 # generic sessions explicitly block activation until the operator closes them.
 compatible_layouts["0bb2664e753f8dbd5f25e8378f686020"]="65728fd8114ff198de568a6075f09f27"
+# The closed-hall policy adds only static data/methods to ControllerCore.
+# Its durable marker is in BRS2, outside the raw BRGAME03 checkpoint.
+compatible_layouts["890c75c79039c8a1ad43a679b5ea0c72"]="a058f1e9363b90c1c5dea589271840a2"
 abi=compatible_layouts.get(abi,abi)
 header=root/'CheckpointAbi.h' 
 content='#pragma once\n#define BRAINRING_CHECKPOINT_ABI "'+abi+'"\n'

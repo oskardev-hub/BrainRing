@@ -5,6 +5,7 @@
 // (request -> phone approves -> claim, BrowserAccess.h); default is the
 // 4-digit code of lamps up to 588.
 const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function startSim(bin, fw, teams, mode) {
@@ -12,23 +13,39 @@ async function startSim(bin, fw, teams, mode) {
   const port = String(18500 + Math.floor(Math.random() * 400));
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'br-web-'));
   const web = path.join(fw, 'web');
-  const proc = spawn(bin, [port, path.join(web, 'operator'), path.join(web, 'arena'), store], { stdio: ['ignore', 'pipe', 'pipe'],
-    env: Object.assign({}, process.env, { BR_SIM_ACCESS: browser ? 'browser' : 'code' }) });
-  let log = ''; proc.stderr.on('data', d => { log += d; });
-  const code = await new Promise((ok, fail) => {
-    const t = setTimeout(() => fail(Error('simulator did not start: ' + log)), 15000);
-    proc.stdout.on('data', d => {
-      log += d; const m = /pairing code (\d{4})|login: phone approval/.exec(log);
-      if (m) { clearTimeout(t); ok(m[1] || ''); }
+  let proc, code = '', log = '';
+  async function launch() {
+    log = '';
+    proc = spawn(bin, [port, path.join(web, 'operator'), path.join(web, 'arena'), store], { stdio: ['ignore', 'pipe', 'pipe'],
+      env: Object.assign({}, process.env, { BR_SIM_ACCESS: browser ? 'browser' : 'code' }) });
+    proc.stderr.on('data', d => { log += d; });
+    code = await new Promise((ok, fail) => {
+      const t = setTimeout(() => fail(Error('simulator did not start: ' + log)), 15000);
+      proc.once('error', e => { clearTimeout(t); fail(e); });
+      proc.once('exit', c => { clearTimeout(t); fail(Error('simulator stopped (' + c + '): ' + log)); });
+      proc.stdout.on('data', d => {
+        log += d; const m = /pairing code (\d{4})|login: phone approval/.exec(log);
+        if (m) { clearTimeout(t); ok(m[1] || ''); }
+      });
     });
-  });
+  }
+  await launch();
   const base = 'http://127.0.0.1:' + port;
   const post = (p, body) => fetch(base + p, { method: 'POST', body });
   // The phone owner (browser login only).
   const access = async (action, extra) => (await post('/sim/access', 'action=' + action + (extra ? '&' + extra : ''))).json();
   const pending = async () => (await fetch(base + '/sim/access')).json();
   if (teams) await post('/sim/setup', teams);
-  return { base, code, browser, post, access, pending, log: () => log, stop: () => { proc.kill(); fs.rmSync(store, { recursive: true, force: true }); } };
+  async function coldBoot() {
+    if (proc.exitCode === null && proc.signalCode === null) {
+      const exited = once(proc, 'exit'); proc.kill(); await exited;
+    }
+    // New process, same store. In particular, the simulator cannot save or
+    // carry a view, login, or controller object across this boot.
+    await launch();
+  }
+  return { base, get code() { return code; }, browser, post, access, pending, store, coldBoot,
+    log: () => log, stop: () => { proc.kill(); fs.rmSync(store, { recursive: true, force: true }); } };
 }
 function watch(page, errors, label) {
   page.on('pageerror', e => errors.push(`${label}: ${e.message}`));

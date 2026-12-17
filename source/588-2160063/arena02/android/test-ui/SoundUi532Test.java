@@ -44,7 +44,7 @@ public class SoundUi532Test {
   @Test public void saveWaitsForAckAndMatchingReadback(){
     AlertDialog d=open();hydrate();first(d.getWindow().getDecorView(),Switch.class).setChecked(false);
     d.getButton(-1).performClick();sound.settings(status(false,37));tick();assertFalse(d.getButton(-1).isEnabled());
-    a.mini.commands.clear();tick();assertTrue(d.getButton(-1).isEnabled());assertNotNull(text(d.getWindow().getDecorView(),"Збережено на контролері"));
+    a.mini.commands.clear();tick();assertTrue(d.getButton(-1).isEnabled());assertNotNull(text(d.getWindow().getDecorView(),"Збережено на лампі"));
   }
   @Test public void storageNackCannotBecomeSavedFromMatchingReadback(){
     a.soundUi=sound;AlertDialog d=open();hydrate();first(d.getWindow().getDecorView(),Switch.class).setChecked(false);
@@ -53,7 +53,7 @@ public class SoundUi532Test {
     a.mini.notifyAck(new byte[]{0x45,4,83,0,2});
     sound.settings(status(false,37));tick();a.mini.commands.clear();tick();
     assertNotNull(text(d.getWindow().getDecorView(),"Збереження не підтверджено"));
-    assertNull(text(d.getWindow().getDecorView(),"Збережено на контролері"));
+    assertNull(text(d.getWindow().getDecorView(),"Збережено на лампі"));
     assertFalse(first(d.getWindow().getDecorView(),Switch.class).isChecked());
   }
   @Test public void stalePickerCannotUploadToReplacementSession(){

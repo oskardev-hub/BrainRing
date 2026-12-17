@@ -52,11 +52,28 @@ static std::string readPackage(const char *root){
   fprintf(stderr,"bible-arena.json not found; pass the repository root\n");abort();
 }
 struct Harness {
-  MemoryFiles fs;ControllerCore core;Service svc;uint32_t now=100,n=0;
+  MemoryFiles fs;ControllerCore core;Service svc;uint32_t now=100,n=0;std::string last;
   explicit Harness(const std::string &pkg):svc(fs,core,700){svc.hash=digest;svc.random=randomWord;fs.files[packagePath("bible-arena")]=pkg;}
   Reply cmd(const std::string &body){Document d(4096);assert(!deserializeJson(d,body));d["cid"]="op";d["n"]=++n;d["boot"]=svc.boot;
-    d["session"]=svc.active()?svc.game->sessionId:0;d["expectedRev"]=svc.game->rev;std::string text;serializeJson(d,text);
-    Request r;r.method="POST";r.route="cmd";r.body=text.data();r.length=text.size();r.device=11;r.now=now;return reply(svc.handle(r));}
+    d["session"]=svc.active()?svc.game->sessionId:0;d["expectedRev"]=svc.game->rev;last.clear();serializeJson(d,last);
+    return resend();}
+  Reply resend(){Request r;r.method="POST";r.route="cmd";r.body=last.data();r.length=last.size();r.device=11;r.now=now;return reply(svc.handle(r));}
+  void reboot(){
+    Game snapshot=*svc.game;prepareCheckpoint(snapshot,now);
+    const auto bytes=classicBytes(core,snapshot);
+    assert(svc.save(bytes.data(),core,snapshot,svc.ledger));svc.stored(snapshot,true);
+    CheckpointStore store(fs);std::vector<uint8_t> record(Checkpoint::Size);assert(store.load(record.data()));
+    ControllerCore next;ClassicProgress progress;Arena::Game arena;Game recovered;CommandLedger commands;
+    now=1;++svc.boot;svc.journal.invalidate();
+    assert(Checkpoint::decode(record.data(),next,progress,arena,recovered,commands,now));
+    core=next;
+    assert(svc.restore(recovered,commands,now)&&svc.package&&!svc.recoveryFailed&&svc.game->technical&&svc.game->paused);
+    assert(svc.game->q==snapshot.q&&svc.game->phase==snapshot.phase&&svc.game->timer.remaining==snapshot.timer.remaining);
+    // Recover the receipt as well as the points. A lost reply retried after
+    // boot must not reapply a verdict or take the game out of technical pause.
+    auto duplicate=resend();assert(duplicate.ok&&duplicate.json["duplicate"]==true&&svc.game->paused);
+    ok(R"({"op":"session.resume"})");
+  }
   void ok(const std::string &body){auto r=cmd(body);if(!r.ok){fprintf(stderr,"%s -> %d %s\n",body.c_str(),r.status,r.text.c_str());abort();}}
   void refused(const std::string &body,const char *why){auto r=cmd(body);if(r.ok||r.error!=why){fprintf(stderr,"%s -> %d %s (wanted %s)\n",body.c_str(),r.status,r.text.c_str(),why);abort();}}
   Reply get(const char *route,const std::string &query=""){Request r;r.route=route;r.query=query.c_str();r.device=11;r.now=now;return reply(svc.handle(r));}
@@ -80,14 +97,48 @@ static void playThrough(const char *path){
   Package p;if(!p.load(pkg.data(),pkg.size())){fprintf(stderr,"%s: %s\n",path,p.error.c_str());abort();}
   if(strcmp(p.id(),"bible-arena")){fprintf(stderr,"%s: expected id bible-arena\n",path);abort();}
   Harness h(pkg);h.ok("{\"op\":\"session.start\",\"scenario\":\"bible-arena\",\"epoch\":1,\"rehearsal\":false}");
-  unsigned buzzed=0;
+  unsigned buzzed=0,written=0,auctions=0,reboots=0;
+  int32_t expected[MaxTeams]={};
   for(unsigned q=0;q<p.count;++q){
     if(p.questions[q].block!=h.g().block)h.ok("{\"op\":\"block\",\"block\":"+std::to_string(p.questions[q].block)+"}");
-    if(p.questions[q].type==Buzzer){h.buzz(int(q),int(q%h.core.teamCount));++buzzed;}else h.skip(int(q));
+    const auto type=p.questions[q].type;const unsigned team=q%h.core.teamCount;
+    const auto index=std::to_string(q),id=std::to_string(team);
+    h.pick(q);h.ok(R"({"op":"next"})");
+    if(type==Buzzer||type==Cascade){
+      if(type==Cascade&&h.g().clues>1)h.ok(R"({"op":"clue.next"})");
+      h.now+=200;assert(h.press(team)==1);
+      if(q==0){h.now+=300;h.reboot();++reboots;assert(h.g().player==int(team)&&h.g().timer.running);}
+      expected[team]+=h.g().price;h.judge(team,true);++buzzed;
+    }else if(type==Written){
+      h.ok(R"({"op":"next"})");
+      h.ok("{\"op\":\"mark\",\"q\":"+index+",\"team\":"+id+",\"mark\":\"correct\"}");
+      if(!written){h.reboot();++reboots;}
+      h.ok("{\"op\":\"entries.commit\",\"q\":"+index+"}");
+      expected[team]+=p.questions[q].price;++written;
+    }else if(type==Auction){
+      const bool each=auctionEach(p,int(q));const int amount=each?131:150;
+      h.ok("{\"op\":\"bid\",\"q\":"+index+",\"team\":0,\"value\":"+std::to_string(amount)+"}");
+      h.ok("{\"op\":\"bid\",\"q\":"+index+",\"team\":1,\"value\":100}");
+      h.ok("{\"op\":\"bids.close\",\"q\":"+index+",\"team\":-1}");
+      if(!auctions){h.reboot();++reboots;}
+      if(each){
+        h.ok("{\"op\":\"mark\",\"q\":"+index+",\"team\":0,\"mark\":\"correct\"}");
+        h.ok("{\"op\":\"mark\",\"q\":"+index+",\"team\":1,\"mark\":\"wrong\"}");
+        h.ok("{\"op\":\"entries.commit\",\"q\":"+index+"}");
+        expected[1]-=100;
+      }else h.judge(0,true);
+      expected[0]+=amount;++auctions;
+    }else if(h.g().phase!=Resolved)h.ok("{\"op\":\"question.close\",\"q\":"+index+"}");
+    assert(h.g().phase==Resolved);
+    const auto rev=h.g().rev;
+    assert(h.resend().json["duplicate"]==true&&h.g().rev==rev);
+    if(q==19||q+1==p.count){h.reboot();++reboots;}
+    for(unsigned t=0;t<h.core.teamCount;++t)assert(h.score(t)==expected[t]);
   }
   h.ok("{\"op\":\"session.finish\"}");for(unsigned t=0;t<h.core.teamCount;++t)h.ok("{\"op\":\"final.next\"}");
   auto pub=h.get("public");assert(pub.json["stage"]["final"]["ranking"].size()==h.core.teamCount);
-  printf("PASS %s: %u questions in %u blocks, %u answered on buttons, winners announced\n",path,p.count,p.blocks,buzzed);
+  printf("PASS %s: %u questions in %u blocks, %u button/cascade, %u written, %u auctions, %u recoveries, winners announced\n",
+         path,p.count,p.blocks,buzzed,written,auctions,reboots);
 }
 
 int main(int argc,char **argv){
@@ -106,6 +157,27 @@ int main(int argc,char **argv){
   h.ok("{\"op\":\"view\",\"view\":\"intro\"}");
   {auto pub=h.get("public");assert(!strcmp(pub.json["view"],"intro")&&!strcmp(pub.json["stage"]["intro"]["src"],"intro.mp4"));}
   h.refused("{\"op\":\"view\",\"view\":\"team\",\"team\":9}","bad_arg");
+  // The two presentation routes share one game. A card never starts
+  // a clip; the common frame has only active teams' names and photos.
+  assert(h.get("state").json["arena"]["stage"]["lineupSupported"]==true);
+  h.refused(R"({"op":"view","view":"card","team":-1})","bad_arg");
+  h.ok(R"({"op":"view","view":"card","team":1})");
+  {auto pub=h.get("public");auto team=pub.json["stage"]["team"];
+   assert(pub.json["view"]=="logo"&&pub.json["stage"]["view"]=="card"&&team["index"]==1);
+   assert(team["photo"]["src"]=="team2.jpg"&&!team.containsKey("video")&&!team.containsKey("score"));
+   assert(h.get("state").json["arena"]["view"]=="card");}
+  {Harness restored(pkg);restored.ok(R"({"op":"session.start","scenario":"bible-arena","epoch":1,"rehearsal":false})");
+   for(const auto scene:{R"({"op":"view","view":"card","team":1})",R"({"op":"view","view":"lineup"})"}){
+     restored.ok(scene);restored.reboot();assert(restored.g().view==LogoView&&restored.g().block==0);
+   }}
+  h.core.activeMask&=~(1u<<1);
+  h.refused(R"({"op":"view","view":"card","team":1})","bad_arg");
+  h.ok(R"({"op":"view","view":"lineup"})");
+  {auto pub=h.get("public");auto rows=pub.json["stage"]["lineup"];
+   assert(pub.json["view"]=="logo"&&pub.json["stage"]["view"]=="lineup");
+   assert(rows.size()==3&&rows[1]["index"]==2&&rows[1]["photo"]["src"]=="team3.jpg");
+   assert(!rows[0].containsKey("video")&&!pub.json["teams"][0].containsKey("score"));}
+  h.core.activeMask|=1u<<1;
   // Moving on in the game ends the scene by itself.
   h.ok("{\"op\":\"next\"}");assert(h.g().block==1&&h.g().view==AutoView);
   h.ok("{\"op\":\"view\",\"view\":\"dice\"}");h.pick(0);assert(h.g().view==AutoView);h.ok("{\"op\":\"unselect\"}");
@@ -191,9 +263,14 @@ int main(int argc,char **argv){
    // 588 consoles poll with rev=-1 first: a full state, never bad_arg.
    for(const char *q:{"rev=-1","rev=abc","rev=","rev=1&boot=-1"}){auto old=h.get("public",q);assert(old.status==200&&old.json["same"].isNull()&&old.json["rev"]==rev);}}
   // Finish, then reveal the places from last to first.
+  h.ok("{\"op\":\"view\",\"view\":\"team\",\"team\":1}");
   h.ok("{\"op\":\"session.finish\"}");
+  {auto pub=h.get("public");assert(!strcmp(pub.json["view"],"results") && pub.json["ranking"].size()==4);
+   assert(!pub.json.containsKey("question")&&!pub.json["stage"].containsKey("team"));}
   h.ok("{\"op\":\"final.next\"}");h.ok("{\"op\":\"final.next\"}");
   {auto pub=h.get("public");auto ranking=pub.json["stage"]["final"]["ranking"];assert(!strcmp(pub.json["view"],"final")&&ranking.size()==2);
+   assert(!pub.json.containsKey("ranking") && !pub.json["teams"][1].containsKey("score"));
+   assert(h.get("state").json["teams"][1]["score"]==h.score(1));
    assert(ranking[1]["place"]==4&&ranking[0]["place"]==3);}
   h.ok("{\"op\":\"final.next\"}");h.ok("{\"op\":\"final.next\"}");h.refused("{\"op\":\"final.next\"}","limit");
   {auto pub=h.get("public");auto ranking=pub.json["stage"]["final"]["ranking"];assert(ranking.size()==4&&ranking[0]["team"]==1&&ranking[0]["place"]==1&&!strcmp(ranking[0]["prize"],"Головний приз"));}

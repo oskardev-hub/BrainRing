@@ -7,6 +7,18 @@ namespace ScopedBle {
 constexpr char StatusUuid[] = "91510019-19aa-4410-b503-74da6065c010";
 constexpr uint8_t Snapshot = 0x58;
 
+// Initial score read, before the first 0x70 owner notification. A parked
+// checkpoint otherwise has exactly the same status bytes as a real final.
+// Ordinary reads are byte-for-byte unchanged. A 602 reader ignores bytes
+// 12..18 and still validates the checksum, scores and question normally.
+inline void config(const ControllerCore &core,uint8_t kind,uint8_t *p,bool recoveryBlocked) {
+  core.config(kind,p);
+  if(kind!=0x53||!recoveryBlocked||core.live.phase!=7)return;
+  p[12]=0xc0;p[13]=core.live.roundToken;p[14]=core.live.phase;
+  for(unsigned i=0;i<4;++i)p[15+i]=uint8_t(core.generation>>(8*i));
+  ControllerCore::checksum(p);
+}
+
 inline void snapshot(const ControllerCore &core, uint8_t *p, uint32_t now) {
   uint8_t legacy[20];
   core.snapshot(legacy, now);

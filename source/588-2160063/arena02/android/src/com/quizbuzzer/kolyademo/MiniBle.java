@@ -509,6 +509,15 @@ public final class MiniBle {
     bleRecovery.connectionFailure(code, true);
   }
 
+  // Only call after matching the current session and its pending ATT request.
+  // A timeout or Android GATT_FAILURE is not a stale handle, a smaller MTU
+  // or a refusal from the lamp. Retire once and preserve the native status.
+  boolean retireFailedAtt(int code) {
+    if (code != 147 && code != 257) return false;
+    gattFailure(code);
+    return true;
+  }
+
   final Runnable connectTimeout = new Runnable() {
 
     public void run() {
@@ -599,6 +608,11 @@ public final class MiniBle {
 
   FirmwareBleLink ota;
   boolean suiteAvailable, fastWrites, checkpointProbeRequested;
+  void clearFirmwareCapabilities() {
+    suiteAvailable = fastWrites = indicatorCapability = classicRetryCapability = false;
+    firmwareVersion = "";
+    teamNameCodepoints = 24;
+  }
   public boolean suiteSupported(){return ready&&suiteAvailable;}
   boolean classicRetryCapability;
   int teamNameCodepoints=24;

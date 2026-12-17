@@ -406,8 +406,11 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   send(16,hello,new Runnable(){public void run(){send(38,new byte[]{(byte)role},new Runnable(){public void run(){at=0;chunks(33,file.envelope,new Runnable(){public void run(){at=0;chunks(39,config,new Runnable(){public void run(){launchIssued=true;stage(33,"Очікуємо запуск Wi-Fi на лампі…");send(40,new byte[0],new Runnable(){public void run(){started=true;link.restorePriority();work.removeCallbacks(deadline);work.postDelayed(deadline,240000);Arrays.fill(config,(byte)0);poll.run();}});}});}});}});}});
  }
  void chunks(final int op,final byte[] data,final Runnable done){
-  if(at==data.length){done.run();return;}int n=Math.min(link.chunk(),data.length-at);byte[] b=Arrays.copyOfRange(data,at,at+n);at+=n;
+  if(at==data.length){done.run();return;}
+  final int end=Math.min(at+link.chunk(),data.length);
+  byte[] b=Arrays.copyOfRange(data,at,end);
   send(op,b,new Runnable(){public void run(){
+   at=end;
    confirmedMeta+=b.length;int total=file.envelope.length+config.length;
    stage(28+Math.min(4,confirmedMeta*4/total),"Bluetooth: "+confirmedMeta+" / "+total+" байт підтверджено");
    chunks(op,data,done);
@@ -445,7 +448,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
    // A fresh GATT owner expires that transaction without touching flash.
    if(op==38&&e==5&&(s[6]&128)!=0&&(s[5]&255)==17){
     link.release();
-    recoverBle("Лампа ще очікує завершення попередньої підготовки. Повторіть оновлення.");
+    recoverBle("Лампа ще очікує завершення попередньої підготовки (код 5). Перепідключіть лампу й повторіть оновлення.");
     return;
    }
    if(op==40&&e==3&&(s[5]&255)==21&&(s[7]&255)==2){
@@ -464,7 +467,18 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
       "Лампа відхилила пакет OTA: перевірте підпис, новизну випуску та відповідність BIN лампи підписаному комплекту (код 6).";
     stopPreparation(why);return;
    }
+   if(e==5&&(op==38||op==33||op==39||op==40)){
+    stopPreparation("Лампа відхилила підготовку (код 5). Перепідключіть лампу й повторіть у розділі «Оновлення».");
+    return;
+   }
    if(e!=0){stopPreparation("Лампа відхилила команду "+op+" (код "+e+")");return;}
+   // ManagedOta reports the received envelope length at byte 9. Op 39
+   // still reports that length, not a Wi-Fi cursor. Never send credentials
+   // after an inconsistent envelope ACK, even with a matching nonce/sequence.
+   if(op==33&&FirmwareFile.word(s,9)!=at+data.length){
+    stopPreparation("Лампа не підтвердила обсяг отриманих даних. Перепідключіть лампу й повторіть оновлення.");
+    return;
+   }
    if(op==38)ownsMetadata=true;
    busySince=0;busyOp=0;done.run();
   }});

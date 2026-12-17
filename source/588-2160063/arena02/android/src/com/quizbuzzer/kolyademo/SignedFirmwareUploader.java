@@ -136,6 +136,7 @@ final class SignedFirmwareUploader {
  void load(final Uri uri){
   MainActivity host=ui();if(!current()||host==null){finish(null);return;}
   if(loadingFile||file!=null||link!=null)return;
+  if(!sameController()){finish("Лампа змінилася. Виберіть пакет знову.");return;}
   loadingFile=true;
   label=host.text("Читаємо й перевіряємо підписаний пакет. На лампу ще нічого не передається…",16,host.INK);
   label.setPadding(host.dp(24),host.dp(18),host.dp(24),host.dp(18));
@@ -203,7 +204,10 @@ final class SignedFirmwareUploader {
   if(cancelled){abort("Передавання скасовано. Поточну прошивку не замінено.");return;}
   link.exchange(op,data,s->{
    if(!current())return;
-   if((s[4]&255)!=0){abort("Лампа відхилила пакет · код "+(s[4]&255));return;}
+   if((s[4]&255)!=0){
+    abort(op==32&&s[4]==5?FirmwareBleLink.LEGACY_OTA_REFUSED:"Лампа відхилила пакет · код "+(s[4]&255));
+    return;
+   }
    if(expectedOffset>=0&&FirmwareFile.word(s,9)!=expectedOffset){abort("Зміщення запису не збігається. Передавання зупинено.");return;}
    if(expectedOffset>=0)at=expectedOffset;
    next.run();

@@ -5,13 +5,13 @@ import java.time.Duration;
 @RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi") @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class MenuLifecycle476Test{
  ActivityController<MainActivity> c;MainActivity a;
- @Before public void setup(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();a=c.get();a.otaNotice.stop();a.mini.ready=true;a.mini.physicalConnected=true;a.mini.audioAvailable=true;a.mini.profilesAvailable=true;a.mini.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_2160029";a.remoteMode=true;a.goPage(2);click(a.root,"Пристрій");idle(0);}
+ @Before public void setup(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()).visible();a=c.get();a.otaNotice.stop();a.mini.ready=true;a.mini.physicalConnected=true;a.mini.audioAvailable=true;a.mini.profilesAvailable=true;a.mini.firmwareVersion="BrainRing_Arena_0.2.16_OTA2_LOCAL_2160029";a.remoteMode=true;HostUiPath.openDevices(a);idle(0);}
  @After public void close(){a.otaNotice.stop();a.mini.ready=false;c.pause().stop().destroy();}
  void idle(int ms){Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms));}
  View click(View root,String text){View v=ActivitySmokeTest.findText(root,text);assertNotNull(text,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
  AlertDialog latest(){AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);assertTrue(d.isShowing());return d;}
  @Test public void everyDeviceMenuOpenCloseReopen(){
-  for(String name:new String[]{"Безпроводові кнопки","Wi-Fi","Ефекти гри","Індикатори команд","Звуки гри","MagicQ / Art-Net","Оновлення ПЗ"}){
+  for(String name:HostUiPath.PANELS){
    for(int i=0;i<3;i++){long t=System.nanoTime();click(a.body,name);AlertDialog d=latest();System.out.println("OPEN "+name+" cycle="+i+" cpu_ms="+(System.nanoTime()-t)/1000000);idle(16);assertTrue(d.isShowing());idle(240);assertTrue(d.isShowing());d.dismiss();idle(0);assertFalse(d.isShowing());}
   }
   click(a.body,"Історія гри");assertEquals(3,a.page);

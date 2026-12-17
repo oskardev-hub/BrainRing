@@ -59,5 +59,20 @@ int main() {
   assert(core.accept(packet, sizeof(packet), 301));
   assert(core.live.team == 0); // the two remaining active teams are tied
   assert(core.live.phase == 7 && core.scores[0] == 5);
+  // A Classic contact queued while the role was parked cannot become a
+  // false start for the newly activated team. A label-only edit is harmless.
+  core=ControllerCore();core.lamp.mode=false;assert(core.resizeTeams(2));
+  uint8_t more[20]={0x6e,4,2,3};more[17]=1;ControllerCore::checksum(more);
+  const auto oldRound=core.inputRound;
+  assert(core.accept(more,sizeof more,500)&&core.inputRound!=oldRound);
+  assert(core.press(2,499)<0&&!core.falseStartSeenMask);
+  const auto expanded=core.inputRound;
+  uint8_t color[20]={0x6e,4,1,2,1,2,3,1};color[17]=2;ControllerCore::checksum(color);
+  assert(core.accept(color,sizeof color,501)&&core.inputRound==expanded);
+  color[7]=0;color[17]=3;ControllerCore::checksum(color);
+  assert(core.accept(color,sizeof color,502)&&core.inputRound!=expanded);
+  color[7]=1;color[17]=4;ControllerCore::checksum(color);
+  assert(core.accept(color,sizeof color,504)&&core.press(2,503)<0&&!core.falseStartSeenMask);
+  assert(core.press(2,505)>=0);
   puts("PASS roster resize: removed scores/attempts/false starts do not resurrect; final winner matches cold recovery");
 }

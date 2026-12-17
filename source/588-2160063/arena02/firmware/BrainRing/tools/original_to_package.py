@@ -244,7 +244,7 @@ def convert(game, package_id='bible-arena', root=None, profile=None):
             # judged on its own (+bid / -bid). Tournament: highest bid, step 50.
             rules = ({'stake': 'points', 'win': 'bid', 'judge': 'each', 'step': 1} if profile == 'original'
                      else {'stake': 'points', 'win': 'bid', 'step': 50})
-            item = {'id': qid('a'), 'type': 'auction', 'price': 0, 'auction': rules}
+            item = {'id': qid('a'), 'type': 'auction', 'price': 0, 'auction': {**rules, 'blind': True}}
             if text(q.get('q')):
                 item['text'] = text(q['q'])
             if text(q.get('a')):

@@ -25,7 +25,7 @@ public class Design467Test {
   Bitmap bitmap=Bitmap.createBitmap(v.getWidth(),v.getHeight(),Bitmap.Config.ARGB_8888);v.draw(new Canvas(bitmap));Path f=Path.of(System.getProperty("preview.dir"));Files.createDirectories(f);try(var out=Files.newOutputStream(f.resolve(name+".png"))){assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));}finally{bitmap.recycle();}
  }
  @Test public void allFourTeamsVisibleAndTimerTintFollowsWinner()throws Exception{
-  a.mini.ready=true;a.mini.physicalConnected=true;a.remoteMode=true;a.game.externalControl=true;a.game.newGame();a.game.adoptController(Game.WON,2,1,18000,a.now());a.build();a.render();png(a.getWindow().getDecorView(),"game-360",false);
+  a.mini.ready=true;a.mini.physicalConnected=true;a.remoteMode=true;a.game.externalControl=true;a.game.newGame();a.game.adoptController(Game.WON,2,1,18000,a.now());a.gameHub.chooseButtons();a.render();png(a.getWindow().getDecorView(),"game-360",false);
   for(int i=0;i<4;i++){Rect rect=new Rect();assertNotNull(a.tiles[i]);assertTrue("team "+i,a.tiles[i].getGlobalVisibleRect(rect));assertTrue("full team "+i,rect.height()>=a.tiles[i].getHeight()-2);}
   assertEquals(a.game.colors[1],a.meter.tint);
  }

@@ -22,11 +22,13 @@
       <button data-tab="settings">Налаштування</button>
     </nav>
     <span class="grow"></span>
+    <span id="sending" role="status"></span>
     <span id="conn" class="status" role="status">…</span>
-    <button id="openPublic" class="primary">Екран залу ↗</button>
+    <button id="openPublic" class="primary">Екран залу <span aria-hidden="true"></span></button>
+    <div id="recovery" role="status" class="hidden"></div>
   </header>
   <main>
-    <div id="banners"></div>
+    <div id="banners" aria-live="polite"></div>
     <section id="tab-game"></section>
     <section id="tab-library" class="hidden"></section>
     <section id="tab-editor" class="hidden"></section>

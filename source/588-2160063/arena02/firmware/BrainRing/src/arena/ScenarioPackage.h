@@ -329,6 +329,7 @@ public:
           ++auxiliary;auto a=q["auction"].as<JsonObjectConst>();if(q.containsKey("auction")&&a.isNull())return fail("auction must be an object");
           static const char *stakes[]={"points","count"},*wins[]={"bid","price","price+bid"},*judges[]={"best","each"};
           if(choice(a["stake"],stakes,2,0)<0||choice(a["win"],wins,3,0)<0||choice(a["judge"],judges,2,0)<0||!optionalInt(a,"min",0,9999)||!optionalInt(a,"max",0,9999)||!optionalInt(a,"lose",0,9999)||!optionalInt(a,"step",0,9999))return fail("invalid auction rules");
+          if(a.containsKey("blind")&&!a["blind"].is<bool>())return fail("invalid auction blind setting");
           if((a["max"]|0)>0&&(a["min"]|0)>(a["max"]|0))return fail("auction min exceeds max");
         }
         ++count;

@@ -110,6 +110,15 @@ public class MainActivity extends Activity {
 
   final TeamExtension teamExtension=new TeamExtension(this);
   final int[] pageScroll = new int[4];
+  private enum GameSurface { CONNECT, SEARCH, CHOOSE, LAMP, BUTTONS, TRAINING }
+  private GameSurface previousGameSurface;
+
+  private GameSurface gameSurface() {
+    if (localMode) return GameSurface.TRAINING;
+    if (!mini.connected()) return mini.active() ? GameSurface.SEARCH : GameSurface.CONNECT;
+    if (controllerLampMode) return GameSurface.LAMP;
+    return gameHub.showing() ? GameSurface.CHOOSE : GameSurface.BUTTONS;
+  }
 
   View gameActions;
   LinearLayout teamGrid;
@@ -223,6 +232,9 @@ public class MainActivity extends Activity {
     MiniBle.Listener listener = new MiniBle.Listener() {
 
       public void snapshot(int[] s) {
+        // A queued notification from the old link is never a request to
+        // replace the isolated practice game or its suspended live copy.
+        if (localMode) return;
         ControllerSnapshot snapshot=sessionLease.repository.snapshot(sessionLease);
         if(destroyed||snapshot==null)return;
         boolean modeChanged = controllerLampMode != snapshot.lampMode();
@@ -235,7 +247,9 @@ public class MainActivity extends Activity {
         game.externalControl = true;
         if (!preferences.getBoolean("controllerSeen", false))
           preferences.edit().putBoolean("controllerSeen", true).apply();
+        boolean wasFinal = game.phase == Game.GAME_OVER;
         snapshot.apply(game,now());controllerSnapshotAt=now();
+        if (wasFinal) gameHub.afterFinal();
         lastBoardScene=snapshot.scene();
         if(!mini.connected()||!mini.pendingChanges()){
           snapshot.applyLed(led);game.brightness=100;
@@ -248,8 +262,8 @@ public class MainActivity extends Activity {
       }
 
       private boolean lastWifiOnline;
-      public void settings(byte[] p) { controllerEvents.settings(p); }
-      public void sessionReset(){lastWifiOnline=false;game.wideScoreMask=0;arenaScreen.linkChanged();}
+      public void settings(byte[] p) { if (!localMode) controllerEvents.settings(p); }
+      public void sessionReset(){lastWifiOnline=false;game.wideScoreMask=0;arenaScreen.linkChanged();remote.hideHotspotPassword();}
       public void wifiCommandRejected(int op,int reason){
         if(op==LampHotspot.OP_MODE){toast("Лампа зараз зайнята грою. Змініть мережу між питаннями.");return;}
         if(op==LampHotspot.OP_READ)return;
@@ -263,6 +277,7 @@ public class MainActivity extends Activity {
         lastWifiOnline=online;
         if(page==2&&settingsSection==1&&wifiScreen.dialog==null&&root!=null)build();
         // Offer network setup only when the user opens an Arena feature.
+        gameHub.refreshNetwork();
         remote.networkChanged();
         arenaScreen.renderNetwork();
         wifiScreen.networkChanged();
@@ -270,7 +285,7 @@ public class MainActivity extends Activity {
       public void scoreHistoryChanged() {
         if(!destroyed&&page==3&&root!=null&&mini!=null&&!journalStamp.equals(JournalScreen.stamp(MainActivity.this)))build();
       }
-      public void roster(TeamRosterState.Update u,boolean historical){teamExtension.receive(u,historical);}
+      public void roster(TeamRosterState.Update u,boolean historical){if(!localMode)teamExtension.receive(u,historical);}
 
       public void status(String value) {
         teamScreen.transportStatus(value);
@@ -309,7 +324,7 @@ public class MainActivity extends Activity {
       }
 
       public void hardware(int team, boolean down, int token, int action) {
-        if(!destroyed)recordHardware(team, down, token, action);
+        if(!destroyed&&!localMode)recordHardware(team, down, token, action);
       }
       public void historicalHardware(ControllerHardwareEvent event) {
         if(!destroyed&&!localMode){event.append(game);save(false);render();}
@@ -319,22 +334,29 @@ public class MainActivity extends Activity {
       }
 
       public void devices(final java.util.List<android.bluetooth.BluetoothDevice> list) {
-        if (!foreground || destroyed || !ownsSession())
+        if (!foreground || destroyed || !ownsSession() || practicing() || list.isEmpty() || mini.connected())
           return;
-        String[] names = new String[list.size()];
-        for (int i = 0; i < list.size(); i++) {
-          String device = mini.deviceName(list.get(i)), address = list.get(i).getAddress();
-          names[i] = (device.startsWith("QuizGPIO10") ? "Лампа зі стрічкою" : device.startsWith("QuizMini") ? "Міні-лампа" : "Лампа") + " · " + address.substring(Math.max(0, address.length() - 5));
+        final int generation=mini.connectionGeneration;
+        final java.util.List<android.bluetooth.BluetoothDevice> choices = new java.util.ArrayList<>(list);
+        String[] names = new String[choices.size()];
+        try {
+          for (int i = 0; i < choices.size(); i++) {
+            String device = mini.deviceName(choices.get(i)), address = choices.get(i).getAddress();
+            names[i] = (device.startsWith("QuizGPIO10") ? "Лампа зі стрічкою" : device.startsWith("QuizMini") ? "Міні-лампа" : "Лампа") + " · " + address.substring(Math.max(0, address.length() - 5));
+          }
+        } catch (SecurityException denied) {
+          toast("Надайте дозвіл Bluetooth і повторіть пошук");return;
         }
-        // The usual case is one lamp in the room: connect to it straight away.
-        if (list.size() == 1) {
-          connectFound(list, 0);
-          return;
-        }
+        // A general scan cannot prove that a sole nearby controller is ours.
+        // Only the separate, address-bound recovery path reconnects silently.
         new ProductDialog.Builder(MainActivity.this, R.style.ProductDialog).setTitle("Оберіть лампу").setItems(names, new DialogInterface.OnClickListener() {
 
           public void onClick(DialogInterface d, int which) {
-            connectFound(list, which);
+            if(generation!=mini.connectionGeneration||mini.connected()||mini.active()){
+              toast("Список змінився. Повторіть пошук");return;
+            }
+            try { connectFound(choices, which); }
+            catch (SecurityException denied) { toast("Надайте дозвіл Bluetooth і повторіть пошук"); }
           }
         }).setNegativeButton("Скасувати", null).show();
       }
@@ -349,6 +371,8 @@ public class MainActivity extends Activity {
       soundUi.restorePending(state.getInt("soundPending", -1), state.getInt("soundMillis", 1000), state.getInt("soundGeneration", -1));
     if (state != null) {
       resumeAddress = state.getString("resumeAddress");
+      deviceScreen.pendingPeer = state.getString("pendingPeer");
+      pendingMiniScan = state.getBoolean("pendingMiniScan",false);
       restorePeer=state.getString("arenaPeer","");
       linkUntil=android.os.SystemClock.elapsedRealtime()+90000;
       int[] savedScroll = state.getIntArray("pageScroll");
@@ -480,13 +504,13 @@ public class MainActivity extends Activity {
   }
 
   boolean teamEditable() {
-    if (!mini.connected() && !localMode)
+    if ((!mini.connected() && !localMode) || gameHub.scenario() || gameHub.blocked())
       return false;
     return game.phase == Game.READING || game.phase == Game.DONE || !mini.connected() && game.phase == Game.GAME_OVER;
   }
 
   boolean editable() {
-    if (!mini.connected() && !localMode)
+    if ((!mini.connected() && !localMode) || gameHub.scenario() || gameHub.blocked())
       return false;
     return game.phase == Game.READING || game.phase == Game.DONE || game.phase == Game.GAME_OVER;
   }
@@ -501,10 +525,17 @@ public class MainActivity extends Activity {
     if (mainScroll != null && builtPage >= 0)
       pageScroll[builtPage] = mainScroll.getScrollY();
     if(mainScroll!=null&&builtPage==2)settingsScroll[builtSection]=mainScroll.getScrollY();
+    // Connection, the chooser and the current game share one tab, not a scroll position.
+    if (page == 0) {
+      GameSurface surface = gameSurface();
+      if (previousGameSurface != null && previousGameSurface != surface) pageScroll[0] = 0;
+      previousGameSurface = surface;
+    }
     final int restoreY = page == 2 ? settingsScroll[settingsSection] : pageScroll[page];
     builtPage = page;
     builtSection = settingsSection;
     dashboardReady = false;
+    gameHub.detach();
     motionPhase=-1;motionWinner=-1;motionRound=-1;
     connectionProgress = null;
     miniStatus = null;
@@ -547,24 +578,39 @@ public class MainActivity extends Activity {
     LinearLayout header = row(), left = col();
     header.setGravity(Gravity.TOP);
     brandTitle = text(pageTitle(), getResources().getConfiguration().screenWidthDp<=340||getResources().getConfiguration().fontScale>1.3f?22:28, INK);
-    brandTitle.setSingleLine(true);if(android.os.Build.VERSION.SDK_INT>=26)brandTitle.setAutoSizeTextTypeUniformWithConfiguration(15,28,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+    // A horizontally scrolling singleLine label measures as infinitely wide.
+    // Let auto-size see the actual width left by the limit and menu button.
+    brandTitle.setHorizontallyScrolling(false);
+    if (Build.VERSION.SDK_INT >= 26)
+      brandTitle.setAutoSizeTextTypeUniformWithConfiguration(15,28,1,android.util.TypedValue.COMPLEX_UNIT_SP);
     brandTitle.setTypeface(UiType.display(this));
     brandTitle.setLetterSpacing(-.02f);
-    brandTitle.setMaxLines(1);
+    brandTitle.setMaxLines(Build.VERSION.SDK_INT >= 26 ? 1 : 2);
     brandTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
     if(android.os.Build.VERSION.SDK_INT>=28)brandTitle.setAccessibilityHeading(true);
     left.addView(brandTitle);
     gap(left, 6);
     left.addView(headerBadge = text("", 13, MUTED));
-    headerBadge.setMaxLines(2);
-    headerBadge.setOnClickListener(v->{if(!localMode)miniOptions();});
-    headerBadge.setMinHeight(dp(24));
+    headerBadge.setGravity(Gravity.CENTER_VERTICAL);
+    if (!localMode) {
+      headerBadge.setOnClickListener(v -> miniOptions());
+      headerBadge.setFocusable(true);
+      headerBadge.setMinHeight(dp(48));
+    } else if (page==0) {
+      headerBadge.setMinHeight(dp(48));
+      headerBadge.setFocusable(true);
+      headerBadge.setContentDescription("Вийти з тренування та зберегти його на телефоні");
+      headerBadge.setOnClickListener(v -> {
+        if (v==headerBadge && v.isShown() && localMode && foreground && ownsSession())
+          quizGameScreen.rehearsal.exit();
+      });
+    }
     header.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
     if(page==0&&(localMode||mini.connected()&&!controllerLampMode)&&!gameHub.showing()){
-      gameActions=uiWidgets.iconButton(19,"Дії гри",null);
+      gameActions=iconButton(19,"Дії гри",null);
       header.addView(gameActions,new LinearLayout.LayoutParams(dp(48),dp(48)));
     }else{
-      header.addView(uiWidgets.iconButton(15,"Довідка",v->HelpScreen.show(this)),new LinearLayout.LayoutParams(dp(48),dp(48)));
+      header.addView(iconButton(15,"Довідка",v->HelpScreen.show(this)),new LinearLayout.LayoutParams(dp(48),dp(48)));
     }
 
     final ScrollView scroll = new EdgeFadeScrollView(this);
@@ -614,7 +660,9 @@ public class MainActivity extends Activity {
     root.addView(legacyBanner,noticeLayout);
     ((FloatingPageLayout)root).setTopNotice(legacyBanner);
     refreshLegacyBanner();
-    if (page == 0)
+    if (gameHub.needsNotice())
+      gameHub.renderBlocked();
+    else if (page == 0)
       roundView();
     else if (page == 1)
       teamsView();
@@ -630,6 +678,7 @@ public class MainActivity extends Activity {
     navigationBackground=new NavCapsuleDrawable(root,nav,dp(22),animateNextPage?navigationFrom:preservedNav,selection,NAV_LABELS.length);
     nav.setBackground(navigationBackground);
     nav.setElevation(0);
+    float tabTextSize = 0;
     for (int i = 0; i < NAV_LABELS.length; i++) {
       final int target = i;
       LinearLayout item = col();
@@ -643,6 +692,16 @@ public class MainActivity extends Activity {
       gap(item, 4);
       TextView label = text(NAV_LABELS[i], 11, selected ? INK : MUTED);
       bold(label);
+      // Keep all four full labels at the same size. At large font scales
+      // only the fixed tab captions have to fit a finite width.
+      if (tabTextSize == 0) {
+        float available = (dp(getResources().getConfiguration().screenWidthDp)
+            - 2 * dp(UiSpacing.outer(this)) - dp(10)) / (float) NAV_LABELS.length - dp(6);
+        float longest = 0;
+        for (String name : NAV_LABELS) longest = Math.max(longest, label.getPaint().measureText(name));
+        tabTextSize = Math.max(dp(10), label.getTextSize() * Math.min(1f, available / Math.max(1f, longest)));
+      }
+      label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, tabTextSize);
       label.setGravity(Gravity.CENTER);
       label.setMaxLines(1);
       label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -659,7 +718,9 @@ public class MainActivity extends Activity {
       nav.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
     }
     final LinearLayout saveBar=col();
-    if(page==0&&primary!=null){
+    // Only buttons placed directly in the body ask for the floating dock.
+    // Inline entry buttons stay with their mode on larger screens.
+    if(page==0&&primary!=null&&primary.getParent()==body){
       ((ViewGroup)primary.getParent()).removeView(primary);
       LinearLayout.LayoutParams primaryLayout=new LinearLayout.LayoutParams(-1,-2);
       primaryLayout.bottomMargin=dp(8);
@@ -767,6 +828,8 @@ public class MainActivity extends Activity {
 
   TextView textAction(String label,View.OnClickListener action){return uiWidgets.textAction(label,action);}
 
+  View iconButton(int symbol,String description,View.OnClickListener action) {return uiWidgets.iconButton(symbol,description,action);}
+
   TextView uiTab(String label,boolean selected,View.OnClickListener action) {return uiWidgets.tab(label,selected,action);}
 
   void settingsTabs() {
@@ -794,12 +857,13 @@ public class MainActivity extends Activity {
       game.earlyTeam = team;
       game.falseStarts[team]++;
       final long notice=++earlyNoticeGeneration;
+      final Game affected=game;
       handler.postDelayed(new Runnable() {
 
         public void run() {
           if(notice!=earlyNoticeGeneration)return;
-          game.earlyTeam = -1;
-          if (!destroyed)
+          affected.earlyTeam = -1;
+          if (!destroyed && affected==game)
             render();
         }
       }, 1500);
@@ -855,7 +919,7 @@ public class MainActivity extends Activity {
   }
 
   void connectFound(java.util.List<android.bluetooth.BluetoothDevice> list, int which) {
-    if(!foreground||destroyed||!ownsSession()||which<0||which>=list.size())return;
+    if(!foreground||destroyed||!ownsSession()||practicing()||which<0||which>=list.size())return;
     if(!sessionLease.repository.normalConnectionAllowed(sessionLease))return;
     if (mini.deviceName(list.get(which)).startsWith("QuizGPIO10-S3")) {
       led.pin = 10;
@@ -864,24 +928,6 @@ public class MainActivity extends Activity {
       getSharedPreferences("demo", 0).edit().putString("ledSettings", led.encode()).apply();
     }
     sessionLease.repository.connect(sessionLease,list.get(which));
-  }
-
-  private boolean autoConnectTried;
-  /** First start without a remembered lamp: look for it silently (no permission or Bluetooth prompts). */
-  void autoConnectOnLaunch() {
-    if (autoConnectTried || localMode || destroyed || !foreground || !ownsSession()) return;
-    autoConnectTried = true;
-    if (getSharedPreferences("demo", 0).getBoolean("rememberController", false)) return;
-    if (mini.connected() || mini.active()) return;
-    String[] permissions = Build.VERSION.SDK_INT >= 31 ? new String[] { "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT" } : new String[] { "android.permission.ACCESS_FINE_LOCATION" };
-    for (String p : permissions) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
-    try {
-      android.bluetooth.BluetoothManager manager = (android.bluetooth.BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
-      android.bluetooth.BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
-      if (adapter == null || !adapter.isEnabled()) return;
-      SessionRepository.Lease lease = updateSessionLease();
-      lease.repository.scan(lease);
-    } catch (RuntimeException ignored) {}
   }
 
   @Override
@@ -910,7 +956,7 @@ public class MainActivity extends Activity {
         return;
       }
       if (results.length > 0)
-        startMiniScan();
+        deviceScreen.continueMiniScan();
     }
   }
 
@@ -971,6 +1017,18 @@ public class MainActivity extends Activity {
     final int i;
 
     int pointerId = -1;
+    private String pressedScope;
+
+    private boolean currentTouch() {
+      String before = pressedScope;
+      pressedScope = null;
+      if (!isEnabled() || tiles[i] != this || destroyed || !ownsSession()) return false;
+      if (before != null && (before.isEmpty() || !before.equals(quizGameScreen.actionScope()))) {
+        toast("Стан гри змінився. Перевірте питання та команду.");
+        return false;
+      }
+      return true;
+    }
 
     final TextView name, state, score;
 
@@ -992,7 +1050,7 @@ public class MainActivity extends Activity {
       addView(dot, bar);
       name = text("", 14, INK);
       bold(name);
-      name.setMaxLines(1);
+      name.setMaxLines(2);
       name.setEllipsize(android.text.TextUtils.TruncateAt.END);
       addView(name);
       score = text("", 32, INK);
@@ -1007,12 +1065,13 @@ public class MainActivity extends Activity {
       setOnClickListener(new OnClickListener() {
 
         public void onClick(View v) {
-          tap(i);
+          if (currentTouch()) tap(i);
         }
       });
       setOnLongClickListener(new OnLongClickListener() {
 
         public boolean onLongClick(View v) {
+          if (!currentTouch()) return true;
           if (mini.connected() && remoteMode && led.pin == 48) {
             if(dispatchGameCommand(2,i)!=SessionRepository.CommandResult.ACCEPTED)toast("Лампа зайнята. Повторіть дію");
             return true;
@@ -1036,8 +1095,10 @@ public class MainActivity extends Activity {
 
         public boolean onTouch(View v, MotionEvent e) {
           int a = e.getActionMasked();
-          if (a == MotionEvent.ACTION_DOWN)
+          if (a == MotionEvent.ACTION_DOWN) {
             pointerId = e.getPointerId(e.getActionIndex());
+            pressedScope = quizGameScreen.actionScope();
+          } else if (a == MotionEvent.ACTION_CANCEL) pressedScope = null;
           if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && game.held[i]) {
             game.release(i, now());
             save(false);
@@ -1057,9 +1118,18 @@ public class MainActivity extends Activity {
       score.setTextSize(compact() ? 26 : answering ? 24 : 32);
       setMinimumHeight(dp(compact() ? 64 : answering ? 74 : 92));
       if(!Integer.valueOf(game.colors[i]).equals(dot.getTag())){dot.setBackground(shape(game.colors[i], 3, 0));dot.setTag(Integer.valueOf(game.colors[i]));}
-      boolean selected = game.winner == i && (game.phase == Game.WON || game.phase == Game.EXPIRED || game.phase == Game.DONE);
+      boolean managed = gameHub.scenario();
+      boolean selected = !managed && game.winner == i && (game.phase == Game.WON || game.phase == Game.EXPIRED || game.phase == Game.DONE);
       setSelected(selected);
       style(this, selected ? blend(game.colors[i], WHITE, .9f) : WHITE, selected ? game.colors[i] : LINE);
+      if (managed) {
+        // The scenario console owns input. These are scores, not failing buttons.
+        setEnabled(false);
+        setAlpha(1f);
+        state.setVisibility(View.GONE);
+        setContentDescription(game.names[i] + ", рахунок " + game.scores[i]);
+        return;
+      }
       setEnabled(game.active[i] && game.phase != Game.DONE && game.phase != Game.GAME_OVER && (!mini.connected() || remoteMode && led.pin == 48));
       setAlpha(game.blocked(i) && !selected ? .65f : 1f);
       String s = game.phase == Game.GAME_OVER ? "Підсумковий рахунок" : game.phase == Game.DONE ? "Раунд завершено" : game.phase == Game.PAUSED ? "Пауза" : selected ? "Відповідає" : game.excluded[i] ? "Пропуск цього питання" : game.manual[i] ? "Заблокована" : game.rejected[i] ? "Спроби вичерпано" : game.pressTimes[i] >= 0 ? "У черзі №" + queuePlace(i) : game.held[i] ? "Відпустіть кнопку" : game.phase == Game.READING ? "Натискання закриті" : game.phase == Game.ARMING ? "Очікуємо відпускання" : mini.connected() ? "Може відповісти" : "Натиснути";
@@ -1261,7 +1331,7 @@ public class MainActivity extends Activity {
         pendingMiniScan = true;
         if (foreground) {
           pendingMiniScan = false;
-          startMiniScan();
+          deviceScreen.continueMiniScan();
         }
       } else {
         cancelDestination();pendingMiniScan=false;toast("Bluetooth не ввімкнено");
@@ -1271,6 +1341,9 @@ public class MainActivity extends Activity {
   }
 
   void trainingOptions() { quizGameScreen.trainingOptions(); }
+  boolean practicing() { return localMode || quizGameScreen.rehearsal.busy; }
+  void quickPractice() { quizGameScreen.rehearsal.quickStart(); }
+  void offerConnectedPractice() { quizGameScreen.rehearsal.offerConnected(); }
 
   void toast(String value) {
     Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
@@ -1302,10 +1375,10 @@ public class MainActivity extends Activity {
   }
 
   void recoverKnownController(){
-    if(sessionLease!=null)sessionLease.repository.setRecoveryPermitted(sessionLease,foreground&&!destroyed&&!localMode&&!pendingMiniScan&&!otaNotice.manual.active()&&!otaTransferActive());
+    if(sessionLease!=null)sessionLease.repository.setRecoveryPermitted(sessionLease,foreground&&!destroyed&&!practicing()&&!pendingMiniScan&&!otaNotice.manual.active()&&!otaTransferActive());
   }
   SessionRepository.CommandResult dispatchGameCommand(int kind,int team){
-    return sessionLease==null?SessionRepository.CommandResult.RETIRED:sessionLease.repository.gameCommand(sessionLease,kind,team,remoteMode&&!localMode);
+    return sessionLease==null?SessionRepository.CommandResult.RETIRED:sessionLease.repository.gameCommand(sessionLease,kind,team,remoteMode&&!localMode&&!gameHub.scenario()&&!gameHub.blocked());
   }
   TeamRosterState rosterState(){return sessionLease==null?null:sessionLease.repository.roster(sessionLease);}
   void resetRosterState(){TeamRosterState state=rosterState();if(state!=null)state.reset();}
@@ -1394,9 +1467,10 @@ public class MainActivity extends Activity {
     if (resumeAddress != null) {
       String address = resumeAddress;
       resumeAddress = null;
-      sessionLease.repository.reconnectSaved(sessionLease,address);
+      if (!practicing() && !pendingMiniScan) sessionLease.repository.reconnectSaved(sessionLease,address);
     }
-    if (!reused) autoConnectOnLaunch();
+    // No stored identity means there is nothing to reconnect silently. A
+    // nearby controller must not take over the new host's first screen.
     handler.removeCallbacks(ticker);
     handler.post(ticker);
     if (pendingMiniScan) {
@@ -1404,7 +1478,7 @@ public class MainActivity extends Activity {
       handler.post(new Runnable() {
 
         public void run() {
-          startMiniScan();
+          deviceScreen.continueMiniScan();
         }
       });
     }
@@ -1531,6 +1605,8 @@ public class MainActivity extends Activity {
       b.putInt("soundGeneration", soundUi.pendingGeneration());
     }
     b.putString("resumeAddress", mini.reconnectAddress());
+    b.putString("pendingPeer", deviceScreen.pendingPeer);
+    b.putBoolean("pendingMiniScan",pendingMiniScan);
     if (mainScroll != null)
       pageScroll[page] = mainScroll.getScrollY();
     b.putIntArray("pageScroll", pageScroll);

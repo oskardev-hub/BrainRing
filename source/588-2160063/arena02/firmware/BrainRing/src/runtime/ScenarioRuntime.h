@@ -8,8 +8,11 @@ namespace BrainRingRuntime {
 void scenarioBegin();
 uint8_t scenarioMigrateLegacyOriginal();
 bool scenarioActiveLocked();
+constexpr uint8_t TeamRecoveryBlocked=0xc0;
+uint8_t scenarioTeamFlagsLocked();
 uint32_t scenarioSessionLocked();
 bool scenarioCurrentLocked();
+bool scenarioRecoveryFailedLocked();
 bool sessionRecoveryBlockedLocked();
 void sessionRecoveryResetLocked();
 void scenarioSyncLocked(uint32_t now);

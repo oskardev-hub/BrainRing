@@ -31,8 +31,6 @@
 .motion-option{display:flex;align-items:center;justify-content:center;gap:8px;font-size:.85em;margin-bottom:1em}
 [data-season] header.top,[data-season] .dock>div{background:var(--bg2)}
 [data-season] .game-card.quick{background:linear-gradient(125deg,var(--haze),var(--panel) 80%);border-color:var(--line2)}
-[data-season] .game-icon{font-size:0;box-shadow:0 0 0 5px var(--line)}
-[data-season] .game-icon:before{content:var(--mark);font:22px/1 sans-serif}
 [data-season] .tabs button.active{color:var(--accent)}
 [data-season] #app:before{content:"";position:fixed;inset:-180px 0 0;pointer-events:none;z-index:-1;opacity:.6;
  background:radial-gradient(circle at 28px 38px,var(--tone) 1.6px,transparent 2px) 0 0/138px 180px,

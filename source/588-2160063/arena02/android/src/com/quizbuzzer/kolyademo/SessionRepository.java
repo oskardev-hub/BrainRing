@@ -24,6 +24,11 @@ final class SessionRepository {
  private UpdateCoordinator.Ticket stagePin;
  private long transportId,nextReconnect,nextUpdateReconnect;
  private boolean recoveryPermitted,serviceRequested;
+ // Bound only the initial lookup of a saved device. Once a real connection
+ // has succeeded, recovery during a live game retains its existing policy.
+ private static final long INITIAL_LOOKUP_MS=30000;
+ private long initialLookupUntil;
+ private boolean connectedInVisit;
  private final Runnable recoveryClock=new Runnable(){public void run(){
   if(owner==null||!recoveryPermitted)return;
   recoverKnown();
@@ -87,6 +92,7 @@ final class SessionRepository {
   boolean reuse=stagePinned()||owner==null&&canHandoff();
   if(reuse&&owner!=null)events.beginGap();
   if(!reuse){retire();transportId=++nextId;events=new TransportEvents(null,this::transportStatusChanged,this::browserAccess);transport=new MiniBle(context,events);transport.setAdaptiveConnection(true);transport.setCompatibilityMode(true);}
+  if(!reuse){connectedInVisit=false;initialLookupUntil=0;}
   owner=new Lease(this,transport,reuse);events.attach(listener);nextReconnect=SystemClock.elapsedRealtime()+RECOVERY_MS;return owner;
  }
  private boolean liveLink(){return transport!=null&&transport.keepGatt();}
@@ -185,15 +191,54 @@ final class SessionRepository {
  }
  boolean scan(Lease lease){
   if(!normalConnectionAllowed(lease))return false;
-  transport.scan();return true;
+  initialLookupUntil=0;transport.scan();return true;
  }
  boolean connect(Lease lease,android.bluetooth.BluetoothDevice device){
   if(!normalConnectionAllowed(lease)||device==null)return false;
-  transport.connect(device);return true;
+  initialLookupUntil=0;transport.connect(device);return true;
  }
  boolean reconnectSaved(Lease lease,String address){
   if(!normalConnectionAllowed(lease)||transport.userDetached||transport.active()||transport.connected()||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)||!transport.mayRestore(address))return false;
-  transport.reconnect(address);return true;
+  transport.reconnect(address);
+  if(!connectedInVisit&&initialLookupUntil==0&&transport.active())
+   initialLookupUntil=SystemClock.elapsedRealtime()+INITIAL_LOOKUP_MS;
+  return true;
+ }
+ static String savedController(Context context){
+  android.content.SharedPreferences prefs=context.getSharedPreferences("demo",0);
+  if(!prefs.getBoolean("rememberController",false))return null;
+  String address=prefs.getString("controllerAddress","");
+  return android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)?address:null;
+ }
+ // Only a new explicit tap can resume after the user cancelled discovery.
+ // Re-read the identity here: a permission sheet can outlive the original UI.
+ boolean retrySaved(Lease lease,String displayed){
+  if(displayed==null||!normalConnectionAllowed(lease)||transport.active()||transport.connected()||
+      !displayed.equals(savedController(context)))return false;
+  boolean wasDetached=transport.userDetached;
+  transport.userDetached=false;
+  initialLookupUntil=0;
+  boolean started=reconnectSaved(lease,displayed)&&transport.active();
+  if(!started)transport.userDetached=wasDetached;
+  return started;
+ }
+ // A rehearsal is not an unpair. Retire any outstanding attempts without
+ // deleting the saved controller or unbinding its watch. An explicit search
+ // cancellation, unlike a rehearsal, also stops automatic retries this visit.
+ enum SearchStop { PRACTICE, CANCEL, TEMPORARY }
+ boolean stopSearch(Lease lease,SearchStop reason){
+  if(!owns(lease)||stagePinned()||transport.ota!=null||UpdateCoordinator.firmwareBusy(context))return false;
+  if(transport.connected()&&(reason!=SearchStop.TEMPORARY||transport.pendingChanges()))return false;
+  stopRecovery();resetRemoval();initialLookupUntil=0;
+  if(reason==SearchStop.PRACTICE){
+   if(!transport.userDetached||transport.active()||transport.radioRestoreDevice!=null)transport.disconnect();
+  }else{
+   // Only a deliberate cancel or temporary detach ends the current visit.
+   // An unplanned loss keeps the existing live recovery policy.
+   connectedInVisit=false;
+   transport.detachByUser();
+  }
+  stopUnusedService();return true;
  }
  boolean disconnectByUser(Lease lease){
   if(!owns(lease))return false;
@@ -204,6 +249,7 @@ final class SessionRepository {
  }
  void rememberConnected(Lease lease){
   if(!owns(lease)||!transport.connected()||transport.userDetached)return;
+  connectedInVisit=true;initialLookupUntil=0;
   String address=transport.reconnectAddress();
   if(!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address))return;
   context.getSharedPreferences("demo",0).edit().putString("controllerAddress",address).putBoolean("rememberController",true).apply();
@@ -311,12 +357,17 @@ final class SessionRepository {
  private void recoverKnown(){
   if(owner==null||!recoveryPermitted||transport==null||transport.userDetached||stagePinned()||UpdateCoordinator.firmwareBusy(context))return;
   long now=SystemClock.elapsedRealtime();
-  if(transport.connected()){nextReconnect=now+RECOVERY_MS;return;}
+  if(transport.connected()){
+   connectedInVisit=true;initialLookupUntil=0;nextReconnect=now+RECOVERY_MS;return;
+  }
+  if(!connectedInVisit&&initialLookupUntil!=0&&now>=initialLookupUntil&&transport.gatt==null&&
+      !transport.linkEstablished()&&transport.ota==null){
+   if(stopSearch(owner,SearchStop.CANCEL))
+    transport.status("Лампа не відповідає. Перевірте живлення або виберіть її зі списку.");
+   return;
+  }
   if(transport.active()||transport.radioRestoreDevice!=null||now<nextReconnect||transport.ota!=null)return;
-  android.content.SharedPreferences prefs=context.getSharedPreferences("demo",0);
-  if(!prefs.getBoolean("rememberController",false))return;
-  String address=prefs.getString("controllerAddress","");
-  if(!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address))return;
+  String address=savedController(context);if(address==null)return;
   nextReconnect=now+RECOVERY_MS;reconnectSaved(owner,address);
  }
 }

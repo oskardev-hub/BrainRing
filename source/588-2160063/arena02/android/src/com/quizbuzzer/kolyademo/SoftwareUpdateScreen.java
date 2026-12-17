@@ -120,6 +120,7 @@ final class SoftwareUpdateScreen {
   boolean preparing=transfer!=null&&transfer.role==1;
   boolean buttonTransfer=transfer!=null&&transfer.role==2;
   boolean planned=host.otaNotice.manual.active();
+  int suiteButtons=plannedLamp()>0?plannedButtons():0;
   appInstalling=AppInstaller.busy();
   if(appInstalling)installMessage=AppInstaller.state().message;
   boolean working=mode==CHECKING||appChecking||appInstalling||preparing||buttonTransfer||planned;
@@ -131,23 +132,28 @@ final class SoftwareUpdateScreen {
   else if(working){heading=host.mini.connected()?"Шукаємо нові версії застосунку, лампи й кнопок":"Шукаємо нову версію застосунку";action="Зачекайте…";}
   else if(mode==RECOVER){heading="Потрібно відновити лампу";action="Відновити роботу";}
   else if(appNew()){
-   boolean suite=host.mini.connected()&&(mode==AVAILABLE||buttonUpdateAvailable()||buttonPending>0&&buttonCachePresent);
+   boolean suite=plannedLamp()>0||plannedButtons()>0;
    heading=suite?"Доступні оновлення":"Доступне оновлення застосунку";
    action=suite?"Оновити все":"Оновити застосунок";
   }
   else if(host.otaNotice.prepared(host.otaNotice.preparedRelease)){heading="Прошивка готова до встановлення";action=host.otaNotice.firmwareAllowed()?"Встановити та перезапустити":"Перевірити застосунок";}
-  else if(mode==AVAILABLE&&host.otaNotice.prepared(latest)){heading="Прошивка готова до встановлення";action="Оновити все";}
-  else if(mode==AVAILABLE){heading="Доступне оновлення лампи";action="Підготувати оновлення";}
+  else if(mode==AVAILABLE){
+   heading=suiteButtons>0?"Оновлення лампи й кнопок":"Доступне оновлення лампи";
+   action=suiteButtons>0?"Оновити комплект":"Оновити лампу";
+  }
   else if(mode==ERROR||appError){heading="Не вдалося перевірити";action="Перевірити оновлення";}
   else if(mode==DISCONNECTED){heading="Лампу не підключено";action="Перевірити оновлення";}
   else if(mode==USB){heading="Прошивка лампи оновлюється через USB";action="Перевірити застосунок";}
   else if(mode==UNKNOWN){heading="Версія лампи невідома";action="Перевірити оновлення";}
+  else if(mode==CURRENT&&appChecked&&!ManualUpdatePlan.supportsButtons(installed)&&(buttonUpdateAvailable()||buttonPending>0)){
+   heading="Спочатку оновіть лампу до версії 0.2.16 (25)";action="Перевірити оновлення";
+  }
   else if(mode==CURRENT&&appChecked&&buttonUpdateAvailable()){
    heading="Доступне оновлення кнопок";action="Оновити кнопки";
   }
   else if(mode==CURRENT&&appChecked){
    heading=buttonPending>0?(buttonState==6?"Оновлення кнопок триває":buttonState==5?"Оновлення кнопок не завершено":"Кнопки очікують оновлення"):"Лампа і застосунок актуальні";
-   action=buttonPending>0&&buttonState!=6&&buttonCachePresent?"Оновити кнопки":"Перевірити оновлення";
+   action=plannedButtons()>0?"Оновити кнопки":"Перевірити оновлення";
   }
   else{heading="Перевірте оновлення";action="Перевірити оновлення";}
   if(!installMessage.isEmpty()&&!working&&mode!=RECOVER)heading=installMessage;
@@ -164,6 +170,8 @@ final class SoftwareUpdateScreen {
   AppUpdateCatalog shown=host.otaNotice.appRequired()?host.otaNotice.app:appLatest;
   host.put(appVersion,AppUpdateCatalog.installedLabel(host)+(appNew()&&shown!=null?" → "+shown.version+" ("+shown.code+")":appChecked&&!appError?" · ✓":appError?" · не перевірено":""));
   host.put(buttonVersion,!host.mini.connected()?"Не підключено":
+   !working&&suiteButtons>0?"Після лампи: "+catalogVersion(suiteButtons):
+   !ManualUpdatePlan.supportsButtons(installed)&&(buttonUpdateAvailable()||buttonPending>0)?"Спочатку оновіть лампу":
    buttonUpdateAvailable()?"Доступне оновлення":buttonPending>0?(buttonState==6?"Оновлення триває":buttonState==5?"Не завершено · "+buttonPending:"Очікують оновлення: "+buttonPending):
    buttonPending==0&&buttonCachePresent?"Передачі немає · перевірте версії":mode==USB?"Версії — у меню кнопок":"Стан уточнюється");
   host.put(primary,action);primary.setEnabled(mode==RECOVER&&host.mini.connected()&&!planned&&!preparing&&!buttonTransfer||!working&&!retryRequested&&buttonState!=6);
@@ -181,7 +189,11 @@ final class SoftwareUpdateScreen {
   controllerActivity.setVisibility(activity?View.VISIBLE:View.GONE);activityGap.setVisibility(activity?View.VISIBLE:View.GONE);
   boolean structural=!layoutReady||layoutActivity!=activity||layoutCancel!=cancel||layoutExpanded!=expanded;
   layoutReady=true;layoutActivity=activity;layoutCancel=cancel;layoutExpanded=expanded;
-  if(dialog!=null&&dialog.isShowing())ProductDialog.resize(dialog,structural);
+  // Labels, progress and network responses can change every tick. Measure
+  // only when rows are added/removed; the scroll container already handles
+  // wrapped text. Re-measuring here used to move the controls under a tap
+  // and cancel in-flight expansion animations on the next status callback.
+  if(structural&&dialog!=null&&dialog.isShowing())ProductDialog.resize(dialog,true);
  }
  static String activityText(byte[] s){
   if(s==null||s.length!=20||(s[4]&255)!=0)return "Стан лампи: не вдалося прочитати";
@@ -264,8 +276,25 @@ final class SoftwareUpdateScreen {
   SignedFirmwareUploader.pick(host);
  }
  int buttonTarget(){return Math.max(buttonLatest,cachedButtonRelease);}
+ int plannedLamp(){return mode==AVAILABLE&&host.mini.connected()?latest:0;}
+ int plannedButtons(){
+  if(!host.mini.connected()||buttonState==6)return 0;
+  int lamp=plannedLamp();
+  // A missing catalogue result is not permission to invent a button target.
+  if(lamp>0)return ManualUpdatePlan.supportsButtons(lamp)&&nextLampButton>=lamp?nextLampButton:0;
+  if(mode!=CURRENT||!ManualUpdatePlan.supportsButtons(installed)||!appChecked&&!appNew())return 0;
+  return buttonUpdateAvailable()||buttonPending>0&&buttonCachePresent?buttonTarget():0;
+ }
  AppUpdateCatalog appOffer(){return host.otaNotice.appRequired()?host.otaNotice.app:appLatest;}
  boolean canOpenPanel(){return !closed&&buttonState!=6&&!host.otaNotice.manual.active()&&!appInstalling&&!UpdateCoordinator.busy(host);}
+ // All three entry points can outlive the state shown on screen. Do not queue
+ // a surprise update for after a question, recovery or Activity recreation.
+ boolean canApprove(DialogInterface source){
+  if(source!=childDialog||!canOpenPanel()||!host.foreground||!host.ownsSession())return false;
+  if(mode==RECOVER){host.toast("Спочатку відновіть роботу лампи");return false;}
+  if(!LocalWifiUpdater.idle(host)){host.toast("Завершіть питання перед оновленням");return false;}
+  return true;
+ }
  void showChild(final AlertDialog child){
   childDialog=child;child.setCanceledOnTouchOutside(false);
   child.setOnDismissListener(new DialogInterface.OnDismissListener(){public void onDismiss(DialogInterface d){if(childDialog==child)childDialog=null;}});
@@ -273,16 +302,22 @@ final class SoftwareUpdateScreen {
  }
  void componentPanel(int role){
   if(!canOpenPanel()||childDialog!=null&&childDialog.isShowing())return;
-  final String selectedController=key();boolean lamp=role==1;AppUpdateCatalog offer=appOffer();
+  final String selectedController=connectionKey;final int session=host.mini.connectionGeneration;
+  boolean lamp=role==1;AppUpdateCatalog offer=appOffer();
+  if(lamp&&!selectedController.equals(key())){host.toast("Лампа змінилася. Повторіть перевірку.");return;}
   int target=lamp?latest:offer==null?0:offer.code;
-  boolean available=lamp?host.mini.connected()&&mode==AVAILABLE&&!appNew():appNew()&&offer!=null;
+  boolean available=lamp?plannedLamp()>0&&!appNew():appNew()&&offer!=null;
   String current=lamp?installedVersion(host.mini.firmwareVersion):AppUpdateCatalog.installedLabel(host);
-  String next=lamp?catalogVersion(target):offer==null?"Невідома":offer.version+" ("+offer.code+")";
+  String next=lamp?catalogVersion(target)+"\n\nЛампа перезапуститься. Кнопки не оновлюватимуться. Не вимикайте живлення.":offer==null?"Невідома":offer.version+" ("+offer.code+")";
   AlertDialog.Builder b=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(lamp?"Лампа":"Застосунок")
    .setMessage("Встановлено: "+current+(available?"\nДоступно: "+next:"\n"+(lamp&&FirmwareVersion.usb(host.mini.firmwareVersion)?"Ця прошивка лампи оновлюється через USB. Ігрові функції доступні.":lamp&&appNew()?"Спочатку оновіть застосунок":mode==CHECKING||appChecking?"Перевіряємо оновлення…":(lamp?mode==CURRENT:appChecked&&!appError&&offer!=null)?"Встановлено актуальну версію":(lamp?mode==ERROR:appError)?"Не вдалося перевірити версію":"Версію ще не перевірено")))
    .setNegativeButton("Закрити",null);
   if(available)b.setPositiveButton("Оновити",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){
-   if(closed||lamp&&!selectedController.equals(key())){host.toast("Лампа змінилася. Повторіть перевірку.");return;}
+   if(!canApprove(d))return;
+   if(lamp?(session!=host.mini.connectionGeneration||!selectedController.equals(key())||
+       target!=plannedLamp()||appNew()):(!appNew()||offer!=appOffer())){
+    host.toast("Лампа або версія змінилася. Повторіть перевірку.");return;
+   }
    if(lamp){
     if(!host.otaNotice.manual.begin(null,target,0,null))host.toast("Не вдалося розпочати оновлення");
    }else if(!host.otaNotice.manual.begin(offer,0,0,null))host.toast("Не вдалося розпочати оновлення");
@@ -302,8 +337,9 @@ final class SoftwareUpdateScreen {
   if(!canOpenPanel()||childDialog!=null&&childDialog.isShowing())return;
   if(!host.mini.connected()){host.toast("Підключіть лампу");return;}
   if(FirmwareVersion.usb(host.mini.firmwareVersion)){host.toast("OTA-канал цієї USB-прошивки недоступний. Версії пристроїв — у меню «Кнопки команд і ведучого».");return;}
-  if(installed<2160025){host.toast("Спочатку оновіть лампу до 0.2.16 (25)");return;}
-  final String controller=key();
+  if(!ManualUpdatePlan.supportsButtons(installed)){host.toast("Спочатку оновіть лампу до 0.2.16 (25)");return;}
+  final String controller=connectionKey;final int session=host.mini.connectionGeneration;
+  if(!controller.equals(key())){host.toast("Лампа змінилася. Повторіть перевірку.");return;}
   LinearLayout list=host.col();ScrollView scroll=new ProductScrollView(host);scroll.addView(list);
   AlertDialog child=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Оновлення кнопок").setView(scroll).setNegativeButton("Закрити",null).create();
   WirelessScreen ws=host.wirelessScreen;
@@ -312,18 +348,21 @@ final class SoftwareUpdateScreen {
   TextView empty=host.text("Очікуємо список кнопок… Розбудіть потрібну кнопку.",14,host.MUTED);list.addView(empty);
   showChild(child);
   final LinearLayout[] cards=new LinearLayout[128];final TextView[] details=new TextView[128],actions=new TextView[128];
+  final WirelessScreen.Selection[] displayed=new WirelessScreen.Selection[128];
+  final int[] displayedRelease=new int[128];
   Runnable refresh=new Runnable(){public void run(){
-   if(!child.isShowing()||closed||!controller.equals(key())){child.dismiss();return;}
+   if(!child.isShowing()||closed||session!=host.mini.connectionGeneration||!controller.equals(key())){child.dismiss();return;}
    long now=android.os.SystemClock.elapsedRealtime();int target=buttonTarget(),count=0;
    for(int i=0;i<128;i++){
     byte[] row=ws.rows[i];boolean exists=row!=null&&(row[6]&255)!=255;
-    if(!exists){if(cards[i]!=null)cards[i].setVisibility(View.GONE);continue;}
+    if(!exists){displayed[i]=null;if(cards[i]!=null)cards[i].setVisibility(View.GONE);continue;}
     count++;
     if(cards[i]==null){
      final int index=i;LinearLayout card=cards[i]=host.card();
      details[i]=host.text("",14,host.INK);card.addView(details[i]);host.gap(card,8);
      actions[i]=host.button("Оновити",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){
-      if(!controller.equals(key())||!canOpenPanel()){child.dismiss();return;}
+      if(!canApprove(child)||!controller.equals(key())||displayed[index]==null||!displayed[index].current()){child.dismiss();return;}
+      if(displayedRelease[index]!=buttonTarget()){host.toast("Версія оновлення змінилася. Перевірте її знову.");return;}
       byte[] current=ws.rows[index];long t=android.os.SystemClock.elapsedRealtime();int release=buttonTarget();
       int ver=readyVersion(current,ws.versions[index],Math.max(0,t-ws.rowAt[index]),Math.max(0,t-ws.versionAt[index]));
       if(current==null||ver<=0||ver>=release){host.toast("Дані кнопки змінилися. Перевірте заряд і версію.");return;}
@@ -337,6 +376,7 @@ final class SoftwareUpdateScreen {
     cards[i].setVisibility(View.VISIBLE);
     int ver=readyVersion(row,ws.versions[i],Math.max(0,now-ws.rowAt[i]),Math.max(0,now-ws.versionAt[i]));
     boolean eligible=ver>0&&ver<target&&ManualUpdatePlan.validMac(java.util.Arrays.copyOfRange(row,8,14));
+    displayed[i]=eligible?ws.new Selection(i):null;displayedRelease[i]=target;
     host.put(details[i],ws.description(i)+(eligible?"\nДоступно: "+catalogVersion(target):ver>=target&&target>0?"\nАктуальна версія":"\nПотрібні актуальні дані та заряд ≥20%"));
     actions[i].setEnabled(eligible);actions[i].setAlpha(eligible?1f:.45f);
    }
@@ -345,8 +385,33 @@ final class SoftwareUpdateScreen {
   }};
   refresh.run();if(!ws.listed&&host.mini.ota==null)ws.send(0,0,0);
  }
+ void confirmPlan(final AppUpdateCatalog app,final int lamp,final int buttons){
+  final String controller=connectionKey;
+  final int session=host.mini.connectionGeneration;
+  if(!controller.equals(key())){host.toast("Лампа змінилася. Повторіть перевірку.");return;}
+  if(!LocalWifiUpdater.idle(host)){host.toast("Завершіть питання перед оновленням");return;}
+  StringBuilder body=new StringBuilder();
+  if(app!=null)body.append("Застосунок: ").append(app.version).append("\n");
+  if(lamp>0)body.append("Лампа: ").append(catalogVersion(lamp)).append("\n");
+  if(buttons>0)body.append("Сумісні кнопки: ").append(catalogVersion(buttons)).append("\n");
+  body.append("\n");
+  if(lamp>0)body.append("Лампа перезапуститься. ");
+  body.append("Не починайте гру й не вимикайте живлення до завершення оновлення.");
+  AlertDialog child=new ProductDialog.Builder(host,R.style.ProductDialog)
+      .setTitle("Почати оновлення?").setMessage(body.toString())
+      .setNegativeButton("Скасувати",null).setPositiveButton("Оновити",(d,w)->{
+       if(!canApprove(d))return;
+       if(session!=host.mini.connectionGeneration||!controller.equals(key())||
+           lamp!=plannedLamp()||buttons!=plannedButtons()||app!=(appNew()?appOffer():null)){
+        host.toast("Лампа або версія змінилася. Повторіть перевірку.");return;
+       }
+       if(!host.otaNotice.manual.begin(app,lamp,buttons,null))host.toast("Не вдалося розпочати оновлення. Перевірте підключення.");
+       render();
+      }).create();
+  showChild(child);
+ }
  void action(){
-  if(closed)return;
+  if(closed||childDialog!=null&&childDialog.isShowing())return;
   if(mode==RECOVER&&host.mini.connected()&&!UpdateCoordinator.busy(host)){close();ManagedUpdateScreen.show(host);return;}
   if(!canOpenPanel()||appChecking||mode==CHECKING)return;
   installMessage="";
@@ -356,10 +421,10 @@ final class SoftwareUpdateScreen {
    return;
   }
   AppUpdateCatalog app=appNew()?appOffer():null;
-  int lamp=mode==AVAILABLE&&host.mini.connected()?latest:0;
-  int buttons=lamp>0?(nextLampButton>0?nextLampButton:lamp):installed>0&&host.mini.connected()&&(buttonPending>0||buttonUpdateAvailable())?buttonTarget():0;
-  if(app!=null||lamp>0||buttons>0){
-   if(!host.otaNotice.manual.begin(app,lamp,buttons,null))host.toast("Не вдалося розпочати оновлення. Перевірте підключення.");
+  int lamp=plannedLamp(),buttons=plannedButtons();
+  if(lamp>0||buttons>0){confirmPlan(app,lamp,buttons);return;}
+  if(app!=null){
+   if(!host.otaNotice.manual.begin(app,0,0,null))host.toast("Не вдалося розпочати оновлення. Перевірте підключення.");
    render();return;
   }
   check();checkApp();

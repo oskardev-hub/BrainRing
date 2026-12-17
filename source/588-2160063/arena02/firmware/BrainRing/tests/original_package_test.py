@@ -70,10 +70,12 @@ with tempfile.TemporaryDirectory() as tmp:
         if profile == 'original':
             # Buttons only; the auction judges each bid, any whole number, pass allowed.
             assert types == {'buzzer', 'cascade', 'auction'}, types
-            assert auction[0]['auction'] == {'stake': 'points', 'win': 'bid', 'judge': 'each', 'step': 1}
+            assert all(q['auction'] == {'stake': 'points', 'win': 'bid', 'blind': True, 'judge': 'each', 'step': 1}
+                       for q in auction)
         else:
             # 588 tournament: «ЧИСЛА»/«МАШИНА ЧАСУ» written by name, highest bid in steps of 50.
-            assert 'written' in types and auction[0]['auction'] == {'stake': 'points', 'win': 'bid', 'step': 50}
+            assert 'written' in types and all(q['auction'] == {'stake': 'points', 'win': 'bid', 'blind': True, 'step': 50}
+                                              for q in auction)
     # A missing picture is refused, never silently dropped.
     shutil.rmtree(j('set')); os.remove(j('set.zip'))
     run(os.path.join(here, 'fixtures/make_synthetic_original.py'), j('set'))

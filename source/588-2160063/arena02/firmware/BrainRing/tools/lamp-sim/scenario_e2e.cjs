@@ -2,14 +2,10 @@
 // Actual browser + actual C++ Scenario::Service, parser, engine, filesystem,
 // checkpoints and journal. No JavaScript implementation of scoring rules.
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
 const { chromium } = require('playwright');
 const crypto = require('node:crypto');
-const fs = require('node:fs/promises');
-const os = require('node:os');
-const path = require('node:path');
-const [sim, pages] = process.argv.slice(2);
-const port = String(process.env.BR_SIM_PORT || 18333), base = 'http://127.0.0.1:' + port;
+const { startSim, login, watch } = require('./web_sim.cjs');
+const [bin, fw] = process.argv.slice(2);
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
 const imageHash = crypto.createHash('sha256').update(png).digest('hex');
 const pkg = {
@@ -24,60 +20,64 @@ const pkg = {
 };
 
 async function main() {
-  const storage = await fs.mkdtemp(path.join(os.tmpdir(), 'scenario-e2e-'));
-  const model = spawn(sim, [port, pages, path.join(pages, 'scenarios'), storage], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let browser, inspectedPage, log = '';
-  model.stderr.on('data', d => { log += d; });
+  const model = await startSim(bin, fw);
+  let browser;
   try {
-    const code = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(Error('Simulator start failed: ' + log)), 10000);
-      model.once('error', reject); model.once('exit', n => reject(Error('Simulator exited: ' + n + ' ' + log)));
-      model.stdout.on('data', d => { log += d; const m = /pairing code (\d{4})/.exec(log); if (m) { clearTimeout(timer); resolve(m[1]); } });
-    });
     browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM });
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
-    const errors = []; context.on('page', page => page.on('pageerror', e => errors.push(e.message)));
-    const p = inspectedPage = await context.newPage(); p.setDefaultTimeout(15000);
-    async function pair() {
-      await p.goto(base + '/arena?all');
-      await p.waitForSelector('#pairVeil.show');
-      for (const [i, digit] of [...code].entries()) await p.locator('#code input').nth(i).fill(digit);
-      await p.waitForFunction(() => typeof state !== 'undefined' && state && state.available);
-    }
-    await pair();
-    await p.goto(base + '/arena/scenarios'); await p.waitForFunction(() => typeof App !== 'undefined' && App.state);
+    const errors = [], p = await context.newPage(), base = model.base;
+    watch(p, errors, 'pult'); p.setDefaultTimeout(10000);
+    await login(p, model);
     const commands = [];
     p.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/v1/cmd')) commands.push(JSON.parse(request.postData())); });
     const tab = name => p.locator(`#tabs [data-tab="${name}"]`).click();
     const imported = value => ({ name: value.id + '.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
     await tab('library');
     const board = { format: 'brainring.arena', version: 1, id: 'editor-board', title: 'Board', abilities: [{ id: 'card', title: 'Card' }], blocks: [{ id: 'b1', kind: 'board', columns: ['Одна', 'Друга'], rows: [100, 200], questions: [{ id: 'q1', col: 0, row: 0, type: 'buzzer' }] }] };
+    board.blocks[0].questions.push({ id: 'q2', col: 1, row: 1, text: 'Залишити обидва питання' });
     await p.locator('#tab-library input[type=file]').first().setInputFiles(imported(board));
-    await p.waitForFunction(() => Editor.pkg && Editor.pkg.id === 'editor-board' && App.tab === 'editor');
-    await p.locator('#edTree button.q').first().click();
+    await p.locator('#tab-library .item', { hasText: board.title }).getByRole('button', { name: 'Змінити' }).click();
+    await p.waitForFunction(() => Editor.pkg?.id === 'editor-board' && App.tab === 'editor');
+    await p.locator('#edTree button.round').first().click();
+    await p.locator('#edForm .ed-cell').first().click();
     await p.getByLabel('Категорія табло', { exact: true }).selectOption('1');
     await p.getByLabel('Категорія табло', { exact: true }).selectOption('0');
     await p.getByLabel('Рядок (ціна)', { exact: true }).selectOption('1');
     await p.getByLabel('Рядок (ціна)', { exact: true }).selectOption('0');
     assert.deepEqual(await p.evaluate(() => [Editor.pkg.blocks[0].questions[0].col, Editor.pkg.blocks[0].questions[0].row]), [0, 0]);
-    await p.getByRole('button', { name: /Карти й допомоги/ }).click();
+    const col = p.getByLabel('Категорія табло', { exact: true });
+    await p.getByLabel('Рядок (ціна)', { exact: true }).selectOption('1');
+    await col.selectOption('1');
+    await p.locator('.modal').getByRole('button', { name: 'Скасувати' }).click();
+    assert.equal(await col.inputValue(), '0');
+    await col.selectOption('1');
+    await p.locator('.modal').getByRole('button', { name: 'Поміняти місцями', exact: true }).click();
+    assert.deepEqual(await p.evaluate(() => Editor.pkg.blocks[0].questions.map(q => [q.id, q.col, q.row])), [['q1', 1, 1], ['q2', 0, 1]]);
+    const selected = p.getByRole('radio', { checked: true });
+    await selected.press('ArrowRight');
+    assert.ok(await selected.evaluate(el => document.activeElement === el && el.tabIndex === 0));
+    await selected.press('ArrowLeft');
+    assert.equal(await p.evaluate(() => Editor.pkg.blocks[0].questions[0].type || 'buzzer'), 'buzzer');
+    await p.locator('#edTree button', { hasText: 'Карти' }).click();
     await p.getByLabel('Видно на екрані').selectOption('1');
     assert.equal(await p.evaluate(() => Editor.pkg.abilities[0].public), false);
-    await p.getByRole('button', { name: 'Загальне і правила', exact: true }).click();
-    await p.locator('#edForm summary').filter({ hasText: 'Команди' }).click();
-    await p.getByRole('button', { name: '+ команда', exact: true }).click();
-    await p.locator('#edForm').getByLabel('Назва команди 1', { exact: true }).fill('Я'.repeat(40));
+    await p.locator('#edTree button', { hasText: 'Гра й команди' }).click();
+    await p.getByRole('button', { name: '+ Команда', exact: true }).click();
+    await p.locator('#edForm').getByLabel('Команда 1', { exact: true }).fill('Я'.repeat(40));
     await p.locator('#edForm').getByLabel('Колір команди 1', { exact: true }).fill('#34c980');
     assert.deepEqual(await p.evaluate(() => Editor.pkg.teams), [{ name: 'Я'.repeat(40), color: '#34c980' }]);
     await p.getByRole('button', { name: 'Видалити команду 1', exact: true }).click();
     assert.equal(await p.evaluate(() => Editor.pkg.teams), undefined, 'empty suggested roster uses the controller roster');
     await tab('library');
     await p.locator('#tab-library input[type=file]').first().setInputFiles(imported(pkg));
+    await p.getByRole('button', { name: 'Імпортувати без файлів', exact: true }).click();
+    const edit = p.locator('#tab-library .item', { hasText: pkg.title }).getByRole('button', { name: 'Змінити' });
+    await edit.click();
     await p.locator('.modal').getByRole('button', { name: 'Скасувати', exact: true }).click();
     assert.equal(await p.evaluate(() => Editor.pkg.id), 'editor-board');
     assert.equal(await p.evaluate(() => App.tab), 'library', 'cancelled import must not navigate away');
-    await p.locator('#tab-library input[type=file]').first().setInputFiles(imported(pkg));
-    await p.locator('.modal').getByRole('button', { name: 'Замінити', exact: true }).click();
+    await edit.click();
+    await p.locator('.modal').getByRole('button', { name: 'Відкрити', exact: true }).click();
     await p.waitForFunction(() => Editor.pkg.id === 'browser-e2e' && App.tab === 'editor');
 
     // Save an immutable snapshot while a user continues editing.
@@ -89,17 +89,22 @@ async function main() {
       await route.continue();
     };
     await p.route('**/api/v1/scenario?*', interceptor);
-    await p.locator('#edSave').click(); await held;
-    await p.getByLabel('Назва гри', { exact: true }).fill('Гра зі збереженими новими правками');
-    release(); await p.waitForFunction(() => !Editor.saving && Editor.baseRev);
+    const revBefore = await p.evaluate(() => Editor.baseRev);
+    await p.locator('#edForm').getByLabel('Опис для ведучого').fill('Сценарій перевірки');
+    await p.locator('#edSave').click();
+    await Promise.race([held, p.waitForTimeout(10000).then(() => { throw Error('Expected final PUT'); })]);
+    await p.locator('input.ed-title').fill('Гра зі збереженими новими правками');
+    release(); await p.waitForFunction(rev => !Editor.saving && Editor.baseRev !== rev, revBefore);
     assert.equal(await p.evaluate(() => Editor.dirty), true);
     assert.equal(await p.evaluate(async () => BRPack.parse(await BR.download('scenario?id=browser-e2e')).title), pkg.title);
     await p.unroute('**/api/v1/scenario?*', interceptor);
     await p.locator('#edSave').click(); await p.waitForFunction(() => !Editor.saving && !Editor.dirty);
-    await tab('library'); await p.getByRole('button', { name: 'Почати гру', exact: true }).click();
+    await tab('library');
+    await p.locator('#tab-library .item', { hasText: 'Гра зі збереженими новими правками' }).getByRole('button', { name: 'Грати', exact: true }).click();
     await p.waitForFunction(() => App.state.arena && App.state.arena.phase === 'idle' && App.tab === 'game');
     const session = await p.evaluate(() => App.state.arena.session);
-    const hall = await context.newPage(); await hall.goto(base + '/arena/scenarios/public');
+    const hall = await context.newPage(); watch(hall, errors, 'hall'); await hall.goto(base + '/arena/scenarios/public');
+    if (await hall.locator('#placeSkip').isVisible()) await hall.locator('#placeSkip').click();
     await p.locator('#dock button.primary').click(); await p.waitForFunction(() => App.state.arena.q === 0 && App.state.arena.phase === 'ready');
     assert.equal(await p.getByRole('button', { name: '+10 с', exact: true }).count(), 0, 'a ready question has no running timer to extend');
     await p.setViewportSize({ width: 360, height: 800 });
@@ -108,8 +113,8 @@ async function main() {
     await hall.getByText('Медіафайл не підготовлено на цьому пристрої', { exact: true }).waitFor();
     assert.equal((await hall.locator('body').innerText()).includes('SECRET_'), false);
     await tab('library');
-    await p.getByLabel('Підготувати медіафайли на цьому пристрої').setInputFiles({ name: 'question.png', mimeType: 'image/png', buffer: png });
-    await p.getByText('Підготовлено файлів: 1.', { exact: false }).waitFor();
+    await p.locator('#tab-library input[type=file][multiple]').setInputFiles({ name: 'question.png', mimeType: 'image/png', buffer: png });
+    await p.getByText('Додано файлів: 1.', { exact: false }).waitFor();
     await hall.locator('.media img').waitFor();
     await hall.evaluate(() => { window.originalMediaNode = document.querySelector('.media img'); });
     await tab('game');
@@ -117,6 +122,7 @@ async function main() {
     await p.waitForTimeout(900);
     assert.equal(await p.evaluate(() => document.activeElement?.textContent === 'Показати відповідь'), true, 'polling must retain operator keyboard focus');
     await p.keyboard.press('Space');
+    await p.getByRole('dialog', { name: 'Показати відповідь у залі?' }).getByRole('button', { name: 'Показати в залі' }).click();
     await p.waitForFunction(() => App.state.arena.answerShown && !App.busy);
     assert.equal(await p.evaluate(() => App.state.arena.phase), 'ready', 'focused control activation must not trigger the global next shortcut');
     await p.getByRole('button', { name: 'Відповідь показано', exact: true }).click(); await p.waitForFunction(() => !App.state.arena.answerShown && !App.busy);
@@ -169,7 +175,8 @@ async function main() {
     await p.locator('#dock button.primary').click();
     await p.locator('.modal').getByRole('button', { name: 'Завершити', exact: true }).click();
     await p.waitForFunction(() => App.state.arena.state === 'finished');
-    await hall.getByRole('heading', { name: 'Підсумки', exact: true }).waitFor();
+    await hall.locator('.podium .first').waitFor();
+    await p.waitForFunction(() => App.state.persist.ok);
     await tab('history'); await p.getByRole('button', { name: 'CSV (Excel)', exact: true }).waitFor();
     const full = await p.evaluate(async id => BR.download('history?file=' + id, 4 * 1024 * 1024), session);
     assert.ok(full.includes('"award"') && full.includes('"seq"'));
@@ -189,12 +196,8 @@ async function main() {
     assert.equal(concurrency.one.ok, true); assert.equal(concurrency.two.err, 'busy'); assert.equal(concurrency.owner.ok, true);
     assert.deepEqual(errors, []);
     console.log('PASS scenario real browser: typed editor fields, cancelled import, immutable save race, chunked Unicode import, authoritative 3-format match, local media, draft retention, duplicate/stale guards, final and full history');
-  } catch (error) {
-    if (inspectedPage) console.error('Browser state:', await inspectedPage.evaluate(() => ({ url: location.href, tab: typeof App === 'undefined' ? null : App.tab, selected: typeof Editor === 'undefined' ? null : Editor.sel, text: document.body.innerText.slice(-4000) })).catch(() => null));
-    if (inspectedPage) console.error('History reply:', await inspectedPage.evaluate(async () => typeof BR === 'undefined' ? null : BR.json('GET', 'history?offset=0')).catch(e => e.message));
-    throw error;
   } finally {
-    if (browser) await browser.close(); model.kill(); await fs.rm(storage, { recursive: true, force: true });
+    if (browser) await browser.close(); model.stop();
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

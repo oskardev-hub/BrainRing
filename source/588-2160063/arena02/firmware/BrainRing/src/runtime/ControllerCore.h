@@ -501,6 +501,11 @@ struct ControllerCore {
     live.team = 0;
     dirty = false;
   }
+  // A runtime-only audience policy owned by ScenarioService. Keep it out of
+  // the raw BRGAME03 state; newGame is the common reset for BLE, UDP and Web.
+  enum class HallIntent { Read, FreshClassic };
+  inline static bool (*hallPolicy)(const ControllerCore &, HallIntent) = nullptr;
+  bool hallHeld() const { return hallPolicy && hallPolicy(*this, HallIntent::Read); }
   void newGame(uint32_t now=0,bool timed=false) {
     scoreJournal.clear();
     question = 1;
@@ -510,6 +515,7 @@ struct ControllerCore {
     cueAt = 0;
     cueActive = false;
     reading(false,now,timed);
+    if(hallPolicy)hallPolicy(*this,HallIntent::FreshClassic);
   }
   void lostLink() {
     sequenceValid = false;

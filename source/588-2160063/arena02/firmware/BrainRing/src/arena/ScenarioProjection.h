@@ -34,15 +34,16 @@ inline const char *projectionEffect(Effect e) {
   return names[unsigned(e)<8?unsigned(e):0];
 }
 inline const char *projectionViewName(uint8_t view) {
-  static const char *names[]={"auto","scores","board","blank","logo","team","intro","dice","final","prize"};
-  return names[view<=LastView?view:0];
+  return ViewNames[view<=LastView?view:0];
 }
-inline void projectionMedia(JsonObject parent,const char *key,JsonVariantConst source) {
-  auto m=source.as<JsonObjectConst>();if(m.isNull())return;auto item=parent.createNestedObject(key);
+inline void projectionMedia(JsonObject parent,const char *key,JsonVariantConst source,bool stillsOnly=false) {
+  auto m=source.as<JsonObjectConst>();
+  if(m.isNull()||(stillsOnly&&strcmp(m["type"]|"","image")))return;
+  auto item=parent.createNestedObject(key);
   for(const char *k:{"type","src","sha256","alt"})projectionField(item,m,k,240);
 }
-inline void projectionPerson(JsonObject out,JsonObjectConst source) {
-  projectionField(out,source,"name",96);if(source.containsKey("photo"))projectionMedia(out,"photo",source["photo"]);
+inline void projectionPerson(JsonObject out,JsonObjectConst source,bool stillsOnly=false) {
+  projectionField(out,source,"name",96);if(source.containsKey("photo"))projectionMedia(out,"photo",source["photo"],stillsOnly);
 }
 inline bool teamBlocked(const Game &g,unsigned t) {return sittingOut(g,int(t))&&g.q>=0&&g.phase!=Idle&&g.phase!=Resolved;}
 // Competition ranking of active teams, best first: equal scores share a place.
@@ -78,31 +79,62 @@ inline void projectionBlock(JsonObject out,JsonObjectConst block,bool details,bo
   if(infoText)projectionField(out,block,"text");
 }
 
+inline bool stageHasClip(const Game &g,const Package &p) {
+  if(g.view==IntroView)return !strcmp(p.root()["intro"]["type"]|"","video");
+  const int t=g.show.viewTeam;
+  return g.view==TeamView&&t>=0&&t<g.teams&&
+         !strcmp(p.root()["teams"][t]["video"]["type"]|"","video");
+}
+inline bool activeClipSubject(const Game &g,const ControllerCore &core) {
+  return g.view!=TeamView||team(g,core,g.show.viewTeam);
+}
 // Shared show stage for operator and hall screen. Only presentation fields
 // selected here cross the boundary; host notes never do.
-inline void projectionStage(JsonObject out,const Game &g,const Package &p,const ControllerCore &core,bool audience) {
-  out["view"]=projectionViewName(g.view);
-  if(g.view==TeamView&&g.show.viewTeam>=0&&unsigned(g.show.viewTeam)<core.teamCount){
-    const unsigned t=unsigned(g.show.viewTeam);auto team=out.createNestedObject("team");team["index"]=t;projectionTeam(team,core,t);
-    auto source=p.root()["teams"][t].as<JsonObjectConst>();
-    if(!source.isNull()){
-      for(const char *k:{"photo","video"})if(source.containsKey(k))projectionMedia(team,k,source[k]);
-      projectionField(team,source,"captain",96);
-      if(source["mentor"].is<JsonObjectConst>())projectionPerson(team.createNestedObject("mentor"),source["mentor"]);
-      if(source["members"].is<JsonArrayConst>()){auto members=team.createNestedArray("members");
-        for(JsonObjectConst m:source["members"].as<JsonArrayConst>())projectionPerson(members.createNestedObject(),m);}
+inline void projectionStage(JsonObject out,const Game &g,const Package &p,const ControllerCore &core,bool audience,uint32_t cueId=0) {
+  const bool clip=stageHasClip(g,p);
+  const bool activeSubject=activeClipSubject(g,core);
+  const bool showClip=clip&&activeSubject&&cueId&&!g.paused&&!g.technical;
+  // Some old packages use videos even in named image/portrait fields. Do
+  // not let those fallbacks play audio while the intended clip is blocked.
+  const bool stillsOnly=audience&&(g.paused||g.technical||(clip&&!showClip));
+  if(!audience)out["cueSupported"]=true;
+  if(clip&&activeSubject&&cueId&&(!audience||showClip))out["cueId"]=cueId;
+  const bool showFinal=finalOnScreen(g);
+  out["view"]=audience&&showFinal?"final":projectionViewName(g.view);
+  if(!audience)out["lineupSupported"]=true;
+  if(g.view==LineupView){
+    auto list=out.createNestedArray("lineup");
+    for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(core.activeMask&(uint32_t(1)<<i)){
+      auto item=list.createNestedObject();item["index"]=i;
+      const auto source=p.root()["teams"][i].as<JsonObjectConst>();
+      if(audience&&source.containsKey("photo"))projectionMedia(item,"photo",source["photo"],stillsOnly);
     }
   }
-  if(g.view==IntroView&&p.root().containsKey("intro"))projectionMedia(out,"intro",p.root()["intro"]);
+  if((g.view==TeamView||g.view==CardView)&&g.show.viewTeam>=0&&unsigned(g.show.viewTeam)<core.teamCount&&
+     (!audience||!clip||activeSubject)){
+    const unsigned t=unsigned(g.show.viewTeam);auto team=out.createNestedObject("team");team["index"]=t;projectionTeam(team,core,t);
+    if(audience)team.remove("score"); // the team introduction is not a scoreboard
+    auto source=p.root()["teams"][t].as<JsonObjectConst>();
+    if(!source.isNull()){
+      if(source.containsKey("photo"))projectionMedia(team,"photo",source["photo"],stillsOnly);
+      if(g.view==TeamView&&source.containsKey("video")&&(!audience||showClip))projectionMedia(team,"video",source["video"]);
+      projectionField(team,source,"captain",96);
+      if(source["mentor"].is<JsonObjectConst>())projectionPerson(team.createNestedObject("mentor"),source["mentor"],stillsOnly);
+      if(source["members"].is<JsonArrayConst>()){auto members=team.createNestedArray("members");
+        for(JsonObjectConst m:source["members"].as<JsonArrayConst>())projectionPerson(members.createNestedObject(),m,stillsOnly);}
+    }
+  }
+  if(g.view==IntroView&&p.root().containsKey("intro")&&(!audience||!clip||showClip))projectionMedia(out,"intro",p.root()["intro"],stillsOnly);
   if(g.show.diceCount){auto dice=out.createNestedObject("dice");dice["seq"]=g.show.diceSeq;dice["sides"]=g.show.diceSides;
     auto values=dice.createNestedArray("values");for(unsigned i=0;i<g.show.diceCount;++i)values.add(g.show.dice[i]);}
-  if(g.view!=FinalView&&g.view!=PrizeView&&g.state!=Finished)return;
+  if(!showFinal&&g.view!=PrizeView&&(audience||g.state!=Finished))return;
   uint8_t order[MaxTeams],place[MaxTeams];const unsigned count=projectionRanking(core,order,place);
   auto final=out.createNestedObject("final");final["shown"]=g.show.finalShown;final["total"]=count;
+  if(!audience)final["staged"]=stagedFinal(g);
   projectionField(final,p.root()["final"].as<JsonObjectConst>(),"title",240);
   auto ranking=final.createNestedArray("ranking");
   // The hall reveals places from last to first; hidden places are omitted.
-  for(unsigned i=0;i<count;++i){if(audience&&i+g.show.finalShown<count)continue;
+  for(unsigned i=0;i<count;++i){if(audience&&(!showFinal||i+g.show.finalShown<count))continue;
     auto row=ranking.createNestedObject();row["team"]=order[i];row["place"]=place[i];row["score"]=core.scores[order[i]];
     auto prize=projectionPrize(p,place[i]);if(prize["title"].is<const char*>())projectionText(row,"prize",prize["title"].as<const char*>(),240);
   }
@@ -110,24 +142,90 @@ inline void projectionStage(JsonObject out,const Game &g,const Package &p,const 
     for(JsonObjectConst prize:p.root()["final"]["prizes"].as<JsonArrayConst>()){
       if(g.show.prize>=0&&(prize["place"]|0)!=g.show.prize+1)continue;
       auto item=prizes.createNestedObject();item["place"]=prize["place"]|0;projectionField(item,prize,"title",240);
-      if(prize.containsKey("image"))projectionMedia(item,"image",prize["image"]);}
+      if(prize.containsKey("image"))projectionMedia(item,"image",prize["image"],stillsOnly);}
   }
 }
 inline void journalEntry(JsonObject out,const JournalEntry &entry) {
   out["seq"]=entry.seq;out["kind"]=journalName(JournalKind(entry.kind));out["team"]=entry.team;
   out["delta"]=entry.delta;out["q"]=entry.q;out["undone"]=bool(entry.flags&Undone);
-  out["undoable"]=!(entry.flags&(Undone|Consumed))&&entry.kind<=Grant;
+  out["undoable"]=entry.team>=0&&!(entry.flags&(Undone|Consumed))&&entry.kind<=Grant;
   if(entry.target)out["target"]=entry.target;
   if(entry.ability!=255)out["ability"]=entry.ability;
   if(entry.count)out["count"]=entry.count;
   if(entry.reason[0])projectionText(out,"reason",entry.reason,sizeof(entry.reason)-1);
 }
 
+// Starting any scenario (including a rehearsal) replaces the Classic board.
+// A zero total does not imply an unused board: there can be earlier rounds,
+// penalties, an undo history or an active capture without a point yet.
+inline bool classicProgress(const ControllerCore &core) {
+  if(core.question!=1||core.live.phase!=0||core.scoreJournal.count||
+     core.falseStartSeenMask||core.falseStartBlockedMask)return true;
+  for(unsigned i=0;i<core.teamCount;++i)if(core.scores[i]||core.attempts[i])return true;
+  return false;
+}
+
+// A phone should not download the entire authored game merely to learn
+// whether it can play an intro. Only known capabilities and the validated
+// package defaults go to the operator, never raw rules or private media.
+inline void projectionOpening(JsonObject out,const Package &p) {
+  const auto root=p.root();
+  out["intro"]=root.containsKey("intro");
+  out["introVideo"]=!strcmp(root["intro"]["type"]|"","video");
+  uint32_t videos=0;
+  for(unsigned i=0;i<root["teams"].size()&&i<MaxTeams;++i)
+    if(!strcmp(root["teams"][i]["video"]["type"]|"","video"))videos|=uint32_t(1)<<i;
+  out["teamVideos"]=videos;
+  bool buzz=false,each=false,highest=false;
+  for(unsigned i=0;i<p.count;++i){
+    if(isBuzzer(p.questions[i].type))buzz=true;
+    if(p.questions[i].type==Auction){if(auctionEach(p,int(i)))each=true;else highest=true;}
+  }
+  if(each||highest)out["auction"]=each?(highest?"mixed":"each"):"highest";
+  if(!buzz)return;
+  Rules defaults;
+  if(!applyRules(root["rules"],defaults))return;
+  auto r=out.createNestedObject("rules");
+  r["buzzer"]=defaults.buzzer;r["answerSeconds"]=defaults.answerSeconds;
+  r["captureSeconds"]=defaults.captureSeconds;
+  static const char *penalty[]={"ignore","block","penalty","block+penalty"};
+  static const char *picker[]={"host","lastCorrect","rotate"};
+  r["falseStart"]=penalty[defaults.falseStart];r["chooser"]=picker[defaults.chooser];
+  if(defaults.correctPrice)r["correct"]="price";else r["correct"]=defaults.correct;
+  if(defaults.wrongPrice)r["wrong"]="price";else if(defaults.wrong)r["wrong"]=defaults.wrong;else r["wrong"]="none";
+}
+
+inline const char *publicView(const Game &g,const Package *package) {
+  if(!active(g))return "logo";
+  if(!package)return "pause";
+  if(g.view==BlankView)return "blank";if(g.view==LogoView)return "logo";
+  // A clip scene is not a way around a closed game clock. Keep the scene
+  // selection privately so a live controller may resume the same cue.
+  if((g.paused||g.technical)&&stageHasClip(g,*package))return "pause";
+  // Older public.js falls back to the question for an unknown view.
+  // Send it a safe splash, while newer displays use stage.view.
+  if(guestScene(g.view))return "logo";
+  if(g.view>=TeamView)return projectionViewName(g.view); // explicit show scene, also after finish
+  if(g.state==Finished)return finalOnScreen(g)?"final":"results";
+  if(g.paused||g.technical)return "pause";
+  if(g.view==ScoresView)return "scores";if(g.view==BoardView)return "board";
+  if(g.q>=0)return "question";
+  const char *kind=package->block(g.block)["kind"]|"sequence";
+  return !strcmp(kind,"board")?"board":!strcmp(kind,"info")?"intro":"logo";
+}
+// The pult may show where the lamp is sending the hall, but not
+// infer what an unconnected projector rendered from its private scene.
+inline const char *projectedHallView(const Game &g,const Package *package,const ControllerCore &core) {
+  return package&&stageHasClip(g,*package)&&!activeClipSubject(g,core)?"logo":publicView(g,package);
+}
+
 inline bool privateState(Document &doc,const Game &g,const Package *package,const ControllerCore &core,
-                         uint32_t boot,uint32_t now,bool persisted,size_t free) {
+                         uint32_t boot,uint32_t now,bool persisted,size_t free,bool pending=false,bool recoveryFailed=false,
+                         bool timerCorrectionPending=false,uint32_t cueId=0) {
   doc.clear();auto root=doc.to<JsonObject>();
   root["boot"]=boot;root["rev"]=g.rev;root["api"]=1;root["mode"]=active(g)?"arena":core.lamp.mode?"lamp":"classic";
   auto persist=root.createNestedObject("persist");persist["ok"]=persisted;persist["free"]=free;
+  persist["pending"]=pending;persist["recoveryFailed"]=recoveryFailed;
   auto teams=root.createNestedArray("teams");
   for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i){
     auto team=teams.createNestedObject();projectionTeam(team,core,i);
@@ -141,7 +239,12 @@ inline bool privateState(Document &doc,const Game &g,const Package *package,cons
       }
     }
   }
-  if(!active(g)){root["arena"]=nullptr;return !doc.overflowed()&&measureJson(doc)<=MaxProjection;}
+  if(!active(g)){
+    root["arena"]=nullptr;root["classicProgress"]=classicProgress(core);
+    if(g.show.closedHall==1)root["closedScenarioHall"]=true;
+    root["question"]=core.question;root["classicPhase"]=core.live.phase;
+    return !doc.overflowed()&&measureJson(doc)<=MaxProjection;
+  }
   auto a=root.createNestedObject("arena");
   a["session"]=g.sessionId;projectionText(a,"scenario",g.scenario);
   projectionText(a,"title",package?package->title():g.scenario,240);
@@ -150,11 +253,22 @@ inline bool privateState(Document &doc,const Game &g,const Package *package,cons
   a["packageMissing"]=!package;a["block"]=g.block;a["q"]=g.q;a["player"]=g.player;a["chooser"]=g.chooser;
   a["type"]=package&&g.q>=0&&g.q<package->count?kindName(package->questions[g.q].type):"info";
   a["price"]=g.price;a["circle"]=g.circle?g.circle-1:0;a["circles"]=g.rules.circles;
-  a["clue"]=g.clue;a["clues"]=g.clues;a["textShown"]=g.textShown;a["answerShown"]=g.answerShown;
+  const bool sealed=package&&questionSealed(g,*package);
+  if(sealed)a["questionSealed"]=true;
+  a["clue"]=g.clue;a["clues"]=g.clues;a["textShown"]=!sealed&&g.textShown;a["answerShown"]=!sealed&&g.answerShown;
   a["answerExpired"]=g.answerExpired;a["view"]=projectionViewName(g.view);
+  a["publicView"]=projectedHallView(g,package,core);
   auto rules=a.createNestedObject("rules");rules["buzzer"]=g.rules.buzzer;
   projectionTimer(a.createNestedObject("timer"),g.timer,now,g.paused||!package);
-  if(g.consultTeam>=0&&g.consultTeam<core.teamCount&&timerLeft(g.consult,now)){
+  const uint32_t mainCap=package&&!recoveryFailed?timerCorrectionMax(g,false):0;
+  const uint32_t consultCap=package&&!recoveryFailed?timerCorrectionMax(g,true):0;
+  if(mainCap||consultCap){
+    auto correction=a.createNestedObject("timerCorrection");
+    if(mainCap)correction["main"]=mainCap;
+    if(consultCap)correction["consult"]=consultCap;
+    a["timerCorrectionPending"]=timerCorrectionPending;
+  }
+  if(g.consultTeam>=0&&g.consultTeam<core.teamCount&&(consultCap||timerLeft(g.consult,now))){
     auto consult=a.createNestedObject("consult");consult["team"]=g.consultTeam;consult["left"]=timerLeft(g.consult,now);
     projectionTimer(consult,g.consult,now,g.paused||!package);
   }
@@ -165,7 +279,7 @@ inline bool privateState(Document &doc,const Game &g,const Package *package,cons
     for(unsigned i=0;i<package->blocks;++i){auto block=blocks.createNestedObject();projectionBlock(block,package->block(i),i==g.block,i==g.block);
       const auto source=package->block(i);if(source.containsKey("requires"))block["requires"]=source["requires"].as<unsigned>();
       if(source["hidden"]|false)block["hidden"]=true;block["locked"]=!blockOpen(g,*package,i);}
-    projectionStage(a.createNestedObject("stage"),g,*package,core,false);a["played"]=played(g);
+    projectionStage(a.createNestedObject("stage"),g,*package,core,false,cueId);a["played"]=played(g);
     for(unsigned i=0;i<package->abilityCount;++i){
       auto source=package->ability(i);auto h=headerAbilities.createNestedObject();
       projectionField(h,source,"id");projectionField(h,source,"title",160);
@@ -200,38 +314,54 @@ inline bool privateState(Document &doc,const Game &g,const Package *package,cons
   }
   for(unsigned i=g.journalCount-take;i<g.journalCount;++i)journalEntry(journal.createNestedObject(),g.journal[i]);
   a["journalShown"]=take;
+  // Prioritise the existing state and journal. This optional private hint
+  // has a bounded wire size and disappears after the opening block.
+  if(package&&g.state==Running&&g.block==0&&g.q<0&&package->blocks>1&&
+     !strcmp(package->block(0)["kind"]|"","info")&&
+     doc.capacity()-doc.memoryUsage()>=1024&&measureJson(doc)+384<=MaxProjection)
+    projectionOpening(a["stage"].createNestedObject("opening"),*package);
   return !doc.overflowed()&&measureJson(doc)<=MaxProjection;
 }
 
-inline const char *publicView(const Game &g,const Package *package) {
-  if(!active(g))return "logo";
-  if(!package)return "pause";
-  if(g.view==BlankView)return "blank";if(g.view==LogoView)return "logo";
-  if(g.view>=TeamView)return projectionViewName(g.view); // explicit show scene, also after finish
-  if(g.state==Finished)return "results";
-  if(g.paused||g.technical)return "pause";
-  if(g.view==ScoresView)return "scores";if(g.view==BoardView)return "board";
-  if(g.q>=0)return "question";
-  const char *kind=package->block(g.block)["kind"]|"sequence";
-  return !strcmp(kind,"board")?"board":!strcmp(kind,"info")?"intro":"logo";
-}
 inline bool publicState(Document &doc,const Game &g,const Package *package,const ControllerCore &core,
-                        uint32_t boot,uint32_t now) {
+                        uint32_t boot,uint32_t now,uint32_t cueId=0) {
   doc.clear();auto root=doc.to<JsonObject>();
   root["boot"]=boot;root["rev"]=g.rev;root["session"]=active(g)?g.sessionId:0;
-  root["mode"]=active(g)?"arena":"lamp";root["view"]=publicView(g,package);
+  const char *scene=projectedHallView(g,package,core);
+  root["mode"]=active(g)?"arena":core.lamp.mode?"lamp":"classic";root["view"]=scene;
+  if(!active(g)){
+    // Only the Classic public API knows whether the hall may see names,
+    // scores and the live phase. Never bypass its screen or maintenance gate
+    // via this second, unauthenticated polling route.
+    root.createNestedArray("teams");return !doc.overflowed();
+  }
   root["phase"]=phaseName(Phase(g.phase));root["block"]=g.block;root["team"]=g.player;
-  root["technical"]=active(g)&&(g.technical||!package);
-  projectionText(root,"title",package?package->title():active(g)?g.scenario:"",240);
+  root["technical"]=g.technical||!package;
+  // A blackout or a presentation may interrupt a staged reveal. Do not
+  // expose the rest of the standings through the generic team list.
+  const bool hideScores=!strcmp(scene,"logo")||g.view==BlankView||guestScene(g.view)||finalOnScreen(g)||
+                        g.view==TeamView||g.view==PrizeView||g.view==IntroView||
+                        (stagedFinal(g)&&(g.state==Finished||g.view>=TeamView));
+  projectionText(root,"title",package?package->title():g.scenario,240);
   auto teams=root.createNestedArray("teams");
-  for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i){auto team=teams.createNestedObject();projectionTeam(team,core,i);if(active(g)&&teamBlocked(g,i))team["blocked"]=true;}
-  if(!active(g)||!package)return !doc.overflowed()&&measureJson(doc)<=MaxProjection;
-  projectionField(root,package->root(),"subtitle",240);if(package->root().containsKey("logo"))projectionMedia(root,"logo",package->root()["logo"]);
-  projectionStage(root.createNestedObject("stage"),g,*package,core,true);
+  for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i){
+    auto team=teams.createNestedObject();projectionTeam(team,core,i);
+    if(teamBlocked(g,i))team["blocked"]=true;
+    // During the final reveal the only disclosed scores are in stage.final.
+    if(hideScores)team.remove("score");
+  }
+  if(!package)return !doc.overflowed()&&measureJson(doc)<=MaxProjection;
+  projectionField(root,package->root(),"subtitle",240);
+  if(package->root().containsKey("logo"))projectionMedia(root,"logo",package->root()["logo"],
+      g.paused||g.technical||g.view==BlankView||(!cueId&&stageHasClip(g,*package)));
+  projectionStage(root.createNestedObject("stage"),g,*package,core,true,cueId);
+  // Reserve the transport budget for photos, not the unseen board, used
+  // cards or bids. Assignment and storage of media stay on the local PC.
+  if(guestScene(g.view))return !doc.overflowed()&&measureJson(doc)<=MaxProjection;
   auto scenario=root.createNestedObject("scenario");auto blocks=scenario.createNestedArray("blocks");
   for(unsigned i=0;i<package->blocks;++i){
     auto block=blocks.createNestedObject();
-    if(i==g.block)projectionBlock(block,package->block(i),true,!strcmp(publicView(g,package),"intro"));
+    if(i==g.block)projectionBlock(block,package->block(i),true,!strcmp(scene,"intro"));
   }
   auto abilities=scenario.createNestedArray("abilities");
   for(unsigned i=0;i<package->abilityCount;++i)if(package->abilities[i].visible){
@@ -239,45 +369,66 @@ inline bool publicState(Document &doc,const Game &g,const Package *package,const
   }
   auto cells=root.createNestedArray("cells");
   for(unsigned i=0;i<package->count;++i){const auto &q=package->questions[i];if(q.block==g.block&&q.col>=0&&q.row>=0){
-    auto cell=cells.createNestedArray();cell.add(i);cell.add(q.col);cell.add(q.row);cell.add(q.price);cell.add(g.status[i]!=0);
-    if(const char *label=projectionBoardLabel(package->question(i)))cell.add(label);
+    const auto source=package->question(i);const char *label=projectionBoardLabel(source);
+    const bool hidePrice=projectionHidePrice(source);
+    auto cell=cells.createNestedArray();cell.add(i);cell.add(q.col);cell.add(q.row);
+    if(hidePrice){
+      // The board's row defaults can disclose the price too. The audience
+      // only needs the row count; leave the operator and source untouched.
+      blocks[g.block]["rows"][unsigned(q.row)]=nullptr;
+      cell.add(nullptr);
+    }else cell.add(q.price);
+    cell.add(g.status[i]!=0);
+    if(label||hidePrice)cell.add(label?label:"?");
+    if(hidePrice)cell.add(true);
   }}
-  if(g.state==Finished){
+  if(g.state==Finished&&!strcmp(scene,"results")){
     uint8_t order[MaxTeams];unsigned count=0;
     for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(core.activeMask&(uint32_t(1)<<i))order[count++]=i;
     std::sort(order,order+count,[&](unsigned x,unsigned y){return core.scores[x]!=core.scores[y]?core.scores[x]>core.scores[y]:x<y;});
     auto ranking=root.createNestedArray("ranking");for(unsigned i=0;i<count;++i)ranking.add(order[i]);
   }
-  if(g.q>=0&&g.q<package->count){
+  // Keep the reveal decision on the host, not in a background JSON field
+  // behind a curtain. Block all question payloads (including values, bids
+  // and media references) until the actual projected scene is a question.
+  if(g.state==Running&&g.q>=0&&g.q<package->count&&!strcmp(scene,"board"))root["currentCell"]=g.q;
+  if(g.state==Running&&g.q>=0&&g.q<package->count&&!strcmp(scene,"question")){
     const auto source=package->question(g.q);const auto &ref=package->questions[g.q];
     auto question=root.createNestedObject("question");question["index"]=g.q;
-    projectionField(question,source,"title",240);if(ref.col>=0)question["column"]=ref.col;question["price"]=g.price;
-    if(projectionHidePrice(source))question["hidePrice"]=true;
-    if(g.textShown){
+    // Derive the audience gate independently of old persisted flags and
+    // of the operator UI. Neither a 604 checkpoint nor a stale command
+    // may disclose text, title, clues, answer or media before bids close.
+    const bool sealed=questionSealed(g,*package);
+    const bool showText=!sealed&&g.textShown,showAnswer=!sealed&&g.answerShown;
+    if(sealed)question["sealed"]=true;
+    if(!blindAuction(*package,g.q)||showText)projectionField(question,source,"title",240);
+    if(ref.col>=0)question["column"]=ref.col;
+    if(projectionHidePrice(source))question["hidePrice"]=true;else question["price"]=g.price;
+    if(showText){
       projectionField(question,source,"text");
       if(ref.type==Cascade){
         auto clues=question.createNestedArray("clues");const auto sourceClues=source["clues"].as<JsonArrayConst>();
         for(unsigned i=0;i<sourceClues.size()&&i<=g.clue;++i)if(sourceClues[i]["text"].is<const char*>())clues.add(std::string(sourceClues[i]["text"].as<const char*>()));
       }
     }
-    if(g.answerShown){
+    if(showAnswer){
       projectionField(question,source,"answer");
       if(ref.type==Numeric&&!question.containsKey("answer"))question["answer"]=std::to_string(source["target"].as<double>());
     }
     auto media=question.createNestedArray("media");
     for(JsonObjectConst sourceMedia:source["media"].as<JsonArrayConst>()){
       const char *show=sourceMedia["show"]|"question";
-      if(!strcmp(show,"host")||(!strcmp(show,"answer")?!g.answerShown:strcmp(show,"question")||!g.textShown))continue;
+      if(!strcmp(show,"host")||(!strcmp(show,"answer")?!showAnswer:strcmp(show,"question")||!showText))continue;
       auto item=media.createNestedObject();for(const char *key:{"type","src","sha256","alt"})projectionField(item,sourceMedia,key);
     }
     if(g.entriesCommitted&&(ref.type==Numeric||ref.type==Written||ref.type==Manual)){
       auto values=question.createNestedArray("values");
-      for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(g.entries[i].hasValue){auto value=values.createNestedObject();value["team"]=i;value["value"]=g.entries[i].value;}
+      for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(!sittingOut(g,int(i))&&g.entries[i].hasValue){auto value=values.createNestedObject();value["team"]=i;value["value"]=g.entries[i].value;}
     }
     if(ref.type==Auction&&g.bidsClosed&&auctionEach(*package,g.q)){
       // Every bid goes on screen once bidding closes; verdicts once scored.
       auto bids=root.createNestedArray("bids");
-      for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(g.entries[i].hasBid){
+      for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(!sittingOut(g,int(i))&&g.entries[i].hasBid){
         auto bid=bids.createNestedObject();bid["team"]=i;bid["value"]=g.entries[i].bid;
         if(g.entriesCommitted)bid["ok"]=g.entries[i].mark==CorrectMark;
       }

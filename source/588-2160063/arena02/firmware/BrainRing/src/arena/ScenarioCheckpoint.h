@@ -58,6 +58,26 @@ struct Checkpoint {
     Number::putNumber(out+8,SessionProgress::Size);Number::putNumber(out+12,sizeof(Game));
     Number::putNumber(out+16,sizeof(CommandLedger));Number::putNumber(out+20,1);
     memcpy(out+CoreOffset,core,SessionProgress::Size);memcpy(out+GameOffset,&g,sizeof(g));
+    auto &storedView=out[GameOffset+offsetof(Game,view)];
+    const auto showStart=GameOffset+offsetof(Game,show);
+    // 603 redacts standings only in FinalView, even while rendering black.
+    // Store that compatible scene for a held ceremony. A newer reader may
+    // keep an intentional curtain; neither reader may replay a cutaway cue.
+    const bool held=stagedFinal(g)&&g.show.finalShown<g.teams&&
+      (g.state==Finished||g.view>=TeamView||g.view==BlankView||g.view==LogoView);
+    if(held){
+      storedView=FinalView;
+      const uint8_t cover=g.view==BlankView?uint8_t(BlankView):g.view==LogoView||guestScene(g.view)?uint8_t(LogoView):uint8_t(AutoView);
+      out[showStart+offsetof(Game::Show,checkpointCover)]=cover;
+      Number::putNumber(out+showStart+offsetof(Game::Show,checkpointCoverRev),g.rev);
+    }else if(guestScene(g.view)){
+      // An older reader rejects unknown scene numbers. Card/lineup is
+      // transient; reset to the splash rather than reopening the question.
+      storedView=LogoView;
+    }
+    const bool closedHold=g.state==Off&&g.sessionId&&g.show.closedHall==1;
+    out[showStart+offsetof(Game::Show,closedHall)]=closedHold?1:0;
+    Number::putNumber(out+showStart+offsetof(Game::Show,checkpointClosedHallRev),closedHold?g.rev:0);
     memcpy(out+LedgerOffset,&ledger,sizeof(ledger));Number::putNumber(out+Size-4,SettingsRecord::crc(out,Size-4));
   }
   static bool valid(const uint8_t *p) {
@@ -73,6 +93,16 @@ struct Checkpoint {
        !game.nextSeq||!ledger.valid())return false;
     if(active(game)&&(!game.sessionId||!memchr(game.scenario,0,sizeof game.scenario)||!identifier(game.scenario)||game.q< -1||game.q>=int(game.questions)))return false;
     if(!SessionProgress::decode(p+CoreOffset,core,classic,arena,now))return false;
+    // The retained curtain describes this exact snapshot, not a later show
+    // operation written (as opaque reserved bytes) by an older firmware.
+    const auto cover=game.show.checkpointCover;
+    if(game.view==FinalView&&(cover==BlankView||cover==LogoView)&&
+       Number::number(game.show.checkpointCoverRev)==game.rev)game.view=cover;
+    game.show.checkpointCover=AutoView;
+    memset(game.show.checkpointCoverRev,0,sizeof game.show.checkpointCoverRev);
+    game.show.closedHall=game.state==Off&&game.sessionId&&game.show.closedHall==1&&
+       Number::number(game.show.checkpointClosedHallRev)==game.rev;
+    memset(game.show.checkpointClosedHallRev,0,sizeof game.show.checkpointClosedHallRev);
     // Generic and fixed tournaments may not simultaneously own the controller.
     if(active(game)&&(arena.stage!=Arena::Off||game.teams!=core.teamCount))return false;
     return true;
@@ -100,7 +130,7 @@ struct CheckpointStore {
     }
     return selected;
   }
-  bool exists(){return files.size(path(0))!=Missing||files.size(path(1))!=Missing||files.hasReplica(path(0))||files.hasReplica(path(1));}
+  bool exists(){return files.exists(path(0))||files.exists(path(1))||files.hasReplica(path(0))||files.hasReplica(path(1));}
   bool load(uint8_t *out) {
     auto scratch=TaskMemory::buffer(Checkpoint::Size);return scratch&&latest(out,reinterpret_cast<uint8_t*>(scratch.get()))>=0;
   }

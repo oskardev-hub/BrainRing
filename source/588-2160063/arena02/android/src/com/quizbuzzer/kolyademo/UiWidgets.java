@@ -21,6 +21,21 @@ final class UiWidgets {
     this.host = host;
   }
 
+  /** Insets that reach a full-screen dialog are not necessarily consumed by
+   * its Activity. Reapply from the design padding, not from the last inset. */
+  static void fullScreenPadding(MainActivity host, View content, int bottomDp) {
+    int side = host.dp(16), top = host.dp(10), bottom = host.dp(bottomDp);
+    content.setPadding(side, top, side, bottom);
+    if (Build.VERSION.SDK_INT >= 30) {
+      content.setOnApplyWindowInsetsListener((view, insets) -> {
+        Insets safe = insets.getInsets(WindowInsets.Type.systemBars() |
+            WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+        view.setPadding(side + safe.left, top + safe.top, side + safe.right, bottom + safe.bottom);
+        return insets;
+      });
+    }
+  }
+
   int dp(float n) {
     return (int) (n * host.getResources().getDisplayMetrics().density + .5f);
   }
@@ -82,6 +97,16 @@ final class UiWidgets {
     l.addView(new View(host), new LinearLayout.LayoutParams(1, host.dp(h)));
   }
 
+  // These controls use custom styling without inheriting android.widget.Button.
+  // Keep Android's click, focus, enabled and label semantics, and expose the role.
+  private static final View.AccessibilityDelegate BUTTON_ROLE = new View.AccessibilityDelegate() {
+    @Override public void onInitializeAccessibilityNodeInfo(View view,
+        android.view.accessibility.AccessibilityNodeInfo info) {
+      super.onInitializeAccessibilityNodeInfo(view, info);
+      info.setClassName(Button.class.getName());
+    }
+  };
+
   TextView button(String label, int fill, int color, View.OnClickListener listener) {
     TextView v = host.text(label, 15, color);
     host.bold(v);
@@ -91,6 +116,7 @@ final class UiWidgets {
     if (fill == host.ACC) {host.theme.text.remove(v);v.setTextColor(host.ON_ACC);}
     host.style(v, fill, fill == host.WHITE ? host.LINE : 0);
     v.setFocusable(true);
+    v.setAccessibilityDelegate(BUTTON_ROLE);
     v.setOnClickListener(listener);
     Motion.press(v);
     return v;
@@ -103,6 +129,7 @@ final class UiWidgets {
     box.addView(icon,new android.widget.FrameLayout.LayoutParams(host.dp(22),host.dp(22),Gravity.CENTER));
     box.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff),host.shape(host.SOFT,24,0),null));
     box.setContentDescription(description);box.setFocusable(true);box.setClickable(true);
+    box.setAccessibilityDelegate(BUTTON_ROLE);
     box.setOnClickListener(listener);Motion.press(box);
     return box;
   }
@@ -190,6 +217,7 @@ final class UiWidgets {
     item.addView(copy, cp);
     item.addView(new ProductIcon(host, 21, UiPalette.FAINT), new LinearLayout.LayoutParams(host.dp(18), host.dp(18)));
     item.setFocusable(true);
+    item.setAccessibilityDelegate(BUTTON_ROLE);
     item.setContentDescription(note.isEmpty() ? title : title + ". " + note);
     item.setOnClickListener(action);
     Motion.press(item);

@@ -159,6 +159,7 @@ inline bool ControllerCore::accept(const uint8_t *p, size_t n, uint32_t now, int
   if (sequenceValid && seq == lastSequence)
     return true;
   if(p[0]==0x6e){
+    const auto beforeCount=teamCount;const auto beforeMask=activeMask;
     bool idle=lamp.mode||live.phase==0||live.phase==4||live.phase==7;
     if(p[2]==0){if(p[3]>=teamCount)return false;}
     else if(p[2]==1){if(!idle||p[3]>=teamCount||p[7]>1)return false;uint32_t bit=1u<<p[3];if(!p[7]&&!(activeMask&~bit))return false;colors[p[3]]=(uint32_t(p[4])<<16)|(uint32_t(p[5])<<8)|p[6];activeMask=p[7]?activeMask|bit:activeMask&~bit;refreshMask();dirty=true;generation++;}
@@ -166,6 +167,9 @@ inline bool ControllerCore::accept(const uint8_t *p, size_t n, uint32_t now, int
     else if(p[2]==2){if(!resizeTeams(p[3]))return false;}
     else if(p[2]==4){if(!removeTeam(p[3],p[4]))return false;}
     else return false;
+    // Restore a physical slot without admitting presses queued before it
+    // joined the active game. Keep the Classic UI's question token intact.
+    if(beforeCount!=teamCount||beforeMask!=activeMask)inputBoundary(now);
   }else if(p[0]==0x49){
     if(p[2]>10||p[3]>=220||p[3]==53||p[3]==142||p[3]==169||p[3]==170||p[3]==171||p[5]<1||p[5]>100||p[6]>7)return false;
     EffectProfile d;d.effect=p[3];d.speed=p[4];d.brightness=p[5];d.flags=p[6];d.r=p[7];d.g=p[8];d.b=p[9];d.r2=p[10];d.g2=p[11];d.b2=p[12];d.r3=p[13];d.g3=p[14];d.b3=p[15];d.intensity=p[16];

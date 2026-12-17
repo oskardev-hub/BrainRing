@@ -15,6 +15,58 @@ final class TeamRosterState {
  private int observedPhase=-1,observedToken=-1,observedRevision,observedQuestion;
  private int eligibilitySeen,eligibilityAllowed;
  private boolean observedScoped;
+
+ // TeamRuntime::0x70 byte 4, upper nibble. Old controllers only send team flags.
+ enum Owner {
+  UNKNOWN, CLASSIC, TOURNAMENT, SCENARIO, PAUSED, TECHNICAL, RECOVERY_BLOCKED;
+  boolean scenario(){return this==SCENARIO||this==PAUSED||this==TECHNICAL;}
+ }
+ private Owner reported=Owner.UNKNOWN;
+ // Initial 0x53 can warn about failed recovery before any owner row. It
+ // cannot grant authority and only applies to this exact scoped final.
+ private int blockedToken=-1,blockedRevision,blockedQuestion;
+ void observeScores(byte[] frame){
+  blockedToken=-1;
+  if(reported!=Owner.UNKNOWN||!MiniPacket.configValid(frame,0x53)||
+     (frame[12]&255)!=0xc0||frame[14]!=Game.GAME_OVER)return;
+  blockedToken=frame[13]&255;
+  blockedRevision=FirmwareFile.word(frame,15);
+  blockedQuestion=(frame[10]&255)|((frame[11]&255)<<8);
+  if(observedPhase>=0&&(!observedScoped||observedPhase!=Game.GAME_OVER||
+      observedToken!=blockedToken||observedRevision!=blockedRevision||observedQuestion!=blockedQuestion))
+   blockedToken=-1;
+ }
+ private boolean blockedScoreMatches(int[] board){
+  return blockedToken>=0&&board.length>=19&&board[0]==Game.GAME_OVER&&board[2]==blockedToken&&
+      board[17]==blockedRevision&&board[18]==blockedQuestion;
+ }
+ boolean legacyOwner(){return reported==Owner.UNKNOWN;}
+ private void observeOwner(int flags,int phase,int round){
+  // This frame has no revision: only use it for the last observed board.
+  // A late row from the previous question must not change the controls.
+  if(phase!=observedPhase||round!=observedToken)return;
+  switch(flags&0xf0){
+   case 0x80:reported=Owner.CLASSIC;break;
+   case 0xa0:reported=Owner.TOURNAMENT;break;
+   case 0xc0:reported=Owner.RECOVERY_BLOCKED;break;
+   case 0x90:reported=Owner.SCENARIO;break;
+   case 0xb0:reported=Owner.PAUSED;break;
+   case 0xf0:reported=Owner.TECHNICAL;break;
+  }
+  if(reported!=Owner.UNKNOWN)blockedToken=-1;
+ }
+ Owner owner(int[] board,Game game){
+  if(board==null||board.length<17||board[15]!=0)return Owner.UNKNOWN;
+  if(reported!=Owner.UNKNOWN)return reported;
+  if(blockedScoreMatches(board))return Owner.RECOVERY_BLOCKED;
+  // Firmware 602: Scenario::project zeros the classic rules and parks the
+  // controller in DONE/scene 5. A normal classic result is not a pause, and
+  // zero points alone is ambiguous (ArenaTournament also owns its points).
+  if(game.points!=0)return Owner.UNKNOWN;
+  if(board[0]==Game.DONE&&board[13]==5&&board[14]==0)return Owner.PAUSED;
+  if(game.attemptLimit==0&&!game.useQueue&&game.seconds==0)return Owner.SCENARIO;
+  return Owner.UNKNOWN;
+ }
  TeamRosterState(){reset();}
  static final class Update {
   final int team,count,token,bits,attempts,position,score,color;
@@ -49,6 +101,9 @@ final class TeamRosterState {
   boolean wide=p[18]==1;
   int score=wide?FirmwareFile.word(p,14):(short)((p[7]&255)|((p[8]&255)<<8));
   if(score==Integer.MIN_VALUE)return null;
+  if((p[4]&0x80)!=0&&observedPhase>=0&&
+      ((p[13]&255)!=observedPhase||nextToken!=observedToken))return null;
+  observeOwner(p[4]&255,p[13]&255,nextToken);
   if(count!=size){
    count=size;token=-1;Arrays.fill(queue,255);
    eligibilitySeen=eligibilityAllowed=0;
@@ -67,9 +122,10 @@ final class TeamRosterState {
  private boolean knownCount;
  void defer(Update u){if(u==null)return;int key=u.team+(u.isName()?LIMIT:0);deferred.remove(key);deferred.put(key,u);}
  List<Update> drain(){List<Update> copy=new ArrayList<>();for(Update u:deferred.values())if(!u.isName())copy.add(u);for(Update u:deferred.values())if(u.isName())copy.add(u);deferred.clear();return copy;}
- void reset(){count=-1;token=-1;knownCount=false;observedPhase=observedToken=-1;eligibilitySeen=eligibilityAllowed=0;observedScoped=false;Arrays.fill(received,0);Arrays.fill(lengths,0);Arrays.fill(queue,255);deferred.clear();}
+ void reset(){blockedToken=-1;reported=Owner.UNKNOWN;count=-1;token=-1;knownCount=false;observedPhase=observedToken=-1;eligibilitySeen=eligibilityAllowed=0;observedScoped=false;Arrays.fill(received,0);Arrays.fill(lengths,0);Arrays.fill(queue,255);deferred.clear();}
  void observeSnapshot(int[] board){
   if(board==null||board.length<17)return;
+  if(!blockedScoreMatches(board))blockedToken=-1;
   boolean scoped=board.length>=19;
   int revision=scoped?board[17]:0,question=scoped?board[18]:board[2];
   if(observedPhase!=board[0]||observedToken!=board[2]||observedScoped!=scoped||observedRevision!=revision||observedQuestion!=question)
@@ -86,8 +142,9 @@ final class TeamRosterState {
  int token(){return token;}
  int position(int team){return queue[team];}
  int received(int team){return received[team];}
+ static int inputToken(Game game){return game.lastToken>=0?game.lastToken:(game.round&255);}
  void rebuildQueue(Game game){
-  if(token!=(game.round&255))return;
+  if(token!=inputToken(game))return;
   game.order.clear();
   if(game.winner>=0&&(game.phase==Game.WON||game.phase==Game.EXPIRED))game.order.add(game.winner);
   for(int pos=0;pos<LIMIT;pos++)for(int team=0;team<game.teamCount;team++)

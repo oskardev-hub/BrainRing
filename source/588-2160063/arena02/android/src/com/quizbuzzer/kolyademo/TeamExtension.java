@@ -14,11 +14,17 @@ final class TeamExtension {
    return;
   }
   // No sequence in the legacy roster wire format: do not overwrite a newer round with gap telemetry.
-  if(historical&&u.token!=(game.round&255))return;
+  if(historical&&u.token!=TeamRosterState.inputToken(game))return;
   boolean changed=u.count!=game.teamCount;
   if(changed)host.applyConfirmedTeamRemoval(u.count);
   game.resize(u.count);host.onConfirmedTeamRosterCount(u.count);
   boolean active=(u.bits&1)!=0,rejected=active&&(u.bits&2)==0;
+  // A paused scenario has a closed capture gate (live.mask=0), even when an
+  // individual team still has attempts left. On 602 those are different BLE
+  // fields. Follow the same live mask as ControllerState for the base four.
+  int[] board=host.mini.boardSnapshot;
+  if(u.team<4&&host.gameHub.scenario()&&board!=null&&board.length>=17)
+   rejected=active&&board[0]!=Game.READING&&(board[14]&(1<<u.team))==0;
   boolean persistent=changed||game.active[u.team]!=active||game.rejected[u.team]!=rejected||game.attempts[u.team]!=u.attempts||game.colors[u.team]!=u.color;
   game.active[u.team]=active;game.rejected[u.team]=rejected;game.attempts[u.team]=u.attempts;game.colors[u.team]=u.color;
   // Scores for base four teams are provided by the fresh hydration score read.
@@ -28,6 +34,7 @@ final class TeamExtension {
   }
   rebuildQueue();
   if(persistent)host.save(false);
+  if(!historical)host.gameHub.checkClassicRules(false);
   if(host.root!=null){if(changed)host.build();else host.render();}
  }
  void reset(){host.resetRosterState();}

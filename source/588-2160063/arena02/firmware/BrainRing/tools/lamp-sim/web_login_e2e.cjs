@@ -117,6 +117,7 @@ const { startSim, watch, login, approveShown, shots, sleep } = require('./web_si
     // Start a game from A: real commands work after the restart.
     await a.page.locator('.game-card.quick button.primary').click();
     await a.page.locator('#dock button.primary').waitFor({ timeout: 8000 });
+    await c.page.locator('#dock button.primary').waitFor({ timeout: 8000 });
     // A request that was waiting when the lamp restarted is gone: the computer asks again.
     await b.page.locator('#accessRequest').click();
     await b.page.locator('.access-code').waitFor();
@@ -131,6 +132,9 @@ const { startSim, watch, login, approveShown, shots, sleep } = require('./web_si
     assert.ok(listed.trusted.includes(cId));
     assert.equal((await sim.access('revoke', 'id=' + cId)).res, 'ok');
     await c.page.locator('#accessRequest').waitFor({ timeout: 8000 });
+    assert.equal(await c.page.locator('#dock').count(), 0, 'revoked host must not retain a visible game dock');
+    assert.ok(await c.page.evaluate(() => !App.keys.primary && !App.lastOk), 'no live keyboard binding after revocation');
+    assert.ok(await c.page.evaluate(() => App.state === null && !Object.keys(App.questionCache).length && !App.questionPending.size), 'clear game and private answers on revocation');
     assert.equal(await a.page.locator('#pairing:not(.hidden)').count(), 0, 'revoking C leaves A signed in');
 
     // ---- 8. Too many waiting requests: the fifth gets a clear message, not a silent failure.

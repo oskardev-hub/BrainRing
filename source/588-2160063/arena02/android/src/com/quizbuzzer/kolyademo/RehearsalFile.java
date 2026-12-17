@@ -86,7 +86,12 @@ public final class RehearsalFile {
     integer(node, "wrongMode", 0, 1, false);
     integer(node, "timeoutMode", 0, 2, false);
     integer(node, "answerLeft", 0, 600000, false);
-    integer(node, "elapsedOpen", 0, 604800000, false);
+    // Build 602 could export the phone uptime as elapsedOpen before a clock
+    // had ever started. It is unused in resting phases; active clocks still
+    // have the seven-day validation limit. The codec bounds migrated data.
+    int current = node.getInt("phase");
+    boolean resting = current == Game.READING || current == Game.DONE || current == Game.GAME_OVER;
+    integer(node, "elapsedOpen", 0, resting ? Long.MAX_VALUE : 604800000L, false);
     integer(node, "reaction", 0, 604800000, false);
     integer(node, "earlyTeam", -1, count - 1, false);
     string(node, "question", 200, false);

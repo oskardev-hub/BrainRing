@@ -9,6 +9,7 @@ import base64
 import gzip
 import hashlib
 import importlib.util
+import runpy
 import shutil
 import struct
 import subprocess
@@ -127,6 +128,23 @@ def checkpoint(raw, abi):
     return h[:-4] + struct.pack('<I', crc) + raw + desktop
 
 
+def check_build_marker(inc):
+    # Execute the actual PlatformIO pre-build step against the isolated copy.
+    # A host-only marker can pass every round trip yet reject the shipped BIN.
+    class BuildEnv:
+        def subst(self, key):
+            assert key == '$PROJECT_DIR'
+            return str(inc.parents[1])
+
+    shutil.copy2(RUNTIME / 'DesktopWifi.cpp', inc / 'DesktopWifi.cpp')
+    runpy.run_path(str(TREE / 'firmware/BrainRing/tools/managed_abi.py'),
+                   init_globals={'Import': lambda name: None, 'env': BuildEnv()})
+    generated = (inc / 'CheckpointAbi.h').read_text()
+    assert generated == (RUNTIME / 'CheckpointAbi.h').read_text(), (
+        'CheckpointAbi.h differs from the PlatformIO build. Rebuild brainring_s3 '
+        'and review the generated ABI before running checkpoint tests.')
+
+
 def run():
     raw = gzip.decompress(base64.b64decode(FROZEN_530))
     assert len(raw) == 7376 and hashlib.sha256(raw).hexdigest() == '060fe9d3a5010045bac451ba52b7c861fababda24c830bcdf2546ed4f63e8e8c'
@@ -136,6 +154,7 @@ def run():
         d = Path(tmp); inc = d/'firmware/BrainRing/src/runtime'; inc.mkdir(parents=True)
         common = d/'firmware/WirelessCommon'; shutil.copytree(COMMON, common, ignore=shutil.ignore_patterns('tests'))
         for p in RUNTIME.glob('*.h'): shutil.copy2(p, inc/p.name)
+        check_build_marker(inc)
         (inc/'RuntimeContext.h').write_text(CONTEXT)
         (inc/'fake_fs.h').write_text(managed.FS)
         (common/'esp_ota_ops.h').write_text(fixture.FLASH)

@@ -91,12 +91,14 @@ struct Journal {
     const size_t size=offsets()[count];if(!files.truncate(journalPath(session),size))return false;
     cachedBytes=validEnd=size;cachedCount=count;complete=true;return true;
   }
-  bool append(const Game &snapshot) {
+  bool append(const Game &snapshot,uint32_t committed=0) {
     if(!active(snapshot)||!snapshot.sessionId)return true;
     if(snapshot.nextSeq>MaxEntries+1||!snapshot.nextSeq||snapshot.journalCount>JournalCapacity||snapshot.journalCount>=snapshot.nextSeq||
-      !header(snapshot.sessionId,true)||!index(snapshot.sessionId))return false;
+      !header(snapshot.sessionId,committed==0)||!index(snapshot.sessionId))return false;
     const uint32_t target=snapshot.nextSeq-1,first=snapshot.nextSeq-snapshot.journalCount;
-    if(cachedCount+1<first)return false;
+    // Only an uncommitted tail may be discarded or reconstructed. A read
+    // error or a short/corrupt committed prefix is never a fresh journal.
+    if(cachedCount<committed||target<committed||cachedCount+1<first)return false;
     if(cachedCount>target||!complete){if(!truncateAt(snapshot.sessionId,std::min(cachedCount,target)))return false;}
     const uint32_t oldCount=cachedCount;if(oldCount==target)return true;size_t bytes=0;
     for(uint32_t seq=oldCount+1;seq<=target;++seq){const auto &e=snapshot.journal[seq-first];if(!validEntry(e,seq))return false;bytes+=MinRecord+strlen(e.reason);}

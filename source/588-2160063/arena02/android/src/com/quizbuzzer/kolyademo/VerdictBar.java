@@ -3,6 +3,7 @@ package com.quizbuzzer.kolyademo;
 import android.graphics.Typeface;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -24,10 +25,11 @@ final class VerdictBar extends LinearLayout {
     LinearLayout context = host.row();
     context.setPadding(host.dp(14),host.dp(9),host.dp(14),host.dp(9));
     marker = new View(host);
+    marker.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     context.addView(marker, new LayoutParams(host.dp(10),host.dp(10)));
     player = host.text("", 15, host.INK);
     host.bold(player);
-    player.setSingleLine(true);
+    player.setMaxLines(2);
     player.setEllipsize(TextUtils.TruncateAt.END);
     player.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     LayoutParams name = new LayoutParams(0,-2,1);
@@ -52,7 +54,7 @@ final class VerdictBar extends LinearLayout {
       action.setTextSize(16);
       LayoutParams lp = stack ? new LayoutParams(-1,-2) : new LayoutParams(0,-2,1);
       if (action == no) {
-        if (stack) lp.topMargin = host.dp(6);
+        if (stack) lp.topMargin = host.dp(8);
         else lp.leftMargin = host.dp(8);
       }
       actions.addView(action, lp);
@@ -77,7 +79,10 @@ final class VerdictBar extends LinearLayout {
   }
 
   void clock(String label) {
-    host.put(remaining, label);
+    if (!label.contentEquals(remaining.getText())) {
+      host.put(remaining, label);
+      remaining.setContentDescription(label.isEmpty() ? null : "Час на відповідь: " + label);
+    }
     remaining.setVisibility(label.isEmpty() ? GONE : VISIBLE);
   }
 
@@ -85,10 +90,35 @@ final class VerdictBar extends LinearLayout {
 
   /** Android dispatches the click after touch-up. During that gesture the
    * lamp may assign the next player or question to the same visible button.
-   * Keyboard and accessibility clicks without a touch use the current state. */
+   * Keyboard confirm has the same down/up window. Immediate accessibility
+   * clicks (without a held key or finger) use the current state. */
   static void protect(MainActivity host, TextView button, Scope scope, Runnable action) {
-    final class Guard implements OnTouchListener, OnClickListener {
-      private String pressed;
+    final class Guard implements OnTouchListener, OnClickListener, OnKeyListener {
+      private String pressed, keyScope;
+      private int confirmedKey;
+      private long confirmedAt;
+      @Override public boolean onKey(View v, int key, KeyEvent e) {
+        if (!e.hasNoModifiers() || (key != KeyEvent.KEYCODE_DPAD_CENTER &&
+            key != KeyEvent.KEYCODE_ENTER && key != KeyEvent.KEYCODE_NUMPAD_ENTER)) return false;
+        if (e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0) {
+          keyScope=scope.current();confirmedKey=key;confirmedAt=e.getDownTime();
+        } else if (e.getAction()==KeyEvent.ACTION_UP) {
+          String before=key==confirmedKey && e.getDownTime()==confirmedAt ? keyScope : null;
+          keyScope=null;
+          // View invokes performClick synchronously on confirm-up when
+          // pressed. Intercept only a stale click; retain native activation.
+          // Android 6 can click on confirm-up even when it was canceled
+          // (e.g., focus or window changes while a hardware key is held).
+          if (e.isCanceled()) { v.setPressed(false);return true; }
+          if (v.isPressed() && (before==null || before.isEmpty() || !before.equals(scope.current()))) {
+            v.setPressed(false);
+            if (before!=null && !before.isEmpty())
+              host.toast("Стан гри змінився. Перевірте питання та команду.");
+            return true;
+          }
+        }
+        return false;
+      }
       @Override public boolean onTouch(View v, MotionEvent e) {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) pressed = scope.current();
         if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) pressed = null;
@@ -108,6 +138,7 @@ final class VerdictBar extends LinearLayout {
     }
     Guard guard = new Guard();
     button.setOnTouchListener(guard);
+    button.setOnKeyListener(guard);
     button.setOnClickListener(guard);
   }
 }

@@ -82,6 +82,18 @@ int main(int argc,char **argv){
   files.failRename=true;
   auto rename=library.upload(11,"demo",20,valid.data()+20,valid.size()-20,true,first.rev,5);assert(!rename.ok());
   assert(files.content[Scenario::packagePath("demo")]==preserved);files.failRename=false;
+  // A valid JSON document with a changed price is still a failed upload.
+  // Detect same-length flash corruption in an earlier chunk, before rename.
+  const size_t cut=replacement.find("\"title\"");
+  assert(library.upload(11,"demo",0,replacement.data(),cut,false,first.rev,6).ok());
+  auto &stage=files.content[Scenario::Library::Stage];
+  stage.at(stage.find("\"price\":5")+8)='9';
+  const auto damaged=library.upload(11,"demo",cut,replacement.data()+cut,replacement.size()-cut,true,first.rev,7);
+  assert(!damaged.ok()&&!strcmp(damaged.error,"storage")&&files.content[Scenario::packagePath("demo")]==preserved);
+  assert(!files.content.count(Scenario::Library::Stage));
+  assert(library.upload(11,"demo",0,valid.data(),cut/2,false,first.rev,8).ok());
+  const auto retried=library.upload(11,"demo",cut/2,valid.data()+cut/2,valid.size()-cut/2,true,first.rev,9);
+  assert(retried.ok()&&retried.rev==first.rev);
   assert(!library.erase("demo",first.rev,"demo").ok());assert(!library.erase("demo",0,"").ok());
   assert(library.ids().size()==1);assert(library.erase("demo",first.rev,"").ok());
   assert(library.ids().empty());

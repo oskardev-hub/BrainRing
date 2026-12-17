@@ -164,7 +164,7 @@ first gate run's initial failure log remains preserved; it is not retroactively
 described as passing.
 
 Final evidence is in the task scratch directory
-`/workspace/scratch/741703ebd389/web-533-validation/`: `final-browser-2/results.json`
+`local test-output folder`: `final-browser-2/results.json`
 (11 checks), `final-web-2/results.json` (9 checks), their individual logs and
 audience/operator screenshots, `scenario-projection.log`, and
 `review-sources.json` with SHA-256 of the key reviewed source files. Final

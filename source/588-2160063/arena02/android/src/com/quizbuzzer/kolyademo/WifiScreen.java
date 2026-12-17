@@ -96,8 +96,11 @@ final class WifiScreen {
   if(saveButton!=null)saveButton.setEnabled(available);
   if(list!=null)for(int i=0;i<list.getChildCount();i++)list.getChildAt(i).setEnabled(available);
   if(webButton!=null){
-   webButton.setEnabled(!saving&&(!forArena||!actualIp.isEmpty()));
-   host.put((TextView)webButton,forArena?(actualIp.isEmpty()?"Спершу підключіть Wi-Fi":"Відкрити пульт") : actualIp.isEmpty()?"Доступ комп’ютера":"Пульт і екран залу");
+   webButton.setEnabled(available && canContinue());
+   String next=destination==Destination.REMOTE ? "Відкрити пульт" :
+       destination==Destination.PROJECTOR ? "Далі: ноутбук і проєктор" :
+       actualIp.isEmpty() ? "Доступ комп’ютера" : "Пульт і екран залу";
+   host.put((TextView)webButton,canContinue()?next:"Спершу підключіть Wi-Fi");
    restyle((TextView)webButton,!actualIp.isEmpty());
    placeWebButton(!actualIp.isEmpty());
   }
@@ -211,13 +214,23 @@ final class WifiScreen {
    for(int part=0;part<PARTS;part++)if((parts[i]&(1<<part))==0){request(6,i,part);return;}
  }
 
- private boolean forArena;
- void showForArena(){show(true);}
- void show(){show(false);}
- private void show(boolean fromArena){
+ // A phone remote retry and a first-time laptop setup have different next
+ // steps. A successful join must not skip the laptop URL or the hall guide.
+ private enum Destination { SETTINGS, PROJECTOR, REMOTE }
+ private Destination destination=Destination.SETTINGS;
+ void showForArena(){show(Destination.REMOTE);}
+ void showForProjector(){show(Destination.PROJECTOR);}
+ void show(){show(Destination.SETTINGS);}
+ private boolean canContinue(){
+  if(destination==Destination.SETTINGS)return true;
+  LampNetwork lan=host.mini.lampNetwork;
+  return ArenaOperatorLan.privateAddress(actualIp) && lan.fresh(SystemClock.elapsedRealtime())
+      && actualIp.equals(lan.address);
+ }
+ private void show(Destination origin){
   if(!host.mini.connected()){host.toast("Підключіть лампу, щоб відкрити цей розділ");return;}
   close();
-  forArena=fromArena;
+  destination=origin;
   editorGeneration=host.mini.connectionGeneration;
   clearStatus();savedName="";lastStatusAt=0;
   editing=scanRequested=saving=scanWhenReady=sawScanning=resultsLoading=manualOpen=autoScanned=false;
@@ -250,7 +263,13 @@ final class WifiScreen {
   actions.addView(newPasswordButton);newPasswordButton.setVisibility(View.GONE);
   host.gap(box,12);
   // Next step once the lamp is on the network: open the computer console and the hall screen.
-  webButton=host.button("Доступ комп’ютера",host.SOFT,host.ACC,v->{close();if(forArena)host.remote.show();else host.arenaScreen.show();});
+  webButton=host.button("Доступ комп’ютера",host.SOFT,host.ACC,v->{
+   if(v!=webButton||dialog==null||!dialog.isShowing()||!host.foreground||!host.ownsSession())return;
+   buttons();
+   if(!v.isEnabled())return;
+   close();
+   if(origin==Destination.REMOTE)host.remote.show();else host.arenaScreen.show();
+  });
   box.addView(webButton);
   host.gap(box,12);
   // Networks: a titled list with a small refresh pill; before the first scan, one clear call to action.
@@ -636,10 +655,14 @@ final class WifiScreen {
  void networkChanged(){
   if(dialog==null||host.mini==null)return;
   LampNetwork actual=host.mini.lampNetwork;
-  if(!webUrl.isEmpty()&&actual.known&&actual.address.isEmpty()){
-   webUrl=actualIp="";wifiState=1;lastStatusAt=0;updateStatus();
-   buttons();
+  if(editorGeneration!=host.mini.connectionGeneration){buttons();return;}
+  if(!actualIp.isEmpty()&&actual.known&&!actualIp.equals(actual.address)){
+   // The public URL flag can be off even while a laptop uses the lamp.
+   // A metadata-only DHCP change or loss must retire its old address too.
+   webUrl="";actualIp=actual.address;wifiState=actualIp.isEmpty()?1:3;lastStatusAt=0;
+   updateStatus();
   }
+  buttons();
  }
  void commandRejected(int op,int reason){
   if(dialog==null)return;

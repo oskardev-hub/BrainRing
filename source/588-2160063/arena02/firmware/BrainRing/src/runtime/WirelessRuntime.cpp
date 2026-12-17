@@ -112,6 +112,9 @@ void receive(const uint8_t*m,const uint8_t*b,int n){if(managedReceive(m,b,n)||su
 void legacyFeedback(const Rx&r,uint8_t role){Packet p=make(ACK,r.p.boot,r.p.sequence,role==HOST_ROLE?4:role,r.p.down,channel(),false);p.version=2;p.token=r.p.token;p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;seal(p);if(peer(r.mac))esp_now_send(r.mac,(uint8_t*)&p,sizeof(p));}
 bool owner(uint32_t epoch){xSemaphoreTake(lock,portMAX_DELAY);bool v=connected&&blePeer.current(epoch);xSemaphoreGive(lock);return v;}
 bool save(const ButtonRoster&next){uint8_t check[ButtonRoster::BYTES];return storage&&radioPrefs.putBytes("roster",next.entries,sizeof(next.entries))==sizeof(next.entries)&&radioPrefs.getBytes("roster",check,sizeof(check))==sizeof(check)&&!memcmp(check,next.entries,sizeof(check));}
+// Slots keep their stored physical role, even for a smaller event. A
+// parked role is still linked for diagnostics but is not a game input.
+bool inRoster(uint8_t role,uint8_t count){return role==HOST_ROLE||role<count;}
 // Follow the same check-aware context in feedback, beacons and input admission.
 bool radioQuizContextLocked(){
  return !suiteActive()&&!core.lamp.mode&&desktopAllowsButtonWake()&&
@@ -119,7 +122,7 @@ bool radioQuizContextLocked(){
 }
 void feedback(const uint8_t*m,uint8_t role,const Packet*request=nullptr,uint32_t token=0,uint8_t flags=0){
  Packet p=make(request?ACK:FEEDBACK,request?request->boot:bootId,request?request->sequence:0,role,request&&request->down,channel());p.token=token;p.flags=flags;
- xSemaphoreTake(lock,portMAX_DELAY);p.quiz=radioQuizContextLocked();p.phase=core.live.phase;p.pressBrightness=core.live.team;p.brightness=uint8_t(core.generation);p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;
+ xSemaphoreTake(lock,portMAX_DELAY);p.quiz=inRoster(role,core.teamCount)&&radioQuizContextLocked();p.phase=core.live.phase;p.pressBrightness=core.live.team;p.brightness=uint8_t(core.generation);p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;
  p.flags|=quizFeedback(core,role,millis());
  int slot=roster.find(m);
  if(p.quiz&&role<core.teamCount&&slot>=0&&effectCapable[slot]&&buttonEffects[slot].mirror()&&core.live.phase==3&&core.live.team>=1&&core.live.team<=core.teamCount){
@@ -128,8 +131,9 @@ void feedback(const uint8_t*m,uint8_t role,const Packet*request=nullptr,uint32_t
  xSemaphoreGive(lock);if(suiteActive()||!managedGameplayAllowed(m)){p.quiz=false;p.flags=128;}else if(p.quiz)p.flags|=1;send(m,p);
 }
 void sendWakeContext(const uint8_t*m){
+ const int slot=roster.find(m);
  xSemaphoreTake(lock,portMAX_DELAY);
- const bool game=radioQuizContextLocked();
+ const bool game=radioQuizContextLocked()&&(slot<0||inRoster(roster.entries[slot][6]-1,core.teamCount));
  const uint32_t generation=core.generation;const uint8_t phase=core.live.phase;const uint16_t round=core.inputRound;
  xSemaphoreGive(lock);
  Packet p=make(BEACON,bootId,generation,0,false,channel(),game&&(!memcmp(m,broadcast,6)||managedGameplayAllowed(m)));
@@ -226,7 +230,7 @@ void sendIndicatorState(unsigned i,uint32_t now){
  const uint16_t question=core.question;
  p.brightness=uint8_t(question);p.down=(question>>8)&1;p.quiz=(question>>9)&1;
  p.color=(uint32_t(question>>10)<<24)|(role<ControllerCore::TEAMS?core.colors[role]&0xffffff:0xffffff);
- if(admitted&&!core.lamp.mode){
+ if(admitted&&!core.lamp.mode&&inRoster(role,core.teamCount)){
   const uint8_t phase=core.live.phase;
   const uint8_t flags=quizFeedback(core,role,now);
   if(phase==7)p.phase=Results;
@@ -451,11 +455,14 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
   for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(sessions[i].down)releaseRequired[i]=true;
   return 0;
  }
- if(muted){
-  resetHost|=anyHostDown();
-  for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)
-   if(sessions[i].down)releaseRequired[i]=true;
- }
+ xSemaphoreTake(lock,portMAX_DELAY);
+ const uint8_t teamCount=core.teamCount;
+ xSemaphoreGive(lock);
+ if(muted)resetHost|=anyHostDown();
+ // Even a held contact that predates the smaller roster must go neutral
+ // before a subsequent show can admit that physical button again.
+ for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)
+  if(sessions[i].down&&(muted||!inRoster(roster.entries[i][6]-1,teamCount)))releaseRequired[i]=true;
  // Expire holds before refreshing seen timestamps from newly arrived packets.
  // Otherwise a late UP can finish a gesture whose link has already expired.
  bool heldHost=anyHostDown();
@@ -493,23 +500,24 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
    if(!session.hello(r.mac,r.p,now))continue;
    clearBattery(slot);
   }
+  const bool parked=!inRoster(role,teamCount);
   const bool beforeHost=role==HOST_ROLE&&anyHostDown();
    const bool duplicate=session.bound&&session.boot==r.p.boot&&session.sequence==r.p.sequence;
    if(!updating&&roundState(r.p)&&(!duplicate||releaseRequired[slot])){
     xSemaphoreTake(lock,portMAX_DELAY);
     const bool game=radioQuizContextLocked();
-    const bool valid=!muted&&!releaseRequired[slot]&&acceptRoundInput(r.p,bootId,core.inputRound,core.live.phase,game);
+    const bool valid=!parked&&!muted&&!releaseRequired[slot]&&acceptRoundInput(r.p,bootId,core.inputRound,core.live.phase,game);
     xSemaphoreGive(lock);
     if(!valid){session.rejectPress(r.mac,r.p,now,releaseRequired[slot]);feedback(r.mac,role,&r.p,WAKE_REJECT_TOKEN);continue;}
    }
    if(!updating&&wakeState(r.p)&&(!duplicate||releaseRequired[slot])){
     xSemaphoreTake(lock,portMAX_DELAY);
     const bool game=radioQuizContextLocked();
-    const bool valid=!muted&&!releaseRequired[slot]&&acceptWakeInput(r.p,role,bootId,core.generation,core.live.phase,game);
+    const bool valid=!parked&&!muted&&!releaseRequired[slot]&&acceptWakeInput(r.p,role,bootId,core.generation,core.live.phase,game);
     xSemaphoreGive(lock);
     if(!valid){session.rejectPress(r.mac,r.p,now,releaseRequired[slot]);feedback(r.mac,role,&r.p,WAKE_REJECT_TOKEN);continue;}
    }
-  const bool suppressed=muted||releaseRequired[slot]||!managedGameplayAllowed(r.mac);
+  const bool suppressed=parked||muted||releaseRequired[slot]||!managedGameplayAllowed(r.mac);
   const int changed=session.state(r.mac,r.p,now,suppressed);
   if(!changed)continue;
   recordBattery(slot,r.p,now);
@@ -541,7 +549,7 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
  for(unsigned i=0;i<BrainRadio::BUTTON_CAPACITY;i++){
   const uint8_t storedRole=roster.entries[i][6];
   if(sessions[i].expire(now)&&storedRole==HOST_ROLE+1&&!releaseRequired[i])hostExpired=true;
-  if(storedRole&&sessions[i].down&&!muted&&!releaseRequired[i]&&managedGameplayAllowed(roster.entries[i]))
+  if(storedRole&&inRoster(storedRole-1,teamCount)&&sessions[i].down&&!muted&&!releaseRequired[i]&&managedGameplayAllowed(roster.entries[i]))
    mask|=storedRole==HOST_ROLE+1?16:storedRole<=4?(1u<<(storedRole-1)):64;
  }
  if(mask&16)hostExpired=false;
@@ -588,7 +596,17 @@ void recordIndicatorPress(uint8_t team,bool early,uint16_t question,uint32_t now
  if(team<ControllerCore::TEAMS){auto& press=indicatorPresses[team];press.at=now;press.question=question;press.cue=early?Early:Accepted;}
 }
 int wirelessEvents(BrainRadio::InputEvent*out){for(int i=0;i<hostCount;i++)out[i]=hostEdges[i];return hostCount;}
-bool canResizeTeams(uint8_t n){if(optionsTransaction.busy()||(pairToken&&pairRole!=HOST_ROLE&&pairRole>=n))return false;for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)if(roster.entries[i][6]&&roster.entries[i][6]!=HOST_ROLE+1&&roster.entries[i][6]>n)return false;return true;}
+bool canStartScenarioRoster(uint8_t n){
+ return n&&n<=ControllerCore::TEAMS&&!optionsTransaction.busy()&&!pairToken;
+}
+bool canResizeTeams(uint8_t n){
+ if(optionsTransaction.busy()||(pairToken&&pairRole!=HOST_ROLE&&pairRole>=n))return false;
+ // Re-enabling parked slots one by one never removes an active binding.
+ if(n>=core.teamCount)return n<=ControllerCore::TEAMS;
+ for(unsigned i=0;i<ButtonRoster::CAPACITY;i++)
+  if(roster.entries[i][6]&&roster.entries[i][6]!=HOST_ROLE+1&&roster.entries[i][6]>n)return false;
+ return true;
+}
 // Do not move a live binding or a role whose pairing is still in progress.
 bool canRemoveTeam(uint8_t index){return !pairToken&&canResizeTeams(index);}
 bool wirelessHealthy(){return ready;}

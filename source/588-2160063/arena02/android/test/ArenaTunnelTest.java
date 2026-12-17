@@ -39,7 +39,50 @@ public final class ArenaTunnelTest {
    throw new AssertionError("tunnel did not settle");
   }
  }
+ static void changedDuringCall(boolean reading) {
+  Env e=new Env();final int[] results={0};
+  ArenaTunnel.call(e.h,"GET","/arena/api/v2/devices",null,(status,body)->{
+   check(status==0,"invalidated Arena request cannot return success");results[0]++;
+  });
+  if(reading){
+   e.g.cb.onCharacteristicWrite(e.g,e.c,0);Handler.advance(0);
+   e.g.cb.onCharacteristicWrite(e.g,e.c,0);Handler.advance(0);
+   check(e.g.reading==e.c,"read in flight");
+  }
+  int writes=e.g.writes.size(),reads=e.g.reads;
+  e.g.cb.onServiceChanged(e.g);Handler.advance(0);
+  check(e.g.discoveries==0 && e.h.busy,"service discovery waits for the Arena ATT completion");
+  if(reading)e.g.cb.onCharacteristicRead(e.g,e.c,new byte[]{2,(byte)200,0,0,0,0,0,0,0,0,0},0);
+  else e.g.cb.onCharacteristicWrite(e.g,e.c,0);
+  Handler.advance(0);
+  check(e.g.discoveries==1 && !e.g.disconnected && e.h.arena==null && results[0]==1,
+      "invalidated call fails once and the same GATT rediscovers");
+  check(e.g.writes.size()==writes && e.g.reads==reads,"no further ATT frames on stale handles");
+ }
+ static void changedBetweenFrames(){
+  Env e=new Env();final int[] results={0};
+  ArenaTunnel.Reply report=(status,body)->{check(status==0,"old request must fail");results[0]++;};
+  ArenaTunnel.call(e.h,"GET","/arena/api/v2/devices",null,report);
+  ArenaTunnel.call(e.h,"POST","/arena/api/v2/cmd","{}",report);
+  e.g.cb.onCharacteristicWrite(e.g,e.c,17);Handler.advance(0);
+  check(!e.h.arena.outstanding(),"waiting for retry, not an ATT callback");
+  e.g.cb.onServiceChanged(e.g);Handler.advance(0);
+  check(e.g.discoveries==1 && !e.g.disconnected && e.h.arena==null && results[0]==2,
+      "invalidate queued commands and scheduled retry without waiting for a callback");
+  Handler.advance(500);
+  check(e.g.writes.size()==1 && results[0]==2,"discard stale retry and never replay queued command");
+ }
+ static void changedWithoutCompletion(){
+  Env e=new Env();final int[] results={0};
+  ArenaTunnel.call(e.h,"GET","/arena/api/v2/devices",null,(s,b)->results[0]++);
+  e.g.cb.onServiceChanged(e.g);Handler.advance(ArenaTunnel.CALL_TIMEOUT_MS+10);
+  check(e.g.disconnected && e.g.discoveries==0 && results[0]==1,"lost callback retires GATT on bounded timeout");
+  e.g.cb.onCharacteristicWrite(e.g,e.c,0);Handler.advance(0);
+  check(e.g.writes.size()==1 && results[0]==1,"late callback cannot revive a retired request");
+ }
  public static void main(String[]args){
+  changedDuringCall(false);changedDuringCall(true);
+  changedBetweenFrames();changedWithoutCompletion();
   // 0) Classic firmware exposes the same UUID as a read-only diagnostics page: not a tunnel.
   {Env r=new Env();check(ArenaTunnel.available(r.h),"writable 91510021 is the Arena tunnel");r.c.properties=android.bluetooth.BluetoothGattCharacteristic.PROPERTY_READ;check(!ArenaTunnel.available(r.h),"read-only 91510021 (classic diagnostics) is not used as a tunnel");}
   // 1) Small request, large reply spanning several reads.

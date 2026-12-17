@@ -42,9 +42,19 @@
     end.setUint32(12, size, true); end.setUint32(16, offset, true);
     return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
   }
-  async function inflate(blob) {
-    if (typeof DecompressionStream !== 'function') throw Error('Цей браузер не відкриває стиснуті ZIP. Збережіть файл без стиснення або оновіть браузер.');
-    return new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+  async function inflate(blob, size, error) {
+    let decoder;
+    try { decoder = new DecompressionStream('deflate-raw'); }
+    catch (e) { throw Error('Цей браузер не відкриває стиснуті ZIP. Збережіть файл без стиснення або оновіть браузер.'); }
+    let remaining = size;
+    const bounded = new TransformStream({ transform(part, out) {
+      remaining -= part.byteLength;
+      if (remaining < 0) throw error;
+      out.enqueue(part);
+    } });
+    try {
+      return await new Response(blob.stream().pipeThrough(decoder).pipeThrough(bounded)).blob();
+    } catch (e) { throw error; }
   }
   async function read(file) {
     const tailSize = Math.min(file.size, 65557);
@@ -53,43 +63,74 @@
     for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
     if (eocd < 0) throw Error('Файл пошкоджений або це не файл гри.');
     let count = tail.getUint16(eocd + 10, true), dirSize = tail.getUint32(eocd + 12, true), dirOffset = tail.getUint32(eocd + 16, true);
-    if (dirOffset === 0xffffffff || count === 0xffff) {
+    if (dirOffset === 0xffffffff || dirSize === 0xffffffff || count === 0xffff) {
       const locator = eocd - 20;
       if (locator < 0 || tail.getUint32(locator, true) !== 0x07064b50) throw Error('Файл гри завеликий для цього браузера.');
       const at = Number(tail.getBigUint64(locator + 8, true));
       const z = new DataView(await file.slice(at, at + 56).arrayBuffer());
+      if (z.byteLength < 56 || z.getUint32(0, true) !== 0x06064b50) throw Error('Файл пошкоджений.');
       count = Number(z.getBigUint64(32, true)); dirSize = Number(z.getBigUint64(40, true)); dirOffset = Number(z.getBigUint64(48, true));
     }
-    if (dirOffset + dirSize > file.size || count > 20000) throw Error('Файл пошкоджений.');
+    if (dirOffset + dirSize > file.size - tailSize + eocd || count > 20000 || dirSize > 16 * 1024 * 1024) throw Error('Файл пошкоджений.');
     const dir = new DataView(await file.slice(dirOffset, dirOffset + dirSize).arrayBuffer());
     const decoder = new TextDecoder('utf-8');
     const entries = [];
     for (let p = 0, i = 0; i < count; i++) {
-      if (dir.getUint32(p, true) !== 0x02014b50) throw Error('Файл пошкоджений.');
-      const method = dir.getUint16(p + 10, true);
+      if (p + 46 > dirSize || dir.getUint32(p, true) !== 0x02014b50) throw Error('Файл пошкоджений.');
+      const method = dir.getUint16(p + 10, true), crc = dir.getUint32(p + 16, true);
       let packed = dir.getUint32(p + 20, true), size = dir.getUint32(p + 24, true), local = dir.getUint32(p + 42, true);
       const nameLength = dir.getUint16(p + 28, true), extraLength = dir.getUint16(p + 30, true), commentLength = dir.getUint16(p + 32, true);
-      const name = decoder.decode(new Uint8Array(dir.buffer, p + 46, nameLength)).replace(/\\/g, '/');
+      if (p + 46 + nameLength + extraLength + commentLength > dirSize) throw Error('Файл пошкоджений.');
+      const nameBytes = new Uint8Array(dir.buffer, p + 46, nameLength);
+      const name = decoder.decode(nameBytes).replace(/\\/g, '/');
       for (let x = p + 46 + nameLength, end = x + extraLength; x + 4 <= end;) {
         const id = dir.getUint16(x, true), len = dir.getUint16(x + 2, true);
-        if (id === 1) { let y = x + 4; if (size === 0xffffffff) { size = Number(dir.getBigUint64(y, true)); y += 8; } if (packed === 0xffffffff) { packed = Number(dir.getBigUint64(y, true)); y += 8; } if (local === 0xffffffff) local = Number(dir.getBigUint64(y, true)); }
+        if (x + 4 + len > end) throw Error('Файл пошкоджений.');
+        if (id === 1) {
+          let y = x + 4;
+          const read64 = () => {
+            if (y + 8 > x + 4 + len) throw Error('Файл пошкоджений.');
+            const value = Number(dir.getBigUint64(y, true)); y += 8; return value;
+          };
+          if (size === 0xffffffff) size = read64();
+          if (packed === 0xffffffff) packed = read64();
+          if (local === 0xffffffff) local = read64();
+        }
         x += 4 + len;
       }
       p += 46 + nameLength + extraLength + commentLength;
       if (name.split('/').includes('..') || name.startsWith('/') || name.startsWith('__MACOSX/')) continue;
       const entry = { name, size, dir: name.endsWith('/'), async blob() {
-        const head = new DataView(await file.slice(local, local + 30).arrayBuffer());
-        if (head.getUint32(0, true) !== 0x04034b50) throw Error('Файл пошкоджений.');
-        const start = local + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+        const damaged = Error('Пошкоджено файл «' + name + '». Відкрийте іншу копію гри.');
+        if (size > 512 * 1024 * 1024) throw Error('Файл «' + name + '» більший за 512 МБ.');
+        if (method !== 0 && method !== 8) throw Error('Непідтримуване стиснення у файлі ' + name);
+        const end = local + 30 + nameLength;
+        if (end > dirOffset) throw damaged;
+        const head = new DataView(await file.slice(local, end).arrayBuffer());
+        if (head.getUint32(0, true) !== 0x04034b50 || head.getUint16(8, true) !== method ||
+            head.getUint16(26, true) !== nameLength || nameBytes.some((b, i) => b !== head.getUint8(30 + i))) throw damaged;
+        const start = end + head.getUint16(28, true);
+        if (start + packed > dirOffset) throw damaged;
         const raw = file.slice(start, start + packed);
-        if (method === 0) return raw;
-        if (method === 8) return inflate(raw);
-        throw Error('Непідтримуване стиснення у файлі ' + name);
+        const data = method === 0 ? raw : await inflate(raw, size, damaged);
+        // The central directory is authoritative even when a streaming ZIP
+        // writer did not know the sizes/CRC when it emitted the local header.
+        if (data.size !== size || await crc32(data) !== crc) throw damaged;
+        return data;
       } };
       entries.push(entry);
     }
     return entries;
   }
-  const api = { read, write, crc32 };
+  // A wrapper directory is normal. Never silently choose between two games.
+  function gameEntry(entries) {
+    const depth = e => e.name.split('/').length;
+    let found = entries.filter(e => !e.dir && /(^|\/)game\.jsonl?$/i.test(e.name)).sort((a, b) => depth(a) - depth(b));
+    if (!found.length) found = entries.filter(e => !e.dir && /^[^/]+\.jsonl?$/i.test(e.name));
+    if (found[1] && depth(found[0]) === depth(found[1])) throw Error('У ZIP кілька ігор. Виберіть архів однієї гри.');
+    if (found[0]?.size > 1024 * 1024) throw Error('Файл питань більший за 1 МБ — це не схоже на гру BrainRing.');
+    return found[0];
+  }
+  const api = { read, write, crc32, gameEntry };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BRZip = api;
 })(typeof self !== 'undefined' ? self : this);
