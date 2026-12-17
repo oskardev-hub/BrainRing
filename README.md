@@ -1,95 +1,76 @@
 <p align="center">
-  <img src="docs/images/brainring.svg" width="100%" alt="BrainRing — кто первым нажал кнопку?">
+  <img src="docs/images/brainring.svg" width="920" alt="BrainRing: кто первым нажал кнопку?">
+</p>
+
+<h1 align="center">Игра начинается с кнопки</h1>
+
+<p align="center">
+  BrainRing — командная викторина с беспроводными кнопками.<br>
+  Лампа определяет, кто нажал первым. Ведущий управляет раундом, а зал видит игру на проекторе.
 </p>
 
 <p align="center">
-  <strong>Командная викторина с беспроводными кнопками</strong><br>
-  Лампа определяет, кто нажал первым. Ведущий видит вопрос и таймер, а зал следит за счётом на проекторе.
+  <a href="https://github.com/oskardev-hub/BrainRing/releases/latest"><strong>↓ Скачать последний выпуск</strong></a>
+  &nbsp;·&nbsp; <a href="docs/development/RELEASE-HISTORY.md">Все&nbsp;версии</a>
+  &nbsp;·&nbsp; <a href="#первый-раунд">Настроить&nbsp;игру</a>
 </p>
+
+<p align="center"><sub>APK и полный ZIP находятся в разделе Assets. Для скачивания нужен вход в GitHub с доступом к репозиторию.</sub></p>
 
 <p align="center">
-  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/BrainRing-602.apk"><strong>Скачать APK</strong></a> ·
-  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/BrainRing-602.zip"><strong>Весь комплект 602</strong></a> ·
-  <a href="#первый-раунд">Первый раунд</a> ·
-  <a href="https://github.com/oskardev-hub/BrainRing/releases/latest">Последний выпуск</a>
+  <img src="docs/images/brainring-hall-607.gif" width="680" alt="Работающий экран зала 607: таймер остаётся на месте, карточка ответившей команды подсвечивается">
 </p>
 
-<p align="center">
-  <img src="docs/images/brainring-two-screens.gif" width="780" alt="Пульт ведущего и отдельный экран зала во время игры">
-</p>
+<p align="center"><sub>Экран зала 607 · демонстрационный раунд</sub></p>
 
-## Установка · 0.7.2 (602)
+## Установка
 
-Перед обновлением **экспортируйте игры вместе с медиа**. Откройте APK на телефоне и выберите «Обновить». Сохраните установленное приложение, если Android сообщает о конфликте подписи. У сборки TEST другой сертификат.
+Откройте [последний выпуск](https://github.com/oskardev-hub/BrainRing/releases/latest). Для телефона скачайте APK, для всего комплекта — ZIP с прошивками лампы и кнопок, исходниками и инструкцией. Названия файлов меняются с номером версии, ссылка выше остаётся той же.
 
-| Устройство | Скачать | Как установить |
-| --- | --- | --- |
-| Телефон | [Android APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/BrainRing-602.apk) | Откройте файл на телефоне |
-| Лампа | [Лампа APP](https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/BrainRing_lamp_6db7c3fa78_USB_ONLY_APP_0x10000.bin) | USB · `0x10000` |
-| Кнопка | [Кнопка APP](https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/BrainRing_button_6db7c3fa78_USB_ONLY_APP_0x10000.bin) | USB · `0x10000` |
+| Что нужно | Как установить |
+| --- | --- |
+| **Android** | Экспортируйте игры вместе с медиа. Откройте APK из опубликованного выпуска и выберите «Обновить». При ошибке подписи не удаляйте рабочее приложение. |
+| **Лампа или кнопка · USB APP** | Берите образ именно своего устройства. `APP_0x10000.bin` предназначен для штатного USB-обновления с существующей разметкой BrainRing. |
+| **Чистая установка · USB FULL** | `FULL_0x0.bin` записывается с адреса `0x0`. Только для чистой установки или восстановления с резервной копией. |
 
 > [!IMPORTANT]
-> Образы для лампы и кнопки разные. Используйте APP при существующей разметке BrainRing. Все BIN этого выпуска предназначены только для USB.
+> FULL может стереть настройки, игры и привязки. USB BIN, даже с пометкой APP, не устанавливается через OTA. Сверьте совместимость и контрольную сумму файла по инструкции своего релиза.
 
-<details>
-<summary><strong>Чистая установка на ESP32-S3 · FULL</strong></summary>
-
-Полный образ записывается с адреса <code>0x0</code> и может стереть настройки, игры и привязки. Проверьте модель платы перед записью.
-
-- [Лампа FULL](https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/BrainRing_lamp_6db7c3fa78_USB_ONLY_FULL_0x0.bin) · `brainring_s3`
-- [Кнопка FULL](https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/BrainRing_button_6db7c3fa78_USB_ONLY_FULL_0x0.bin) · `button_4led_s3`
-
-</details>
-
-[Инструкция по установке](https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/INSTALL-RU.txt) · [Контрольные суммы SHA-256](https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/SHA256SUMS.txt) · [Что изменилось в 602](https://github.com/oskardev-hub/BrainRing/releases/tag/build-602-6db7c3fa)
+[Инструкция по установке](docs/development/INSTALL-RELEASE-RU.txt) · [Архив загрузок и прошивок](docs/development/RELEASE-HISTORY.md)
 
 ## Первый раунд
 
-1. **Подключите лампу.** Соедините телефон с лампой по Bluetooth. Подключите ноутбук и лампу к одной сети Wi-Fi.
-2. **Откройте пульт.** Перейдите на [brainring.local/arena](http://brainring.local/arena). При первом входе сравните четыре цифры на ноутбуке и телефоне. Если они совпадают, нажмите «Дозволити» на телефоне.
-3. **Подготовьте зал.** Выберите игру, нажмите «Екран залу» и перенесите новое окно на проектор. Оставьте пульт на ноутбуке.
-4. **Проверьте кнопки.** Проведите пробный раунд. Убедитесь, что пульт показывает первую нажавшую команду, а счёт после решения ведущего совпадает на обоих экранах.
+1. **Подключите комплект.** Соедините телефон с лампой по Bluetooth, а ноутбук и лампу подключите к одной сети Wi-Fi.
+2. **Откройте пульт.** Перейдите на [brainring.local/arena](http://brainring.local/arena). Сравните четыре цифры на ноутбуке и телефоне, затем нажмите «Дозволити» на телефоне.
+3. **Выведите игру на проектор.** Выберите игру и нажмите «Екран залу». Перенесите новое окно на проектор, а пульт оставьте перед собой.
+4. **Сыграйте вопрос.** Проверьте, что пульт определяет первую нажавшую команду, а после оценки счёт совпадает на пульте и на экране зала. Если используете ролики, проверьте ещё звук.
 
-<p align="center"><img src="docs/images/brainring-round.gif" width="720" alt="Путь нажатия от кнопки команды через лампу к ведущему"></p>
+<p align="center">
+  <img src="docs/images/brainring-round.gif" width="780" alt="Путь сигнала: кнопка команды, лампа, решение ведущего, счёт на экране зала">
+</p>
 
-### Что видят ведущий и зал
+### У каждого экрана своя роль
 
-| Пульт ведущего | Экран зала |
+<p align="center">
+  <img src="docs/images/brainring-two-screens.gif" width="780" alt="Как выглядит игра на двух экранах: пульт ведущего слева, экран зала справа">
+</p>
+
+| Ведущий | Зал |
 | --- | --- |
-| [![Управление игрой](docs/images/pult.jpg)](docs/images/pult.jpg) | [![Игровое поле на проекторе](docs/images/hall.jpg)](docs/images/hall.jpg) |
-| Вопросы, таймер и решение по ответу | Игровое поле и счёт команд |
-
-В настройках оформления веб-пульта выберите «Авто · за сезоном» или закрепите одну тему. Доступны снежная, весенняя, летняя, осенняя и классическая темы. Выбор сохраняется в текущем браузере.
+| [![Пульт с управлением раундом](docs/images/pult.jpg)](docs/images/pult.jpg) | [![Игровое поле на экране зала](docs/images/hall.jpg)](docs/images/hall.jpg) |
+| Вопросы, таймер, оценка и закрытые от зала подсказки. | Игровое поле и счёт. Показом ответа управляет ведущий. |
 
 <details>
-<summary>Архивная демонстрация интерфейса 592</summary>
+<summary>Обзор прежнего интерфейса · версия 592</summary>
 
-<img src="docs/images/brainring-tour.gif" width="780" alt="Обзор пульта и зала в версии 592">
+<img src="docs/images/brainring-tour.gif" width="780" alt="Архивный обзор пульта и зала в версии 592">
 
 </details>
 
-## Что важно для ведущего в 602
+## Документация
 
-- **Оценка ответа.** Таймер и команда видны рядом с кнопками оценки. Если за время касания команда сменилась, пульт попросит проверить решение.
-- **Связь с лампой.** Если подтверждение потерялось, веб-пульт сверяет счёт с лампой. Дождитесь результата перед повторной оценкой.
-- **Заставки команд.** Видео можно пропустить ещё во время загрузки.
+- [Все версии, где скачать APK, USB-образы и исходники](docs/development/RELEASE-HISTORY.md)
+- [Руководства и обслуживание](docs/README.md) · [Как вернуться к прошлым исходникам](docs/development/RELEASES-AND-ROLLBACK.md)
+- [Формат игры](docs/arena/GAME-PACKAGE.md) · [Примеры сценариев](docs/arena/examples/) · [Сборка и тесты](scripts/README.md)
 
-- **Два пульта.** Если другой ведущий уже изменил правила, проверьте обновлённые значения перед повторным сохранением.
-- **Игра «Кнопки».** Если ваш сценарий занимает ID `knopky`, экспортируйте его и импортируйте копию с другим ID. Пульт защищает исходную игру от перезаписи.
-- **Замена кнопки.** Новая кнопка наследует оформление своего слота. Старые прошивки не читают профили, сохранённые в новом формате.
-- **Заводской сброс.** Сначала завершите партию. Сброс удаляет Wi-Fi, привязки, игры, историю и свои звуки. Для получения нового PIN понадобится USB-кабель с передачей данных.
-
-## Проверки и исходники
-
-[Сборка 602](https://github.com/oskardev-hub/BrainRing/actions/runs/49875442208) прошла проверки Android, игровой логики и браузерных сценариев. В симуляторе после 200 вопросов счёт совпал у лампы, на двух пультах и на экране зала. [При публикации](https://github.com/oskardev-hub/BrainRing/actions/runs/49878244748) Actions проверили подпись и содержимое APK, затем повторно скачали комплект и сверили контрольные суммы. Установка на телефон и работа с физическими кнопками, лампой и проектором ещё не проверены.
-
-[Исходники 602](https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/BrainRing-source-6db7c3fa78.zip) · [Документация](docs/README.md) · [Формат игры](docs/arena/GAME-PACKAGE.md) · [Сборка и тесты](scripts/README.md)
-
-<details>
-<summary>Предыдущие версии и обслуживание</summary>
-
-- [Выпуск 599](https://github.com/oskardev-hub/BrainRing/releases/tag/build-599-a68af64d) · [Выпуск 598](https://github.com/oskardev-hub/BrainRing/releases/tag/build-598-1c6e110b) · [Все выпуски](https://github.com/oskardev-hub/BrainRing/releases) · [Как вернуться к прошлой версии](docs/development/RELEASES-AND-ROLLBACK.md)
-- [Архив 588](https://github.com/oskardev-hub/BrainRing/tree/archive/588) · [Коммит исходников](https://github.com/oskardev-hub/BrainRing/commit/c8333166ea1912211d0ea62da5d30b75a5490b85)
-- Публикация в GitHub Releases не обновляет каталог Android. Проверяйте его отдельно. Каталог <code>server/</code> содержит исторический снимок.
-
-</details>
+Перед мероприятием проверьте один раунд на своём комплекте. Зелёные автоматические проверки не заменяют репетицию с телефоном, лампой, кнопками и проектором.
