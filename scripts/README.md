@@ -38,7 +38,7 @@ python3 scripts/check.py all --list      # список всех проверо�
 BR_THROWAWAY_KEY=1 bash scripts/build-all.sh     # или BR_SIGNING_KEYSTORE=... для своего ключа
 ```
 
-Результат в `dist/`: образ лампы, образ кнопки (оба APP, прошивать по USB с адреса 0x10000), APK, `SHA256SUMS.txt`, `BUILD-INFO.txt`. Нужны PlatformIO, JDK 17+ и Android SDK (platform android-37). Части можно выбрать: `BR_BUILD="web lamp buttons android"`.
+Результат в `dist/`: образ лампы, образ кнопки (оба APP, прошивать по USB с адреса 0x10000), APK, `SHA256SUMS.txt`, `BUILD-INFO.txt`. Нужны PlatformIO, JDK 17+ и Android SDK (platform android-37). Части можно выбрать: `BR_BUILD="web lamp buttons android"`. Для повторной сборки указывайте новый путь, например `BR_DIST=dist-next`. Скрипт не дописывает в существующую папку, чтобы старые APK и BIN не попали в новые контрольные суммы.
 
 - Боевой ключ подписи в репозитории не хранится и не создаётся. APK с тестовым ключом помечен `LOCAL_KEY`: ставится только на телефон без официального приложения и не обновляет его.
 - Рядом лежит `*_UNSIGNED_*.apk` — те же байты до подписи. Владелец подписывает его официальным ключом на своём сервере: `bash tools/release/sign-apk.sh <файл>` (решение владельца 15.12: ключ не покидает сервер). Скрипт проверяет пакет, официальный сертификат и что versionCode больше последнего выпущенного.

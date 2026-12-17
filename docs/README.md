@@ -3,7 +3,8 @@
 ## Быстрый старт и загрузки
 
 - [Первый раунд: подключение лампы, пульта и экрана зала](../README.md#первый-раунд)
-- [Установка и загрузки](../README.md)
+- [Установка и загрузки](../README.md#установка) · [Все версии и прямые ссылки](development/RELEASE-HISTORY.md)
+- [Проверить APK, ZIP или USB-файл без установки](development/VERIFY-UPDATE-RU.md)
 - [Релизы и возврат к рабочему коду](development/RELEASES-AND-ROLLBACK.md)
 - [Формат пакета игры](arena/GAME-PACKAGE.md)
 - [Сборка и проверки](../scripts/README.md)

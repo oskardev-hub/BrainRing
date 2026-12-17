@@ -27,6 +27,7 @@ class Element {
   get lastChild() { return this.children.at(-1); }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   addEventListener() {}
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   querySelectorAll() { return []; }
 }
 function environment() {

@@ -30,11 +30,22 @@ def run(base, request_access):
         assert status == expected_status and content_type == "application/json", (path, status, content_type)
         return json.loads(content)
 
-    for path, marker in (("/", b'id="pairVeil"'), ("/arena", b'id="pairVeil"'),
-                         ("/arena/", b'id="pairVeil"'), ("/arena/public", b'id="veilText"'),
-                         ("/arena/public/", b'id="veilText"')):
+    # The firmware embeds tiny redirect shells, not the legacy simulator UI.
+    # Verify the exact destination (the audience must never open the pult),
+    # then check the actual app pages, including their distinct entry scripts.
+    for path, target in (("/", "/arena/scenarios"), ("/arena", "/arena/scenarios"),
+                         ("/arena/", "/arena/scenarios"), ("/arena/public", "/arena/scenarios/public"),
+                         ("/arena/public/", "/arena/scenarios/public")):
+        status, content_type, content = fetch(path)
+        assert status == 200 and content_type == "text/html", (path, status, content_type)
+        assert f'content="0;url={target}"'.encode() in content and f'href="{target}"'.encode() in content, path
+    for path, marker, entry in (("/arena/scenarios", b'id="pairing"', b'console.js'),
+                                ("/arena/scenarios/public", b'id="screen"', b'public.js')):
         status, content_type, content = fetch(path)
         assert status == 200 and content_type == "text/html" and marker in content, (path, status, content_type)
+        assert b'src="/arena/scenarios/' + entry + b'"' in content, path
+        status, content_type, script = fetch("/arena/scenarios/" + entry.decode())
+        assert status == 200 and content_type in ("text/javascript", "application/javascript") and script, path
     for path in ("/arena/api/v2/public", "/arena/api/v2/public?view=audience"):
         state = v2(path, 200)
         assert state["v"] == 2 and isinstance(state["teams"], list), state

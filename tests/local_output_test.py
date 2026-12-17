@@ -44,12 +44,19 @@ with tempfile.TemporaryDirectory(prefix="brainring-local-output-") as temp:
         file.chmod(0o700)
     stub(lamp / "build-local.sh", 'cd "$(dirname "$0")"; mkdir -p .pio/build/brainring_s3; printf lamp > .pio/build/brainring_s3/firmware.bin')
     stub(bin_dir / "pio", 'mkdir -p .pio/build/button_4led_s3; printf button > .pio/build/button_4led_s3/firmware.bin')
-    stub(android / "build-arena-apk.sh", 'mkdir -p build; printf apk > build/BrainRing_Android_test.apk')
+    (android / "build").mkdir()
+    old_apk = android / "build/BrainRing_Android_0.7.2_602_RELEASE_KEY.apk"
+    old_apk.write_bytes(b"previous signed release")
+    stub(android / "build-arena-apk.sh",
+         'mkdir -p build/arena; printf apk > build/arena/signed.apk; '
+         'cp build/arena/signed.apk build/BrainRing_Android_0.7.7_607_LOCAL_KEY.apk')
     new = base / "new"
     result = invoke(new, {"PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
                           "BR_LAMP_ENV": "brainring_s3", "BR_BUTTON_ENV": "button_4led_s3"})
     assert result.returncode == 0, result.stderr
     files = {p.name for p in new.iterdir()}
-    assert len(files) == 4 and "SHA256SUMS.txt" in files
+    assert files == {"BrainRing_lamp_APP_0x10000_LOCAL.bin", "BrainRing_button_APP_0x10000_LOCAL.bin",
+                     "BrainRing_Android_0.7.7_607_LOCAL_KEY.apk", "SHA256SUMS.txt"}, files
+    assert old_apk.read_bytes() == b"previous signed release"
     subprocess.run(["sha256sum", "--strict", "-c", "SHA256SUMS.txt"], cwd=new, check=True)
 print("PASS existing output and symlink preserved; isolated new output complete")

@@ -209,7 +209,7 @@ public final class ProductDialog {
     t.setTextSize(16);t.setMinHeight((int)(54*d));t.setGravity(android.view.Gravity.CENTER_VERTICAL);
     t.setPadding((int)(24*d),0,(int)(24*d),0);
     String text=String.valueOf(t.getText());
-    boolean danger=text.startsWith("Завершити гру")||text.startsWith("Нова гра")||text.startsWith("Завершити тренування");
+    boolean danger=text.startsWith("Завершити гру")||text.startsWith("Нова гра");
     t.setTextColor(danger?UiPalette.DANGER:UiPalette.INK);
   }
 

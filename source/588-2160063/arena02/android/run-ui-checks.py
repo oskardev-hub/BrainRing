@@ -65,8 +65,23 @@ manifest = {'classes': names, 'classCount': len(names), 'fullInventory': sorted(
             'runtimeSdkFilter': args.sdks.split(',') if args.sdks else None,
             'compileApi': compile_api, 'resourceApk': resource_apk, 'runtimeDir': runtime,
             'dependencies': [p.name for p in jars]}
+# Use the symbols paired with the compiled test APK, just as a production build
+# does. IDs can move even when an existing drawable only gains an inline gradient.
+package = Path('com/quizbuzzer/kolyademo')
+source = r / 'src' / package
+generated = Path(os.environ.get('BR_R_JAVA_DIR') or Path(resource_apk).resolve().parent / 'gen')
+symbols = generated / package / 'R.java'
+if not symbols.is_file() and os.environ.get('BR_R_JAVA_DIR'):
+    parser.error('BR_R_JAVA_DIR must contain com/quizbuzzer/kolyademo/R.java from this APK')
+fallback = not symbols.is_file()
+if fallback:
+    symbols = source / 'R.java'
+    print('WARNING: using checked-in R.java, not visual evidence; set BR_R_JAVA_DIR to the AAPT2 output.', flush=True)
+manifest['resourceSymbols'] = {'source': 'checked-in fallback' if fallback else 'AAPT2', 'path': str(symbols),
+                               'sha256': hashlib.sha256(symbols.read_bytes()).hexdigest()}
+java_sources = sorted(p for p in source.glob('*.java') if p.name != 'R.java')
 manifest['javaSourcesSha256'] = {str(p.relative_to(r)): hashlib.sha256(p.read_bytes()).hexdigest()
-                               for p in sorted((r / 'src').rglob('*.java'))}
+                               for p in java_sources}
 manifest['testSourcesSha256'] = {str(p.relative_to(r)): hashlib.sha256(p.read_bytes()).hexdigest()
                                for p in sorted(sources.values())}
 for key, path in [('compileApiSha256', compile_api), ('resourceApkSha256', resource_apk)]:
@@ -81,7 +96,7 @@ if fixture:
     manifest['signedFixture'] = {'path': fixture, 'sha256': hashlib.sha256(Path(fixture).read_bytes()).hexdigest()}
 (build / 'ui-checks-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 print('UI selection: %d classes; runtime SDK filter: %s; manifest: %s' % (len(names), args.sdks or 'all declared SDKs', build / 'ui-checks-manifest.json'), flush=True)
-subprocess.run(['java', 'com.sun.tools.javac.Main', '-source', '8', '-target', '8', '-encoding', 'UTF-8', '-cp', compile_api, '-d', str(build / 'classes'), *map(str, (r / 'src/com/quizbuzzer/kolyademo').glob('*.java'))], check=True)
+subprocess.run(['java', 'com.sun.tools.javac.Main', '-source', '8', '-target', '8', '-encoding', 'UTF-8', '-cp', compile_api, '-d', str(build / 'classes'), *map(str, java_sources), str(symbols)], check=True)
 # Package tree allows javac to resolve shared helpers without including unrelated tests.
 test_source = build / 'ui-test-sources'
 test_package = test_source / 'com/quizbuzzer/kolyademo'

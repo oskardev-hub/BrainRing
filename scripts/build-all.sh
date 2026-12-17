@@ -19,17 +19,43 @@
 # Firmware images are development builds: USB-only, never OTA (see AGENTS.md).
 #
 # Parts: BR_BUILD="web lamp buttons android" (default: all four).
+# BR_DIST points to a new output directory. Never mix files from separate builds.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TREE="$ROOT/$(cat "$ROOT/source/CURRENT")"
 FW="$TREE/firmware/BrainRing"
 DIST="${BR_DIST:-$ROOT/dist}"
-PARTS=" ${BR_BUILD:-web lamp buttons android} "
+requested="${BR_BUILD-web lamp buttons android}"
+if [[ "$requested" == *$'\n'* ]]; then
+  echo "BR_BUILD must be a space-separated list on one line" >&2
+  exit 2
+fi
+read -r -a selected <<< "$requested"
+PARTS=" "
+if (( ${#selected[@]} == 0 )); then
+  echo "BR_BUILD must select at least one of: web lamp buttons android" >&2
+  exit 2
+fi
+for part in "${selected[@]}"; do
+  case "$part" in
+    web|lamp|buttons|android) ;;
+    *) printf 'Unknown BR_BUILD part: %s\n' "$part" >&2; exit 2 ;;
+  esac
+  if [[ "$PARTS" == *" $part "* ]]; then
+    printf 'Duplicate BR_BUILD part: %s\n' "$part" >&2
+    exit 2
+  fi
+  PARTS+="$part "
+done
 LAMP_ENV="${BR_LAMP_ENV:-brainring_s3}"
 BUTTON_ENV="${BR_BUTTON_ENV:-button_4led_s3}"
 REV="$(git -C "$ROOT" rev-parse --short=10 HEAD 2>/dev/null || echo unknown)"
 [[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]] || REV="$REV-dirty"
-mkdir -p "$DIST"
+mkdir -p -- "$(dirname -- "$DIST")"
+if ! mkdir -- "$DIST" 2>/dev/null; then
+  printf 'BR_DIST must be a new output directory (no existing files or link): %s\n' "$DIST" >&2
+  exit 2
+fi
 has(){ [[ $PARTS == *" $1 "* ]]; }
 
 if has web; then

@@ -92,4 +92,91 @@ public class WirelessScreenTest {
   a.mini.commands.clear();a.mini.awaitingAck=false;screen.transportStatus("Збережено");
   assertFalse(editor.isShowing());
  }
+
+  private byte[] roster(int slot,int role,int mac) {
+    byte[] p=MiniPacket.packet(0x6b,0);
+    p[2]=(byte)slot;p[6]=(byte)role;p[7]=1;p[8]=(byte)mac;
+    MiniPacket.checksum(p);return p;
+  }
+  private void configureSlot(int mac) {
+    WirelessScreen s=a.wirelessScreen;
+    a.mini.physicalConnected=true;
+    a.mini.firmwareVersion="BrainRing_Arena_0.2.16_ACCESS_USB_2160041";
+    s.show();s.receive(roster(0,0,mac));
+    byte[] v=MiniPacket.packet(0x72,0);
+    v[3]=(byte)mac;
+    for(int i=0;i<4;i++)v[9+i]=(byte)(2160041>>(8*i));
+    MiniPacket.checksum(v);s.receive(v);
+    s.options[0]=new byte[]{1,0,2,4,35,50,10,1,10,10,(byte)255,0,0};
+  }
+  @Test public void reopeningUnchangedRosterDoesNotMakeVisibleButtonsBlank() {
+    WirelessScreen s=a.wirelessScreen;
+    configureSlot(2);
+    String first=s.labels[0].getText().toString();
+    assertTrue(first.contains(a.game.names[0]));
+    s.close();s.show();
+    assertEquals(first,s.labels[0].getText().toString());
+    assertTrue(s.labels[0].getContentDescription().toString().startsWith(first));
+  }
+  @Test public void clearedSlotCannotRetainThePreviousButtonsFirmwareOrProfile() {
+    WirelessScreen s=a.wirelessScreen;
+    configureSlot(2);
+    s.receive(roster(0,255,0));
+    assertEquals(android.view.View.GONE,s.labels[0].getVisibility());
+    assertNull(s.options[0]);assertNull(s.versions[0]);
+    assertEquals(0,s.versionAt[0]);
+    s.receive(roster(3,0,2));
+    assertEquals(1,s.updateEmpty());
+    assertEquals("Версія невідома",s.versionText(3));
+  }
+  @Test public void oldButtonProfileCannotOpenStyleControlForAReplacement() {
+    WirelessScreen s=a.wirelessScreen;
+    configureSlot(2);s.editOptions(0);
+    android.app.AlertDialog original=s.optionsDialog;
+    TextView choose=ActivitySmokeTest.findText(original.getWindow().getDecorView(),"Вибрати етап гри");
+    assertNotNull(choose);
+    s.receive(roster(0,0,4));a.mini.commands.clear();
+    choose.performClick();
+    assertSame(original,org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+    assertTrue(a.mini.commands.isEmpty());
+    assertNull(s.options[0]);assertNull(s.versions[0]);
+    s.close();
+  }
+  @Test public void retiringControllerClearsIndicatorsWithoutForgettingTheKit() {
+    WirelessScreen s=a.wirelessScreen;
+    configureSlot(2);
+    a.mini.status("Лампа на зв’язку");
+    a.mini.disconnect();
+    assertNull(s.rows[0]);assertNull(s.options[0]);assertNull(s.versions[0]);
+    assertEquals(android.view.View.GONE,s.labels[0].getVisibility());
+    assertEquals(0,s.updateEmpty());
+  }
+  @Test public void versionCanLeadRosterAndAnOldEditorCannotFollowTheSameMacBack() {
+    WirelessScreen s=a.wirelessScreen;
+    configureSlot(2);s.editOptions(0);
+    android.app.AlertDialog original=s.optionsDialog;
+    byte[] version=s.versions[0].clone();
+    version[3]=4;MiniPacket.checksum(version);
+    s.receive(version);
+    assertEquals("Версія невідома",s.versionText(0));
+    s.receive(roster(0,0,4));assertArrayEquals(version,s.versions[0]);
+    assertNotEquals("Версія невідома",s.versionText(0));
+    s.receive(roster(0,0,2));a.mini.commands.clear();
+    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    original.getButton(-1).performClick();
+    assertTrue(a.mini.commands.isEmpty());
+    assertTrue(original.isShowing());
+    s.close();
+  }
+  @Test public void obsoleteOptionReadbackIsIgnoredAfterUnbinding() {
+    WirelessScreen s=a.wirelessScreen;
+    configureSlot(2);s.openOptions(0);assertEquals(0,s.awaiting);
+    byte[] profile=MiniPacket.packet(0x6d,0);
+    System.arraycopy(s.options[0],0,profile,3,13);MiniPacket.checksum(profile);
+    s.receive(roster(0,255,0));s.receive(profile);
+    assertNull(s.options[0]);
+    assertNull(s.optionsDialog);
+    assertEquals(-1,s.awaiting);
+    s.close();
+  }
 }

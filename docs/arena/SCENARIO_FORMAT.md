@@ -1,17 +1,17 @@
 # Bible Arena — scenario format `brainring.arena` v1
 
-This file is the complete specification. Give it (with an example from
-`examples/`) to a person or an AI tool to produce a game the lamp accepts.
-Downloadable from the lamp at `http://brainring.local/arena/spec.md`;
-machine-readable schema: `/arena/scenario.schema.json`.
+This is the base format. See [GAME-PACKAGE.md](GAME-PACKAGE.md) for the
+`.brainring` archive, media, card and auction rules, the hall and recovery.
+Use the [structural schema](scenario.schema.json) and [examples](examples/)
+with the web editor and controller checks below.
 
 ## 1. Files
 
 * **Editing form** — one JSON document (`game.json`), UTF-8.
 * **Controller form** — JSON Lines (`game.jsonl`): line 1 is the package
   without questions (each block gets `"n"`, the number of its questions),
-  then one line per question in block order. Both forms are lossless; the web
-  editor, `tools/arena_pack.py` and the lamp convert between them.
+  then one line per question in block order. The web editor reads both
+  forms and writes JSON Lines to the lamp. The lamp accepts either form.
 * Size limits on the lamp: whole package ≤ 96 KB, header line ≤ 12 KB, one
   question ≤ 8 KB, ≤ 24 blocks, ≤ 300 questions, ≤ 12 abilities, ≤ 96
   cascade/numeric/auction questions, ≤ 48 distinct rule combinations.
@@ -82,10 +82,19 @@ Types:
   correct / wrong / custom points; several teams can win.
 * **numeric** — `target` (number), `awards` (up to 4 prizes by place, e.g.
   `[300,200,100]`); the host enters each team's number; closest wins.
-  `numericTie: all|none` for equal distances.
-* **auction** — `auction: {stake: points|count, win: bid|price|price+bid, min, max, lose}`.
-  Teams bid (bids are private until closed); highest bid plays. With `count`
-  the team bids a number of answers and `lose` is the loss on failure.
+  `numericTie: all|none` for equal distances. Tied teams occupy all their
+  places: two tied for first get the first prize each (`all`) or nothing
+  (`none`), and the next team is third. If `answer` is absent or blank, the
+  hall shows `target` only when the host reveals the answer. Use practical
+  decimal precision: the controller stores finite doubles, not arbitrary
+  precision decimals. In particular, a large number with a very small
+  fractional part may already be rounded by the input parser.
+* **auction** — `auction: {stake: points|count, win: bid|price|price+bid, min, max, lose, step, judge, blind}`.
+  Bids are private until closed. With `judge: "best"` (default), only the
+  highest bid plays; the host breaks a tie. With `judge: "each"`, every bid
+  must be judged and multiple teams may win. With `count` the team bids a
+  number of answers and `lose` is the loss on failure. Set `blind: true`
+  to keep the question off the hall screen until bidding closes.
 * **manual** — the host awards any points per team (props, creative tasks).
 * **info** — a screen inside a sequence, no scoring.
 
@@ -137,8 +146,10 @@ it can be used; `public: false` hides the card from the public screen.
   (PC browsers, Android) is equal; a stale screen cannot score twice.
 * Power loss: the lamp restores the last committed state as a **technical
   pause**; no timer runs and nothing is scored again until an operator resumes.
-* The game can be played with physical buttons only: host tap = next/correct,
-  hold 1 s = wrong, hold 3 s = close the question.
+* In a running buzzer sequence, host tap = next/correct, hold 1 s while a
+  team answers = wrong, hold 3 s with buttons open = end that capture.
+  Holding while reading never skips the question. Board selection, entering
+  numbers or bids, and scoring written answers require an operator screen.
 * Rehearsals (`Репетиція`) never enter the history.
 
 ## 8. Minimal example
@@ -163,5 +174,10 @@ More: `examples/quick-quiz.json`, `examples/free-buttons.json`,
 3. Put secret information only in `answer`, `notes`, `props`, `media` with
    `show: "answer"` or `"host"`.
 4. Do not embed media data; reference file names in `src`.
-5. Validate: `python3 tools/arena_pack.py validate game.json` or import into
-   the web editor (shows every error with its location).
+5. Import into the web editor, resolve validation errors, then rehearse on
+   the target lamp. For a local structural and semantic check with Node.js
+   from `firmware/BrainRing`:
+
+   ```sh
+   node -e 'const p=require("./web/arena/pack.js");const r=p.validate(p.parse(require("node:fs").readFileSync(process.argv[1],"utf8")));console.log(r);process.exitCode=r.errors.length?1:0' game.json
+   ```

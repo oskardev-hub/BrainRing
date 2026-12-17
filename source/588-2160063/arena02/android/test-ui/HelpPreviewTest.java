@@ -22,7 +22,7 @@ public class HelpPreviewTest {
  @Test public void helpOpensSearchesAndNavigates()throws Exception{
   ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();
   android.provider.Settings.Global.putFloat(a.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,0f);
-  a.localMode=true;a.page=2;a.settingsSection=1;a.build();shadowIdle();
+  a.page=2;a.settingsSection=1;a.build();shadowIdle();
   capture((View)a.root.getParent(),"00-settings-how-to-play",360,800);
   View entry=byDescription(a.root,"Довідка");
   assertNotNull("settings offers the full help",entry);
@@ -34,7 +34,9 @@ public class HelpPreviewTest {
   HelpScreen s=HelpScreen.show(a);shadowIdle();assertNotNull(s);
   View w=s.dialog.getWindow().getDecorView();
   assertTrue(shows(w,"Чим допомогти?"));assertTrue(shows(w,"Безпека та догляд"));
-  assertTrue(shows(w,"Тренування без лампи"));
+  assertTrue(shows(w,"Класична гра: швидкий старт"));
+  assertFalse(shows(w,"Тренування без лампи"));
+  assertTrue(s.kb.search("тренування").isEmpty());
   assertTrue(shows(w,"Гра на ноутбуці"));
   capture(w,"01-home",360,800);
   final KnowledgeBase.Category cat=s.kb.categories.get(2);s.go(()->s.category(cat));shadowIdle();

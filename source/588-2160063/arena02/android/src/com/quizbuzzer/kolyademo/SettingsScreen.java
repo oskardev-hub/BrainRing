@@ -307,9 +307,10 @@ final class SettingsScreen {
     host.numberField(timing, "Час на відповідь, с", "Від 5 до 300 секунд", host.dSeconds, 0, can);
     timePresets(timing, can);
     host.gap(timing,8);
-    timing.addView(host.text("Коли час відповіді вийшов",14,host.INK));
-    modeField(timing,new String[]{"Рішення приймає ведучий","Зарахувати неправильну відповідь","Завершити питання без відповіді"},host.localMode?host.dTimeout:0,1,can&&host.localMode);
-    if(!host.localMode)timing.addView(host.text("Автоматичні дії таймера доступні лише в тренуванні на телефоні. На лампі рішення після завершення часу приймає ведучий.",12,host.MUTED));
+    if (host.localMode) {
+      timing.addView(host.text("Коли час відповіді вийшов",14,host.INK));
+      modeField(timing,new String[]{"Рішення приймає ведучий","Зарахувати неправильну відповідь","Завершити питання без відповіді"},host.dTimeout,1,can);
+    } else timing.addView(host.text("Коли час відповіді вийде, рішення приймає ведучий.",13,host.MUTED));
     settingsCard(timing);
     LinearLayout scoring = ruleBlock("02", "Спроби та бали", "");
     host.numberField(scoring, "Спроб на питання", "0 — без обмежень", host.dAttempts, 1, can);
@@ -390,10 +391,6 @@ final class SettingsScreen {
     automatic.setChecked(host.dAuto); automatic.setEnabled(can); automatic.setTextColor(host.INK); automatic.setMinHeight(host.dp(48));
     automatic.setOnCheckedChangeListener((button,on)->{host.dAuto=on;host.draftStatus();}); completion.addView(automatic);
     completion.addView(host.text("Після завершення питання перейти до читання наступного. Прийом кнопок усе одно відкриває ведучий. Ліміт питань або цільовий рахунок завершує гру.",12,host.MUTED));
-    if(host.localMode){
-      Switch sound=new Switch(host);sound.setText("Звуки тренування на телефоні");sound.setChecked(host.dSound);sound.setEnabled(can);sound.setTextColor(host.INK);sound.setMinHeight(host.dp(48));
-      sound.setOnCheckedChangeListener((button,on)->{host.dSound=on;host.draftStatus();});completion.addView(sound);
-    }
     settingsCard(completion);
     if (host.settingsSection == 0) {
       host.saveHint = host.text("", 12, host.MUTED);

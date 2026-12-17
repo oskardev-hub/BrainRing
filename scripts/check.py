@@ -97,7 +97,8 @@ if 'radio' in groups:
         print('NOTE radio: %s is not in this tree yet; radio group skipped' % runner.relative_to(ROOT))
 
 if 'shared' in groups:
-    for test in ('diagnostic_replay_test', 'catalog_local_test', 'release_full_bundle_test', 'verify_update_test'):
+    for test in ('diagnostic_replay_test', 'catalog_local_test', 'release_full_bundle_test', 'verify_update_test', 'build_dist_test', 'local_output_test',
+                 'android_build_identity_test'):
         checks.append(('shared', test, 'cmd', py(ROOT / 'tests' / (test + '.py')), False))
     checks.append(('shared', 'signed-ota-checkpoint', 'cmd', py(ROOT / 'tests/run_native.py'), False))
     checks.append(('shared', 'release-gate', 'cmd', py(ROOT / 'tests/release_gate_test.py'), False))
@@ -117,7 +118,7 @@ if 'browser' in groups:
     # The one web app (web/arena): laptop console, hall screen, editor.
     for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs',
                  'web_each_auction_e2e.cjs', 'web_live_e2e.cjs', 'web_director_e2e.cjs', 'web_show_e2e.cjs', 'web_resume_e2e.cjs',
-                 'web_handoff_focus_e2e.cjs', 'scenario_board_e2e.cjs', 'scenario_e2e.cjs'):
+                 'web_handoff_focus_e2e.cjs', 'web_team_settings_e2e.cjs', 'scenario_board_e2e.cjs', 'scenario_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, FW, out / 'screens' / Path(name).stem), True))
     checks.append(('browser', 'web_final_interrupt_e2e', 'cmd', node(sim / 'web_final_interrupt_e2e.cjs', simulator, FW), True))
     checks.append(('browser', 'web_closed_final_e2e', 'cmd', node(sim / 'web_closed_final_e2e.cjs', simulator,
@@ -137,7 +138,8 @@ if 'browser' in groups:
     checks.append(('browser', 'host_hall_recovery', 'cmd', node(ROOT / 'scripts/journey/host_hall_recovery.cjs', simulator,
                                                                FW, out / 'screens/host_hall_recovery'), True))
     # Synthetic only. The private original_live.cjs replay is always opt-in.
-    for name in ('board_handoff', 'show_media', 'projector_intro', 'projector_cue', 'projector_frames'):
+    for name in ('board_handoff', 'show_media', 'projector_intro', 'projector_cue', 'projector_frames',
+                 'approval_storage', 'numeric_scoring', 'written_verdict'):
         checks.append(('browser', name, 'cmd', node(ROOT / ('scripts/journey/' + name + '.cjs'),
                                                     simulator, FW, out / 'screens' / name), True))
     for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs'):

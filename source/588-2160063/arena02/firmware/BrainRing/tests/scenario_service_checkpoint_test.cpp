@@ -1025,4 +1025,37 @@ static void blindAuctionReveal(){
   puts("PASS blind auctions: original/winner gates, failed close/tie, no bids, explicit/manual reveal, old checkpoint/cache and custom opt-out");
 }
 
-int main(){blindAuctionReveal();explicitClipCue();timerSaveFence();timerCorrection();closedHallPolicy();explicitClassicRestart();editorRevisionFences();persistencePoll();lateConfirmationOnReplacedGame();commandsSourceAndReplay();transactionalUploadAndFaults();combinedCheckpointRecovery();compactJournalAndCapacity();rehearsalsHistoryAndPages();recoverExactSessionSource();recoveryFaultAdmission();archiveIntegrity();}
+static void preciseNumericWireValues(){
+  // A pult re-saves numbers from its last received state. Never collapse
+  // separately ranked answers in the JSON it actually receives.
+  Harness h;
+  h.fs.files[packagePath("demo")]=R"({"format":"brainring.arena","version":1,"id":"demo","blocks":[{"id":"b","questions":[{"id":"q","type":"numeric","target":0.30000000002,"awards":[300,200,100]}]}]})";
+  h.begin();h.ok(R"({"op":"next"})");h.ok(R"({"op":"next"})");
+  const std::string session=std::to_string(h.svc.game->sessionId);
+  const char *numbers[]={"0.3","0.30000000001","0.30000000002","0.3000000000000001"};
+  auto enter=[&](int team,const std::string &value){
+    // Send untouched JSON, not Harness::cmd's parse/serialize round trip.
+    auto result=h.raw(R"({"op":"value","q":0,"team":)"+std::to_string(team)+R"(,"value":)"+value+
+                       R"(,"cid":"pc","n":)"+std::to_string(++h.n)+R"(,"boot":700,"session":)"+session+
+                       R"(,"expectedRev":)"+std::to_string(h.svc.game->rev)+"}");
+    assert(result.ok);
+  };
+  for(int i=0;i<4;++i)enter(i,numbers[i]);
+  const std::string host=h.get("state").text;
+  for(int i=0;i<4;++i){
+    const std::string key=R"("team":)"+std::to_string(i)+R"(,"value":)";
+    auto at=host.find(key);assert(at!=std::string::npos);
+    std::string token=host.substr(at+key.size(),host.find(',',at+key.size())-at-key.size());
+    assert(token==numbers[i]);enter(i,token);
+  }
+  const auto privateQ=h.get("question","q=0&session="+session+"&boot=700").text;
+  assert(privateQ.find(R"("target":0.30000000002)")!=std::string::npos);
+  assert(h.get("public","",0).text.find("0.30000000002")==std::string::npos);
+  h.ok(R"({"op":"next"})");h.ok(R"({"op":"entries.commit","q":0})");
+  assert(h.core.scores[2]==300&&h.core.scores[1]==200&&h.core.scores[3]==100&&h.core.scores[0]==0);
+  const auto shown=h.get("public","",0).text;
+  for(auto value:numbers)assert(shown.find(std::string(R"("value":)")+value+"}")!=std::string::npos);
+  puts("PASS numeric values stay distinct on private state, re-save, score and reveal");
+}
+
+int main(){preciseNumericWireValues();blindAuctionReveal();explicitClipCue();timerSaveFence();timerCorrection();closedHallPolicy();explicitClassicRestart();editorRevisionFences();persistencePoll();lateConfirmationOnReplacedGame();commandsSourceAndReplay();transactionalUploadAndFaults();combinedCheckpointRecovery();compactJournalAndCapacity();rehearsalsHistoryAndPages();recoverExactSessionSource();recoveryFaultAdmission();archiveIntegrity();}

@@ -451,7 +451,7 @@ public final class MiniBle {
     public void run() {
       if (!scanning || found.isEmpty())
         return;
-      stopScan();
+      if (!bleDiscovery.finishScan()) return;
       status("Оберіть лампу зі списку");
       listener.devices(new ArrayList<BluetoothDevice>(found.values()));
     }
@@ -464,7 +464,7 @@ public final class MiniBle {
         return;
       if (reconnectScan) {
         record("APP deadline · selected advertisement 10000ms");
-        stopScan();
+        if (!bleDiscovery.finishScan()) return;
         reconnectScan = false;
         connectionFailure(147);
         return;
@@ -473,7 +473,7 @@ public final class MiniBle {
         showResults.run();
         return;
       }
-      stopScan();
+      if (!bleDiscovery.finishScan()) return;
       if (sawNonConnectable) {
         status("Лампа поки не приймає підключення. Можливо, до неї підключений інший телефон");
         return;

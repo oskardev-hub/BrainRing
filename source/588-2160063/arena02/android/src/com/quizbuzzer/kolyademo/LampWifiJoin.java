@@ -10,78 +10,98 @@ import android.os.Handler;
 import android.os.Looper;
 
 /**
- * Joins the lamp's own Wi‑Fi network for this app only (Android 10+), so the
- * phone keeps its mobile internet and other apps are not affected. Android asks
- * the user once to confirm the network; after that it reconnects silently.
- *
- * {@link LanRoute} binds sockets to 192.168.4.1 to the joined network.
+ * App-only Wi-Fi request held by an open lamp console (Android 10+).
+ * Android controls consent; it does not change the route for other apps.
+ * One console owns the route at a time. Only LanRoute reads the route off-main.
  */
-final class LampWifiJoin {
+final class LampWifiJoin extends ConnectivityManager.NetworkCallback {
   interface Result { void done(boolean joined, String problem); }
 
-  private static Network network;
-  private static String joinedSsid = "";
-  private static ConnectivityManager.NetworkCallback callback;
+  private static LampWifiJoin active;
+  private static volatile Network network;
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private final ConnectivityManager manager;
+  private Result completion;
+  private boolean registered;
 
   static boolean supported() { return Build.VERSION.SDK_INT >= 29; }
-
-  static boolean joined(String ssid) { return network != null && joinedSsid.equals(ssid); }
-
-  /** The joined lamp network, or null. */
   static Network network() { return network; }
 
-  /** Requests the lamp network; the result arrives on the main thread exactly once. */
-  static void join(Context context, String ssid, String password, Result result) {
-    Handler main = new Handler(Looper.getMainLooper());
-    if (!supported()) { main.post(() -> result.done(false, "old_android")); return; }
-    if (joined(ssid)) { main.post(() -> result.done(true, "")); return; }
-    final ConnectivityManager cm = (ConnectivityManager) context.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-    if (cm == null) { main.post(() -> result.done(false, "no_wifi")); return; }
-    leave(context);
-    final boolean[] answered = {false};
-    android.net.wifi.WifiNetworkSpecifier spec = new android.net.wifi.WifiNetworkSpecifier.Builder()
-        .setSsid(ssid).setWpa2Passphrase(password).build();
-    NetworkRequest request = new NetworkRequest.Builder()
-        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-        .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        .setNetworkSpecifier(spec).build();
-    ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
-      @Override public void onAvailable(Network n) {
-        main.post(() -> {
-          if (callback != this) return;
-          network = n; joinedSsid = ssid;
-          if (!answered[0]) { answered[0] = true; result.done(true, ""); }
-        });
-      }
-      @Override public void onUnavailable() {
-        main.post(() -> {
-          if (callback == this) callback = null;
-          if (!answered[0]) { answered[0] = true; result.done(false, "unavailable"); }
-        });
-      }
-      @Override public void onLost(Network n) {
-        main.post(() -> { if (callback == this && n.equals(network)) { network = null; joinedSsid = ""; } });
-      }
-    };
-    callback = cb;
+  private LampWifiJoin(Context context, Result result) {
+    manager = (ConnectivityManager) context.getApplicationContext()
+        .getSystemService(Context.CONNECTIVITY_SERVICE);
+    completion = result;
+  }
+
+  /** Called on the main thread. The result is asynchronous unless cancelled. */
+  static LampWifiJoin join(Context context, String ssid, String password, Result result) {
+    if (active != null) active.release();
+    LampWifiJoin request = new LampWifiJoin(context, result);
+    active = request;
+    request.start(ssid, password);
+    return request;
+  }
+
+  private void start(String ssid, String password) {
+    if (!supported() || manager == null) {
+      main.post(() -> failed(!supported() ? "old_android" : "no_wifi"));
+      return;
+    }
     try {
-      cm.requestNetwork(request, cb, 30000);
-    } catch (RuntimeException e) {
-      callback = null;
-      main.post(() -> result.done(false, "refused"));
+      android.net.wifi.WifiNetworkSpecifier spec = new android.net.wifi.WifiNetworkSpecifier.Builder()
+          .setSsid(ssid).setWpa2Passphrase(password).build();
+      NetworkRequest request = new NetworkRequest.Builder()
+          .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+          .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+          .setNetworkSpecifier(spec).build();
+      manager.requestNetwork(request, this, 30000);
+      registered = true;
+    } catch (RuntimeException denied) {
+      // Bad configuration, revocation, or no more available system requests:
+      // show the existing manual path without retaining the rejected request.
+      main.post(() -> failed("refused"));
     }
   }
 
-  /** The person gave up waiting: drop the pending request (and a network that arrived meanwhile). */
-  static void cancel(Context context) { leave(context); }
-
-  static void leave(Context context) {
-    ConnectivityManager.NetworkCallback cb = callback;
-    callback = null; network = null; joinedSsid = "";
-    if (cb == null) return;
-    ConnectivityManager cm = (ConnectivityManager) context.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-    try { if (cm != null) cm.unregisterNetworkCallback(cb); } catch (RuntimeException ignored) {}
+  @Override public void onAvailable(Network connected) {
+    main.post(() -> {
+      if (active != this) return;
+      network = connected;
+      Result notify = completion;
+      completion = null; // Do not keep a waiting dialog or its Activity alive.
+      if (notify != null) notify.done(true, "");
+    });
   }
 
-  private LampWifiJoin() {}
+  @Override public void onLost(Network lost) {
+    main.post(() -> {
+      if (active == this && lost.equals(network)) network = null;
+    });
+  }
+
+  @Override public void onUnavailable() {
+    main.post(() -> failed("unavailable"));
+  }
+
+  private void failed(String reason) {
+    if (active != this) return;
+    Result notify = completion;
+    release();
+    if (notify != null) notify.done(false, reason);
+  }
+
+  /** Closing a previous screen must never tear down its successor's network. */
+  void release() {
+    if (active != this) return;
+    active = null;
+    network = null;
+    completion = null;
+    if (!registered) return;
+    registered = false;
+    try {
+      manager.unregisterNetworkCallback(this);
+    } catch (IllegalArgumentException | SecurityException alreadyReleased) {
+      // The platform can release the request before sending onUnavailable.
+    }
+  }
 }

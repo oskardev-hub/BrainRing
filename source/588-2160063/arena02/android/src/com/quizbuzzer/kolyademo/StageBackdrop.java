@@ -15,7 +15,7 @@ final class StageBackdrop extends View {
  void obscured(boolean value){obscured=value;}
  @Override protected void onSizeChanged(int w,int h,int ow,int oh){
   float r=Math.max(w,h)*.75f;
-  halo=new RadialGradient(w*.5f,-h*.08f,r,new int[]{0x24ffb224,0x0cffb224,0x00ffb224},new float[]{0,.45f,1},Shader.TileMode.CLAMP);
+  halo=new RadialGradient(w*.5f,-h*.08f,r,new int[]{StageTheme.alpha(UiPalette.ACC,28),StageTheme.alpha(UiPalette.ACC,10),StageTheme.alpha(UiPalette.ACC,0)},new float[]{0,.45f,1},Shader.TileMode.CLAMP);
   floor=new LinearGradient(0,0,0,h,new int[]{0xff111216,UiPalette.BG,0xff09090c},new float[]{0,.55f,1},Shader.TileMode.CLAMP);
  }
  @Override protected void onDraw(Canvas c){

@@ -222,22 +222,16 @@ final class SessionRepository {
   if(!started)transport.userDetached=wasDetached;
   return started;
  }
- // A rehearsal is not an unpair. Retire any outstanding attempts without
- // deleting the saved controller or unbinding its watch. An explicit search
- // cancellation, unlike a rehearsal, also stops automatic retries this visit.
- enum SearchStop { PRACTICE, CANCEL, TEMPORARY }
+ // Neither operation deletes the saved lamp nor unbinds its watch.
+ enum SearchStop { CANCEL, TEMPORARY }
  boolean stopSearch(Lease lease,SearchStop reason){
   if(!owns(lease)||stagePinned()||transport.ota!=null||UpdateCoordinator.firmwareBusy(context))return false;
   if(transport.connected()&&(reason!=SearchStop.TEMPORARY||transport.pendingChanges()))return false;
   stopRecovery();resetRemoval();initialLookupUntil=0;
-  if(reason==SearchStop.PRACTICE){
-   if(!transport.userDetached||transport.active()||transport.radioRestoreDevice!=null)transport.disconnect();
-  }else{
-   // Only a deliberate cancel or temporary detach ends the current visit.
-   // An unplanned loss keeps the existing live recovery policy.
-   connectedInVisit=false;
-   transport.detachByUser();
-  }
+  // Only a deliberate cancel or temporary detach ends this visit.
+  // An unplanned loss keeps the existing live recovery policy.
+  connectedInVisit=false;
+  transport.detachByUser();
   stopUnusedService();return true;
  }
  boolean disconnectByUser(Lease lease){

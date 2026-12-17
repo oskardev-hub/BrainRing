@@ -107,25 +107,23 @@ public class StageJourneyTest {
   }
 
   @Test @Config(qualifiers="w320dp-h640dp-mdpi")
-  public void bothFirstRunActionsStayReachableWhileReadingHelp() throws Exception {
+  public void firstRunActionStaysReachableWhileReadingHelp() {
     largeText();
     layout(320, 640);
-    TextView demo = find("Спробувати без лампи");
-    int first = top(demo);
+    TextView connect = find("Знайти лампу");
+    int first = top(connect);
+    assertNull(contains(app.root,"Спробувати без лампи"));
     find("Як підключити лампу").performClick();
     layout(320, 640);
-    assertEquals("Help must not push the second mode away", first, top(demo));
-    assertTrue(top(demo) >= 0 && top(demo) + demo.getHeight() <= top(app.primary));
-    assertTrue(demo.getHeight() >= app.dp(48));
-    TextView collapse = find("Згорнути підказки");
-    assertTrue(collapse.isClickable());
-    assertTrue("Opened help must reveal its first step", top(find("Увімкніть лампу")) < top(demo));
-    app.mainScroll.scrollTo(0, 10_000);
-    TextView last = find("Оберіть лампу");
-    assertTrue("Last step stays above the dock", top(last) + last.getHeight() <= top(demo));
-    demo.performClick();
-    RehearsalScreenTest.await(() -> app.localMode);
-    assertTrue("One tap starts an isolated rehearsal", app.localMode);
+    assertEquals("Help must not move the pinned action", first, top(connect));
+    assertTrue(top(connect) >= 0 && top(connect) + connect.getHeight() <= 640);
+    assertTrue(connect.getHeight() >= app.dp(48));
+    assertTrue(find("Згорнути підказки").isClickable());
+    assertTrue("Opened help reveals the first step", top(find("Увімкніть лампу")) < top(connect));
+    app.mainScroll.scrollTo(0,10_000);
+    TextView last=find("PIN лампи через USB");
+    assertTrue("Last step stays above the dock",top(last)+last.getHeight()<=top(connect));
+    assertFalse(app.localMode);
     assertTrue(app.mini.commands.isEmpty());
   }
 
@@ -149,35 +147,36 @@ public class StageJourneyTest {
   }
 
   @Test @Config(qualifiers="w320dp-h640dp-mdpi")
-  public void practiceRevealsTeamAndThenVerdictWithoutMovingDuringIdleTicks() throws Exception {
+  public void confirmedLampAnswerKeepsBothVerdictsVisibleAtLargeText() {
     largeText();
+    hub();
     ((FloatingPageLayout)app.root).insets(0,24,0,26);
-    layout(320,640);
-    find("Спробувати без лампи").performClick();
-    RehearsalScreenTest.await(() -> app.localMode);
-    layout(320,640);
-    assertTrue(app.primary.performClick());
+    int[] board={Game.OPEN,0,9,10,0,0,12,1,100,255,255,255,255,1,15,0,0,824,38};
+    app.mini.boardSnapshot=board;
+    app.mini.listener.snapshot(board);
+    app.render();
+    find("Продовжити").performClick();
     layout(320,640);
     assertEquals(Game.OPEN,app.game.phase);
-    int navTop=top(app.root.getChildAt(app.root.getChildCount()-1));
-    assertTrue("The instruction remains visible",top(app.teamInstruction)>=24);
-    assertTrue("The first team must not be hidden by the dock",top(app.tiles[0])+app.tiles[0].getHeight()<=navTop);
+    assertTrue(app.teamInstruction.isShown());
+    assertFalse(app.localMode);
     app.mainScroll.scrollBy(0,32);
     int y=app.mainScroll.getScrollY();
     app.render();
     layout(320,640);
     assertEquals("A tick must not pull the list back",y,app.mainScroll.getScrollY());
-    app.tiles[0].performClick();
+    board[0]=Game.WON;board[1]=1;board[4]=30000;
+    app.mini.listener.snapshot(board);
+    app.render();
     layout(320,640);
-    assertTrue(top(app.title)>=24);
+    int navTop=top(app.root.getChildAt(app.root.getChildCount()-1));
+    assertEquals(0,app.game.winner);
+    assertEquals(38,app.game.round);
+    assertTrue(app.decisionRow.isShown());
     assertTrue(top(app.no)+app.no.getHeight()<=navTop);
     assertTrue(app.yes.getHeight()>=app.dp(48));
     assertTrue(app.no.getHeight()>=app.dp(48));
-    assertTrue(app.yes.performClick());
-    layout(320,640);
-    assertEquals(1,app.game.scores[0]);
-    assertEquals(0,app.mainScroll.getScrollY());
-    assertTrue(app.headerBadge.isShown());
+    assertTrue(app.mini.commands.isEmpty());
   }
 
   @Test public void chooserReactsToNetworkLossAndRecoveryWithoutReplacingButtons() throws Exception {
@@ -548,7 +547,7 @@ public class StageJourneyTest {
   @Test public void scrollDoesNotClickThroughTheBottomDock() {
     // Inline lamp action moves with the page; the bottom navigation does not.
     layout(360,800);
-    assertTrue(top(app.primary) + app.primary.getHeight() <= top(find("Спробувати без лампи")));
+    assertTrue(top(app.primary) + app.primary.getHeight() <= top(find("Як підключити лампу")));
     assertNoClickThrough(app.root.getChildAt(app.root.getChildCount() - 1));
     // During discovery the cancel action is docked at every phone size.
     app.mini.scanning=true;
@@ -560,11 +559,11 @@ public class StageJourneyTest {
   }
 
   @Test @Config(qualifiers="w320dp-h640dp-mdpi")
-  public void neitherDockedActionLeaksTapsAtLargeType() {
+  public void dockedConnectionActionDoesNotLeakTapsAtLargeType() {
     largeText();
     layout(320,640);
     assertSame(app.root,app.primary.getParent());
-    assertNoClickThrough(find("Спробувати без лампи"));
+    assertNull(contains(app.root,"Спробувати без лампи"));
     assertNoClickThrough(app.primary);
   }
 
@@ -860,5 +859,109 @@ public class StageJourneyTest {
     renderConsole(app,"answer",true,0);
     assertNull(contains(screen,"Спробувати ще раз"));
     assertTrue(contains(screen,"Сховати відповідь від залу").isEnabled());
+  }
+
+  private android.net.ConnectivityManager connectivity() {
+    return (android.net.ConnectivityManager) app.getApplicationContext().getSystemService(
+        android.content.Context.CONNECTIVITY_SERVICE);
+  }
+
+  private android.net.ConnectivityManager.NetworkCallback joinLamp(String id) {
+    hub();
+    // The application requests the simulated network via Android APIs. Keep
+    // remote state polling offline even after a successful fake callback.
+    ((java.util.concurrent.ThreadPoolExecutor) getField(app.remote, "io")).shutdownNow();
+    LampHotspot spot = app.mini.hotspot;
+    spot.known = spot.up = true;
+    spot.ssid = "BrainRing-" + id;
+    spot.password = "sample-only";
+    spot.observedAt = SystemClock.elapsedRealtime();
+    java.util.Set<android.net.ConnectivityManager.NetworkCallback> initial =
+        new java.util.HashSet<>(Shadows.shadowOf(connectivity()).getNetworkCallbacks());
+    app.remote.show();
+    java.util.Set<android.net.ConnectivityManager.NetworkCallback> requested =
+        new java.util.HashSet<>(Shadows.shadowOf(connectivity()).getNetworkCallbacks());
+    requested.removeAll(initial);
+    assertEquals("One app-scoped request for the lamp network", 1, requested.size());
+    return requested.iterator().next();
+  }
+
+  @Test @Config(sdk = {32,35})
+  public void remoteReleasesOnlyItsOwnHotspotOnExit() {
+    android.net.ConnectivityManager.NetworkCallback request = joinLamp("A");
+    android.net.Network route = org.robolectric.shadows.ShadowNetwork.newInstance(333);
+    request.onAvailable(route);
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    Dialog panel = getField(app.remote, "dialog");
+    assertNotNull(panel);
+    assertTrue(panel.isShowing());
+    assertSame(route, LampWifiJoin.network());
+    app.remote.backgrounded();
+    assertSame("The active game keeps the session", route, LampWifiJoin.network());
+    app.remote.foregrounded();
+    panel.dismiss();
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    assertFalse("No retained hotspot callback after backing out",
+        Shadows.shadowOf(connectivity()).getNetworkCallbacks().contains(request));
+    assertNull(LampWifiJoin.network());
+    request.onAvailable(route);
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    assertNull("Late callbacks cannot restore an old lamp route", LampWifiJoin.network());
+    assertFalse(app.remote.visible());
+  }
+
+  @Test @Config(sdk = {32,35})
+  public void closingActivityReleasesHotspotWithoutWaitingForDismiss() {
+    android.net.ConnectivityManager.NetworkCallback request = joinLamp("B");
+    request.onAvailable(org.robolectric.shadows.ShadowNetwork.newInstance(334));
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    assertNotNull(LampWifiJoin.network());
+    app.remote.destroy();
+    assertNull("No process-global lamp route after activity shutdown", LampWifiJoin.network());
+    assertFalse(Shadows.shadowOf(connectivity()).getNetworkCallbacks().contains(request));
+  }
+
+  @Test @Config(sdk = {32,35})
+  public void cancelledJoinCannotOpenRemoteWithAQueuedAnswer() {
+    android.net.ConnectivityManager.NetworkCallback request = joinLamp("C");
+    AlertDialog waiting = getField(app.remote, "connectDialog");
+    request.onAvailable(org.robolectric.shadows.ShadowNetwork.newInstance(335));
+    waiting.dismiss(); // OnDismiss is posted behind onAvailable.
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    assertFalse("Cancelled waiting dialog stays closed", app.remote.visible());
+    assertFalse(Shadows.shadowOf(connectivity()).getNetworkCallbacks().contains(request));
+    assertNull(LampWifiJoin.network());
+  }
+
+  @Test @Config(sdk = {32,35})
+  public void oldControllerCannotWithdrawItsSuccessorOrRepublishItsRoute() {
+    android.net.ConnectivityManager.NetworkCallback old = joinLamp("Old");
+    android.net.Network initial = org.robolectric.shadows.ShadowNetwork.newInstance(336);
+    old.onAvailable(initial);
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    assertSame(initial, LampWifiJoin.network());
+    int[] replies = {0};
+    LampWifiJoin fresh = LampWifiJoin.join(app, "BrainRing-Next", "sample-next",
+        (ok, reason) -> { assertTrue(ok); replies[0]++; });
+    try {
+      assertFalse(Shadows.shadowOf(connectivity()).getNetworkCallbacks().contains(old));
+      assertNull(LampWifiJoin.network());
+      android.net.Network next = org.robolectric.shadows.ShadowNetwork.newInstance(337);
+      fresh.onAvailable(next);
+      app.remote.destroy();
+      old.onUnavailable();
+      old.onAvailable(initial);
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+      assertSame(next, LampWifiJoin.network());
+      fresh.onLost(next);
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+      assertNull(LampWifiJoin.network());
+      fresh.onAvailable(next);
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+      assertSame(next, LampWifiJoin.network());
+      assertEquals("Route recovery must not reopen the console", 1, replies[0]);
+    } finally {
+      fresh.release();
+    }
   }
 }

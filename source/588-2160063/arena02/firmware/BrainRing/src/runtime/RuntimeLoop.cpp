@@ -184,6 +184,7 @@ void loop() {
   if(inputsBlocked||lampMode||generation!=deferredGeneration)inputs.clear();
 
   int pending[4];
+  const uint32_t sampledAt = now;
   const int count = inputsBlocked || lampMode || !useWired
                   ? 0
                   : buttonBank.collect(rawMask, state.phase, question, now, pending);
@@ -347,9 +348,11 @@ void loop() {
   oldToken = core.live.roundToken;
   if (connected)
     core.remoteEnabled = true;
-  const bool waitForDebounce=core.live.phase==2&&core.waitSeconds&&candidate.pending&&
-      uint32_t(now-core.openedAt)<core.waitSeconds*1000UL+30;
-  timerAction = waitForDebounce?0:scenarioActiveLocked()?scenarioTickLocked(now):core.tick(now);
+  // Never advance an open capture beyond the oldest unresolved contact.
+  // Both engines reject hits exactly at the deadline. Scenario owns its
+  // own clock (core.waitSeconds is zero), so don't reconstruct it here.
+  const uint32_t timerAt = core.live.phase == 2 && candidate.pending ? candidate.at : now;
+  timerAction = scenarioActiveLocked() ? scenarioTickLocked(timerAt) : core.tick(timerAt);
   if(timerAction)inputs.clear();
   operatorArenaSync(now); // the tournament follows every controller and timer
   xSemaphoreGive(lock);
@@ -357,7 +360,8 @@ void loop() {
   // Do not let a queued BLE command jump ahead of a latched wired edge
   // whose contact is still being debounced, or a deferred radio edge.
   now=millis();
-  processCommands(now,!inputs.permitsRemote(candidate,now));
+  // Time spent waiting for a lock isn't a second GPIO sample.
+  processCommands(now,!inputs.permitsRemote(candidate,sampledAt));
   xSemaphoreTake(lock,portMAX_DELAY);
   now=millis();
   operatorArenaSync(now); // include BLE verdicts before publication and persistence

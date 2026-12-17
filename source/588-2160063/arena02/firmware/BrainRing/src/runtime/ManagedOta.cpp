@@ -461,7 +461,21 @@ bool managedNewBinding(const uint8_t*m){
   if(!initialized||!nodeStorageHealthy)return false;
   if(bound(m))return true; // reassigning an existing physical node is not onboarding
   for(auto&n:pendingNodes)if(n.pending&&!memcmp(n.mac,m,6))return true;
-  for(auto&n:pendingNodes)if(!n.pending){Node old=n;memcpy(n.mac,m,6);n.pending=1;n.attempts=0;if(storeNodes()){retryAt[&n-pendingNodes]=0;nextCheck=0;return true;}n=old;return false;}
+  auto reserve=[&](Node& n){
+    const Node old=n;
+    memcpy(n.mac,m,6);n.pending=1;n.attempts=0;
+    if(!storeNodes()){n=old;return false;}
+    if(old.pending){removeManual(old.mac);forgetTransport(old.mac);}
+    retryAt[&n-pendingNodes]=0;nextCheck=0;return true;
+  };
+  for(auto&n:pendingNodes)if(!n.pending)return reserve(n);
+  // The normal cleanup loop requires a verified button image. A USB-only
+  // kit can therefore retain 128 old admissions even after an unbind. Reuse
+  // one orphan with the same single durable write, never a live binding.
+  for(auto&n:pendingNodes){
+    if(managedButtonBusy()&&!memcmp(target,n.mac,6))continue;
+    if(!bound(n.mac))return reserve(n);
+  }
   return false;
 }
 bool managedReceive(const uint8_t*m,const uint8_t*b,int n){

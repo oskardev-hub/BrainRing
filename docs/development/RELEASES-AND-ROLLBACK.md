@@ -2,12 +2,15 @@
 
 Релиз связывает скачиваемые файлы с конкретной версией кода. `main` меняется, поэтому для восстановления используйте **точный коммит** или неизменяемый тег версии. Старые теги и файлы не переименовывайте без необходимости: внешние ссылки зависят от их имён.
 
+[Все опубликованные версии и прямые загрузки](RELEASE-HISTORY.md) · [Последний подписанный выпуск](https://github.com/oskardev-hub/BrainRing/releases/latest).
+
 | Выпуск | Точный коммит исходников | Загрузки |
 | --- | --- | --- |
-| 0.6.2 (592) | [`d0b3db5`](https://github.com/oskardev-hub/BrainRing/commit/d0b3db5ce3754e7257eeb9d55df73b4b31c569e1) · [тег `build-592-d0b3db5c`](https://github.com/oskardev-hub/BrainRing/tree/build-592-d0b3db5c) | [Основная версия](https://github.com/oskardev-hub/BrainRing/releases/tag/build-592-d0b3db5c) |
+| 0.7.7 (607) | [`b196c6b5`](https://github.com/oskardev-hub/BrainRing/commit/b196c6b5c8e401be03296519b90eacb6ed664b5f) | [Подписанный выпуск](https://github.com/oskardev-hub/BrainRing/releases/tag/build-607-b196c6b5) |
+| 0.6.2 (592) | [`d0b3db5`](https://github.com/oskardev-hub/BrainRing/commit/d0b3db5ce3754e7257eeb9d55df73b4b31c569e1) · [тег `build-592-d0b3db5c`](https://github.com/oskardev-hub/BrainRing/tree/build-592-d0b3db5c) | [Архивный выпуск](https://github.com/oskardev-hub/BrainRing/releases/tag/build-592-d0b3db5c) |
 | 0.5.9 (588) | [`c833316`](https://github.com/oskardev-hub/BrainRing/commit/c8333166ea1912211d0ea62da5d30b75a5490b85) · [ветка `archive/588`](https://github.com/oskardev-hub/BrainRing/tree/archive/588) | [Архив](https://github.com/oskardev-hub/BrainRing/releases/tag/v0.4.0-537) |
 
-Старое имя `v0.4.0-537` используется страницей загрузок 588. Сам тег указывает на более ранний коммит. Для **исходников 588** используйте `c833316`, а не Source code (zip) со страницы того релиза. Путь рабочего дерева для обеих версий: `source/588-2160063/arena02`. Название папки историческое; версию Android показывает её манифест.
+Старое имя `v0.4.0-537` используется страницей загрузок 588. Сам тег указывает на более ранний коммит. Для **исходников 588** используйте `c833316`, а не Source code (zip) со страницы того релиза. Путь рабочего дерева для этих версий: `source/588-2160063/arena02`. Название папки историческое; версию Android показывает её манифест.
 
 ## Перед изменением
 

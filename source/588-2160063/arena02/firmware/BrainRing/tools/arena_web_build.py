@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Embeds the Arena web interface into the firmware.
 
-Reads web/arena/* (operator console, public screen, shared format library),
-the scenario specification, JSON schema and examples, gzips each file and
-writes src/arena/ArenaAssets.h and ArenaAssets.cpp. The pinned build-only
+Reads web/arena/* (operator console, public screen, shared format library)
+and the two web/og redirect pages, gzips each file and writes
+src/arena/ArenaAssets.h and ArenaAssets.cpp. Documentation and examples
+are not included; Android exports only web/arena. The pinned build-only
 compressor produces deterministic output (mtime=0).
 
     python3 -m pip install -r tools/requirements-web.txt

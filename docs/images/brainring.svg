@@ -1,26 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 260" role="img" aria-label="BrainRing — командная викторина">
-<defs>
- <radialGradient id="sky" cx=".78" cy=".43" r=".75"><stop stop-color="#15407a"/><stop offset="1" stop-color="#061326"/></radialGradient>
- <linearGradient id="rim"><stop stop-color="#537298"/><stop offset=".18" stop-color="#203557"/><stop offset=".6" stop-color="#081c36"/><stop offset="1" stop-color="#325781"/></linearGradient>
- <linearGradient id="edge"><stop stop-color="#31cedf"/><stop offset=".55" stop-color="#1688fd"/><stop offset="1" stop-color="#264ad3"/></linearGradient>
- <linearGradient id="ice" x2=".4" y2="1"><stop stop-color="#f0ffff"/><stop offset=".6" stop-color="#82edff"/><stop offset="1" stop-color="#42b3ff"/></linearGradient>
- <path id="spark" d="M0 -10 Q1 -1 10 0 Q1 1 0 10 Q-1 1 -10 0 Q-1 -1 0 -10" fill="#e0faff"/>
-</defs>
-<rect width="1000" height="260" rx="24" fill="url(#sky)"/>
-<g transform="translate(774 151)">
- <g fill="none" stroke="#78ccff"><ellipse rx="151" ry="72" opacity=".5"/><ellipse rx="204" ry="99" opacity=".24"/><ellipse rx="266" ry="130" opacity=".11"/></g>
- <ellipse cy="20" rx="112" ry="49" fill="#051329"/>
- <path fill="url(#rim)" d="M-110 -7v22a110 50 0 0 0 220 0V-7"/>
- <ellipse cy="-8" rx="110" ry="51" fill="#112743" stroke="#9ac8ed" stroke-width="2"/>
- <ellipse cy="-9" rx="94" ry="43" fill="#031324" stroke="#55dfff" stroke-width="3"/>
- <path fill="url(#edge)" d="M-82 -38v22a82 38 0 0 0 164 0V-38"/>
- <ellipse cy="-38" rx="82" ry="38" fill="url(#ice)" stroke="#bdfdff" stroke-width="2"/>
- <path d="M-45 -53q32 -15 69 -7" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
- <g stroke="#88edff" stroke-width="4" stroke-linecap="round"><path d="M-23 -94l-9 -17M0 -97v-23M23 -94l9 -17"/></g>
-</g>
-<use href="#spark" x="592" y="73"/><use href="#spark" x="911" y="189"/><use href="#spark" x="942" y="52"/>
-<g font-family="Arial, sans-serif">
- <text x="56" y="61" font-size="16" font-weight="bold" letter-spacing="4" fill="#96dcff">ANDROID  /  WEB  /  ESP32-S3</text>
- <text x="50" y="154" font-size="96" font-weight="bold" letter-spacing="-5" fill="#f5fbff">Brain<tspan fill="#77d6ff">Ring</tspan></text>
- <text x="56" y="207" font-size="29" fill="#d4e6fa">Кто первым нажал кнопку?</text>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 250" role="img" aria-labelledby="title desc">
+  <title id="title">BrainRing</title>
+  <desc id="desc">Золотий знак кнопки на темній сцені</desc>
+  <defs>
+    <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FFE3A6"/><stop offset="1" stop-color="#ECA744"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1000" height="250" rx="28"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1000" height="250" fill="#101312"/>
+    <rect x="1" y="1" width="998" height="248" rx="27" fill="none" stroke="#424035" stroke-width="2"/>
+    <g fill="none" stroke="#F5C976">
+      <path d="M721 273c52-158 189-231 341-215" opacity=".13"/>
+      <path d="M757 287c45-141 154-206 302-200" opacity=".19"/>
+      <path d="M802 295c45-119 140-177 257-174" opacity=".25"/>
+      <path d="M854 310c22-91 107-149 213-153" opacity=".36"/>
+      <path d="M907 308c16-58 78-108 155-118" opacity=".5"/>
+    </g>
+    <g transform="translate(64 56) scale(4.25)">
+      <path d="M28.977 12.279A13.5 13.5 0 1 1 19.721 3.023" fill="none" stroke="#F5C976" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="16" cy="16" r="7.5" fill="url(#disc)"/>
+    </g>
+    <g font-family="system-ui,-apple-system,'Segoe UI',sans-serif">
+      <text x="248" y="145" font-size="98" font-weight="800" letter-spacing="-5" fill="#FFF8EC">Brain<tspan fill="#F5C976">Ring</tspan></text>
+      <text x="255" y="185" font-size="21" font-weight="650" letter-spacing="3.9" fill="#C7C3B5">ANDROID · WEB · ESP32-S3</text>
+    </g>
+  </g>
+</svg>

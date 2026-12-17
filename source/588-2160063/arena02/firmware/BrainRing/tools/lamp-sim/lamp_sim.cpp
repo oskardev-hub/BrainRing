@@ -103,10 +103,16 @@ static NativeFiles scenarioFiles;
 static std::unique_ptr<Scenario::Service> scenarios;
 static bool digest(const uint8_t *data,size_t n,uint8_t *out){return SHA256(data,n,out)!=nullptr;}
 static bool fixedArenaBusy(void*){return api.arena.stage!=Arena::Off;}
+// As in OperatorWeb::operatorArenaCurrentLocked, a fixed tournament can
+// change without advancing Scenario::Game::rev or the classic generation.
+// In particular WriteEntry only advances Arena::Game::rev. Record a revision
+// only on durable success so a failed write can still be retried.
+static uint32_t storedTournamentRev = 0;
+static uint32_t tournamentRev() { return Arena::active(api.arena) ? api.arena.rev : 0; }
 static bool saveScenario() {
   if(!scenarios||!scenarios->game)return false;
   scenarios->sync(now());
-  if(scenarios->current())return true;
+  if(scenarios->current() && tournamentRev()==storedTournamentRev)return true;
   static uint8_t arena[Arena::RecordSize],session[SessionProgress::Size];
   Arena::capture(api.arena,core);Arena::encode(api.arena,arena);
   // Match SettingsRuntime: the active scenario projects zero points and
@@ -118,6 +124,7 @@ static bool saveScenario() {
   Scenario::prepareCheckpoint(snapshot,now());
   SessionProgress::encode(settings,ClassicProgress::capture(core),arena,session);
   const bool ok=scenarios->save(session,settings,snapshot,scenarios->ledger);
+  if(ok)storedTournamentRev=tournamentRev();
   scenarios->stored(snapshot,ok);return ok;
 }
 static bool restoreScenario(uint32_t t) {
@@ -125,7 +132,7 @@ static bool restoreScenario(uint32_t t) {
   Scenario::CheckpointStore store(scenarioFiles);if(!store.load(reinterpret_cast<uint8_t*>(record.get())))return false;
   ControllerCore next;Arena::Game arena;ClassicProgress classic;Scenario::Game game;Scenario::CommandLedger ledger;
   if(!Scenario::Checkpoint::decode(reinterpret_cast<uint8_t*>(record.get()),next,classic,arena,game,ledger,t))return false;
-  core=next;api.arena=arena;
+  core=next;api.arena=arena;storedTournamentRev=tournamentRev();
   return scenarios->restore(game,ledger,t);
 }
 static bool startScenarios(uint32_t t) {
@@ -250,6 +257,12 @@ static void handle(int fd, const Request &r) {
   if (r.method == "GET" && (r.path == "/arena/public" || r.path == "/arena/public/")) return send(fd, 200, "text/html; charset=utf-8", file(embedded ? "public-redirect.html" : "public.html"));
   if (r.method == "GET" && r.path == "/arena/api/v2/public")
     return send(fd, 200, "application/json", json([](Out &o) { publicState(o, api, core, now(), flags()); }));
+  // ESP32 registers these as exact routes before the /arena 404 handler.
+  // An unknown route is not the private state endpoint.
+  if (r.path.rfind("/arena/api/v2/", 0) == 0 &&
+      !(r.method == "GET" && r.path == "/arena/api/v2/state") &&
+      !(r.method == "POST" && (r.path == "/arena/api/v2/pair" || r.path == "/arena/api/v2/logout" || r.path == "/arena/api/v2/cmd")))
+    return send(fd, 404, "application/json", "{\"res\":\"not_found\"}");
   if (r.path.rfind("/arena/api/v2/", 0) == 0 && r.method == "POST" && !r.brHeader)
     return send(fd, 403, "application/json", "{\"res\":\"forbidden\"}");
   if (r.method == "POST" && r.path == "/arena/api/v2/pair" && browserLogin) {

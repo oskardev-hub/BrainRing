@@ -52,7 +52,7 @@ public final class StartupReadinessTest {
     } finally { repository.close(); }
   }
 
-  @Test public void openingDuringPendingWriteKeepsMainResponsiveAndRestoresBothDomains() throws Exception {
+  @Test public void openingDuringPendingWriteKeepsMainResponsiveAndRestoresOnlyLiveGame() throws Exception {
     Context app = RuntimeEnvironment.getApplication();
     Game live = new Game(), rehearsal = new Game();
     live.scores[0] = 9; rehearsal.scores[0] = 2;
@@ -100,10 +100,9 @@ public final class StartupReadinessTest {
         Thread.sleep(5);
       }
       assertNotNull("game controls become active after restore", activity.root);
-      assertTrue(activity.localMode);
-      assertNotNull(activity.localBackup);
-      assertEquals(9, activity.localBackup.scores[0]);
-      assertEquals(2, activity.game.scores[0]);
+      assertFalse(activity.localMode);
+      assertEquals(9, activity.game.scores[0]);
+      assertEquals("Legacy save is still available and isolated",2,activity.persistence.restore(true,0).scores[0]);
       assertEquals(1,activity.deliveries);
       assertEquals(pending,activity.deliveredUri);
       Shadows.shadowOf(Looper.getMainLooper()).idle();

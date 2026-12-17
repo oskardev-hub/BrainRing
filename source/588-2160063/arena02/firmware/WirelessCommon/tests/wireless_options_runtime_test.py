@@ -70,7 +70,7 @@ void seed(bool previousJournal){
 }
 void expectBasePull(uint8_t bright,uint8_t pull){
  assert(options[0].p[4]==bright&&options[0].pull()==pull);
- configReply(0);assert(txObject.status[0]==0x6d&&txObject.status[7]==bright&&txObject.status[10]==pull);
+ configReply(0,blePeer.epoch);assert(txObject.status[0]==0x6d&&txObject.status[7]==bright&&txObject.status[10]==pull);
 }
 int main(){
  storage=true;ButtonOptions next;next.p[4]=81;next.p[7]=ButtonOptions::PullDown;next.p[10]=17;
@@ -147,7 +147,7 @@ int main(){
   assert(invoke(style));assert(!memcmp(indicatorTable->styles[1][Reading].bytes,custom,8));
   coldBoot();assert(!memcmp(indicatorTable->styles[1][Reading].bytes,custom,8));
   auto readStyle=request(12,1,304);readStyle.packet[4]=Reading;ControllerCore::checksum(readStyle.packet);
-  assert(invoke(readStyle));indicatorReply(1,Reading);assert(txObject.status[0]==0x6e&&!memcmp(txObject.status.data()+4,custom,8));
+  assert(invoke(readStyle));indicatorReply(1,Reading,blePeer.epoch);assert(txObject.status[0]==0x6e&&!memcmp(txObject.status.data()+4,custom,8));
   // A malformed duplicate must never index outside the table when replying.
   auto bad=request(12,255,304);bad.packet[4]=255;ControllerCore::checksum(bad.packet);invoke(bad);
   puts("PASS host-role stage style save/read/reboot and bounded malformed retry readback");

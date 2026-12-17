@@ -30,6 +30,59 @@ print('PASS original game converter reproduces the Bible Arena example package')
 
 tools = os.path.join(here, '../tools')
 run = lambda *a: subprocess.run([sys.executable, '-I', *a], check=True, capture_output=True, text=True)
+
+def check_media_identity():
+    """Matching SHA alone cannot detect two source paths mapped to one output."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location('game_package', os.path.join(tools, 'game_package.py'))
+    gp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gp)
+    # Exercise normal name selection even on CI without FFmpeg. Fake only
+    # the codec step, so every file's source remains directly identifiable.
+    gp.probe = lambda path: {'streams': [{'codec_type': 'video', 'codec_name': 'h264'}]}
+    gp.derive = lambda src, dst, video, audio: shutil.copyfile(src, dst)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / 'original'
+        (folder / 'media').mkdir(parents=True)
+        videos = ['clip.mov', 'clip.mkv', 'clip.mp4', 'clip.br.mp4']
+        images = ['picture.png', 'media/picture.png', 'Captain.PNG', 'Prize.PNG']
+        for name in videos + images:
+            (folder / name).write_bytes(name.encode())
+        original = {'title': 'Game', 'logo': images[0], 'intro': 'CLIP.MOV',
+                    'teams': [{'name': str(i), 'video': v} for i, v in enumerate(videos)],
+                    'cats': [{'name': 'Photo', 'qs': [{'q': 'Who?', 'img': images[1]}]}]}
+        def pack():
+            (folder / 'game.json').write_text(json.dumps(original), encoding='utf-8')
+            _, report, _ = gp.build([folder], Path(tmp) / 'game.zip', log=lambda *a: None)
+            out = Path(tmp) / 'show.brainring'
+            run(os.path.join(tools, 'original_to_package.py'), str(Path(tmp) / 'game.zip'), str(out))
+            return out, report
+        out, report = pack()
+        with zipfile.ZipFile(out) as archive:
+            g = json.loads(archive.read('game.json'))
+            refs = [t['video'] for t in g['teams']] + [g['logo'], g['blocks'][1]['questions'][0]['media'][0]]
+            assert [archive.read(r['src']).decode() for r in refs] == videos + images[:2]
+            assert g['intro'] == refs[0] and len(report['derived']) == 2
+            assert len(set(r['src'].lower() for r in refs)) == len(refs)
+            for ref in refs:
+                assert hashlib.sha256(archive.read(ref['src'])).hexdigest() == ref['sha256']
+        original['teams'][0]['members'] = ['Other', {'name': 'Captain', 'img': 'captain.png'}]
+        original['prizes'] = [{'title': 'Cup', 'img': 'prize.png'}]
+        out, _ = pack()
+        with zipfile.ZipFile(out) as archive:
+            g = json.loads(archive.read('game.json'))
+            portrait = g['teams'][0]['members'][1]['photo']
+            prize = g['final']['prizes'][0]['image']
+            assert archive.read(portrait['src']) == b'Captain.PNG'
+            assert archive.read(prize['src']) == b'Prize.PNG'
+        for name in videos + images:
+            assert (folder / name).read_bytes() == name.encode()
+    print('PASS independent team clips, nested question image, member and prize references, same-source reuse')
+
+
+check_media_identity()
+
 with tempfile.TemporaryDirectory() as tmp:
     j = lambda *p: os.path.join(tmp, *p)
     run(os.path.join(here, 'fixtures/make_synthetic_original.py'), j('set'), '--zip', j('set.zip'))

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Embed web/operator/{console,public}.html into the lamp firmware.
+"""Embed web/operator/{console,public}-redirect.html into the lamp firmware.
+
+The standalone console.html and public.html are legacy simulator fixtures.
+The application they redirect to is embedded by arena_web_build.py.
 
 Writes src/adapters/OperatorPages.h and .cpp with one shared copy of the gzip-compressed bytes (deterministic:
 mtime=0). Run after editing the pages; --check fails if the header is stale.

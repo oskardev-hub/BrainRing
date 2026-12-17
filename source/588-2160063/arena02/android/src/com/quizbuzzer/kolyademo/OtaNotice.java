@@ -82,11 +82,25 @@ final class OtaNotice {
    if(manual.active()){manual.tick();return;}
    if(recovery.tick(transferBusy))return;
    if(transferBusy||(notice!=null&&notice.isShowing())||ProductDialog.hasOpen(host)&&menu==null)return;
-   if(menu!=null)return;
+   if(menu!=null||!canOfferUpdate())return;
    // Catalogue checks and notices are read-only. No background preparation.
    if(menu==null&&!querying&&!deferred&&canRemind()&&(gatt!=null&&firmware>0&&firmwareCatalogueChecked||firmware==0&&app!=null&&(gatt!=null||restartIssued)))show(false);
   }
  };
+
+ // A routine catalogue result must never cover the live remote, the
+ // answer buttons or a recovery decision. Keep the offer (no 24 h snooze)
+ // for the chooser or settings, without deferring an explicit update.
+ private boolean canOfferUpdate(){
+  if(!host.ownsSession()||host.remote.visible())return false;
+  if(!host.mini.connected()||host.controllerLampMode)return true;
+  TeamRosterState.Owner owner=host.gameHub.owner();
+  if(owner.scenario()||owner==TeamRosterState.Owner.TOURNAMENT||
+     owner==TeamRosterState.Owner.RECOVERY_BLOCKED)return false;
+  boolean atRest=host.game.phase==Game.GAME_OVER||
+      host.game.phase==Game.READING&&host.game.round==1;
+  return atRest&&(host.gameHub.showing()||host.page==2);
+ }
 
  void check(){
   querying=true;

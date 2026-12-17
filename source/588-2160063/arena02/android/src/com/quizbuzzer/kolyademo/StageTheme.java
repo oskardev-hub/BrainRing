@@ -19,7 +19,7 @@ final class StageTheme {
  static int alpha(int c,int a){return (c&0xffffff)|(a<<24);}
  int map(int c){if(secondary(c))return UiPalette.SOFT;if(panel(c))return UiPalette.SURFACE;if(c==0xff0f1211)return UiPalette.DARK;return c;}
  int[] gradient(int fill,boolean opaque){
-  if(fill==UiPalette.ACC)return new int[]{0xffffc24d,UiPalette.ACC,0xfff29e0c};
+  if(fill==UiPalette.ACC)return new int[]{0xffffda94,UiPalette.ACC,0xffedb75b};
   int base=map(fill);return new int[]{base,base,base};
  }
  GradientDrawable shape(int fill,float radius,int border,int stroke){

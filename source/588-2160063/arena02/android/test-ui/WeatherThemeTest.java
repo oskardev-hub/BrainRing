@@ -119,4 +119,33 @@ public class WeatherThemeTest {
    assertFalse(a.mainScroll.isVerticalFadingEdgeEnabled());assertTrue(a.root.getParent() instanceof PanelChrome);
   }
  }
+ @Test public void kitUsesTheSameMarkOnTheLauncherAndTheEntryPage() throws Exception {
+  android.provider.Settings.Global.putFloat(a.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,0);
+  a.build();
+  assertEquals("BrainRing",a.brandTitle.getText().toString());
+  android.text.Spanned title=(android.text.Spanned)a.brandTitle.getText();
+  android.text.style.ForegroundColorSpan[] spans=title.getSpans(0,title.length(),android.text.style.ForegroundColorSpan.class);
+  assertEquals(1,spans.length);
+  assertEquals("Ring",title.toString().substring(title.getSpanStart(spans[0]),title.getSpanEnd(spans[0])));
+  assertEquals(UiPalette.ACC,spans[0].getForegroundColor());
+  ConnectionArtwork mark=new ConnectionArtwork(a);
+  assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO,mark.getImportantForAccessibility());
+  mark.scanning(false);
+  mark.layout(0,0,100,100);
+  Bitmap lamp=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888);
+  Bitmap launcher=Bitmap.createBitmap(108,108,Bitmap.Config.ARGB_8888);
+  try {
+   mark.draw(new Canvas(lamp));
+   assertEquals(UiPalette.ACC,lamp.getPixel(16,50));
+   assertEquals(UiPalette.ON_ACC,lamp.getPixel(74,26));
+   assertTrue(Color.green(lamp.getPixel(50,36))>Color.green(lamp.getPixel(50,63)));
+   android.graphics.drawable.AdaptiveIconDrawable icon=(android.graphics.drawable.AdaptiveIconDrawable)a.getDrawable(R.drawable.ic_launcher);
+   assertNotNull(icon.getMonochrome());
+   android.graphics.drawable.Drawable face=icon.getForeground();
+   face.setBounds(0,0,108,108);face.draw(new Canvas(launcher));
+   assertEquals(UiPalette.ACC,launcher.getPixel(27,54));
+   assertEquals(0,Color.alpha(launcher.getPixel(73,35)));
+   assertTrue(Color.green(launcher.getPixel(54,44))>Color.green(launcher.getPixel(54,64)));
+  } finally { lamp.recycle();launcher.recycle(); }
+ }
 }

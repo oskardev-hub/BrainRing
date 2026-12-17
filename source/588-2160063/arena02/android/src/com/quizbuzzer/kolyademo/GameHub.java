@@ -291,10 +291,6 @@ final class GameHub {
       host.gap(host.body,12);
       host.body.addView(questions);
     }
-    host.gap(host.body,8);
-    TextView practice=host.textAction("Тренування без лампи",whileChoosing(host::offerConnectedPractice));
-    practice.setTextColor(host.MUTED);
-    host.body.addView(practice);
     refreshNetwork();
   }
 

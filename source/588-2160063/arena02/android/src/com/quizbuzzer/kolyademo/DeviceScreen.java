@@ -24,12 +24,18 @@ final class DeviceScreen {
 
   void connectionView() {
     host.body.setGravity(Gravity.TOP);
+    // Keep one accessible heading. Game titles and the clock stay unbranded.
+    android.text.SpannableString wordmark = new android.text.SpannableString("BrainRing");
+    wordmark.setSpan(new android.text.style.ForegroundColorSpan(UiPalette.ACC),5,wordmark.length(),
+        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    host.brandTitle.setText(wordmark);
+    host.brandTitle.setMinHeight(host.dp(44));
+    host.brandTitle.setGravity(Gravity.CENTER_VERTICAL);
     boolean connecting = host.mini.active();
     android.content.res.Configuration config = host.getResources().getConfiguration();
     boolean split = !connecting && config.screenWidthDp >= 620 && config.fontScale <= 1.3f;
     boolean shortScreen = host.compact() || config.screenHeightDp < 720;
-    // A fixed two-action dock can consume the entire viewport in split
-    // screen or landscape at accessibility type sizes.
+    // Keep the connection action visible at large type without stealing a short landscape viewport.
     boolean pinned = connecting || (shortScreen && !split && config.screenHeightDp>=500);
     String peer = SessionRepository.savedController(host);
     boolean paired = peer != null;
@@ -40,18 +46,20 @@ final class DeviceScreen {
     welcome.addView(intro);
     ConnectionArtwork ring = new ConnectionArtwork(host);
     ring.scanning(connecting);
-    int size = host.dp(pinned && shortScreen ? 58 : split ? 87 : 108);
+    int size = host.dp(pinned && shortScreen ? 58 : split ? Math.min(140,config.screenWidthDp/7) : Math.min(132,(config.screenWidthDp-32)/3));
     FrameLayout picture = new FrameLayout(host);
     if (!connecting) picture.addView(new KitArtwork(host),new FrameLayout.LayoutParams(-1,-1));
     picture.addView(ring,new FrameLayout.LayoutParams(size,size,Gravity.CENTER));
-    intro.addView(picture,new LinearLayout.LayoutParams(-1,size));
-    host.gap(intro,shortScreen ? 6 : 14);
+    if (!split) {
+      intro.addView(picture,new LinearLayout.LayoutParams(-1,size));
+      host.gap(intro,shortScreen ? 6 : 18);
+    }
     String heading = restoring ? "Відновлюємо зв’язок" : connecting ? "Шукаємо лампу"
         : paired ? "Лампу збережено" : "Підключіть лампу";
     intro.addView(title(heading,shortScreen ? 20 : 23));
     host.gap(intro,8);
     String instructions = connecting
-        ? "Тримайте телефон поруч із лампою. Для тренування без лампи скасуйте пошук."
+        ? "Тримайте телефон поруч із увімкненою лампою."
         : paired ? "Увімкніть лампу й Bluetooth. Налаштовувати комплект знову не потрібно."
         : "Увімкніть лампу й Bluetooth на телефоні. Далі оберіть гру з ноутбуком або лише з кнопками.";
     intro.addView(host.text(instructions,15,host.MUTED));
@@ -79,68 +87,24 @@ final class DeviceScreen {
         if (v.isShown() && !host.mini.connected()) chooseAnother();
       }));
     }
-    LinearLayout practice = pinned ? host.col() : host.card();
-    connectionHelp(welcome, intro, pinned ? practice : null, paired);
+    connectionHelp(welcome, intro, paired);
+    welcome.setGravity(Gravity.CENTER_VERTICAL);
     if (split) {
       LinearLayout columns = host.row();
-      columns.setGravity(Gravity.TOP);
-      LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(0,-2,1);
+      columns.setGravity(Gravity.CENTER_VERTICAL);
+      LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(0,size,1);
       first.rightMargin = host.dp(24);
-      columns.addView(welcome,first);
-      columns.addView(practice,new LinearLayout.LayoutParams(0,-2,1));
-      host.body.addView(columns);
+      columns.addView(picture,first);
+      columns.addView(welcome,new LinearLayout.LayoutParams(0,-2,1));
+      host.body.addView(columns,new LinearLayout.LayoutParams(-1,-2,1));
     } else {
-      host.body.addView(welcome);
-      if (!connecting) {
-        host.gap(host.body,pinned ? 8 : 14);
-        host.body.addView(practice);
-      }
+      host.body.addView(welcome,new LinearLayout.LayoutParams(-1,-2,1));
     }
-    if (!connecting) practiceEntry(practice,pinned);
-    // At large type or on a short phone the actions share a fixed dock.
-    // The guide cannot push either control below the fold.
+    // The guide scrolls independently of a pinned primary action.
     if (pinned) host.body.addView(host.primary);
   }
 
-  private void practiceEntry(LinearLayout practice, boolean pinned) {
-    boolean saved = host.persistence != null && host.persistence.mayResumePractice();
-    if (pinned) {
-      host.divider(practice);
-      host.gap(practice,14);
-    }
-    LinearLayout line = host.row();
-    line.addView(new ProductIcon(host,6,host.INK),new LinearLayout.LayoutParams(host.dp(22),host.dp(22)));
-    TextView label = title("Тренування",host.compact() ? 17 : 19);
-    label.setPadding(host.dp(8),0,0,0);
-    line.addView(label);
-    practice.addView(line);
-    host.gap(practice,6);
-    practice.addView(host.text(saved
-        ? "Продовжуйте з місця зупинки. Рахунок гри в залі не зміниться."
-        : "Проведіть раунд на телефоні. Замість кнопки торкніться команди.",15,host.MUTED));
-    LinearLayout actions = host.row();
-    TextView demo = host.button(saved ? "Продовжити тренування" : "Спробувати без лампи",
-        host.SOFT,host.INK,v -> {
-          if (!host.mini.active() && !host.mini.connected() && v.isShown()) host.quickPractice();
-        });
-    demo.setContentDescription(saved ? "Продовжити тренування без лампи" : "Спробувати тренування на телефоні без лампи");
-    LinearLayout.LayoutParams expand = new LinearLayout.LayoutParams(0,-2,1);
-    expand.rightMargin = host.dp(8);
-    actions.addView(demo,expand);
-    actions.addView(host.iconButton(19,"Дії тренування",v -> {
-      if (!host.mini.active() && !host.mini.connected() && v.isShown()) host.trainingOptions();
-    }), new LinearLayout.LayoutParams(host.dp(48),host.dp(48)));
-    if (pinned) {
-      LinearLayout.LayoutParams dock = new LinearLayout.LayoutParams(-1,-2);
-      dock.bottomMargin = host.dp(8);
-      host.root.addView(actions,dock);
-    } else {
-      host.gap(practice,14);
-      practice.addView(actions);
-    }
-  }
-
-  private void connectionHelp(LinearLayout welcome,LinearLayout intro,LinearLayout pinnedNote,boolean paired) {
+  private void connectionHelp(LinearLayout welcome,LinearLayout intro,boolean paired) {
     LinearLayout steps = host.card();
     connectionStep(steps,"1","Увімкніть лампу","Зачекайте, поки вона засвітиться.");
     host.gap(steps,12);
@@ -162,7 +126,6 @@ final class DeviceScreen {
     TextView help = host.textAction("Як підключити лампу",v -> {
       boolean open = steps.getVisibility() != View.VISIBLE;
       intro.setVisibility(open ? View.GONE : View.VISIBLE);
-      if (pinnedNote != null) pinnedNote.setVisibility(open ? View.GONE : View.VISIBLE);
       host.mainScroll.scrollTo(0,0);
       steps.setVisibility(open ? View.VISIBLE : View.GONE);
       ((TextView)v).setText(open ? "Згорнути підказки" : "Як підключити лампу");
@@ -207,7 +170,7 @@ final class DeviceScreen {
   }
 
   private boolean currentOptions(int generation,boolean linked,boolean searching) {
-    if (!host.foreground || host.destroyed || !host.ownsSession() || host.practicing()) return false;
+    if (!host.foreground || host.destroyed || !host.ownsSession() || host.localMode) return false;
     SessionRepository.Lease lease=host.updateSessionLease();
     if (generation!=host.mini.connectionGeneration || linked!=host.mini.connected() || searching!=host.mini.active()
         || !lease.repository.normalConnectionAllowed(lease)) {
@@ -233,13 +196,6 @@ final class DeviceScreen {
         else host.startMiniScan();
       }
     }));
-    if (linked && host.page==0 && !host.gameHub.showing() && !host.controllerLampMode && !host.gameHub.scenario()) {
-      host.gap(box,10);
-      box.addView(host.button("Тренування без лампи",host.SOFT,host.INK,v->{
-        holder[0].dismiss();
-        if(currentOptions(generation,linked,searching))host.offerConnectedPractice();
-      }));
-    }
     if (linked || searching) {
       host.gap(box, 10);
       box.addView(host.button(linked ? "Від’єднати й забути лампу" : "Скасувати пошук", host.WHITE, host.MUTED, new View.OnClickListener() {
@@ -282,17 +238,35 @@ final class DeviceScreen {
 
   }
 
+  /** Leaving a game is not the explicit “forget this lamp” action in connection settings. */
+  void leaveGame(int generation, Object connection) {
+    if (!currentOptions(generation,true,true)) return;
+    if (connection != host.mini.gatt || !host.dashboardReady || host.page != 0 ||
+        host.controllerLampMode || host.gameHub.blocked() || host.gameHub.scenario()) {
+      host.toast("Стан гри змінився. Перевірте підключення");return;
+    }
+    if (host.mini.pendingChanges() || host.mini.writePending || host.mini.busy || host.mini.receivingSettings()) {
+      host.toast("Дочекайтеся завершення поточної дії");return;
+    }
+    if (host.save(true)) detachTemporarily();
+  }
+
   private void chooseAnother() {
-    if (!host.ownsSession() || !host.foreground || host.practicing()) return;
+    if (detachTemporarily()) startMiniScan(null);
+  }
+
+  private boolean detachTemporarily() {
+    if (!host.ownsSession() || !host.foreground || host.localMode) return false;
     SessionRepository.Lease lease = host.updateSessionLease();
     if (!lease.repository.stopSearch(lease, SessionRepository.SearchStop.TEMPORARY)) {
       host.toast("Дочекайтеся завершення поточної дії");
-      return;
+      return false;
     }
     host.cancelDestination();
     host.resumeAddress = null;
     host.pendingMiniScan = false;
-    startMiniScan(null);
+    pendingPeer = null;
+    return true;
   }
 
   private void cancelSearch() {
@@ -344,7 +318,7 @@ final class DeviceScreen {
 
   private void startMiniScan(String peer) {
     pendingPeer=null;
-    if(!host.ownsSession() || host.practicing() || host.mini.connected() || host.mini.active())return;
+    if(!host.ownsSession() || host.localMode || host.mini.connected() || host.mini.active())return;
     if(peer!=null && !peer.equals(SessionRepository.savedController(host))) {
       host.toast("Збережена лампа змінилася. Перевірте підключення");
       host.build(); return;

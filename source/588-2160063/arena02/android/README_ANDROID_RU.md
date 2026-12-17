@@ -1,6 +1,6 @@
 # BrainRing 0.2.15.18 · Pixel BLE Test4 + GAMMA22 ECO10
 
-> **Документ историчен.** Актуальное состояние и порядок проведения турнира: `docs/arena/CHANGES_TOURNAMENT_READINESS_RU.md` и `docs/arena/TOURNAMENT_RUNBOOK_RU.md`.
+> **Исторический документ, не инструкция для текущего APK.** См. [актуальные инструкции BrainRing](../../../../docs/README.md), [первый раунд](../../../../README.md#первый-раунд) и [выпуски](../../../../docs/development/RELEASE-HISTORY.md).
 
 
 ## Файлы и установка

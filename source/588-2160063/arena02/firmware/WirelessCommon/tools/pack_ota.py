@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create one BRUPD001 bundle: button APP followed by lamp APP (never FULL)."""
+"""Legacy BRUPD001 only (button APP + lamp APP). Not .brota; current signed updater rejects this format."""
 import argparse,hashlib,struct
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('lamp',type=Path);p.add_argument('button',type=Path);p.add_argument('output',type=Path);p.add_argument('--build',type=int,default=36400);a=p.parse_args()

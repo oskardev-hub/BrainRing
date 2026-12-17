@@ -31,7 +31,119 @@ public final class MiniBleTransportTest {
  static byte[] ack(byte[] p){return new byte[]{0x41,4,p[17],p[18]};}
  static void changed(BluetoothGatt g,byte[] p){g.cb.onCharacteristicChanged(g,g.service.getCharacteristic(MiniBle.TX),p);Handler.advance(0);}
  static void writeDone(BluetoothGatt g){g.cb.onCharacteristicWrite(g,g.service.getCharacteristic(MiniBle.RX),0);Handler.advance(0);}
+
+  private static void radioOffAndPermissionLossDuringScan() {
+    Env e=new Env();
+    e.manager.adapter.scanner=new BluetoothLeScanner() {
+      @Override public void stopScan(ScanCallback c) {
+        super.stopScan(c);
+        throw new IllegalStateException("BT Adapter is not turned ON");
+      }
+    };
+    e.ble.scan();Handler.advance(0);
+    ScanCallback previous=e.manager.adapter.scanner.callback;
+    check(previous!=null,"scan started");
+    previous.onScanResult(0,advertisement(device()));Handler.advance(0);
+    e.manager.adapter.enabled=false;
+    e.receiver.onReceive(e,new android.content.Intent(BluetoothAdapter.STATE_TURNING_OFF));
+    Handler.advance(0);
+    check(!e.ble.active()&&e.status.contains("вимкнений"),"radio off stops the scan without aborting the receiver");
+    check(e.manager.adapter.scanner.stops==1,"attempt exactly one platform stop");
+    previous.onScanResult(0,advertisement(device()));Handler.advance(16000);
+    check(e.deviceLists==0&&e.status.contains("вимкнений"),"stale result, picker and timeout stay retired");
+    e.manager.adapter.enabled=true;e.manager.adapter.scanner=new BluetoothLeScanner();
+    e.ble.scan();Handler.advance(0);
+    e.manager.adapter.scanner.callback.onScanResult(0,advertisement(device()));Handler.advance(1500);
+    check(e.deviceLists==1,"a new foreground scan can still find the lamp");
+    e.ble.close();
+
+    e=new Env();
+    e.manager.adapter.deny=true;
+    e.ble.scan();Handler.advance(0);
+    check(!e.ble.active()&&e.status.contains("дозвіл")&&e.manager.adapter.scanner.starts==0,"permissions lost before discovery setup");
+    e.manager.adapter.deny=false;
+    e.ble.scan();Handler.advance(0);
+    check(e.manager.adapter.scanner.starts==1,"restored permission allows scan");
+    e.ble.close();
+
+    e=new Env();
+    e.manager.adapter.scanner=new BluetoothLeScanner() {
+      @Override public void stopScan(ScanCallback c) {
+        super.stopScan(c);
+        throw new SecurityException();
+      }
+    };
+    e.ble.scan();Handler.advance(0);
+    previous=e.manager.adapter.scanner.callback;
+    e.ble.disconnect();
+    e.manager.adapter.scanner=new BluetoothLeScanner();
+    e.ble.scan();Handler.advance(0);
+    previous.onScanFailed(6);
+    previous.onScanResult(0,advertisement(device()));
+    Handler.advance(1500);
+    check(e.ble.active()&&e.deviceLists==0,"old failure cannot cancel a new scan after denied stop");
+    e.manager.adapter.scanner.callback.onScanResult(0,advertisement(device()));Handler.advance(1500);
+    check(e.deviceLists==1,"new picker remains usable after failed stop");
+    e.ble.close();
+  }
+  private static void noStaleSelectionAfterFailedStop() {
+    // The platform can refuse stopScan before Android sends TURNING_OFF.
+    for (boolean reconnect : new boolean[]{true, false}) {
+      for (boolean denied : new boolean[]{false, true}) {
+        Env e = new Env();
+        BluetoothDevice lamp = device();
+        e.manager.adapter.scanner = new BluetoothLeScanner() {
+          @Override public void stopScan(ScanCallback c) {
+            super.stopScan(c);
+            if (denied) throw new SecurityException();
+            throw new IllegalStateException("BT Adapter is not turned ON");
+          }
+        };
+        if (reconnect) {
+          e.rememberController(lamp.getAddress());
+          e.ble.reconnect(lamp.getAddress());
+        } else {
+          e.ble.scan();
+        }
+        Handler.advance(350);
+        ScanCallback stale = e.manager.adapter.scanner.callback;
+        stale.onScanResult(0, advertisement(lamp));
+        if (!denied) e.manager.adapter.enabled = false;
+        Handler.advance(1500);
+        check(e.deviceLists == 0 && lamp.clients.isEmpty() && !e.ble.active(),
+            "a failed scan stop must not publish a picker or dial GATT");
+        check(e.status.contains(denied ? "дозвіл" : "Bluetooth"), "specific reason to retry");
+        check(e.manager.adapter.scanner.stops == 1, "failed stop is not repeated");
+        if (!denied) {
+          e.receiver.onReceive(e, new android.content.Intent(BluetoothAdapter.STATE_OFF));
+          Handler.advance(0);
+        }
+        e.manager.adapter.scanner = new BluetoothLeScanner();
+        e.manager.adapter.enabled = true;
+        e.receiver.onReceive(e, new android.content.Intent(BluetoothAdapter.STATE_ON));
+        Handler.advance(350);
+        if (!reconnect || denied) {
+          check(!e.ble.active(), "permission loss and unselected lamps require a fresh action");
+          e.ble.scan();
+          Handler.advance(0);
+        }
+        stale.onScanResult(0, advertisement(lamp));
+        Handler.advance(1500);
+        check(e.deviceLists == 0 && lamp.clients.isEmpty() && e.ble.active(), "no old callback");
+        e.manager.adapter.scanner.callback.onScanResult(0, advertisement(lamp));
+        Handler.advance(1500);
+        if (reconnect && !denied)
+          check(lamp.clients.size() == 1 && e.deviceLists == 0, "remembered lamp resumes via fresh ADV");
+        else
+          check(e.deviceLists == 1 && lamp.clients.isEmpty(), "manual scan still works");
+        e.ble.close();
+      }
+    }
+  }
+
  public static void main(String[] args){
+    noStaleSelectionAfterFailedStop();
+    radioOffAndPermissionLossDuringScan();
   Env e=new Env();BluetoothDevice d=device();e.ble.connect(d);e.ble.disconnect();Handler.advance(2000);check(d.clients.isEmpty(),"canceled connect never launches");e.ble.close();
   e=new Env();d=device();e.ble.scan();Handler.advance(0);ScanCallback old=e.manager.adapter.scanner.callback;e.ble.disconnect();e.ble.scan();Handler.advance(0);old.onScanResult(0,advertisement(d));Handler.advance(1600);check(e.deviceLists==0,"old scan cannot populate new picker");ScanCallback current=e.manager.adapter.scanner.callback;current.onScanResult(0,advertisement(d));current.onScanResult(0,advertisement(d));Handler.advance(1500);check(e.deviceLists==1,"one picker for repeated advertisements");e.ble.close();
   e=new Env();d=device();BluetoothGatt g=open(e,d,true);BluetoothGattCharacteristic wanted=g.reading;g.cb.onCharacteristicRead(g,g.service.getCharacteristic(field(8)),new LightSettings().packet(),0);Handler.advance(0);check(g.reading==wanted&&g.reads==1,"unrelated read cannot advance handshake");BluetoothGattDescriptor desc=g.service.getCharacteristic(MiniBle.TX).getDescriptor(MiniBle.CCCD);g.cb.onDescriptorWrite(g,desc,0);Handler.advance(0);check(g.reads==1,"duplicate subscription completion ignored");g.cb.onCharacteristicRead(g,wanted,snapshot(1),0);Handler.advance(0);check(e.snapshots==0&&e.configs==0,"incomplete settings are unpublished");changed(g,snapshot(9));finish(e,g);check(e.latest[2]==9,"latest notification wins over initial read");check(e.configs==9,"complete configuration published once");check(g.writes.isEmpty(),"connect reads board without writing phone cache");g.cb.onConnectionStateChange(g,0,2);Handler.advance(0);check(g.discoveries==1,"duplicate connected event cannot restart handshake");
