@@ -217,7 +217,16 @@ async function rehearse(p, hall, sim, direct) {
     console.log('PASS rehearse, finish, reload, direct same-game transfer offered');
     return;
   }
+  const hasStagedPodium = (await current(p)).arena.view === 'final';
   await button(p.locator('#dock'),'Закрити гру').click();
+  if (hasStagedPodium) {
+    // In a rehearsal we finish without announcing the podium. The ordinary
+    // host choice still asks before discarding the remaining presentation.
+    const close = p.getByRole('dialog', {name:'Закрити гру до кінця оголошення?'});
+    await close.waitFor();
+    assert.equal((await current(p)).arena.state, 'finished');
+    await button(close, 'Закрити без оголошення').click();
+  }
   await match(p).waitFor();
   assert.equal((await history(p)).length, 0, 'rehearsal must never enter the results list');
   await p.reload();

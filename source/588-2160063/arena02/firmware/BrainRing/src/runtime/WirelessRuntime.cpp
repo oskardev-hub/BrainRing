@@ -214,7 +214,24 @@ void serviceOptionsTransaction(uint32_t now){
  if(!idle||suiteActive()||managedLocalWifi())return;
  optionsRetryAt=now;flushOptionsTransaction();
 }
-void configReply(uint8_t i){if(i>=BrainRadio::BUTTON_CAPACITY)return;uint8_t p[20]={0x6d,4,i};memcpy(p+3,options[i].p,13);p[16]=inputMode;ControllerCore::checksum(p);if(connected&&tx)notifyFrame(p,20);}
+// Settings are one-shot replies, not telemetry. An ACK for a saved option
+// is not a substitute for the readback the phone needs to confirm the change.
+uint8_t readbackFrame[20]={};
+uint32_t readbackEpoch=0;
+bool readbackPending=false;
+void cancelReadback(uint8_t slot){
+ if(readbackPending&&readbackFrame[2]==slot)readbackPending=false;
+}
+void serviceReadback(){
+ if(!readbackPending)return;
+ if(!owner(readbackEpoch)||notifyFrame(readbackFrame,20,readbackEpoch))readbackPending=false;
+}
+void publishReadback(const uint8_t *p,uint32_t epoch){
+ if(!connected||!tx)return;
+ memcpy(readbackFrame,p,20);readbackEpoch=epoch;readbackPending=true;
+ serviceReadback();
+}
+void configReply(uint8_t i,uint32_t epoch){if(i>=BrainRadio::BUTTON_CAPACITY)return;uint8_t p[20]={0x6d,4,i};memcpy(p+3,options[i].p,13);p[16]=inputMode;ControllerCore::checksum(p);publishReadback(p,epoch);}
 void sendIndicatorStyle(unsigned i,GameStage stage){
  if(!indicatorTable)return;
  Packet p=make(BUTTON_CONFIG,bootId,0,roster.entries[i][6]-1,false,channel());
@@ -265,19 +282,28 @@ void sendOptions(unsigned i,bool ota=false,uint32_t code=0){if(i>=BrainRadio::BU
  }
  if(!ota&&effectCapable[i]&&buttonEffects[i].enabled){Packet e=make(BUTTON_CONFIG,bootId,0,roster.entries[i][6]-1,false,channel());buttonEffects[i].encodePacket(e);send(roster.entries[i],e);}
 }
-void indicatorReply(uint8_t i,uint8_t stage){
+void indicatorReply(uint8_t i,uint8_t stage,uint32_t epoch){
  uint8_t p[20]={0x6e,4,i,stage};
  if(!indicatorTable||i>=BUTTON_CAPACITY||stage>=StageCount)return;
  memcpy(p+4,indicatorTable->styles[i][stage].bytes,8);
- ControllerCore::checksum(p);if(connected&&tx)notifyFrame(p,20);
+ ControllerCore::checksum(p);publishReadback(p,epoch);
 }
-void effectsReply(uint8_t i,uint8_t stage){
+void effectsReply(uint8_t i,uint8_t stage,uint32_t epoch){
  if(i>=BrainRadio::BUTTON_CAPACITY||stage>=3)return;
  uint8_t p[20]={0x6f,4,i,stage};memcpy(p+4,buttonEffects[i].p+stage*4,4);
  p[8]=buttonEffects[i].p[12];p[9]=buttonEffects[i].enabled;p[10]=effectCapable[i];
- ControllerCore::checksum(p);if(connected&&tx)notifyFrame(p,20);
+ ControllerCore::checksum(p);publishReadback(p,epoch);
 }
-void status(uint8_t index,uint32_t now){
+bool versionStatus(uint8_t index,uint32_t now,uint32_t epoch){
+ if(index>=BrainRadio::BUTTON_CAPACITY||!roster.entries[index][6])return true;
+ uint8_t v[20]={0x72,4,index};memcpy(v+3,roster.entries[index],6);
+ uint32_t rel=buttonReleases[index],age=now-buttonVersionAt[index];
+ for(unsigned j=0;j<4;j++){v[9+j]=rel>>(8*j);v[13+j]=sessions[index].boot>>(8*j);}
+ uint32_t seconds=age/1000;if(seconds>65535)seconds=65535;
+ v[17]=seconds;v[18]=seconds>>8;ControllerCore::checksum(v);
+ return connected&&tx&&notifyFrame(v,20,epoch);
+}
+bool status(uint8_t index,uint32_t now,uint32_t epoch,bool includeVersion=true){
  uint8_t p[20]={0x6b,4,index,pairState,pairSlot,pairRole};
  if(index<BrainRadio::BUTTON_CAPACITY){
   const auto &entry=roster.entries[index];
@@ -298,14 +324,78 @@ void status(uint8_t index,uint32_t now){
   if(batteryFresh)p[18]|=powerFlags[index]&2;
   if(batteryFresh&&age<30000&&linked)p[18]|=powerFlags[index]&4;
  }
- uint8_t wake=index<BrainRadio::BUTTON_CAPACITY?options[index].p[8]:10;uint8_t bucket=wake<=10?0:wake<=30?1:wake<=120?2:3;p[16]=channel()|(inputMode<<4)|(bucket<<6);ControllerCore::checksum(p);if(connected&&tx)notifyFrame(p,20);
- if(index<BrainRadio::BUTTON_CAPACITY&&roster.entries[index][6]&&connected&&tx){
-   uint8_t v[20]={0x72,4,index};memcpy(v+3,roster.entries[index],6);
-   uint32_t rel=buttonReleases[index],age=now-buttonVersionAt[index];
-   for(unsigned j=0;j<4;j++){v[9+j]=rel>>(8*j);v[13+j]=sessions[index].boot>>(8*j);}
-   uint32_t seconds=age/1000;if(seconds>65535)seconds=65535;
-   v[17]=seconds;v[18]=seconds>>8;ControllerCore::checksum(v);notifyFrame(v,20);
+ uint8_t wake=index<BrainRadio::BUTTON_CAPACITY?options[index].p[8]:10;uint8_t bucket=wake<=10?0:wake<=30?1:wake<=120?2:3;p[16]=channel()|(inputMode<<4)|(bucket<<6);ControllerCore::checksum(p);if(!connected||!tx||!notifyFrame(p,20,epoch))return false;
+ if(includeVersion)versionStatus(index,now,epoch);
+ return true;
+}
+// Empty slots are skipped by the periodic scanner. A first pairing timeout,
+// failed save, or move to a different slot must still reach the controller.
+// Retry from the current roster (never a stale MAC) and only for that phone.
+uint32_t changedSlots[(BrainRadio::BUTTON_CAPACITY+31)/32]={},changedEpoch=0;
+void publishSlot(uint8_t slot,uint32_t now,uint32_t epoch){
+ if(slot>=BrainRadio::BUTTON_CAPACITY)return;
+ if(changedEpoch!=epoch){memset(changedSlots,0,sizeof(changedSlots));changedEpoch=epoch;}
+ uint32_t &word=changedSlots[slot/32];
+ const uint32_t bit=uint32_t(1)<<(slot%32);
+ if(status(slot,now,epoch))word&=~bit;
+ else word|=bit;
+}
+void serviceSlot(uint32_t now){
+ for(unsigned i=0;i<sizeof(changedSlots)/sizeof(changedSlots[0]);++i)if(changedSlots[i]){
+  if(!owner(changedEpoch)){memset(changedSlots,0,sizeof(changedSlots));return;}
+  publishSlot(uint8_t(i*32+__builtin_ctz(changedSlots[i])),now,changedEpoch);
+  return;
  }
+}
+void finishPairing(uint8_t state,uint32_t now){
+ pairToken=0;pairState=state;
+ publishSlot(pairSlot,now,pairEpoch);
+}
+// At 60 ms per BLE notification, 128 status/version pairs alone need
+// 15.36 s before any score, name or game snapshots. Android marks a slot
+// stale at 18 s. On dense rosters let each stream advance independently;
+// slow version delivery must never stop the live occupancy scan.
+void publishRoster(uint32_t now){
+ static bool versionPending=false,retrying=false,dense=false;
+ static uint32_t lastAttempt=0,lastEpoch=0,lastStatus=0,lastVersion=0;
+ static uint8_t versionIndex=0;
+ if(!connected){versionPending=retrying=dense=false;return;}
+ if(uint32_t(now-lastAttempt)<(dense?15u:retrying?30u:100u))return;
+ lastAttempt=now;
+ xSemaphoreTake(lock,portMAX_DELAY);
+ const uint32_t epoch=blePeer.epoch;
+ xSemaphoreGive(lock);
+ if(epoch!=lastEpoch){
+  lastEpoch=epoch;versionPending=false;statusIndex=versionIndex=0;
+  lastStatus=lastVersion=now-100;
+ }
+ unsigned occupied=0;
+ for(const auto& entry:roster.entries)occupied+=entry[6]!=0;
+ if(occupied>48){
+  if(!dense){versionIndex=statusIndex;versionPending=retrying=false;dense=true;}
+  auto publish=[&](uint8_t& cursor,uint32_t& last,bool version){
+   if(uint32_t(now-last)<100)return;
+   for(unsigned scan=0;scan<BrainRadio::BUTTON_CAPACITY;++scan){
+    const uint8_t i=cursor%BrainRadio::BUTTON_CAPACITY;
+    if(!roster.entries[i][6]){++cursor;continue;}
+    if(version?versionStatus(i,now,epoch):status(i,now,epoch,false)){++cursor;last=now;}
+    return;
+   }
+  };
+  publish(statusIndex,lastStatus,false);
+  publish(versionIndex,lastVersion,true);
+  return;
+ }
+ dense=false;
+ // Smaller kits keep the paired order and original update rate.
+ for(unsigned scan=0;scan<BrainRadio::BUTTON_CAPACITY;++scan){
+  const uint8_t i=statusIndex%BrainRadio::BUTTON_CAPACITY;
+  if(!roster.entries[i][6]){versionPending=false;++statusIndex;continue;}
+  if(!versionPending&&!status(i,now,epoch,false)){retrying=true;return;}
+  if(!versionStatus(i,now,epoch)){versionPending=retrying=true;return;}
+  ++statusIndex;versionPending=retrying=false;return;
+ }
+ retrying=false;
 }
 }
 // Central runs NimBLE: IDF 4.4 requires MIN_MODEM even during ESP-NOW recovery.
@@ -418,14 +508,20 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
  case 0:ok=p[3]<BrainRadio::BUTTON_CAPACITY;break;
  case 1:{ok=idle&&(p[4]<core.teamCount||p[4]==HOST_ROLE)&&(p[3]<BrainRadio::BUTTON_CAPACITY||p[3]==255);int slot=p[3]==255?roster.freeSlot():p[3];ok=ok&&slot>=0;if(ok){pairSlot=slot;pairRole=p[4];pairEpoch=r.epoch;pairAt=now;pairToken=esp_random()|1;pairState=1;}break;}
  case 2:pairToken=0;pairState=5;break;
- case 3:{ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY;if(ok){ButtonRoster next=roster;memset(next.entries[p[3]],0,7);ok=save(next);if(ok){bool held=anyHostDown();if(roster.entries[p[3]][6]){feedback(roster.entries[p[3]],255,nullptr,0,128);esp_now_del_peer(roster.entries[p[3]]);}otaCode[p[3]]=0;roster=next;sessions[p[3]]=Slot();clearBattery(p[3]);if(held&&!anyHostDown())hostResetPending=true;hostExpired=true;pairState=6;pairToken=0;}}break;}
+ case 3:{ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY;if(ok){ButtonRoster next=roster;memset(next.entries[p[3]],0,7);ok=save(next);if(ok){bool held=anyHostDown();if(roster.entries[p[3]][6]){feedback(roster.entries[p[3]],255,nullptr,0,128);esp_now_del_peer(roster.entries[p[3]]);}cancelReadback(p[3]);otaCode[p[3]]=0;roster=next;sessions[p[3]]=Slot();clearBattery(p[3]);if(held&&!anyHostDown())hostResetPending=true;hostExpired=true;pairState=6;pairToken=0;}}break;}
  }
  xSemaphoreTake(lock,portMAX_DELAY);if(blePeer.current(r.epoch)){if(ok){core.lastSequence=seq;core.sequenceValid=true;pendingSequence=seq;pendingAckEpoch=r.epoch;pendingAck=true;}else{rejectedSequence=seq;pendingRejectEpoch=r.epoch;pendingReject=true;}}xSemaphoreGive(lock);
  quizDiag(BrDiag::CommandResult,r.epoch,seq,p[0],ok?0:3,p[2]);
- if(ok&&(p[2]==6||p[2]==4))configReply(p[3]);
- if(ok&&(p[2]==9||p[2]==10))effectsReply(p[3],p[4]);
- if(ok&&(p[2]==11||p[2]==12))indicatorReply(p[3],p[4]);
- if(p[2]==WiredPull::Read||p[2]==WiredPull::Write)wiredPullReply(r,ok?WiredPull::Success:pullResult==WiredPull::Success?WiredPull::Invalid:pullResult);else status(p[2]==0?p[3]:pairSlot,now);
+ if(ok&&(p[2]==6||p[2]==4))configReply(p[3],r.epoch);
+ if(ok&&(p[2]==9||p[2]==10))effectsReply(p[3],p[4],r.epoch);
+ if(ok&&(p[2]==11||p[2]==12))indicatorReply(p[3],p[4],r.epoch);
+ if(p[2]==WiredPull::Read||p[2]==WiredPull::Write)wiredPullReply(r,ok?WiredPull::Success:pullResult==WiredPull::Success?WiredPull::Invalid:pullResult);else {
+  // Scanning only visits occupied slots, so an unbound slot needs its
+  // own empty row even when it was not the last slot used for pairing.
+  if(ok&&(p[2]==0||p[2]==3))publishSlot(p[3],now,r.epoch);
+  else if(ok&&(p[2]==1||p[2]==2))publishSlot(pairSlot,now,r.epoch);
+  else status((p[2]==0||p[2]==3)?p[3]:pairSlot,now,r.epoch);
+ }
 }
 // A lost edge makes the current receive batch ambiguous. Cancel host
 // gestures and require neutral contact before admitting new game inputs.
@@ -440,7 +536,7 @@ static bool recoverRadioOverflow(){
  return true;
 }
 uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
- count=0;hostCount=0;cancelHost=false;servicePullReply();serviceOptionsTransaction(now);if(!inbox)return 0;
+ count=0;hostCount=0;cancelHost=false;servicePullReply();serviceReadback();serviceSlot(now);serviceOptionsTransaction(now);if(!inbox)return 0;
  if(recoverRadioOverflow()){cancelHost=true;return 0;}
  bool resetHost=hostResetPending;hostResetPending=false;
  // Freeze the input gate for this receive batch. A successful CLAIM can
@@ -470,7 +566,8 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
  if(heldHost&&!anyHostDown())resetHost=true;
  if(ready&&!esp_now_is_peer_exist(broadcast))ready=false;
  if(!ready&&radioCoordinator().driverRecoveryAllowed()&&!managedLocalWifi()&&!managedButtonWifi()&&uint32_t(now-lastInit)>=500){lastInit=now;if(WiFi.getMode()==WIFI_OFF)WiFi.mode(WIFI_STA);WiFi.setSleep(true);esp_now_deinit();ready=esp_now_init()==ESP_OK&&esp_now_register_recv_cb(receive)==ESP_OK&&peer(broadcast);}
- if(pairToken&&(!owner(pairEpoch)||uint32_t(now-pairAt)>=30000)){pairToken=0;pairState=3;}
+ if(pairToken&&!owner(pairEpoch)){pairToken=0;pairState=0;}
+ if(pairToken&&uint32_t(now-pairAt)>=30000)finishPairing(3,now);
  Rx r;for(int n=0;n<64&&xQueueReceive(inbox,&r,0)==pdTRUE;n++){
   if(ControllerCore::elapsed(now,r.at)>200)continue;int slot=roster.find(r.mac);uint8_t role=slot<0?255:roster.entries[slot][6]-1;
   if(r.legacy){if(slot>=0){recordBattery(slot,r.p,now);legacyFeedback(r,role);}continue;}
@@ -483,12 +580,16 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
    if(optionsTransaction.busy()||!pairToken||r.p.token!=pairToken||!r.p.down||!owner(pairEpoch))continue;
    // The selected role was valid when pairing began. A roster edit from an
    // older controller must not turn its delayed CLAIM into a nonexistent team.
-   if(pairRole!=HOST_ROLE&&pairRole>=core.teamCount){pairState=4;pairToken=0;continue;}
-   ButtonRoster next=roster;if(!next.bind(pairSlot,r.mac,pairRole)||!managedNewBinding(r.mac)||!save(next)){pairState=4;pairToken=0;continue;}
+   if(pairRole!=HOST_ROLE&&pairRole>=core.teamCount){finishPairing(4,now);continue;}
+   ButtonRoster next=roster;if(!next.bind(pairSlot,r.mac,pairRole)||!managedNewBinding(r.mac)||!save(next)){finishPairing(4,now);continue;}
    bool held=anyHostDown();otaCode[pairSlot]=0;int old=roster.find(r.mac);if(old>=0){otaCode[old]=0;sessions[old]=Slot();clearBattery(old);hostExpired=true;}
    if(roster.entries[pairSlot][6]&&memcmp(roster.entries[pairSlot],r.mac,6)){feedback(roster.entries[pairSlot],255,nullptr,0,128);esp_now_del_peer(roster.entries[pairSlot]);}
    roster=next;options[pairSlot].p[7]=storedPull(r.mac);if(!customOptions[pairSlot])options[pairSlot].p[1]=pairRole==HOST_ROLE?3:0;if(!buttonEffects[pairSlot].enabled)buttonEffects[pairSlot].inherit(options[pairSlot]);sessions[pairSlot]=Slot();clearBattery(pairSlot);Packet h=make(HELLO,r.p.boot,0,pairRole,false,channel());sessions[pairSlot].hello(r.mac,h,now);sessions[pairSlot].sequence=r.p.sequence;sessions[pairSlot].acceptedDown=bool(r.p.down);if(held&&!anyHostDown())resetHost=true;
-   lastClaimToken=pairToken;lastClaimBoot=r.p.boot;lastClaimSeq=r.p.sequence;lastClaimRole=pairRole;memcpy(lastClaimMac,r.mac,6);pairToken=0;pairState=2;hostExpired=true;feedback(r.mac,pairRole,&r.p,r.p.token);continue;
+   lastClaimToken=pairToken;lastClaimBoot=r.p.boot;lastClaimSeq=r.p.sequence;lastClaimRole=pairRole;memcpy(lastClaimMac,r.mac,6);pairToken=0;pairState=2;hostExpired=true;feedback(r.mac,pairRole,&r.p,r.p.token);
+   if(old>=0&&old!=pairSlot){cancelReadback(uint8_t(old));publishSlot(uint8_t(old),now,pairEpoch);}
+   if(old!=pairSlot)cancelReadback(pairSlot);
+   publishSlot(pairSlot,now,pairEpoch);
+   continue;
   }
   if(r.p.type==HELLO){if(slot>=0){bool down=sessions[slot].down;bool changedBoot=sessions[slot].bound&&sessions[slot].boot!=r.p.boot;
     if(!sessions[slot].hello(r.mac,r.p,now))continue;
@@ -567,7 +668,7 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
    else feedback(roster.entries[i],roster.entries[i][6]-1);
    return true;
  });
- static uint32_t lastStatus=0;if(connected&&uint32_t(now-lastStatus)>=100){lastStatus=now;for(unsigned scan=0;scan<BrainRadio::BUTTON_CAPACITY;scan++){uint8_t i=statusIndex++%BrainRadio::BUTTON_CAPACITY;if(roster.entries[i][6]){status(i,now);break;}}}
+ publishRoster(now);
 #ifdef ARDUINO
  if(diagnosticLock&&xSemaphoreTake(diagnosticLock,0)==pdTRUE){
   if(diagnosticActive){xSemaphoreTake(lock,portMAX_DELAY);bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;bool stillOwner=connected&&blePeer.current(diagnosticEpoch);xSemaphoreGive(lock);const bool valid=idle&&stillOwner&&!updating&&!pairToken&&diagnosticSlot<BUTTON_CAPACITY&&sessions[diagnosticSlot].bound&&sessions[diagnosticSlot].boot==diagnosticRelay.wireBoot;

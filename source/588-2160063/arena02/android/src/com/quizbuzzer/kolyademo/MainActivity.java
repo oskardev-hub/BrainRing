@@ -34,7 +34,7 @@ public class MainActivity extends Activity {
 
   boolean controllerLampMode = false;
 
-  Game game = new Game(), localBackup;
+  Game game = new Game();
 
   int lastBoardScene = -1;
 
@@ -53,8 +53,8 @@ public class MainActivity extends Activity {
   private final ArrayList<Bundle> startupResults = new ArrayList<>();
   private SessionRepository.LoadingHold startupHold;
   private boolean startupReady, startupPaused, startupResumed, startupRestored;
-  private Game startupLive, startupRehearsal;
-  private Exception startupLiveError, startupRehearsalError;
+  private Game startupLive;
+  private Exception startupLiveError;
   // An explicit destination continues after pairing. A recreated Activity
   // may only resume the same controller, never another lamp nearby.
   private Runnable afterLink;
@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
   void cancelDestination(){afterLink=null;restorePeer="";}
   void withLamp(Runnable action){
     cancelDestination();
-    if(localMode){toast("Спершу завершіть тренування");return;}
+    if(localMode)return;
     if(mini.connected()){action.run();return;}
     linkUntil=android.os.SystemClock.elapsedRealtime()+90000;
     afterLink=action;
@@ -144,6 +144,8 @@ public class MainActivity extends Activity {
 
   boolean rulesEditable = true;
 
+  // Only isolated model tests inject a local board. Production starts and
+  // restores the live controller; old phone-only saves stay in their own store.
   boolean localMode = false, dashboardReady = false, shownConnection = false, shownActivity = false;
 
   final TextView[] liveScores = new TextView[Game.MAX_TEAMS];
@@ -195,6 +197,9 @@ public class MainActivity extends Activity {
     if (state != null) {
       Bundle restored = state.getBundle(STARTUP_STATE);
       startupState = restored == null ? new Bundle(state) : restored;
+      // Ignore the obsolete screen *and its drafts and pending export* on
+      // upgrade. Never reinterpret them as edits to a live controller.
+      if (startupState.getBoolean("localMode",false)) startupState = null;
       ArrayList<Bundle> savedResults = state.getParcelableArrayList(STARTUP_RESULTS);
       if (savedResults != null) startupResults.addAll(savedResults);
       if (state.getBoolean(STARTUP_OPEN) && getIntent() != null) getIntent().setAction(AccessNotifications.OPEN);
@@ -203,11 +208,9 @@ public class MainActivity extends Activity {
     loading.setGravity(Gravity.CENTER);
     loading.setBackgroundColor(BG);
     setContentView(loading);
-    persistence.restorePairAsync(startupState != null && startupState.getBoolean("localMode"), now(),
-        (live, liveError, rehearsal, rehearsalError) -> {
+    persistence.restoreLiveAsync(now(), (live, liveError) -> {
           if (destroyed) return;
           startupLive = live; startupLiveError = liveError;
-          startupRehearsal = rehearsal; startupRehearsalError = rehearsalError;
           startupRestored = true;
           completeStartupIfAvailable();
         });
@@ -232,8 +235,6 @@ public class MainActivity extends Activity {
     MiniBle.Listener listener = new MiniBle.Listener() {
 
       public void snapshot(int[] s) {
-        // A queued notification from the old link is never a request to
-        // replace the isolated practice game or its suspended live copy.
         if (localMode) return;
         ControllerSnapshot snapshot=sessionLease.repository.snapshot(sessionLease);
         if(destroyed||snapshot==null)return;
@@ -243,7 +244,6 @@ public class MainActivity extends Activity {
         if(modeChanged)lamp.mode=controllerLampMode;
         remoteMode = !controllerLampMode;
         localMode = false;
-        localBackup = null;
         game.externalControl = true;
         if (!preferences.getBoolean("controllerSeen", false))
           preferences.edit().putBoolean("controllerSeen", true).apply();
@@ -334,7 +334,7 @@ public class MainActivity extends Activity {
       }
 
       public void devices(final java.util.List<android.bluetooth.BluetoothDevice> list) {
-        if (!foreground || destroyed || !ownsSession() || practicing() || list.isEmpty() || mini.connected())
+        if (!foreground || destroyed || !ownsSession() || localMode || list.isEmpty() || mini.connected())
           return;
         final int generation=mini.connectionGeneration;
         final java.util.List<android.bluetooth.BluetoothDevice> choices = new java.util.ArrayList<>(list);
@@ -385,11 +385,6 @@ public class MainActivity extends Activity {
       journalFilter = Math.max(0, Math.min(2, state.getInt("journalFilter", 0)));
       page = Math.max(0, Math.min(3, state.getInt("page", 0)));
       exportData = state.getString("exportData", "");
-      if(state.getBoolean("localMode",false)){
-        if (startupRehearsal != null && startupRehearsalError == null) {
-          localBackup=game;game=startupRehearsal;localMode=true;remoteMode=false;controllerLampMode=false;game.externalControl=false;resumeAddress=null;
-        } else toast("Не вдалося відновити тренування. Гру збережено");
-      }
       if (state.getBoolean("draftLoaded", false)) {
         draftLoaded = true;
         dFalseBlock = state.getBoolean("dFalseBlock", false);
@@ -440,7 +435,6 @@ public class MainActivity extends Activity {
       String[] lamp=getIntent().getStringExtra("console").split(":");
       handler.postDelayed(()->remote.openForTour(lamp[0],lamp.length>1?Integer.parseInt(lamp[1]):-1),800);
     }
-    startupRehearsal = null;
     startupReady = true;
     if (startupResumed) resumeReady();
     ArrayList<Bundle> deliveries = new ArrayList<>(startupResults);
@@ -596,14 +590,6 @@ public class MainActivity extends Activity {
       headerBadge.setOnClickListener(v -> miniOptions());
       headerBadge.setFocusable(true);
       headerBadge.setMinHeight(dp(48));
-    } else if (page==0) {
-      headerBadge.setMinHeight(dp(48));
-      headerBadge.setFocusable(true);
-      headerBadge.setContentDescription("Вийти з тренування та зберегти його на телефоні");
-      headerBadge.setOnClickListener(v -> {
-        if (v==headerBadge && v.isShown() && localMode && foreground && ownsSession())
-          quizGameScreen.rehearsal.exit();
-      });
     }
     header.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
     if(page==0&&(localMode||mini.connected()&&!controllerLampMode)&&!gameHub.showing()){
@@ -683,7 +669,7 @@ public class MainActivity extends Activity {
       final int target = i;
       LinearLayout item = col();
       item.setGravity(Gravity.CENTER);
-      item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x22ffb224), shape(android.graphics.Color.TRANSPARENT,22,0), shape(0xffffffff,22,0)));
+      item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(StageTheme.alpha(UiPalette.ACC,34)), shape(android.graphics.Color.TRANSPARENT,22,0), shape(0xffffffff,22,0)));
       boolean selected = i==selection;
       item.setSelected(selected);
       Motion.press(item);
@@ -919,7 +905,7 @@ public class MainActivity extends Activity {
   }
 
   void connectFound(java.util.List<android.bluetooth.BluetoothDevice> list, int which) {
-    if(!foreground||destroyed||!ownsSession()||practicing()||which<0||which>=list.size())return;
+    if(!foreground||destroyed||!ownsSession()||localMode||which<0||which>=list.size())return;
     if(!sessionLease.repository.normalConnectionAllowed(sessionLease))return;
     if (mini.deviceName(list.get(which)).startsWith("QuizGPIO10-S3")) {
       led.pin = 10;
@@ -1318,7 +1304,7 @@ public class MainActivity extends Activity {
   }
 
   void dispatchReadyActivityResult(int request,int result,Intent data){
-    if(quizGameScreen.result(request,result,data))return;
+    if(request==JournalScreen.EXPORT){journalScreen.exportResult(result,data);return;}
     if(request==AppInstaller.PERMISSION_REQUEST){AppInstaller.permissionResult(this);return;}
     if(request==SignedFirmwareUploader.PICK){SignedFirmwareUploader.result(this,result,data);return;}
     if(request==SuiteUpdater.PICK){SuiteUpdater.fileResult(this,result,data);return;}
@@ -1339,11 +1325,6 @@ public class MainActivity extends Activity {
       return;
     }
   }
-
-  void trainingOptions() { quizGameScreen.trainingOptions(); }
-  boolean practicing() { return localMode || quizGameScreen.rehearsal.busy; }
-  void quickPractice() { quizGameScreen.rehearsal.quickStart(); }
-  void offerConnectedPractice() { quizGameScreen.rehearsal.offerConnected(); }
 
   void toast(String value) {
     Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
@@ -1375,7 +1356,7 @@ public class MainActivity extends Activity {
   }
 
   void recoverKnownController(){
-    if(sessionLease!=null)sessionLease.repository.setRecoveryPermitted(sessionLease,foreground&&!destroyed&&!practicing()&&!pendingMiniScan&&!otaNotice.manual.active()&&!otaTransferActive());
+    if(sessionLease!=null)sessionLease.repository.setRecoveryPermitted(sessionLease,foreground&&!destroyed&&!localMode&&!pendingMiniScan&&!otaNotice.manual.active()&&!otaTransferActive());
   }
   SessionRepository.CommandResult dispatchGameCommand(int kind,int team){
     return sessionLease==null?SessionRepository.CommandResult.RETIRED:sessionLease.repository.gameCommand(sessionLease,kind,team,remoteMode&&!localMode&&!gameHub.scenario()&&!gameHub.blocked());
@@ -1467,7 +1448,7 @@ public class MainActivity extends Activity {
     if (resumeAddress != null) {
       String address = resumeAddress;
       resumeAddress = null;
-      if (!practicing() && !pendingMiniScan) sessionLease.repository.reconnectSaved(sessionLease,address);
+      if (!localMode && !pendingMiniScan) sessionLease.repository.reconnectSaved(sessionLease,address);
     }
     // No stored identity means there is nothing to reconnect silently. A
     // nearby controller must not take over the new host's first screen.
@@ -1559,7 +1540,6 @@ public class MainActivity extends Activity {
     boolean ownsSession=sessionLease!=null&&sessionLease.repository.owns(sessionLease);
     if(ownsSession||localMode)save(true,true);
     destroyed = true;
-    quizGameScreen.destroy();
     stopFrameDiagnostics();
     remote.destroy();
     arenaScreen.destroy();
@@ -1616,7 +1596,6 @@ public class MainActivity extends Activity {
     b.putInt("settingsSection", settingsSection);
     b.putInt("journalFilter", journalFilter);
     b.putString("exportData", exportData);
-    b.putBoolean("localMode",localMode);
     b.putBoolean("draftLoaded", draftLoaded);
     b.putBoolean("dFalseBlock", dFalseBlock);
     b.putBoolean("dFalsePoint", dFalsePoint);

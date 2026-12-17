@@ -17,7 +17,7 @@
     if (d.tv) { tvCommand(d.tv); return; }
     if (d.tvAsk) { tvReport(); return; }
     if (d.soundCheck) { soundCheck(); return; }
-    if (d.tvStatus || d.sound) return; // another hall window talking to the pult
+    if (d.tvStatus || d.sound || d.questionVideoError) return; // another hall window talking to the pult
     if (d.media) mediaChanged();
     poll();
   };
@@ -310,6 +310,7 @@
   function freeMedia() {
     if (!mediaEntry) return;
     mediaEntry.active = false;
+    if (mediaEntry.node.querySelector('video')) soundGate(false);
     for (const m of mediaEntry.node.querySelectorAll('video,audio')) { m.pause(); m.removeAttribute('src'); m.load(); }
     for (const u of mediaEntry.urls) URL.revokeObjectURL(u);
     mediaEntry.node.replaceChildren(); mediaEntry = null;
@@ -335,6 +336,42 @@
   }
   addEventListener('resize', fitQuestion);
   for (const name of ['load', 'error', 'loadedmetadata']) screenEl.addEventListener(name, fitQuestion, true);
+  // A question can be the first clip in the show. Do not treat a playable
+  // soundtrack as a picture, or let native controls unmute it before a frame.
+  function questionVideo(entry, placeholder, url) {
+    const v = h('video', { class: 'frame-probe', preload: 'auto', playsinline: '' });
+    const current = () => entry.active && v.parentNode === entry.node;
+    const play = h('button', { class: 'play-media', type: 'button' }, 'Відтворити відео');
+    const failed = () => {
+      if (!current()) return;
+      play.remove();
+      placeholder.className = 'scene-video-notice';
+      placeholder.setAttribute('role', 'status');
+      placeholder.textContent = 'Відео недоступне. Ведучий продовжить гру.';
+      v.replaceWith(placeholder); releaseVideo(v); fitQuestion();
+      if (channel) channel.postMessage({ questionVideoError: {
+        boot: state.boot, session: state.session, q: state.question?.index
+      } });
+    };
+    v.muted = true;
+    placeholder.before(v);
+    verifyFrames(v, current, () => {
+      placeholder.remove(); v.classList.remove('frame-probe'); v.controls = true;
+      v.addEventListener('error', failed, {once:true});
+      videoSound(v); fitQuestion();
+    }, failed);
+    const start = () => {
+      play.remove();
+      v.play().then(() => { if (current()) videoSound(v); }).catch(error => {
+        if (!current() || error.name === 'AbortError') return;
+        if (error.name !== 'NotAllowedError') { failed(); return; }
+        placeholder.remove(); v.after(play); fitQuestion();
+      });
+    };
+    play.addEventListener('click', start);
+    v.src = url;
+    start();
+  }
   function media(list) {
     const key = JSON.stringify([state.boot, state.session, state.question && state.question.index, list]);
     if (mediaEntry && mediaEntry.key === key) return mediaEntry.node;
@@ -351,6 +388,7 @@
         if (!entry.active) { if (u && u.startsWith('blob:')) URL.revokeObjectURL(u); return; }
         if (!u || !['image', 'video', 'audio'].includes(m.type)) { placeholder.textContent = 'Медіафайл не підготовлено на цьому пристрої'; return; }
         if (u.startsWith('blob:')) entry.urls.push(u);
+        if (m.type === 'video') { questionVideo(entry, placeholder, u); return; }
         const element = h(m.type === 'image' ? 'img' : m.type, { src: u, alt: m.alt || '', controls: m.type !== 'image', preload: 'metadata' });
         element.addEventListener('error', () => { if (entry.active) { placeholder.textContent = 'Не вдалося відкрити медіафайл'; element.replaceWith(placeholder); } });
         placeholder.replaceWith(element);
@@ -475,7 +513,8 @@
   const isQuick = s => s.title === 'Гра на кнопках';
   function top(s, where) {
     const title = !s.title || isQuick(s) ? 'BrainRing' : s.title;
-    return h('div', { class: 'top' }, h('div', { class: 'brand' }, h('i'), h('span', {}, title)), where ? h('div', { class: 'where' }, where) : h('span'));
+    const word = title === 'BrainRing' ? h('span', {class:'wordmark'}, 'Brain', h('em', {}, 'Ring')) : h('span', {}, title);
+    return h('div', { class: 'top' }, h('div', { class: 'brand' }, h('i'), word), where ? h('div', { class: 'where' }, where) : h('span'));
   }
   function center(cls, ...kids) { return h('div', { class: 'center enter' + (cls ? ' ' + cls : '') }, ...kids); }
   function eyebrow(text) { return h('div', { class: 'eyebrow' }, h('i'), h('span', {}, text), h('i')); }
@@ -757,7 +796,7 @@
   function splash(s) {
     const custom = s.logo && !isQuick(s);
     return h('div', { class: 'center enter splash' }, custom ? pic(s.logo, 'brand-logo', logo()) : logo(),
-      s.title && !isQuick(s) ? h('h1', { class: 'splash-title' }, s.title) : null,
+      s.title && (custom || s.title !== 'BrainRing') && !isQuick(s) ? h('h1', { class: 'splash-title' }, s.title) : null,
       s.subtitle && !isQuick(s) ? eyebrow(s.subtitle) : null);
   }
   function person(p, cls, caption) {
@@ -836,7 +875,7 @@
     if (v) releaseVideo(v);
     if (TV.url) URL.revokeObjectURL(TV.url);
     Object.assign(TV, { key: '', wrap: null, node: null, url: '', state: 'none', reason: '', name: '', scene: null });
-    soundGate(false);
+    if (!mediaEntry?.node.querySelector('video')) soundGate(false);
     if (stale) tvReport();
   }
   function teamMediaKey(s, t) {
@@ -929,6 +968,9 @@
     if (!gate) return;
     const v = TV.node || screenEl.querySelector('.intro-scene video');
     if (v && !decodedFrames.has(v)) return;
+    for (const clip of screenEl.querySelectorAll('.media video')) {
+      if (decodedFrames.has(clip) && !clip.paused && !clip.ended && clip.muted) clip.muted = false;
+    }
     soundGate(false);
     if (v && !v.paused && !v.ended && v.muted) {
       v.muted = false;

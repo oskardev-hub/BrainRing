@@ -16,7 +16,6 @@ import java.util.ArrayList;
 final class QuizGameScreen {
 
   private final MainActivity host;
-  final RehearsalScreen rehearsal;
   private TextView returnHint,returnButton,retryQuestion,changeGame;
   private VerdictBar verdict;
   private FinalScores results;
@@ -32,14 +31,11 @@ final class QuizGameScreen {
 
   QuizGameScreen(MainActivity host) {
     this.host = host;
-    rehearsal = new RehearsalScreen(host);
   }
-
-  void trainingOptions() { rehearsal.show(); }
 
   /** One wording for the link state on every tab: what is happening, never protocol details. */
   static String connectionBadge(MainActivity host) {
-    if (host.localMode) return host.page == 0 ? "Тренування · вийти" : "Тренування";
+    if (host.localMode) return "";
     if (host.mini.connected()) return "● Лампа · Bluetooth";
     if (host.mini.active()) {
       String label = DeviceScreen.connectionLabel(host.mini.label(), true);
@@ -47,9 +43,6 @@ final class QuizGameScreen {
     }
     return "● Підключити лампу";
   }
-  boolean result(int request, int result, Intent data) { return rehearsal.result(request, result, data); }
-  void destroy() { rehearsal.destroy(); }
-
   LinearLayout secondaryRow;
   /** The question title shrinks on narrow screens and large system fonts so it never truncates. */
   private int titleSize() {
@@ -83,15 +76,6 @@ final class QuizGameScreen {
       change.setGravity(Gravity.CENTER);
       change.setContentDescription("Зараз гра лише з кнопками. Змінити гру");
       changeGame=change;
-    }
-    TextView localExit=null;
-    if (host.localMode) {
-      localExit=host.textAction("Завершити тренування", new View.OnClickListener() {
-
-        public void onClick(View v) {
-          rehearsal.exit();
-        }
-      });
     }
     host.miniStatus=host.text(host.mini.label(),12,host.MUTED);
     host.miniStatus.setMaxLines(2);host.miniStatus.setVisibility(View.GONE);host.body.addView(host.miniStatus);
@@ -337,12 +321,13 @@ final class QuizGameScreen {
       }
     });
 
-    final TextView exitTraining=localExit;
     host.gameActions.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
       final ClassicDecision opened = new ClassicDecision();
+      final int generation = host.mini.connectionGeneration;
+      final Object connection = host.mini.gatt;
       final boolean canFinish=host.endMatch.getVisibility()==View.VISIBLE;
       final ArrayList<String> items=new ArrayList<String>();
-      // Order: this question, then the whole game, then the session (training or lamp link).
+      // Order: this question, then the whole game, then the lamp link.
       if(canRetry())items.add("Повторити це питання");
       if(host.finish.getVisibility()==View.VISIBLE)items.add("Пропустити питання");
       if(host.localMode&&host.editable())items.add("Назва питання");
@@ -350,9 +335,6 @@ final class QuizGameScreen {
       items.add("Історія гри");
       if(canFinish)items.add("Завершити гру");
       if(host.game.phase!=Game.GAME_OVER&&host.localMode)items.add("Нова гра");
-      if(host.localMode)items.add("Файл тренування");
-      if(exitTraining!=null)items.add("Завершити тренування");
-      if(host.mini.connected())items.add("Пауза й скасування");
       if(changeGame!=null&&host.compact())items.add("Змінити гру");
       if(host.mini.connected())items.add("Від’єднати лампу");
       new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Дії гри").setItems(items.toArray(new String[0]),new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){
@@ -366,19 +348,17 @@ final class QuizGameScreen {
         else if(action.equals("Повторити це питання"))confirmRetry();
         else if(action.equals("Завершити гру"))host.endMatch.performClick();
         else if(action.equals("Нова гра"))host.confirmNewGame();
-        else if(action.equals("Файл тренування"))trainingOptions();
         else if(action.equals("Назва питання"))editQuestion();
         else if(action.equals("Кількість питань"))questionLimitOptions();
         else if(action.equals("Пропустити питання"))host.confirmFinish();
         else if(action.equals("Змінити гру")){
           if(!host.gameHub.scenario()&&!host.gameHub.blocked()&&host.mini.connected())host.gameHub.backToChooser();
         }
-        else if(action.equals("Завершити тренування")&&exitTraining!=null)exitTraining.performClick();
-        else if(action.equals("Пауза й скасування"))new ProductDialog.Builder(host,R.style.ProductDialog)
-          .setTitle("Дії під час гри")
-          .setMessage("Гра на лампі триває незалежно від телефона. Пауза, +10 секунд і скасування всього питання доступні в окремому тренуванні на телефоні. На лампі з підтримкою журналу рахунку можна компенсувати останню підтверджену зміну балів через історію; спроби й таймер при цьому не повертаються.")
-          .setNegativeButton("Закрити",null).setPositiveButton("Історія рахунку",(dialog,whichButton)->host.selectPage(3)).show();
-        else new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Від’єднати лампу?").setMessage("Гра й рахунок залишаться на лампі.").setNegativeButton("Скасувати",null).setPositiveButton("Від’єднати",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){host.disconnectController();}}).show();
+        else if(action.equals("Від’єднати лампу"))new ProductDialog.Builder(host,R.style.ProductDialog)
+          .setTitle("Від’єднати лампу?")
+          .setMessage("Гра й рахунок залишаться на лампі. Щоб повернутися, натисніть «Відновити зв’язок».")
+          .setNegativeButton("Скасувати",null)
+          .setPositiveButton("Від’єднати",(dialog,index)->host.deviceScreen.leaveGame(generation,connection)).show();
       }}).setNegativeButton("Закрити",null).show();
     }});
 
@@ -491,7 +471,6 @@ final class QuizGameScreen {
     }
     host.save(false);
     host.render();
-    rehearsal.revealStep();
   }
 
   void judge(boolean correct) {
@@ -517,7 +496,6 @@ final class QuizGameScreen {
     host.timeoutPlayed = false;
     host.save(false);
     host.render();
-    rehearsal.revealStep();
   }
 
   void tap(int i) {
@@ -539,7 +517,6 @@ final class QuizGameScreen {
     host.game.release(i, host.now());
     host.save(false);
     host.render();
-    if (accepted) rehearsal.revealStep();
   }
 
   void feedback(int i) {
@@ -955,7 +932,7 @@ final class QuizGameScreen {
     next.penalty = false;
     next.answerLeft = next.seconds * 1000L;
     if (host.persistence == null || !host.persistence.saveRules(next, true, host.now())) {
-      host.toast("Не вдалося зберегти нове тренування. Поточну гру залишено"); return;
+      host.toast("Не вдалося зберегти нову гру. Поточну гру залишено"); return;
     }
     host.game = next;
     host.timeoutPlayed = false;

@@ -38,6 +38,12 @@ async function boot() {
     const d = event.data || {};
     if (d.tvStatus) { App.tv = Object.assign({ at: Date.now() }, d.tvStatus); tvPaint(); return; }
     if (d.sound) { soundResult(d.sound); return; }
+    if (d.questionVideoError) {
+      const error = d.questionVideoError, s = App.state;
+      if (s?.arena && !s.arena.paused && s.boot === error.boot && s.arena.session === error.session && s.arena.q === error.q)
+        toast('У вікні залу не вдалося показати відео. Прочитайте питання вголос або призупиніть гру.', 7000, 'bad');
+      return;
+    }
     if (d.tv || d.tvAsk || d.soundCheck) return;
     if (d.media) { App.program = null; clearHostMedia(); if (App.state) render(); }
     poll(true);
@@ -49,17 +55,21 @@ async function boot() {
   setInterval(tickTimers, 100);
   setInterval(() => setConn(Date.now() - App.lastOk < 3500), 500);
 }
+function accessView(...content) {
+  return el('div', { class: 'center' }, el('div', { class: 'panel access' },
+    el('div', { class: 'access-logo' }, el('i', { 'aria-hidden': 'true' }), el('b', {}, 'Brain', el('em', {}, 'Ring'))),
+    el('div', { class: 'access-inner' }, ...content)));
+}
 // The lamp did not answer at all: explain and keep retrying by itself.
 function offline() {
   document.getElementById('app').classList.add('hidden');
   const box = document.getElementById('pairing'); box.classList.remove('hidden');
-  box.replaceChildren(el('div', { class: 'center' }, el('div', { class: 'panel access' },
-    el('div', { class: 'access-logo', 'aria-hidden': 'true' }, el('i')),
+  box.replaceChildren(accessView(
     el('h1', {}, 'Немає зв’язку з лампою'),
     el('p', {},  
       'Перевірте, що лампа увімкнена, а цей пристрій у тій самій мережі Wi‑Fi. Адреса пульта: brainring.local/arena (або IP лампи, його показує застосунок).'),
     el('p', { class: 'access-status', role: 'status' }, el('span', { class: 'spinner' }), 'Повторюємо з’єднання автоматично…'),
-    el('button', { class: 'primary', onclick: () => boot() }, 'Спробувати зараз'))));
+    el('button', { class: 'primary', onclick: () => boot() }, 'Спробувати зараз')));
   clearTimeout(App.offlineTimer); App.offlineTimer = setTimeout(boot, 5000);
 }
 // One login screen for every lamp version (see Access in api.js).
@@ -108,10 +118,10 @@ function pairing() {
         el('div', { class: 'code', id: 'code' }, inputs));
       inputs[0].focus();
     } else if (step.mode === 'request') {
-      body.replaceChildren(el('p', {}, 'Відкрийте BrainRing на телефоні ведучого. Тут натисніть ', el('b', {}, '«Запросити доступ»'), ', а потім підтвердьте запит на телефоні.'),
+      body.replaceChildren(el('p', {}, 'Відкрийте BrainRing на телефоні ведучого. Надішліть запит із цього вікна й підтвердьте його на телефоні.'),
         el('button', { class: 'primary big', id: 'accessRequest', onclick: async e => { e.target.disabled = true; show(await Access.request()); } }, 'Запросити доступ'));
     } else if (step.mode === 'waiting') {
-      body.replaceChildren(el('p', {}, 'Порівняйте цей код із кодом у BrainRing на телефоні ведучого. Якщо коди збігаються, натисніть на телефоні ', el('b', {}, '«Дозволити»'), '.'),
+      body.replaceChildren(el('p', {}, 'Звірте код із тим, що на телефоні ведучого. Якщо коди збігаються, натисніть на телефоні ', el('b', {}, '«Дозволити»'), '.'),
         el('div', { class: 'access-code', 'aria-label': 'Код для порівняння' }, String(step.code || '')));
       if (!step.message) status.textContent = 'Чекаємо на підтвердження…';
       timer = setTimeout(async () => show(await Access.resume()), 1500);
@@ -121,11 +131,9 @@ function pairing() {
       timer = setTimeout(async () => show(await Access.resume()), 4000);
     }
   };
-  box.replaceChildren(el('div', { class: 'center' }, el('div', { class: 'panel access' },
-    el('div', { class: 'access-logo', 'aria-hidden': 'true' }, el('i')),
-    el('div', { class: 'brand-word' }, 'Brain', el('b', {}, 'Ring')),
-    el('h1', {}, 'Вхід у пульт ведучого'), body, status,
-    el('a', { class: 'access-hall', href: SCENARIO_BASE + '/public' }, 'Відкрити лише екран залу'))));
+  box.replaceChildren(accessView(
+    el('h1', {}, 'Пульт ведучого'), body, status,
+    el('a', { class: 'access-hall', href: SCENARIO_BASE + '/public' }, el('i', { 'aria-hidden': 'true' }), 'Відкрити лише екран залу')));
   body.replaceChildren(el('p', { class: 'muted' }, 'З’єднуємося з лампою…'));
   Access.resume().then(show);
 }
@@ -275,7 +283,7 @@ function hotkey(e) {
   const advance = e.key === ' ' || e.key === 'Enter';
   if (advance && e.repeat && e.target.closest?.('#tab-game button, #dock button')) { e.preventDefault(); return; }
   const path = e.composedPath ? e.composedPath() : [e.target];
-  if (path.some(t => t && (t.isContentEditable || t.closest && t.closest('input,textarea,select,button,summary,a[href],label,[role="button"],[role="textbox"],[role="combobox"]')))) return;
+  if (path.some(t => t && (t.isContentEditable || t.closest && t.closest('input,textarea,select,button,summary,video,audio,a[href],label,[role="button"],[role="textbox"],[role="combobox"]')))) return;
   const k = e.key.toLowerCase();
   // The next buzz may arrive before the operator releases Space. In the
   // verdict phase the neutral keys should neither score nor scroll a timer away.
@@ -652,13 +660,20 @@ function draftInput(key, attrs) {
   const value = String(attrs.value === undefined ? '' : attrs.value), old = App.drafts.get(key);
   const input = el('input', Object.assign({}, attrs, { value: old ? old.value : value, 'data-draft': key }));
   if (old && old.base !== value) { input.classList.add('conflict'); input.title = `На лампі зараз: ${value || 'не вказано'}. Ваше незбережене значення залишено.`; }
-  input.addEventListener('input', () => { App.drafts.set(key, { value: input.value, base: old ? old.base : value }); input.classList.add('dirty'); });
+  input.addEventListener('input', () => {
+    // Reverting a number to its displayed value (including blank) cancels
+    // only that edit. Browsers also return '' for an unfinished '-' or 'e'.
+    if (input.type === 'number' && input.value === value && !input.validity.badInput) {
+      App.drafts.delete(key); input.classList.remove('dirty', 'conflict'); input.removeAttribute('title'); return;
+    }
+    App.drafts.set(key, { value: input.value, base: old ? old.base : value });
+    input.classList.add('dirty');
+  });
   if (old) input.classList.add('dirty');
   return input;
 }
 function clearDraft(key, submitted) {
-  const draft = App.drafts.get(key);
-  if (draft && draft.value === submitted) App.drafts.delete(key);
+  return submitted && App.drafts.get(key) === submitted && App.drafts.delete(key);
 }
 function rememberSelect(input, key) {
   const stored = App.selections.get(key);
@@ -667,10 +682,14 @@ function rememberSelect(input, key) {
   return input;
 }
 async function saveEntry(action, op, args, key, input) {
-  const value = input.value;
-  if (!input.checkValidity() || value !== '' && !Number.isFinite(Number(value))) { toast('Введіть допустиме число.', 3000, 'bad'); return; }
+  if (input && (!input.checkValidity() || input.value !== '' && !Number.isFinite(Number(input.value)))) {
+    toast('Введіть допустиме число.', 3000, 'bad'); return;
+  }
+  // A direct verdict supersedes this team's pending points, not a later
+  // edit (even to the same value) made while the lamp was acknowledging it.
+  const submitted = App.drafts.get(key);
   const r = await action(op, args);
-  if (r.ok) { clearDraft(key, value); render(); }
+  if (r.ok && clearDraft(key, submitted)) render();
 }
 function clearHostMedia() {
   for (const entry of App.media.values()) {
@@ -727,7 +746,7 @@ async function loadLibrary(force) {
       if (App.libraryGeneration !== generation) return null;
       const item = lib.scenarios.find(g => g.id === QUICK_ID);
       if (item) {
-        const pkg = BRPack.fromJsonl(await BR.scenario(QUICK_ID, { rev: item.meta?.rev }));
+        const pkg = BRPack.parse(await BR.scenario(QUICK_ID, { rev: item.meta?.rev }));
         item.builtin = isQuickPackage(pkg);
         if (item.builtin) item.quick = pkg;
       }
@@ -2065,11 +2084,12 @@ function entriesPanel(s) {
       cell = el('div', { class: 'row' }, inp, el('button', { class: 'small', onclick: () => saveEntry(act, 'value', { q, team: i, value: inp.value === '' ? null : Number(inp.value) }, key, inp) }, 'Зберегти'));
     } else {
       const key = `${q}.points.${i}`, pts = draftInput(key, { type: 'number', value: e.mark === 'points' ? e.points : '', placeholder: 'бали', style: { width: '90px' }, 'aria-label': `Бали команди ${t.name}` });
+      const verdict = mark => saveEntry(act, 'mark', { q, team: i, mark }, key);
       cell = el('div', { class: 'row' },
-        el('button', { class: 'small ' + (e.mark === 'correct' ? 'ok' : ''), onclick: () => act('mark', { q, team: i, mark: 'correct' }) }, 'Вірно'),
-        el('button', { class: 'small ' + (e.mark === 'wrong' ? 'bad' : ''), onclick: () => act('mark', { q, team: i, mark: 'wrong' }) }, 'Невірно'),
+        el('button', { class: 'small ' + (e.mark === 'correct' ? 'ok' : ''), onclick: () => verdict('correct') }, 'Вірно'),
+        el('button', { class: 'small ' + (e.mark === 'wrong' ? 'bad' : ''), onclick: () => verdict('wrong') }, 'Невірно'),
         pts, el('button', { class: 'small', onclick: () => saveEntry(act, 'mark', { q, team: i, mark: 'points', points: Number(pts.value || 0) }, key, pts) }, 'Бали'),
-        el('button', { class: 'small ghost', title: 'Прибрати оцінку', onclick: () => act('mark', { q, team: i, mark: 'none' }) }, '×'));
+        el('button', { class: 'small ghost', title: 'Прибрати оцінку', onclick: () => verdict('none') }, '×'));
     }
     table.append(el('tr', {}, el('td', {}, t.name), el('td', {}, cell)));
   });
@@ -2242,7 +2262,7 @@ const AI_PROMPT = `Створи гру для BrainRing: один JSON-файл,
 На полі (board) кожне питання має "col" і "row" (номери з 0), ціна береться з "rows". Унікальні id, до 300 питань, текст українською.`;
 // Download the lamp's copy, add this device's media files, save one .brainring file.
 async function exportGame(id, rev) {
-  const pkg = BRPack.fromJsonl(await BR.scenario(id, { rev }));
+  const pkg = BRPack.parse(await BR.scenario(id, { rev }));
   return saveGameFile(pkg);
 }
 // For an independent projector. The host package is private: never put
@@ -2251,7 +2271,7 @@ async function exportGame(id, rev) {
 // the author also selected that exact content for the audience.
 async function exportHallMedia(id, rev) {
   if (!Number.isInteger(rev) || rev < 1) throw Error('Оновіть список ігор і повторіть.');
-  const game = BRPack.fromJsonl(await BR.scenario(id, { rev }));
+  const game = BRPack.parse(await BR.scenario(id, { rev }));
   const refs = gameMediaRefs(game).filter(m => m.show === undefined || m.show === 'question');
   if (!refs.length) return notify('Немає медіа для ZIP', 'У грі немає файлів шоу чи питань. Окремі файли відповідей і підказки ведучого до ZIP не додаються.');
   if (!await ask('Підготувати медіа для залу?', 'ZIP міститиме оригінальні файли шоу й питань. Вони можуть розкрити завдання. ' +
@@ -2597,8 +2617,10 @@ function historyCsv(text) {
 // Access and device configuration use the existing controller screens.
 function renderSettings(s) {
   const root = document.getElementById('settings-content');
-  if (root.contains(document.activeElement) && !['BUTTON', 'SELECT'].includes(document.activeElement.tagName)) return;
   const action = actionFor(s), active = s.mode === 'arena' && s.arena.state === 'running' && !s.arena.paused && !s.arena.packageMissing;
+  const scope = scopeKey(s) + ':' + active;
+  if (root.dataset.scope === scope && root.contains(document.activeElement) && !['BUTTON', 'SELECT'].includes(document.activeElement.tagName)) return;
+  root.dataset.scope = scope;
   const teamsPanel = active ? el('div', { class: 'panel' }, el('h2', {}, 'Команди цієї гри'),
     el('div', { class: 'team-list' }, s.teams.map((t, i) => {
       const name = draftInput(`team.${i}.name`, { value: t.name, maxlength: 40, class: 'grow', 'aria-label': `Назва команди ${i + 1}` });
@@ -2606,13 +2628,29 @@ function renderSettings(s) {
       const save = async () => {
         const n = name.value.trim(), c = color.value;
         if (!n || [...n].length > 40 || new TextEncoder().encode(n).length > 96) { toast('Назва: від 1 до 40 символів.', 3000, 'bad'); return; }
-        const initialScope = scopeKey(s);
-        if (n !== t.name) { const r = await action('team.rename', { team: i, name: n }); if (!r.ok) return; clearDraft(`team.${i}.name`, name.value); }
-        if (c !== t.color) {
-          if (initialScope !== scopeKey(App.state)) { toast(ERR.stale, 3500, 'bad'); return; }
-          const r = await actionFor(App.state)('team.color', { team: i, color: c }); if (!r.ok) return; clearDraft(`team.${i}.color`, color.value);
+        // Snapshot both drafts at the click. Their inputs may keep changing
+        // until the lamp acknowledges the first (rename) and second (colour) commands.
+        const nk = name.dataset.draft, ck = color.dataset.draft;
+        const sentName = App.drafts.get(nk), sentColor = App.drafts.get(ck);
+        if (scopeKey(s) !== scopeKey(App.state) || s.rev !== App.state.rev) {
+          toast(ERR.stale, 3500, 'bad'); renderSettings(App.state); return;
         }
-        toast('Збережено'); renderSettings(App.state);
+        if (n !== t.name && !(await action('team.rename', { team: i, name: n })).ok) return;
+        clearDraft(nk, sentName);
+        if (c !== t.color) {
+          // A co-host may have edited the team between the two commands.
+          // Never rebase this colour onto a different team or a newer choice.
+          const team = App.state.teams[i];
+          if (scopeKey(s) !== scopeKey(App.state) || team?.name !== n ||
+              (team.color !== t.color && team.color !== c)) {
+            toast('Команда змінилася. Колір не надіслано. Перевірте його перед збереженням.', 5500, 'bad');
+            renderSettings(App.state); return;
+          }
+          if (team.color !== c && !(await actionFor(App.state)('team.color', { team: i, color: c })).ok) return;
+        }
+        clearDraft(ck, sentColor);
+        toast(App.drafts.has(nk) || App.drafts.has(ck) ? 'Нові зміни ще не збережено.' : 'Збережено');
+        renderSettings(App.state);
       };
       return el('div', { class: 'team-row' }, color, name, el('button', { class: 'small', onclick: save }, 'Зберегти'),
         el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: t.active, onchange: e => action('team.active', { team: i, on: e.target.checked }) }), 'грає'));

@@ -474,7 +474,11 @@ struct Service {
     if(get&&!strcmp(r.route,"question")){
       uint32_t q=0,session=0,requestedBoot=0;if(!queryNumber(r.query,"q",q)||!queryNumber(r.query,"session",session)||!queryNumber(r.query,"boot",requestedBoot))return error("bad_arg");
       Guard guard(*this);if(!guard.held)return error("busy",503);if(!active()||session!=game->sessionId||requestedBoot!=boot)return error("stale",409);
-      if(!package||q>=package->count)return error("bad_arg");Document d(64*1024);d["data"]=package->question(q);return response(d);
+      if(!package||q>=package->count)return error("bad_arg");
+      Document d(64*1024);d["data"]=package->question(q);
+      if(package->questions[q].type==Numeric)
+        projectionNumber(d["data"].as<JsonObject>(),"target",package->question(q)["target"].as<double>());
+      return response(d);
     }
     if(!strcmp(r.route,"history")){
       uint32_t file=0,offset=0;char fileText[16]={};const bool specific=queryText(r.query,"file",fileText,sizeof fileText);
@@ -482,8 +486,15 @@ struct Service {
       if(specific){Guard guard(*this);if(!guard.held)return error("busy",503);if(active()&&game->sessionId==file&&(del||game->state!=Finished))return error("locked",409);guard.drop();
         if(get)return history(file,offset);
         if(del){
-          if(file==LegacyOriginal::Session)LegacyOriginal::forget(files);
-          if(!files.remove(summaryPath(file)))return error("not_found",404);
+          // A failed history deletion must leave the 588 rollback copy intact.
+          if(!files.remove(summaryPath(file))){
+            if(file==LegacyOriginal::Session&&files.exists(summaryPath(file)))return error("storage",500);
+            return error("not_found",404);
+          }
+          if(file==LegacyOriginal::Session&&!LegacyOriginal::forget(files)){
+            LegacyOriginal::migrate(files); // if storage is still down, boot will retry from the intact OGS record
+            return error("storage",500);
+          }
           if(historyIndex&&historyIndex->session==file)historyIndex.reset();
           files.remove(journalPath(file));files.remove(sourcePath(file));freeBytes=files.free();return success();
         }

@@ -37,7 +37,7 @@ body.blank #stage,body.blank::after{display:none}body.blank,body.blank #screen{b
 /* ---- header */
 .top{display:flex;justify-content:space-between;align-items:center;gap:3vw;min-height:6vh}
 .brand{display:flex;align-items:center;gap:1.6vh;min-width:0;font:800 2.6vh/1 var(--display);letter-spacing:.24em;text-transform:uppercase;color:var(--gold2);text-shadow:0 0 3vh #ffb62755}
-.brand i,.logo i{display:inline-block;flex:none;width:5vh;height:5vh;border-radius:50%;border:.6vh solid #ffffff1c;border-top-color:var(--gold);border-right-color:var(--gold);background:radial-gradient(circle,var(--gold2) 0 18%,var(--gold) 22% 27%,transparent 30%);transform:rotate(-20deg);box-shadow:0 0 3vh #ffb62744}
+.brand i{width:4.48vh;height:4.48vh}
 .brand span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .where{display:flex;gap:1.2vw;align-items:center;font:700 2vh/1 var(--display);color:var(--muted);letter-spacing:.2em;text-transform:uppercase;white-space:nowrap}
 .where b{color:var(--gold2);font-weight:800;border:1px solid #ffb62766;border-radius:99px;padding:1vh 1.6vw;background:linear-gradient(180deg,#ffb6271f,#ffb62708);box-shadow:inset 0 1px 0 #ffffff1a,0 0 3vh #ffb62722}
@@ -199,11 +199,12 @@ h1{font:900 10vh/1.02 var(--display);margin:0;letter-spacing:-.015em;color:var(-
   text-shadow:0 .06em .14em #04152e,0 0 .45em #04152e}
 
 /* ---- BrainRing logo and splash */
-.logo{display:flex;flex-direction:column;align-items:center;gap:4vh}
-.logo i{width:22vh;height:22vh;border-width:2.6vh;box-shadow:0 0 16vh #ffb62766,inset 0 0 4vh #ffb62733;animation:spin-in 1.4s cubic-bezier(.2,.8,.2,1) both}
-@keyframes spin-in{from{transform:rotate(-200deg) scale(.6);opacity:0}to{transform:rotate(-20deg)}}
-.logo b{font:900 min(11vh,12vw)/1 var(--display);letter-spacing:.06em;text-shadow:0 0 6vh #ffffff22}.logo b em{font-style:normal;color:var(--gold);text-shadow:0 0 6vh #ffb62788}
-.logo .sub{font-size:3.4vh;color:var(--ink);opacity:.8}
+.logo{display:flex;align-items:center;gap:.27em;font:850 min(13.8vh,12.3vw)/1 var(--display);
+ white-space:nowrap;filter:drop-shadow(0 .045em .09em #02091f80)}
+.logo i{width:1.125em;height:1.125em}
+.logo b{font-weight:inherit}
+.logo+.sub:not(:empty){color:var(--br-paper);font:550 clamp(18px,3.3vh,46px)/1.2 var(--text);letter-spacing:.01em;text-shadow:0 2px 6px #000b}
+.splash .brand-logo .logo{font-size:min(6vh,6vw)}
 .splash{gap:3vh}
 .splash .brand-logo{position:relative;width:min(44vw,40vh);height:min(44vw,40vh);border-radius:4vh;overflow:visible}
 .splash .brand-logo.ready{filter:drop-shadow(0 0 6vh #ffb62755) drop-shadow(0 3vh 6vh #000c)}
@@ -295,9 +296,10 @@ body.fs #place,body.placed #place{display:none}
 .place-card button.ghost{background:transparent;color:var(--muted);font-weight:500;font-size:15px;padding:6px}
 .place-art{position:relative;width:180px;height:84px}
 .place-art i{position:absolute;top:10px;width:76px;height:52px;border:3px solid #3a3f55;border-radius:8px}
-.place-art i:first-child{left:0}.place-art i:last-child{right:0;border-color:var(--gold);box-shadow:0 0 18px #ffb62755}
-.place-art::after{content:"";position:absolute;left:20px;top:22px;width:40px;height:26px;border-radius:5px;background:var(--gold);animation:slide 2.4s ease-in-out infinite}
-@keyframes slide{0%,15%{transform:none}55%,100%{transform:translateX(100px)}}
+.place-art i:first-child{left:0}.place-art i:last-child{right:0;border-color:var(--br-gold)}
+.place-art::after{content:"";position:absolute;left:23px;top:21px;width:30px;height:30px;background:var(--br-buzzer) center/contain no-repeat;animation:slide 2.4s ease-in-out infinite}
+@keyframes slide{0%,15%{transform:none}55%,100%{transform:translateX(104px)}}
+[data-still] .place-art::after{animation:none;transform:translateX(104px)}
 
 /* ---- phones and portrait screens (optional remote view) */
 @media (max-width:760px),(max-aspect-ratio:1/1){
@@ -335,9 +337,8 @@ body.fs #place,body.placed #place{display:none}
 @keyframes aurora-b{to{transform:translate(-30vw,-14vh) scale(1.2)}}
 .st-beam{background:linear-gradient(180deg,#ff6b8640,#ff1f4b14 45%,transparent 80%)}
 .st-floor{background-image:linear-gradient(#ff1f4b30 1px,transparent 1px),linear-gradient(90deg,#ff1f4b30 1px,transparent 1px)}
-/* living gold: the title shines all the time */
-.brand span,.splash-title,.logo b,.logo b em,h1{background:var(--gold-flow);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:gold-flow 6s linear infinite}
-.brand span{text-shadow:none;filter:drop-shadow(0 0 1.2vh #ffb62788)}
+/* The custom event title can shimmer; the BrainRing mark stays still. */
+.splash-title,h1{background:var(--gold-flow);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:gold-flow 6s linear infinite}
 .splash-title{filter:drop-shadow(0 .5vh 0 #0009) drop-shadow(0 0 3vh #ffb62799) drop-shadow(0 0 8vh #ff1f4b66)}
 h1{text-shadow:none;filter:drop-shadow(0 .4vh 0 #0008) drop-shadow(0 0 3vh #ffb62755)}
 .team-title h1,.floor-card b{animation:none}
@@ -348,7 +349,7 @@ body:is([data-view=board],[data-view=question],[data-view=scores],[data-view=res
  background:linear-gradient(180deg,#08183180 0%,#04112bea 34%,#041028ce 68%,#061228a6)}
 body.blank :is(#fullscreen,.media-setup,.sound-gate,#net){visibility:hidden}
 #screen .brand span,#screen h1:not(.splash-title){background:none;color:var(--paper);filter:none;animation:none;text-shadow:0 .28vh .7vh #0007}
-#screen .brand i{border-color:#ffffff48;border-top-color:var(--sun);border-right-color:var(--sun);box-shadow:none;background:radial-gradient(circle,var(--sun) 0 19%,transparent 22%)}
+#screen .brand .wordmark{letter-spacing:-.04em;text-transform:none;color:var(--br-paper)}
 .brand{font-size:2.9vh;letter-spacing:.145em}
 .where{min-width:0;max-width:64%;font-size:2.15vh;color:var(--paper);letter-spacing:.13em}
 .where span{overflow:hidden;text-overflow:ellipsis}
@@ -398,7 +399,7 @@ body{background:transparent}body.blank{background:#000}
 /* team video: big 16:9 stage above the team name; the photo layout returns when it ends, is skipped or fails */
 .team-video{display:none;min-height:0}
 /* Decode silently without hiding the fallback or presenting a black clip. */
-.team-video.frame-probe,.intro-scene .full video.frame-probe{display:block;position:absolute;inset:0 auto auto 0;width:2px;height:2px;opacity:.01;overflow:hidden;pointer-events:none}
+.team-video.frame-probe,.intro-scene .full video.frame-probe,#screen .media video.frame-probe{display:block;position:absolute;inset:0 auto auto 0;width:2px;height:2px;opacity:.01;overflow:hidden;pointer-events:none}
 .scene-video-notice{color:#bed0df;font:650 clamp(13px,2.3vh,24px)/1.3 var(--body,inherit);margin:.5em auto;max-width:80vw}
 .intro-scene .scene-video-notice{position:absolute;inset:auto 6vw 5vh;text-align:center;z-index:4}
 .team-scene.has-video{grid-template-rows:1fr auto;gap:2.5vh}
@@ -476,7 +477,7 @@ body #fullscreen:focus-visible,body .media-setup:focus-within{opacity:1!importan
 .q-wrap.paged{overflow:auto;overscroll-behavior:contain;scrollbar-color:var(--gold) transparent}
 .q-wrap.paged:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 @media(max-width:760px),(max-aspect-ratio:1/1){
-  .brand{font-size:13px;letter-spacing:.08em}.brand i{width:25px;height:25px;border-width:3px}
+  .brand{font-size:13px;letter-spacing:.08em}.brand i{width:23px;height:23px}
   .where{font-size:11px;max-width:55%;letter-spacing:.04em}
   .where b{padding:7px 8px}.cat{font-size:14px;padding:0 4px;line-height:1.24}.cat b{font-size:18px;padding:4px 8px}
   .board{min-height:58vh;gap:4px}.board .col{font-size:clamp(9px,2.45vw,17px);min-height:46px;letter-spacing:0;overflow-wrap:anywhere}

@@ -13,6 +13,14 @@
   const picker = document.getElementById('theme');
   const note = document.getElementById('theme-note');
   const root = document.documentElement;
+  // The lamp and the offline simulator both allow local blob images. Keep
+  // one trusted mark for this document's lifetime, including bfcache restores.
+  const buzzer = new Blob([`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>
+    <linearGradient id='d' x1='0' y1='0' x2='0' y2='1'><stop stop-color='#ffe3a6'/><stop offset='1' stop-color='#eca744'/></linearGradient>
+    <path d='M28.977 12.279A13.5 13.5 0 1 1 19.721 3.023' fill='none' stroke='#f5c976' stroke-width='3' stroke-linecap='round'/>
+    <circle cx='16' cy='16' r='7.5' fill='url(#d)'/>
+  </svg>`], { type: 'image/svg+xml' });
+  root.style.setProperty('--br-buzzer', 'url("' + URL.createObjectURL(buzzer) + '")');
   const still = document.getElementById('still');
   const preview = document.getElementById('preview');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');

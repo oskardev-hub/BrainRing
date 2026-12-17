@@ -12,6 +12,27 @@ struct BleOutbox {
   if(!p||!n||n>20)return false;
   bool replaceable=telemetry(p[0])&&!(p[0]==0x6b&&n==20&&p[2]==255&&p[14]==0xa7);
   if(replaceable)for(unsigned i=0;i<count;i++)if(items[i].epoch==epoch&&items[i].bytes[0]==p[0]&&!(p[0]==0x6b&&items[i].size==20&&items[i].bytes[2]==255&&items[i].bytes[14]==0xa7)&&(p[0]==0x54||p[0]==0x58||p[0]==0x73||items[i].bytes[2]==p[2])){memcpy(items[i].bytes,p,n);items[i].size=n;return true;}
+  // The roster scanner normally pairs a status with a version. Dense
+  // rosters need more frequent link rows than version/name fragments.
+  // Preserve FIFO order; a refused periodic frame retains its own cursor.
+  // Leave room for user actions, empty slots and game snapshots.
+  if(p[0]==0x70||p[0]==0x71||p[0]==0x72||p[0]==0x6b){
+   unsigned team=0,versions=0,slots=0;
+   for(unsigned i=0;i<count;++i){
+    if(items[i].epoch!=epoch)continue;
+    const uint8_t op=items[i].bytes[0];
+    if(op==0x70||op==0x71)++team;
+    else if(op==0x72)++versions;
+    else if(op==0x6b&&items[i].size==20&&items[i].bytes[2]!=255&&items[i].bytes[6]!=255)++slots;
+   }
+   // Four queued occupied slots imply independent scans: the paired
+   // scanner can only have two complete pairs and one pending version.
+   const bool dense=slots>=4;
+   if(p[0]==0x70&&team>=(dense?2u:4u))return false;
+   if(p[0]==0x71&&dense&&team>=2)return false;
+   if(p[0]==0x72&&versions>=(dense?1u:2u))return false;
+   if(p[0]==0x6b&&n==20&&p[2]!=255&&p[6]!=255&&slots>=5)return false;
+  }
   // Android retries a command when its ACK is delayed. Retain one identical
   // ACK/rejection per session so retries cannot consume every reserved slot.
   if(p[0]==0x41||p[0]==0x45)for(unsigned i=0;i<count;i++)

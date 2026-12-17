@@ -48,6 +48,7 @@ final class RemoteConsole {
   // ---- finding the lamp
   private AlertDialog connectDialog;
   private HotspotPassword manualPassword;
+  private LampWifiJoin hotspotRequest;
   private boolean looking;
   private long lookupUntil;
 
@@ -281,15 +282,33 @@ final class RemoteConsole {
     final boolean[] answered = {false};
     // «Скасувати» before Android answers: withdraw the network request too, so a late
     // answer can neither keep the lamp network nor open the remote nobody waits for.
-    wait.setOnDismissListener(x -> { if (connectDialog == wait) connectDialog = null; if (!answered[0]) LampWifiJoin.cancel(host); });
-    wait.show();
-    LampWifiJoin.join(host, ssid, password, (joined, problem) -> {
+    wait.setOnDismissListener(x -> {
       if (connectDialog != wait) return;
+      connectDialog = null;
+      if (!answered[0]) releaseHotspot();
+    });
+    wait.show();
+    hotspotRequest = LampWifiJoin.join(host, ssid, password, (joined, problem) -> {
+      if (connectDialog != wait) return;
+      if (!wait.isShowing() || host.destroyed || !host.ownsSession()) {
+        releaseHotspot();
+        wait.dismiss();
+        return;
+      }
       answered[0] = true;
       wait.dismiss();
-      if (host.destroyed) return;
-      if (joined) open(LampHotspot.ADDRESS, lampCode); else manualHotspot(ssid, lampCode);
+      if (joined) {
+        open(LampHotspot.ADDRESS, lampCode);
+      } else {
+        releaseHotspot();
+        manualHotspot(ssid, lampCode);
+      }
     });
+  }
+
+  private void releaseHotspot() {
+    if (hotspotRequest != null) hotspotRequest.release();
+    hotspotRequest = null;
   }
 
   /** Android 9 and older, or a refused request: the user joins in system settings once. */
@@ -339,6 +358,7 @@ final class RemoteConsole {
     d.setContentView(buildScreen(), new ViewGroup.LayoutParams(-1, -1));
     d.setOnDismissListener(x -> {
       if (dialog != d) return;
+      releaseHotspot();
       dialog = null; host.handler.removeCallbacks(pollTick); host.handler.removeCallbacks(clock);
       closeConfirm(null); lamp = new Link("", "", -1);
     });
@@ -2096,6 +2116,7 @@ final class RemoteConsole {
     return Color.rgb(r, g, b);
   }
   void destroy() {
+    releaseHotspot();
     hideHotspotPassword();
     closeConfirm(null);
     looking = false; host.handler.removeCallbacks(lookup); host.handler.removeCallbacks(pollTick); host.handler.removeCallbacks(clock);

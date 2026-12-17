@@ -9,12 +9,17 @@ import android.media.*;
 import android.view.*;
 import android.widget.*;
 import java.util.ArrayList;
+import android.net.Uri;
+import java.io.OutputStream;
+import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Internal JournalScreen module. Session/activity state is owned by MainActivity.
  */
 final class JournalScreen {
 
+  static final int EXPORT = 71;
   private final MainActivity host;
 
   JournalScreen(MainActivity host) {
@@ -176,9 +181,41 @@ final class JournalScreen {
       i.addCategory(Intent.CATEGORY_OPENABLE);
       i.setType("application/json");
       i.putExtra(Intent.EXTRA_TITLE, filename);
-      host.startActivityForResult(i, 71);
+      host.startActivityForResult(i, EXPORT);
     } catch (Exception e) {
       host.toast("Не вдалося відкрити вибір файлу");
     }
+  }
+
+  // The journal shares request 71 with older builds. Keep the result handler
+  // with its live owner; retired phone-only import results are never opened.
+  void exportResult(int result, Intent data) {
+    if (result != Activity.RESULT_OK) return;
+    if (data == null || data.getData() == null) { host.toast("Файл не вибрано"); return; }
+    export(host, data.getData(), host.exportData);
+  }
+
+  private static void export(MainActivity screen, Uri uri, String value) {
+    if (value == null || value.isEmpty()) { screen.toast("Немає даних для експорту"); return; }
+    screen.toast("Зберігаємо журнал…");
+    final Context app = screen.getApplicationContext();
+    final WeakReference<MainActivity> target = new WeakReference<>(screen);
+    final byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+    new Thread(() -> {
+      boolean saved = false;
+      try {
+        try (OutputStream output = app.getContentResolver().openOutputStream(uri, "wt")) {
+          if (output == null) throw new java.io.IOException();
+          output.write(bytes); output.flush();
+        }
+        saved = true;
+      } catch (Exception ignored) {}
+      final boolean success = saved;
+      new Handler(Looper.getMainLooper()).post(() -> {
+        MainActivity host = target.get();
+        if (host != null && !host.destroyed && host.ownsSession())
+          host.toast(success ? "Журнал збережено" : "Не вдалося зберегти журнал");
+      });
+    }, "br-game-export").start();
   }
 }

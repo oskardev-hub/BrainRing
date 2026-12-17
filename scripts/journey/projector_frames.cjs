@@ -21,10 +21,11 @@ async function fixture() {
     '-c:v','libvpx','-threads','1','-c:a','libopus','-shortest','-f','webm','pipe:1']);
   const clip=(name,data)=>({src:name,sha256:hash(data),type:'video'});
   const intro=clip('audio.mov',audio), valid=clip('good.webm',good);
-  const game={format:'brainring.arena',version:1,id:'frame-test',title:'Медіа перевірка',intro,
+  const game={format:'brainring.arena',version:1,id:'frame-test',title:'Медіа перевірка',intro,rules:{reveal:'onSelect'},
     teams:[{name:'Орбіта',video:intro},{name:'Промінь',video:valid}],
     blocks:[{id:'open',kind:'info',title:'Відкриття'},{id:'one',kind:'sequence',questions:[
-      {id:'q',type:'buzzer',text:'Демонстраційне питання',answer:'HOST_PRIVATE_TEST',price:100}]}]};
+      {id:'q',type:'buzzer',text:'Демонстраційне питання',answer:'HOST_PRIVATE_TEST',price:100,media:[{...intro,show:'question'}]},
+      {id:'q2',type:'buzzer',text:'Наступне питання',answer:'HOST_PRIVATE_TEST',price:200,media:[{...valid,show:'question'}]}]}]};
   const files=[{name:'game.json',data:JSON.stringify(game)},{name:'media/'+intro.sha256+'.mov',data:audio},
     {name:'media/'+valid.sha256+'.webm',data:good}];
   return {valid,archive:{name:'frames.brainring',mimeType:'application/zip',buffer:Buffer.from(await (await zip.write(files)).arrayBuffer())}};
@@ -115,7 +116,10 @@ async function run() {
     await l.evaluate(sha=>{
       const from=Media.url.bind(Media);
       Media.url=async ref=>{
-        if(ref.sha256===sha) await new Promise(resolve=>{window.releaseMedia=resolve;});
+        if(ref.sha256===sha) {
+          Media.url=from; // delay only the presentation, not the next question
+          await new Promise(resolve=>{window.releaseMedia=resolve;});
+        }
         return from(ref);
       };
     },valid.sha256);
@@ -132,6 +136,41 @@ async function run() {
     await p.locator('#tvLine').getByText(/▶ /).waitFor();
     await button(show,'Інтро').click();
     await Promise.all([l,r].map(h=>sceneFallback(h,'Відео недоступне. Показуємо заставку.')));
+    // Continue from the same show into two video questions. The first file
+    // has playable sound but no picture. Never let it give the answer away.
+    await Promise.all([l,r].map(h=>h.evaluate(()=>{samples.length=0;})));
+    await p.locator('#dock button.primary').first().click();
+    await p.waitForFunction(()=>App.state.arena.block===1&&!App.busy,null,{timeout:5000});
+    if(await p.evaluate(()=>App.state.arena.q<0)) await p.locator('#dock button.primary').first().click();
+    await Promise.all([l,r].map(h=>sceneFallback(h,'Відео недоступне. Ведучий продовжить гру.')));
+    await p.locator('.toast').getByText(/У вікні залу не вдалося показати відео/).waitFor({timeout:2000});
+    await shot(r,'verified-question-fallback');
+    for(const h of [l,r]) assert.doesNotMatch(await h.locator('#screen').innerText(),/HOST_PRIVATE_TEST/);
+    await p.locator('#dock button.primary').first().click();
+    await r.locator('.mini-floor').waitFor({timeout:5000});
+    await sim.post('/sim/press','team=2');
+    await p.locator('#dock button.ok').click({timeout:6000});
+    await p.waitForFunction(()=>App.state.arena.phase==='resolved'&&!App.busy);
+    await p.locator('#dock button.primary').first().click();
+    await Promise.all([l,r].map(h=>h.waitForFunction(()=>{
+      const v=document.querySelector('.media video');
+      return v?.videoWidth>0 && v.currentTime>.3 && !v.paused && !v.muted && v.controls;
+    },null,{timeout:6000})));
+    const preview=p.locator('#tab-game .media video').first();
+    // Native player keys must not fire a second command into the game.
+    await preview.focus();await p.keyboard.press('Space');
+    await p.waitForFunction(()=>!document.querySelector('#tab-game .media video').paused);
+    const phase=()=>p.evaluate(async()=>(await BR.json('GET','state')).arena.phase);
+    assert.equal(await phase(),'ready','playing the host preview must not open contestant buttons');
+    await p.locator('#dock button.primary').first().click();
+    await r.locator('.mini-floor').waitFor({timeout:5000});
+    await sim.post('/sim/press','team=1');
+    await p.locator('#dock button.ok').waitFor();
+    await preview.focus();await p.keyboard.press('1');
+    assert.equal(await phase(),'answer','a focused media player must not score for a team');
+    await p.locator('#dock button.ok').click({timeout:6000});
+    await p.waitForFunction(()=>App.state.arena.phase==='resolved'&&!App.busy);
+    console.log('PASS video questions: silent unsupported-track fallback in both halls, next clip with frames and audio, player keys isolated from game actions');
     assert.deepEqual(errors,[]);
     console.log('PASS audio-only MOV: no unmuted playback even on sound click, team/intro fallbacks, local guidance; valid delayed video keeps picture and audio');
   }finally{await browser.close(); sim.stop();}

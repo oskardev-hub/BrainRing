@@ -16,8 +16,9 @@ public final class R {
     public static final int brainring_background=0x7f020000;
   }
   public static final class drawable {
-    public static final int dialog_background=0x7f030000;
-    public static final int ic_launcher=0x7f030001;
+    public static final int dialog_background=0x7f030001;
+    public static final int ic_launcher=0x7f030002;
+    public static final int launcher_mark=0x7f030003;
   }
   public static final class id {
     public static final int update_panel=0x7f040000;
@@ -26,5 +27,8 @@ public final class R {
     public static final int AppTheme=0x7f050000;
     public static final int ProductDialog=0x7f050001;
     public static final int ProductDialogMotion=0x7f050002;
+  }
+  public static final class xml {
+    public static final int lamp_usb=0x7f060000;
   }
 }

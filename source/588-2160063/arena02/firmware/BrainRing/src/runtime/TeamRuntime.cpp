@@ -21,7 +21,10 @@ void teamRuntime(uint32_t now){
  // Publish the warning even then; all ordinary dirty rows still wait.
  if(core.dirty&&!(owner==TeamRecoveryBlocked&&core.live.phase==7)){xSemaphoreGive(lock);return;}
  revision=core.generation;
- if(blePeer.epoch!=lastEpoch){lastEpoch=blePeer.epoch;nameAt=0;nameTeam=255;for(unsigned i=0;i<ControllerCore::TEAMS;i++)namesPending[i]=i<core.teamCount;}
+ // Do not label a row or name fragment for the previous subscriber with
+ // the new phone's epoch if reconnect occurs after releasing the lock.
+ const uint32_t epoch=blePeer.epoch;
+ if(epoch!=lastEpoch){lastEpoch=epoch;nameAt=0;nameTeam=255;for(unsigned i=0;i<ControllerCore::TEAMS;i++)namesPending[i]=i<core.teamCount;}
  if(nameTeam>=core.teamCount){nameTeam=255;nameAt=0;}
  if(nameTeam!=255){
   // A rename can arrive through another controller while this name is split
@@ -43,9 +46,9 @@ void teamRuntime(uint32_t now){
   ScoreJournal::put(p+14,uint32_t(core.scores[i]),4);p[18]=1;
  }
  xSemaphoreGive(lock);
- ControllerCore::checksum(p);if(!notifyFrame(p,20))return;sentAt=now;
+ ControllerCore::checksum(p);if(!notifyFrame(p,20,epoch))return;sentAt=now;
  xSemaphoreTake(lock,portMAX_DELAY);
- if(revision!=core.generation){xSemaphoreGive(lock);return;}
+ if(revision!=core.generation||blePeer.epoch!=epoch){xSemaphoreGive(lock);return;}
  if(naming){nameAt+=take;if(nameAt>=n){namesSent[nameTeam]=nameHash(nameCopy);nameTeam=255;nameAt=0;}}
  else{++cursor;unsigned i=p[2];if(namesPending[i]||namesSent[i]!=nameHash(core.teamNames[i])){namesPending[i]=false;nameTeam=i;nameAt=0;memcpy(nameCopy,core.teamNames[i],97);}}
  xSemaphoreGive(lock);

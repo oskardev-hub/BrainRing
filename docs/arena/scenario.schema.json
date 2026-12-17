@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://brainring.local/arena/scenario.schema.json",
  "title": "BrainRing game package (brainring.arena v1)",
- "description": "Structural schema. Semantic checks (unique ids, board cells, size limits 96 KB / 300 questions) are done by tools/arena_pack.py, the web editor and the lamp. See SCENARIO_FORMAT.md and GAME-PACKAGE.md.",
+ "description": "Structural schema. Semantic checks (unique ids, board cells, size limits 96 KB / 300 questions) are done by the web editor and the lamp. See SCENARIO_FORMAT.md and GAME-PACKAGE.md.",
  "type": "object",
  "required": [
   "format",
@@ -706,6 +706,10 @@
         "auction": {
          "type": "object",
          "properties": {
+          "judge": {
+           "enum": ["best", "each"],
+           "description": "best — відповідає лідер торгів; each — ведучий оцінює кожну ставку окремо."
+          },
           "blind": {
            "type": "boolean",
            "description": "Приховати питання до прийнятого закриття ставок. Без явного значення це правило діє в раунді з hidden=true."

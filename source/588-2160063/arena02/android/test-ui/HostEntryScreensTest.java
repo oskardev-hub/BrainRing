@@ -58,41 +58,6 @@ public class HostEntryScreensTest {
   @Test @Config(qualifiers="w412dp-h915dp-mdpi") public void tall() throws Exception { capture(1); }
   @Test @Config(qualifiers="w840dp-h600dp-mdpi") public void wide() throws Exception { capture(1); }
 
-  @Test public void practice() throws Exception { practice(1); }
-  @Test @Config(qualifiers="w320dp-h640dp-mdpi") public void practiceLarge() throws Exception { practice(1.8f); }
-  private void practice(float scale) throws Exception {
-    ActivityController<MainActivity> controller = StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
-    app = controller.get();
-    try {
-      app.otaNotice.stop();
-      android.provider.Settings.Global.putFloat(app.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,0f);
-      Configuration q = new Configuration(app.getResources().getConfiguration());
-      width=q.screenWidthDp; height=q.screenHeightDp;
-      q.fontScale=scale;
-      app.getResources().updateConfiguration(q,app.getResources().getDisplayMetrics());
-      app.onConfigurationChanged(q);
-      find("Спробувати без лампи").performClick();
-      // Baseline 603 asks the host to choose and confirm a separate game.
-      AlertDialog menu=ShadowAlertDialog.getLatestAlertDialog();
-      if(menu!=null&&menu.isShowing()&&menu.getListView()!=null){
-        menu.getListView().performItemClick(null,0,0);
-        AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();
-        confirm.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-      }
-      RehearsalScreenTest.await(()->app.localMode);
-      frame("10-practice-read");
-      app.primary.performClick();
-      assertEquals(Game.OPEN,app.game.phase);
-      frame("11-practice-open");
-      app.tiles[0].performClick();
-      assertEquals(Game.WON,app.game.phase);
-      frame("12-practice-answer");
-      app.yes.performClick();
-      frame("13-practice-done");
-    } finally {
-      controller.pause().stop().destroy();
-    }
-  }
   private void capture(float scale) throws Exception {
     ActivityController<MainActivity> controller = StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
     app = controller.get();
@@ -105,6 +70,8 @@ public class HostEntryScreensTest {
       app.getResources().updateConfiguration(q,app.getResources().getDisplayMetrics());
       app.onConfigurationChanged(q);
       frame("01-connect");
+      assertNull(ActivitySmokeTest.findText(app.root,"Спробувати без лампи"));
+      assertNotNull(find("Знайти лампу"));
       find("Як підключити лампу").performClick();
       frame("02-help");
       app.mainScroll.scrollTo(0,10_000);
@@ -133,6 +100,17 @@ public class HostEntryScreensTest {
       app.mini.listener.snapshot(board);
       app.render();
       frame("08-in-progress");
+      find("Продовжити").performClick();
+      assertTrue(app.dashboardReady);
+      assertFalse(app.localMode);
+      frame("10-buttons-open");
+      board[0]=Game.WON;board[1]=1;board[4]=30000;
+      app.mini.listener.snapshot(board);
+      app.render();
+      assertEquals(0,app.game.winner);
+      assertTrue(app.decisionRow.isShown());
+      frame("11-buttons-answer");
+      app.gameHub.backToChooser();
       app.mini.ready=app.mini.physicalConnected=app.mini.busy=false;
       app.mini.lampNetwork.reset();
       app.mini.boardSnapshot=null;
@@ -142,6 +120,8 @@ public class HostEntryScreensTest {
       assertTrue(app.persistence.saveRules(practice,true,app.now()));
       app.build();
       frame("09-return");
+      assertNull(ActivitySmokeTest.findText(app.root,"Продовжити тренування"));
+      assertNotNull(find("Відновити зв’язок"));
     } finally {
       app.mini.ready=app.mini.physicalConnected=false;
       controller.pause().stop().destroy();

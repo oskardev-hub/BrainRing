@@ -49,13 +49,30 @@ final class WirelessScreen {
   private long rosterUntil,nextListRequest;
   private boolean rosterRequested,rosterResponse;
 
+  // Slot numbers are reused. Invalidate old editors even if the same MAC
+  // leaves a slot and later comes back during one Bluetooth session.
+  private final int[] bindingRevision = new int[128];
+
+  private static boolean sameMac(byte[] a,int left,byte[] b,int right) {
+    if (a==null || b==null || left+6>a.length || right+6>b.length) return false;
+    for (int i=0;i<6;i++) if(a[left+i]!=b[right+i])return false;
+    return true;
+  }
+
   final class Selection {
     final int generation=host.mini.connectionGeneration,index,count=host.game.teamCount;
     final byte[] mac;
-    Selection(int index){this.index=index;mac=index>=0&&index<128&&rows[index]!=null?java.util.Arrays.copyOfRange(rows[index],8,14):null;}
+    final int revision;
+    Selection(int index) {
+      this.index=index;
+      boolean scoped=index>=0&&index<rows.length;
+      revision=scoped?bindingRevision[index]:0;
+      mac=scoped&&rows[index]!=null?java.util.Arrays.copyOfRange(rows[index],8,14):null;
+    }
     boolean current(){
       boolean same=generation==host.mini.connectionGeneration&&host.mini.connected();
-      if(index>=0&&index<128)same&=mac!=null&&rows[index]!=null&&(rows[index][6]&255)!=255&&java.util.Arrays.equals(mac,java.util.Arrays.copyOfRange(rows[index],8,14));
+      if(index>=0&&index<rows.length)same&=revision==bindingRevision[index]&&rows[index]!=null
+          &&(rows[index][6]&255)!=255&&sameMac(mac,0,rows[index],8);
       if(!same)host.toast("Кнопка або підключення змінилися. Відкрийте її налаштування знову");
       return same;
     }
@@ -117,6 +134,30 @@ final class WirelessScreen {
     for(int i=0;i<128;i++)if(rows[i]!=null&&(rows[i][6]&255)!=255){total++;if(!versionText(i).equals("Версія невідома"))known++;}
     return total==0?"Переглянути версії": "Відомі версії: "+known+" із "+total;
   }
+  private void storeRow(int i, byte[] row) {
+    boolean empty=(row[6]&255)==255;
+    boolean wasBound=rows[i]!=null&&(rows[i][6]&255)!=255;
+    if (wasBound && (empty || !sameMac(rows[i],8,row,8))) {
+      bindingRevision[i]++;
+      options[i]=null;
+      if(awaiting==i)cancelRead();
+      if(pendingOptionSlot==i)clearOptionSave();
+      if(stageSlot==i) {
+        cancelStageRead();
+        pendingStyle=null;
+        styleReadbackConfirmed=false;
+        if(stageDialog!=null)stageDialog.dismiss();
+      }
+    }
+    // The firmware coalesces versions and roster independently. A matching
+    // version may have arrived *before* the replacement's first roster row.
+    if (empty || !sameMac(versions[i],3,row,8)) {
+      versions[i]=null;
+      versionAt[i]=0;
+    }
+    rows[i]=row.clone();rowAt[i]=SystemClock.elapsedRealtime();
+  }
+
   void receive(byte[] p){
     if(host.destroyed||!response(p))return;
     if((p[0]&255)==0x6b&&(p[2]&255)==255&&(p[14]&255)==0xa7){receiveWiredPull(p);return;}
@@ -132,16 +173,21 @@ final class WirelessScreen {
     if((p[0]&255)==0x6d){
       int i=p[2]&255;
       if(i<128){
+        // 0x6d carries only a slot number, never a MAC. Do not cache stale unsolicited data.
+        boolean reading=awaiting==i&&awaitingSelection!=null&&awaitingSelection.current();
+        boolean saving=pendingOptionSlot==i&&pendingOptionSelection!=null&&pendingOptionSelection.current();
+        if(awaiting==i)cancelRead();
+        if(!reading&&!saving)return;
         options[i]=java.util.Arrays.copyOfRange(p,3,16);
-        if (pendingOptionSlot == i && pendingOptionSelection != null && pendingOptionSelection.current() && java.util.Arrays.equals(pendingOptions, options[i])) {optionReadbackConfirmed=true;confirmWrites();}
-        if(awaiting==i){boolean current=awaitingSelection!=null&&awaitingSelection.current();cancelRead();if(current&&dialog!=null&&dialog.isShowing())editOptions(i);}
+        if(saving&&java.util.Arrays.equals(pendingOptions,options[i])){optionReadbackConfirmed=true;confirmWrites();}
+        if(reading&&dialog!=null&&dialog.isShowing())editOptions(i);
       }
       return;
     }
     int index=p[2]&255;state=p[3]&255;slot=p[4]&255;role=p[5]&255;
     if(index<128){rosterResponse=true;if((p[6]&255)!=255)listed=true;}
     if(rosterRequested&&rosterResponse&&SystemClock.elapsedRealtime()>=rosterUntil)listed=true;
-    if(index<128){rows[index]=p.clone();rowAt[index]=SystemClock.elapsedRealtime();}
+    if(index<128)storeRow(index,p);
     if(dialog!=null&&dialog.isShowing()){
       if(index<128)updateLabel(index);
       int bound=updateEmpty();
@@ -183,7 +229,6 @@ final class WirelessScreen {
     shown.setOnDismissListener(d->{if(wiredPullDialog==shown){wiredPullDialog=null;clearWiredPullTimeout();wiredPullPending=wiredPullConfirmed=-1;}});
     ProductDialog.onShow(shown,d->{shown.getButton(-1).setOnClickListener(v->{if(wiredPullConfirmed>=0)requestWiredPull(wiredPullChoice.getSelectedItemPosition());});shown.getButton(-3).setOnClickListener(v->requestWiredPull(-1));requestWiredPull(-1);});shown.show();
   }
-  private final String[] shownText=new String[128];
   /** Name first and large, link/battery state coloured, technical details small and quiet. */
   CharSequence styled(String d){
     String[] lines=d.split("\n");
@@ -202,14 +247,17 @@ final class WirelessScreen {
     boolean bound=rows[i]!=null&&(rows[i][6]&255)!=255;
     label.setVisibility(bound?View.VISIBLE:View.GONE);
     if(bound){
-      String plain=description(i);if(!plain.equals(shownText[i])){shownText[i]=plain;label.setText(styled(plain));}
+      String plain=description(i);
+      if(!plain.contentEquals(label.getText())){
+        label.setText(styled(plain));
+        label.setContentDescription(plain+", налаштування");
+      }
       int role=rows[i][6]&255;
       int color=role<host.game.teamCount?host.game.colors[role]:host.ACC;
       if(!Integer.valueOf(color).equals(label.getTag())){
         android.graphics.drawable.GradientDrawable marker=host.shape(color,10,0);marker.setBounds(0,0,host.dp(12),host.dp(40));
         label.setCompoundDrawables(marker,null,null,null);label.setCompoundDrawablePadding(host.dp(12));label.setTag(Integer.valueOf(color));
       }
-      label.setContentDescription(description(i)+", налаштування");
     }
   }
   int updateEmpty(){
@@ -375,12 +423,11 @@ final class WirelessScreen {
     return SignedFirmwareFile.word(version,9)>=PULL_RELEASE;
   }
   void editOptions(final int index){
-    final int generation=host.mini.connectionGeneration;
+    final Selection target=new Selection(index);
     final byte[] b=options[index];if(b==null||b.length!=13)return;
     if(optionsDialog!=null)optionsDialog.dismiss();
     LinearLayout content=host.col();content.setPadding(host.dp(8),host.dp(8),host.dp(8),host.dp(8));
     byte[] selected=rows[index];
-    final byte[] selectedMac=selected==null?null:java.util.Arrays.copyOfRange(selected,8,14);
     LinearLayout input=section(content,"Фізична кнопка","");
     final Spinner pull=choice(input,"Підтяжка входу",new String[]{"До плюса (3,3 В)","До мінуса (GND)","Вимкнено"},pullSelection(b[7]&255));
     final boolean pullAvailable=pullSupported(FirmwareVersion.build(host.mini.firmwareVersion),selected,versions[index]);
@@ -393,7 +440,7 @@ final class WirelessScreen {
           ||SignedFirmwareFile.word(versions[index],9)<2160030){
         stages.addView(host.text("Потрібне ПЗ 0.2.16 (30) на лампі й кнопці.",14,host.MUTED));
       }else{
-        TextView open=host.button("Вибрати етап гри",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View view){chooseStage(index);}});addAction(stages,open);
+        TextView open=host.button("Вибрати етап гри",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View view){if(target.current())chooseStage(index);}});addAction(stages,open);
       }
     }
     LinearLayout effects=section(content,"Світлові ефекти","");
@@ -419,8 +466,7 @@ final class WirelessScreen {
     optionsDialog=editor;
     ProductDialog.onShow(editor,new DialogInterface.OnShowListener(){public void onShow(DialogInterface ignored){editor.getButton(-1).setOnClickListener(new View.OnClickListener(){public void onClick(View v){
       byte[] current=rows[index];
-      if(generation!=host.mini.connectionGeneration){host.toast("Підключення змінилося. Відкрийте кнопку знову");return;}
-      if(current==null||selectedMac==null||(current[6]&255)==255||!java.util.Arrays.equals(selectedMac,java.util.Arrays.copyOfRange(current,8,14))){host.toast("Кнопку замінено. Відкрийте налаштування знову");return;}
+      if(!target.current())return;
       if(pullAvailable&&!pullSupported(FirmwareVersion.build(host.mini.firmwareVersion),current,versions[index])){host.toast("Версія кнопки не підтверджена");return;}
       String hex=color.getText().toString().trim();if(!hex.matches("#?[0-9a-fA-F]{6}")){color.setError("Введіть 6 символів HEX");color.requestFocus();return;}
       int rgb=Integer.parseInt(hex.replace("#",""),16);byte[] p=packet(4,index,0);

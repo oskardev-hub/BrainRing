@@ -33,11 +33,11 @@ public class ClassicRulesOptionsTest {
     assertEquals(4,restored.wrongPenalty);assertEquals(100,restored.targetScore);assertEquals(2,restored.timeoutMode);
     assertTrue(a.mini.commands.isEmpty());
   }
-  @Test public void unsupportedControllerTimeoutAutomationIsVisibleButDisabled(){
+  @Test public void controllerExplainsWhoDecidesInsteadOfShowingDisabledPhoneOnlyChoices(){
     a.localMode=false;a.mini.ready=true;a.game.externalControl=true;a.draftLoaded=false;a.build();
-    assertTrue(((RadioButton)a.root.findViewById(210)).isChecked());
-    assertFalse(a.root.findViewById(211).isEnabled());assertFalse(a.root.findViewById(212).isEnabled());
-    assertNotNull(ActivitySmokeTest.findText(a.root,"Автоматичні дії таймера доступні лише в тренуванні на телефоні. На лампі рішення після завершення часу приймає ведучий."));
+    for (int id:new int[]{210,211,212})assertNull(a.root.findViewById(id));
+    assertNotNull(ActivitySmokeTest.findText(a.root,"Коли час відповіді вийде, рішення приймає ведучий."));
+    assertEquals(0,a.dTimeout);
   }
   @Test public void activeQuestionRetainsDraftWithoutApplyingRules(){
     a.ruleInputs[3].setText("5");a.game.open(a.now());a.render();

@@ -54,4 +54,66 @@ public class Design467Test {
   a.mini.commands.clear();s.stageDialog.getButton(-1).performClick();assertFalse(a.mini.commands.isEmpty());byte[] written=a.mini.commands.peekLast();assertEquals(11,written[2]&255);assertEquals(12,written[4]&255);
   s.stageDialog.dismiss();s.optionsDialog.dismiss();
  }
+  private OtaNotice readyCatalogue() {
+    OtaNotice reminder = a.otaNotice;
+    reminder.stop();
+    OtaCommandJournalTest.connect(a);
+    a.remoteMode = true;
+    a.game.externalControl = true;
+    reminder.recovery.checked = a.mini.gatt;
+    reminder.checkedGatt = a.mini.gatt;
+    reminder.checkedVersion = a.mini.firmwareVersion;
+    reminder.firmware = OtaCommandJournalTest.TARGET;
+    reminder.firmwareCatalogueChecked = true;
+    reminder.nextCheck = Long.MAX_VALUE;
+    reminder.querying = false;
+    a.mini.busy = true; // No transport writes.
+    assertFalse(ProductDialog.hasOpen(a));
+    return reminder;
+  }
+
+  private void tick(OtaNotice reminder) {
+    a.handler.removeCallbacks(reminder.tick);
+    reminder.tick.run();
+  }
+
+  @Test @Config(shadows=ReadableGattShadow.class)
+  public void routineUpdateWaitsForTheHostToLeaveTheRound() {
+    OtaNotice reminder = readyCatalogue();
+    a.gameHub.chooseButtons();
+    a.game.round = 12;
+    for (int phase : new int[]{Game.WON, Game.EXPIRED, Game.PAUSED, Game.DONE,
+        Game.READING, Game.ARMING, Game.OPEN}) {
+      a.game.phase = phase;
+      tick(reminder);
+      assertNull("No modal over a live host screen, phase " + phase, reminder.notice);
+      assertTrue("Not silently snoozed", reminder.canRemind());
+    }
+    a.game.phase = Game.GAME_OVER;
+    a.gameHub.backToChooser();
+    tick(reminder);
+    assertNotNull("A queued update is still available outside play", reminder.notice);
+    assertTrue(reminder.notice.isShowing());
+  }
+
+  @Test @Config(shadows=ReadableGattShadow.class)
+  public void remoteConsoleDoesNotLoseFocusToAnUpdate() throws Exception {
+    OtaNotice reminder = readyCatalogue();
+    a.gameHub.backToChooser();
+    ((java.util.concurrent.ThreadPoolExecutor)
+        org.robolectric.util.ReflectionHelpers.getField(a.remote, "io")).shutdownNow();
+    a.mini.observeLampWifi(new org.json.JSONObject().put("wifiSta", true)
+        .put("wifiConfigured", true).put("ip", "192.168.0.40"));
+    a.remote.show();
+    android.app.Dialog panel = org.robolectric.util.ReflectionHelpers.getField(a.remote, "dialog");
+    assertTrue(panel.isShowing());
+    tick(reminder);
+    assertNull("No automatic modal on a full-screen remote", reminder.notice);
+    panel.dismiss();
+    idle();
+    tick(reminder);
+    assertNotNull(reminder.notice);
+    assertTrue(reminder.notice.isShowing());
+  }
+
 }

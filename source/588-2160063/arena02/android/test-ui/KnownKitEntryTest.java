@@ -156,84 +156,80 @@ public class KnownKitEntryTest {
       a.build();
     }
   }
-  private AlertDialog practicePrompt() {
-    find("Тренування без лампи").performClick();
-    AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();
-    assertNotNull(dialog);
-    assertTrue(dialog.isShowing());
-    return dialog;
+
+  private void noPractice(android.view.View view) {
+    String text=(view instanceof TextView?((TextView)view).getText().toString():"")
+        + " " + String.valueOf(view.getContentDescription());
+    String key=text.toLowerCase(java.util.Locale.ROOT);
+    assertFalse(text,key.contains("тренува") || key.contains("спробувати без лампи"));
+    if(view instanceof android.view.ViewGroup) {
+      android.view.ViewGroup group=(android.view.ViewGroup)view;
+      for(int i=0;i<group.getChildCount();i++)noPractice(group.getChildAt(i));
+    }
   }
-  @Test public void connectedHostCanDeclineOrPracticeThenReturnToTheSameKit() throws Exception {
-    observeKit(Game.READING);
-    Game real=a.game;
-    int initial=a.mini.connectionGeneration;
-    AlertDialog consent=practicePrompt();
-    assertEquals("Залишитися в грі",consent.getButton(AlertDialog.BUTTON_NEGATIVE).getText().toString());
-    consent.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
-    assertTrue(a.mini.connected());
-    assertEquals(initial,a.mini.connectionGeneration);
-    assertSame(real,a.game);
-    assertEquals(19,real.scores[0]);
-    assertTrue(a.mini.commands.isEmpty());
-    practicePrompt().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-    RehearsalScreenTest.await(()->a.localMode);
-    assertFalse(a.mini.connected());
-    assertSame(real,a.localBackup);
-    assertNotSame(real,a.game);
-    assertEquals(0,a.game.scores[0]);
-    assertEquals(19,real.scores[0]);
-    assertEquals(38,real.round);
-    a.game.adjustScore(0,2,a.now());
-    a.headerBadge.performClick();
-    assertFalse(a.localMode);
-    assertSame(real,a.game);
-    assertEquals(38,a.game.round);
-    assertEquals(19,a.game.scores[0]);
-    assertTrue(a.mini.commands.isEmpty());
-    assertEquals(KIT,prefs.getString("controllerAddress",""));
-    assertTrue(prefs.getBoolean("rememberController",false));
-    assertNotNull(find("Продовжити тренування"));
+
+  @Test @Config(qualifiers="w320dp-h640dp-mdpi")
+  public void connectionAndSearchStayFocusedOnTheKitEvenWithSavedPhoneData() throws Exception {
+    Game previous=new Game();
+    previous.round=13;previous.scores[0]=53;
+    assertTrue(a.persistence.saveRules(previous,true,a.now()));
+    SharedPreferences saved=a.getSharedPreferences("rehearsal",0);
+    java.util.Map<String,?> before=saved.getAll();
+    a.build();noPractice(a.root);
+    assertNotNull(find("Знайти іншу лампу"));
+    allow();
     find("Відновити зв’язок").performClick();
-    assertEquals(KIT,a.mini.reconnectAddress());
-    assertFalse(a.mini.userDetached);
-    // Return only the lamp's frame: do not reseed scores or force the chooser.
-    assertEquals(19,a.game.scores[0]);
-    observeKit(Game.READING,false);
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    noPractice(a.root);
+    find("Скасувати пошук").performClick();
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    noPractice(a.root);
+    assertEquals(KIT,SessionRepository.savedController(a));
+    assertEquals(before,saved.getAll());
+    assertEquals(53,a.persistence.restore(true,a.now()).scores[0]);
+  }
+
+  @Test public void onlyRealGameModesAreOfferedAndNoCommandSent() {
+    observeKit(Game.READING);
+    Game original=a.game;
+    int initial=a.mini.connectionGeneration;
+    noPractice(a.root);
+    assertNotNull(find("Лише кнопки"));
+    assertNotNull(find("Гра з питаннями"));
     find("Продовжити").performClick();
     assertTrue(a.dashboardReady);
+    noPractice(a.root);
+    a.miniOptions();
+    AlertDialog menu=ShadowAlertDialog.getLatestAlertDialog();
+    noPractice(menu.getWindow().getDecorView());
+    assertNotNull(ActivitySmokeTest.findText(menu.getWindow().getDecorView(),"Знайти іншу лампу"));
+    assertNotNull(ActivitySmokeTest.findText(menu.getWindow().getDecorView(),"Від’єднати й забути лампу"));
+    menu.dismiss();
+    assertTrue(a.mini.connected());
+    assertEquals(initial,a.mini.connectionGeneration);
+    assertSame(original,a.game);
     assertEquals(38,a.game.round);
     assertEquals(19,a.game.scores[0]);
     assertTrue(a.mini.commands.isEmpty());
-    assertEquals(2,a.persistence.restore(true,a.now()).scores[0]);
   }
-  @Test public void activeRoundAndLatePhaseChangeNeverDisconnectForPractice() {
-    observeKit(Game.READING);
-    AlertDialog stale=practicePrompt();
-    int generation=a.mini.connectionGeneration;
-    int[] board=a.mini.boardSnapshot.clone();
-    board[0]=Game.OPEN;
-    a.mini.boardSnapshot=board;
-    a.mini.listener.snapshot(board);
-    stale.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+
+  @Test public void activeRoundDoesNotOfferAnOfflineSwitchOrLoseTheLamp() {
+    observeKit(Game.OPEN);
+    noPractice(a.root);
+    find("Продовжити").performClick();
+    noPractice(a.root);
+    a.gameActions.performClick();
+    AlertDialog actions=ShadowAlertDialog.getLatestAlertDialog();
+    android.widget.ListView items=actions.getListView();
+    for(int i=0;i<items.getCount();i++)
+      assertFalse(items.getItemAtPosition(i).toString().toLowerCase(java.util.Locale.ROOT).contains("тренува"));
+    actions.dismiss();
     assertTrue(a.mini.connected());
     assertFalse(a.localMode);
-    assertEquals(generation,a.mini.connectionGeneration);
     assertEquals(Game.OPEN,a.game.phase);
-    AlertDialog active=practicePrompt();
-    assertNull(ActivitySmokeTest.findText(active.getWindow().getDecorView(),"Почати тренування"));
-    assertNotNull(ActivitySmokeTest.findText(active.getWindow().getDecorView(),"Залишитися в грі"));
-    active.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
-    assertTrue(a.mini.connected());
-    assertTrue(a.mini.commands.isEmpty());
-  }
-  @Test public void successfulPracticeConsentCannotOutliveAGeneration() {
-    observeKit(Game.READING);
-    AlertDialog stale=practicePrompt();
-    a.mini.connectionGeneration++;
-    stale.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-    assertTrue(a.mini.connected());
-    assertFalse(a.localMode);
     assertEquals(19,a.game.scores[0]);
+    assertEquals(38,a.game.round);
+    assertTrue(a.mini.commands.isEmpty());
   }
 
   @Test public void aMissingSavedLampOffersRecoveryInsteadOfAnEndlessInitialSearch() {
@@ -245,5 +241,66 @@ public class KnownKitEntryTest {
     assertEquals(KIT,prefs.getString("controllerAddress",""));
     assertTrue(find("Знайти іншу лампу").isEnabled());
     assertTrue(find("Відновити зв’язок").isEnabled());
+  }
+
+  private AlertDialog detachFromGame() {
+    observeKit(Game.READING);
+    // Include the normal ready status, which drives the connection screen rebuild.
+    a.mini.status("Лампа на зв’язку");
+    find("Продовжити").performClick();
+    assertTrue(a.dashboardReady);
+    a.gameActions.performClick();
+    AlertDialog actions=ShadowAlertDialog.getLatestAlertDialog();
+    assertTrue(actions.isShowing());
+    android.widget.ListView list=actions.getListView();
+    int index=-1;
+    for(int i=0;i<list.getCount();i++) if("Від’єднати лампу".contentEquals((CharSequence)list.getItemAtPosition(i))) index=i;
+    assertTrue(index>=0);
+    list.performItemClick(null,index,index);
+    AlertDialog confirmation=ShadowAlertDialog.getLatestAlertDialog();
+    assertNotSame(actions,confirmation);
+    assertTrue(confirmation.isShowing());
+    return confirmation;
+  }
+  @Test public void gameMenuDisconnectKeepsTheKitAndNeverResetsTheRound() {
+    AlertDialog confirmation=detachFromGame();
+    confirmation.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    assertFalse(a.mini.connected());
+    assertTrue(a.mini.userDetached);
+    assertEquals(KIT, SessionRepository.savedController(a));
+    assertEquals(19, a.game.scores[0]);
+    assertEquals(38, a.game.round);
+    assertTrue(a.mini.commands.isEmpty());
+    find("Відновити зв’язок").performClick();
+    assertEquals(KIT, a.mini.reconnectAddress());
+    assertFalse(a.mini.userDetached);
+    observeKit(Game.READING, false);
+    // The chosen buttons mode resumes directly; there is no second chooser.
+    assertFalse(a.gameHub.showing());
+    assertTrue(a.dashboardReady);
+    assertEquals(38,a.game.round);
+    assertEquals(19,a.game.scores[0]);
+    assertTrue(a.mini.commands.isEmpty());
+  }
+  @Test public void gameMenuDisconnectCannotAffectAReplacementKit() {
+    AlertDialog confirmation=detachFromGame();
+    a.mini.connectionGeneration++;
+    a.mini.retryDevice=adapter.getRemoteDevice(OTHER);
+    assertTrue(prefs.edit().putString("controllerAddress",OTHER).commit());
+    confirmation.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    assertTrue(a.mini.connected());
+    assertEquals(OTHER,SessionRepository.savedController(a));
+  }
+
+  @Test public void gameMenuCannotDropAnUnacknowledgedAction() {
+    AlertDialog confirmation=detachFromGame();
+    a.mini.awaitingAck=true;
+    confirmation.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    assertTrue(a.mini.connected());
+    assertTrue(a.mini.awaitingAck);
+    assertEquals(KIT,SessionRepository.savedController(a));
   }
 }

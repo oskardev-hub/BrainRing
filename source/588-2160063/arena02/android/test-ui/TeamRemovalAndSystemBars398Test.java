@@ -88,9 +88,9 @@ public class TeamRemovalAndSystemBars398Test {
    View dock=a.root.getChildAt(a.root.getChildCount()-1);assertEquals(a.dp(800)-24-a.dp(8),dock.getBottom());if(pass==0)a.build();
   }
  }
- @Test public void trainingIsSeparateFromFindingTheLamp(){
+ @Test public void firstLaunchOffersJustFindingTheLamp(){
   MainActivity a=open();
-  assertNotNull(ActivitySmokeTest.findText(a.root,"Спробувати без лампи"));
+  assertNull(ActivitySmokeTest.findText(a.root,"Спробувати без лампи"));
   assertNotNull(ActivitySmokeTest.findText(a.root,"Знайти лампу"));
   assertFalse(a.localMode);
  }

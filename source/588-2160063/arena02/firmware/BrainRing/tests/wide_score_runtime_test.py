@@ -21,8 +21,12 @@ bool connected=true,statusSubscribed=true,pendingAck=false;
 int txStorage;int *tx=&txStorage;
 struct Peer { uint32_t epoch=1; } blePeer;
 std::vector<std::array<uint8_t,20>> frames;
+bool reconnectOnNotify=false;
 bool notifyFrame(const uint8_t *p,size_t n,uint32_t epoch=UINT32_MAX) {
-  assert(n==20 && (epoch==UINT32_MAX || epoch==blePeer.epoch));
+  assert(n==20);
+  // Same native handle, different BLE epoch after releasing the core lock.
+  if(reconnectOnNotify){++blePeer.epoch;reconnectOnNotify=false;}
+  if(epoch!=UINT32_MAX&&epoch!=blePeer.epoch)return false;
   std::array<uint8_t,20> frame;memcpy(frame.data(),p,n);frames.push_back(frame);return true;
 }
 bool managedLocalWifi() { return false; }
@@ -136,6 +140,15 @@ int main() {
     full|=uint32_t(1)<<f[2];if(f[4]&2)allowed|=uint32_t(1)<<f[2];
   }
   assert(full==UINT32_MAX&&allowed==(uint32_t(1)<<31));
+  invalidateTeamNames();frames.clear();
+  teamRuntime(51000);assert(frames.size()==1&&frames[0][0]==0x70);
+  reconnectOnNotify=true;teamRuntime(51100);
+  assert(!reconnectOnNotify&&frames.size()==1&&"old name chunk reached a new subscriber");
+  teamRuntime(51200);assert(frames.size()==2&&frames.back()[0]==0x70);
+  teamRuntime(51300);assert(frames.size()==3&&frames.back()[0]==0x71&&frames.back()[3]==0);
+  reconnectOnNotify=true;teamRuntime(51400);
+  assert(!reconnectOnNotify&&frames.size()==3&&"old roster row reached a new subscriber");
+  puts("PASS team/name notifications stay scoped across reconnect between serialization and enqueue");
   puts("PASS production BLE ownership: technical pause, blocked checkpoint, 12/32-team masks, Classic and Arena tournament");
   puts("PASS production BLE wide scores: 12 team frames, exact signed range, subscribe/reconnect hydration and repeated recovery");
   puts("PASS production team names: rename refresh on existing connection and coherent restart during chunk transfer");

@@ -3,11 +3,39 @@
 // an audience response: unknown extension fields can contain host secrets.
 #include "ScenarioEngine.h"
 #include <algorithm>
+#include <stdio.h>
 #include <string>
 
 namespace Scenario {
 constexpr size_t MaxProjection = 32 * 1024;
 
+// ArduinoJson v6 rounds floats to about ten significant digits on output.
+// On the return trip from a browser that can turn a previously distinct
+// answer into a tie. Emit *numbers*, never quoted strings; only replace
+// the library's token when it would drop significant digits. No user text
+// goes into serialized(), only bounded decimal formatting of finite values.
+inline std::string projectionDecimal(double value) {
+  if(!isfinite(value))return "null";
+  double units,scale;
+  char text[48];
+  if(decimalUnits(value,units,scale)){
+    int digits=0;
+    for(double s=scale;s>1;s/=10)++digits;
+    snprintf(text,sizeof text,"%.*f",digits,units/scale);
+  }else{
+    // Beyond the bounded decimal grid, retain as much as the parser kept.
+    snprintf(text,sizeof text,"%.16g",value);
+    if(strtod(text,nullptr)!=value)snprintf(text,sizeof text,"%.17g",value);
+  }
+  return text;
+}
+inline void projectionNumber(JsonObject out,const char *key,double value) {
+  out[key]=value;
+  if(value==trunc(value)&&fabs(value)<1e7)return;
+  const auto number=projectionDecimal(value);
+  std::string normal;serializeJson(out[key],normal);
+  if(number!=normal)out[key]=serialized(number);
+}
 inline void projectionText(JsonObject out,const char *key,const char *value,size_t limit=SIZE_MAX) {
   if(!value)return;
   size_t n=strlen(value);
@@ -298,7 +326,7 @@ inline bool privateState(Document &doc,const Game &g,const Package *package,cons
   auto entries=a.createNestedArray("entries");
   for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i){
     const auto &value=g.entries[i];auto e=entries.createNestedObject();e["team"]=i;
-    if(value.hasValue)e["value"]=value.value;if(value.hasBid)e["bid"]=value.bid;
+    if(value.hasValue)projectionNumber(e,"value",value.value);if(value.hasBid)e["bid"]=value.bid;
     static const char *marks[]={"none","correct","wrong","points"};e["mark"]=marks[value.mark<4?value.mark:0];
     if(value.mark==PointsMark)e["points"]=value.points;
   }
@@ -413,7 +441,15 @@ inline bool publicState(Document &doc,const Game &g,const Package *package,const
     }
     if(showAnswer){
       projectionField(question,source,"answer");
-      if(ref.type==Numeric&&!question.containsKey("answer"))question["answer"]=std::to_string(source["target"].as<double>());
+      if(ref.type==Numeric){
+        const char *answer=source["answer"]|"";
+        while(whitespace(*answer))++answer;
+        if(!*answer){
+          // Use the operator's JSON number, not fixed six-place formatting:
+          // a small non-zero target must never be revealed as zero.
+          question["answer"]=projectionDecimal(source["target"].as<double>());
+        }
+      }
     }
     auto media=question.createNestedArray("media");
     for(JsonObjectConst sourceMedia:source["media"].as<JsonArrayConst>()){
@@ -423,7 +459,7 @@ inline bool publicState(Document &doc,const Game &g,const Package *package,const
     }
     if(g.entriesCommitted&&(ref.type==Numeric||ref.type==Written||ref.type==Manual)){
       auto values=question.createNestedArray("values");
-      for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(!sittingOut(g,int(i))&&g.entries[i].hasValue){auto value=values.createNestedObject();value["team"]=i;value["value"]=g.entries[i].value;}
+      for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i)if(!sittingOut(g,int(i))&&g.entries[i].hasValue){auto value=values.createNestedObject();value["team"]=i;projectionNumber(value,"value",g.entries[i].value);}
     }
     if(ref.type==Auction&&g.bidsClosed&&auctionEach(*package,g.q)){
       // Every bid goes on screen once bidding closes; verdicts once scored.

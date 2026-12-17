@@ -51,6 +51,13 @@
     return fallback;
   }
 
+  // Reject an oversized collection instead of importing a plausible-looking
+  // game whose last questions, players or prizes have silently disappeared.
+  function bounded(items, max, label) {
+    if (items.length > max) throw Error(label + ': ' + items.length + ' (дозволено до ' + max + '). Розділіть список і спробуйте ще раз.');
+    return items;
+  }
+
   // True for the original format (not a BrainRing package).
   function isOriginal(game) {
     return isObj(game) && game.format === undefined && Array.isArray(game.cats);
@@ -87,7 +94,7 @@
       const captain = lead ? text(lead.name) : '';
       if (captain) team.captain = cut(captain, 96);
       const members = [];
-      for (const m of (get(t, 'members') || []).slice(0, 16)) {
+      for (const m of bounded(get(t, 'members') || [], 16, 'Учасники команди «' + team.name + '»')) {
         const person = { name: cut(text(isObj(m) ? m.name : m), 96) };
         const ref = media('image', isObj(m) ? m.img : null);
         if (ref) person.photo = ref;
@@ -102,7 +109,7 @@
       }
       teams.push(team);
     }
-    if (teams.length) out.teams = teams.slice(0, 32);
+    if (teams.length) out.teams = bounded(teams, 32, 'Команди');
     const abilities = [{ id: 'mentor', title: 'Допомога наставника', effect: 'consult', value: 30, grant: 1, limit: 1, types: NOT_AUCTION.slice(), description: '30 секунд порадитися з наставником, один раз за гру.' }];
     for (const card of game.cards || []) {
       const n = get(card, 'n');
@@ -115,7 +122,7 @@
     }
     out.abilities = abilities;
     const prizes = [];
-    (game.prizes || []).slice(0, 32).forEach((p, i) => {
+    bounded(game.prizes || [], 32, 'Призи').forEach((p, i) => {
       const src = isObj(p) ? p.img : p;
       const prize = { place: i + 1 };
       if (isObj(p) && text(p.title)) prize.title = text(p.title);
@@ -144,7 +151,7 @@
         : profile !== 'original' && WRITTEN.test(text(cat.name));
       if (Array.isArray(clues) && clues.length >= 2) {
         item.type = 'cascade';
-        item.clues = clues.slice(0, 8).map(c => {
+        item.clues = bounded(clues, 8, 'Підказки «' + text(cat.name) + '», питання ' + (row + 1)).map(c => {
           const clue = { text: text(isObj(c) ? c.text : c) };
           const m = CLUE_PRICE.exec(clue.text);
           if (isObj(c) && Number.isInteger(c.price)) clue.price = c.price;
@@ -167,11 +174,11 @@
     const board = (bid, title, list, requires) => {
       let rows = [];
       for (const cat of list) (cat.qs || []).forEach((q, i) => { if (i >= rows.length) rows.push(price(get(q, 'pts'), 100 * (i + 1))); });
-      rows = rows.slice(0, 16);
+      bounded(rows, 16, 'Рядки: ' + title);
       if (!rows.length) rows = [100];
       const block = { id: bid, title, kind: 'board', columns: list.map(c => cut(text(c.name), 60) || '?'), rows, questions: [] };
       if (requires) block.requires = requires;
-      list.forEach((cat, col) => (cat.qs || []).slice(0, rows.length).forEach((q, row) => block.questions.push(question(cat, q, col, row, rows))));
+      list.forEach((cat, col) => (cat.qs || []).forEach((q, row) => block.questions.push(question(cat, q, col, row, rows))));
       return block;
     };
     blocks.push({ id: 'intro', title: 'Знайомство з командами', kind: 'info', text: out.subtitle || out.title });
@@ -195,7 +202,7 @@
       blocks.push({ id: i ? `auction${i + 1}` : 'auction', title: text(cat.name) || 'Аукціон', kind: 'sequence', requires: played, hidden: true, questions: qs });
       played += qs.length;
     });
-    out.blocks = blocks.slice(0, 24);
+    out.blocks = bounded(blocks, 24, 'Раунди разом зі вступом');
     return out;
   }
 

@@ -15,13 +15,16 @@
 using namespace Scenario;
 
 struct MemoryFiles:Files {
-  std::map<std::string,std::string> files;size_t writeBudget=SIZE_MAX;bool failRename=false;
+  std::map<std::string,std::string> files;size_t writeBudget=SIZE_MAX;bool failRename=false;std::string failRemove;
   size_t size(const std::string &p)override{auto i=files.find(p);return i==files.end()?Missing:i->second.size();}
   bool read(const std::string &p,size_t o,void *out,size_t n)override{auto i=files.find(p);if(i==files.end()||o>i->second.size()||n>i->second.size()-o)return false;memcpy(out,i->second.data()+o,n);return true;}
   bool write(const std::string &p,const void *d,size_t n,bool append=false)override{if(!append)files[p].clear();size_t c=std::min(n,writeBudget);files[p].append(static_cast<const char*>(d),c);if(writeBudget!=SIZE_MAX)writeBudget-=c;return c==n;}
   bool replace(const std::string &a,const std::string &b)override{if(failRename||!files.count(a))return false;files[b]=files[a];files.erase(a);return true;}
   bool truncate(const std::string &p,size_t n)override{auto i=files.find(p);if(i==files.end()||n>i->second.size())return false;i->second.resize(n);return true;}
-  bool remove(const std::string &p)override{return files.erase(p)>0;}
+  bool remove(const std::string &p)override{
+    if(p==failRemove)return false;
+    return files.erase(p)>0;
+  }
   std::vector<std::string> list(const std::string &prefix)override{std::vector<std::string> out;for(auto &v:files)if(v.first.rfind(prefix,0)==0)out.push_back(v.first);return out;}
   size_t free()override{return 400*1024;}
 };
@@ -86,6 +89,42 @@ int main(){
     assert(LegacyOriginal::migrate(fs)==LegacyOriginal::Unreadable&&fs.files["/brainring-og.bin"]==bad&&fs.files.size()==1);
     fs.files["/brainring-og.bin"]="short";assert(LegacyOriginal::migrate(fs)==LegacyOriginal::Unreadable);
   }
+  // A stale history entry or a failed summary removal must not consume
+  // the only valid rollback file. The host can retry once storage recovers.
+  {
+    MemoryFiles fs;const auto old=record588(3,teams);
+    fs.files["/brainring-og.bin"]=old;fs.files["/brainring-ogc.bin"]="copy";
+    ControllerCore c;Service svc(fs,c,900);svc.hash=digest;
+    const auto q="file="+std::to_string(LegacyOriginal::Session);
+    Request del;del.method="DELETE";del.route="history";del.query=q.c_str();del.device=1;
+    fs.failRename=true;assert(LegacyOriginal::migrate(fs)==LegacyOriginal::StorageFailed);
+    assert(svc.handle(del).status==404);
+    assert(fs.files.count("/brainring-og.bin")&&fs.files.at("/brainring-og.bin")==old&&fs.files.at("/brainring-ogc.bin")=="copy");
+    fs.failRename=false;assert(LegacyOriginal::migrate(fs)==LegacyOriginal::Converted);
+    fs.failRemove=summaryPath(LegacyOriginal::Session);const auto before=fs.files;
+    assert(svc.handle(del).status==500&&fs.files==before);
+    fs.failRemove.clear();assert(svc.handle(del).status==200&&fs.files.empty());
+    assert(svc.handle(del).status==404&&fs.files.empty());
+    puts("PASS missing/failed history deletion retains 588 rollback until successful retry");
+  }
+  // A partial cleanup is not success: retain the canonical save, restore
+  // the history item and let the host retry the same id.
+  for(unsigned v:{1u,2u,3u})for(const char *blocked:LegacyOriginal::Paths){
+    MemoryFiles fs;const auto old=record588(v,teams);
+    for(const char *path:LegacyOriginal::Paths)fs.files[path]=old;
+    const auto key=summaryPath(LegacyOriginal::Session);
+    assert(LegacyOriginal::migrate(fs)==LegacyOriginal::Converted);
+    const auto summary=fs.files.at(key);
+    ControllerCore c;c.scores[0]=111;Service svc(fs,c,900);svc.hash=digest;
+    const auto q="file="+std::to_string(LegacyOriginal::Session);
+    Request del;del.method="DELETE";del.route="history";del.query=q.c_str();del.device=1;
+    fs.failRemove=blocked;
+    assert(svc.handle(del).status==500);
+    assert(fs.files.at(key)==summary&&fs.files.at(LegacyOriginal::Paths[0])==old&&fs.files.at(blocked)==old);
+    fs.failRemove.clear();assert(svc.handle(del).status==200&&fs.files.empty());
+    assert(svc.handle(del).status==404&&fs.files.empty()&&c.scores[0]==111);
+  }
+  puts("PASS partial 588 cleanup: OGS1/2/3 x 4 paths retain primary, restore history, retry cleanly");
   // 7. No old game: nothing happens.
   {MemoryFiles fs;assert(LegacyOriginal::migrate(fs)==LegacyOriginal::None&&fs.files.empty());}
   puts("PASS 588 «Покоління» game kept: names/scores to history, old files untouched until deleted, cut write/rename retried, OGS1/2/3, damaged left alone");

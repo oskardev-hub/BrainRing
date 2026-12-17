@@ -259,7 +259,42 @@ static void recoveredEntriesAndTimers(){
   puts("PASS fresh question clocks and stale ineligible written/numeric entries ignored");
 }
 
+static void decimalNumericTies() {
+  // Real JSON package and operator commands. Reversing the order must not
+  // affect either a split prize or the next competition place.
+  struct Pair {const char *target,*first,*second,*third;};
+  for(const Pair &pair : {Pair{"0.2","0.1","0.3","0.300001"},
+                         {"0.3","0.35","0.25","0.249999"},
+                         {"-125.75","-125.66","-125.84","-125.840001"},
+                         {"0.00000002","0.00000003","0.00000001","0.000000031"}})
+    for(bool tieAll:{true,false}){
+      const auto source = std::string(R"({"format":"brainring.arena","version":1,"id":"fraction","rules":{"numericTie":")")
+        + (tieAll?"all":"none") + R"("},"blocks":[{"id":"b","questions":[{"id":"q","type":"numeric","target":)"
+        + pair.target + R"(,"awards":[300,200,100]}]}]})";
+      World w(source.c_str());w.open(0);
+      unsigned team=0;
+      for(const char *v:{pair.first,pair.second,pair.third}){
+        char json[128];snprintf(json,sizeof json,R"({"op":"value","q":0,"team":%u,"value":%s})",team++,v);
+        w.ok(json);
+      }
+      w.go();w.ok(R"({"op":"entries.commit","q":0})");
+      assert(w.c.scores[0]==(tieAll?300:0)&&w.c.scores[1]==(tieAll?300:0)&&w.c.scores[2]==100);
+    }
+  assert(compare(distance(1e15-0.125,1e15),distance(1e15+0.25,1e15))<0);
+  assert(compare(distance(0.3,0.2),distance(0.3000000000001,0.2))<0);
+  assert(compare(distance(10000000000000.0,0),distance(10000000000000.002,0))<0);
+  const char *close=R"({"format":"brainring.arena","version":1,"id":"close","blocks":[{"id":"b","questions":[{"id":"q","type":"numeric","target":0,"awards":[300,200,100]}]}]})";
+  World precise(close);precise.open(0);
+  precise.ok(R"({"op":"value","q":0,"team":0,"value":0.3})");
+  precise.ok(R"({"op":"value","q":0,"team":1,"value":0.3000000000000001})");
+  precise.ok(R"({"op":"value","q":0,"team":2,"value":0.3000000000000002})");
+  precise.go();precise.ok(R"({"op":"entries.commit","q":0})");
+  assert(precise.c.scores[0]==300&&precise.c.scores[1]==200&&precise.c.scores[2]==100);
+  puts("PASS decimal distances, both tie policies, competition rank, close distinct answers and large values");
+}
+
 int main() {
+  decimalNumericTies();
   questionScopedAdjustments();recoveredEntriesAndTimers();
   physicalAndCompensation();timersCirclesAndCascade();entriesNumericAndAtomicity();
   auctionAndAllTypes();cardsAndRecovery();historyReplayRosterAndManualCapture();

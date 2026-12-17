@@ -109,7 +109,7 @@ public class ReworkSessionTest {
   assertSame(visiblePage,a.mainScroll);assertSame(label,a.liveTeamNames[31]);
  }
 
- @Test public void queuedOldGattCallbacksCannotReachOfflinePractice() throws Exception{
+ @Test public void queuedOldGattCallbacksCannotMutateDisconnectedGame() throws Exception{
   Peer old=new Peer(KIT);old.current();
   Game live=a.game;String liveName=live.names[0];
   a.mini.readStage=6;a.mini.requestRead(old.gatt);assertTrue(a.mini.diagnostics(),a.mini.readGate.pending());
@@ -118,10 +118,10 @@ public class ReworkSessionTest {
   // Both callbacks were posted to the real main handler before disconnect.
   a.mini.detachByUser();
   a.build();
-  ActivitySmokeTest.findText(a.root,"Спробувати без лампи").performClick();
-  RehearsalScreenTest.await(()->a.localMode);
-  assertSame(live,a.localBackup);assertEquals(liveName,live.names[0]);
-  assertEquals(liveName,a.game.names[0]);assertNotSame(live,a.game);
+  idle();
+  assertSame(live,a.game);assertEquals(liveName,live.names[0]);
+  assertFalse(a.localMode);
+  assertNull(ActivitySmokeTest.findText(a.root,"Спробувати без лампи"));
   assertNull(a.mini.gatt);assertFalse(a.mini.readGate.pending());
  }
 
@@ -134,8 +134,8 @@ public class ReworkSessionTest {
  @Test public void hardwareEventsUseAllThirtyTwoTeamNames(){
   a.game.resize(32);a.game.names[31]="Last team";a.recordHardware(31,true,1,12);assertEquals(31,a.game.earlyTeam);assertEquals(1,a.game.falseStarts[31]);assertTrue(a.game.history.get(0).contains("Last team"));
  }
- @Test public void offlineRehearsalHasARealEntryAndAnExit(){
-  a.localBackup=a.game;a.localMode=true;a.remoteMode=false;a.game=new Game();a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.build();assertNull(ActivitySmokeTest.findText(a.root,"Спробувати без лампи"));assertTrue(a.localMode);assertFalse(a.game.externalControl);assertNotNull(a.primary);a.primary.performClick();assertEquals(Game.OPEN,a.game.phase);a.tap(0);assertEquals(Game.WON,a.game.phase);a.judge(true);assertEquals(1,a.game.scores[0]);ActivitySmokeTest.chooseGameAction(a,"Завершити тренування");assertFalse(a.localMode);
+ @Test public void isolatedModelFixtureStillWorksWithoutAUserEntry(){
+  a.localMode=true;a.remoteMode=false;a.game=new Game();a.game.externalControl=false;a.game.sound=false;a.game.newGame();a.build();assertNull(ActivitySmokeTest.findText(a.root,"Спробувати без лампи"));assertTrue(a.localMode);assertFalse(a.game.externalControl);assertNotNull(a.primary);a.primary.performClick();assertEquals(Game.OPEN,a.game.phase);a.tap(0);assertEquals(Game.WON,a.game.phase);a.judge(true);assertEquals(1,a.game.scores[0]);assertTrue(a.mini.commands.isEmpty());
  }
  @Test public void devicePageDoesNotConstructHiddenRuleEditors(){a.page=2;a.settingsSection=1;a.build();for(EditText input:a.ruleInputs)assertNull(input);assertNotNull(ActivitySmokeTest.findText(a.root,"Оновлення"));}
 }

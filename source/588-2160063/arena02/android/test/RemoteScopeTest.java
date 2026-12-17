@@ -64,7 +64,21 @@ public class RemoteScopeTest {
       check(!src.contains("command(\"" + op + "\""), op + " never uses the latest state");
     }
     check(src.contains("checkConfirm();"), "poll re-checks an open confirmation");
-    check(src.contains("LampWifiJoin.cancel(host)"), "cancel withdraws the Wi-Fi request");
+    // This plain JVM runner has no ConnectivityManager. Keep a wiring guard
+    // here; StageJourneyTest exercises cancellation, queued callbacks, close,
+    // replacement and loss/reacquisition through Android APIs on SDK 32/35.
+    String console = src.replaceAll("\\s+", "");
+    check(console.contains("hotspotRequest=LampWifiJoin.join(")
+            && console.contains("if(!answered[0])releaseHotspot();"),
+        "dismissing an unanswered join releases this console's Wi-Fi request");
+    check(console.contains("if(hotspotRequest!=null)hotspotRequest.release();")
+            && console.contains("hotspotRequest=null;"),
+        "console releases and forgets its own request");
+    String join = new String(Files.readAllBytes(Paths.get("src/com/quizbuzzer/kolyademo/LampWifiJoin.java")),
+        StandardCharsets.UTF_8).replaceAll("\\s+", "");
+    check(join.contains("voidrelease(){if(active!=this)return;")
+            && join.contains("manager.unregisterNetworkCallback(this);"),
+        "only the active owner may unregister its Wi-Fi callback");
     String arena = new String(Files.readAllBytes(Paths.get("src/com/quizbuzzer/kolyademo/ArenaScreen.java")), StandardCharsets.UTF_8);
     check(arena.contains("ownCode=0;ownUntil=0;"), "link change forgets the self-approval");
     System.out.println("PASS " + checks + " remote scope checks: stale confirmation, new game, restart, address, revision, rehearsal text");

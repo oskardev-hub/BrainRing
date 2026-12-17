@@ -20,7 +20,8 @@ const RULE_FIELDS = [
   ['falseStart', 'Натиснули до сигналу', 'enum', [['ignore', 'Нічого не стається'], ['block', 'Команда пропускає питання'], ['penalty', 'Штраф'], ['block+penalty', 'Пропуск і штраф']]],
   ['falseStartPenalty', 'Штраф за фальстарт, балів', 'int'],
   ['wrong', 'За неправильну відповідь', 'enumint', [['none', 'Нічого'], ['price', 'Мінус ціна питання']], 'або число балів'],
-  ['attempts', 'Скільки команд можуть спробувати', 'int', null, '0 — усі по черзі'],
+  ['attempts', 'Спроб на команду за коло', 'int', null, '0 — без обмеження'],
+  ['numericTie', 'Якщо числа однаково близькі', 'enum', [['all', 'Бали всім, хто розділив місце'], ['none', 'Нікому за це місце']]],
   ['chooser', 'Хто обирає питання на полі', 'enum', [['host', 'Ведучий'], ['lastCorrect', 'Хто правильно відповів'], ['rotate', 'Команди по черзі']]],
   ['writeSeconds', 'Час на письмову відповідь, с', 'int'],
   ['buzzer', 'Кнопки', 'bool', [[true, 'Приймають відповіді'], [false, 'Вимкнені']]],
@@ -64,7 +65,7 @@ const Editor = {
     try {
       const text = await BR.scenario(id, { rev });
       if (this.opening !== ticket || App.tab !== tab || App.pairing) return;
-      if (await this.load(BRPack.fromJsonl(text), rev, null, id, true)) showTab('editor');
+      if (await this.load(BRPack.parse(text), rev, null, id, true)) showTab('editor');
     } catch (e) { if (this.opening === ticket && App.tab === tab && !App.pairing) notify('Не вдалося відкрити гру', e.message); }
   },
   changed(tree) {
@@ -156,7 +157,14 @@ const Editor = {
     // Do not use scrollIntoView: updating a label while typing must not move the page.
     if (box.left < track.left || box.right > track.right) nav.scrollLeft += box.left - track.left - 8;
   },
-  preview(q) { return q.title || (q.text || '').replace(/\s+/g, ' ').slice(0, 48) || (q.clues && q.clues[0] && q.clues[0].text) || 'Без тексту'; },
+  preview(q) {
+    const text = q.title || (q.text || '').replace(/\s+/g, ' ').trim().slice(0, 48) || q.clues?.[0]?.text;
+    if (text) return text;
+    const media = q.media?.find(m => !m.show || m.show === 'question');
+    if (media) return media.alt || ({ image: 'Зображення', audio: 'Аудіо', video: 'Відео', text: 'Текст' }[media.type] || 'Медіа');
+    if (q.type === 'numeric' && Number.isFinite(q.target)) return 'Числове питання';
+    return 'Без тексту';
+  },
   renderForm() {
     const f = document.getElementById('edForm'); if (!f) return;
     this.clearPreviews(f);
@@ -185,11 +193,12 @@ const Editor = {
     });
     return el('label', { class: opts.cls || null }, label, input, opts.hint ? el('small', { class: 'muted' }, opts.hint) : null);
   },
-  choice(obj, key, label, options, def, after) {
+  choice(obj, key, label, options, def, after, allow) {
     const cur = obj[key] === undefined ? def : obj[key];
     const s = el('select', { 'aria-label': label }, options.map(([v, t], i) => el('option', { value: String(i), selected: cur === v }, t)));
     s.addEventListener('change', () => {
       const value = options[s.selectedIndex][0];
+      if (allow && !allow(value)) { s.selectedIndex = options.findIndex(([v]) => v === cur); return; }
       if (value === def && def !== undefined) delete obj[key]; else obj[key] = value;
       this.changed(); if (after) after();
     });
@@ -415,10 +424,37 @@ const Editor = {
     return el('label', {}, 'Наставник', input);
   },
   membersField(team) {
+    // Plain names can be pasted in bulk. Keep imported photos and extension
+    // data attached to individual records, never to a textarea line number.
+    if (team.members?.some(m => Object.keys(m).some(k => k !== 'name'))) {
+      const list = el('div', { class: 'cards-list' });
+      const draw = () => {
+        const members = team.members || [];
+        list.replaceChildren(el('b', {}, 'Учасники'));
+        members.forEach((m, i) => {
+          const input = this.text(m, 'name', 'Учасник ' + (i + 1), { tree: false });
+          if (m.photo) input.append(el('small', { class: 'muted' }, 'Фото: ' + (Media.filename(m.photo.src) || 'додано')));
+          const remove = el('button', { class: 'small ghost', 'aria-label': 'Видалити учасника ' + (i + 1), onclick: async () => {
+            if (!await ask('Видалити учасника?', (m.name || 'Учасник ' + (i + 1)) + ' і пов’язані дані зникнуть зі складу команди.', 'Видалити', { danger:true })) return;
+            if (!list.isConnected || team.members?.[i] !== m) return;
+            members.splice(i, 1);
+            if (!members.length) delete team.members;
+            this.changed(false); draw();
+          } }, '×');
+          list.append(el('div', { class: 'row' }, el('div', { class: 'grow' }, input), remove));
+        });
+        list.append(el('button', { class: 'small', disabled: members.length >= 16, onclick: () => {
+          (team.members ||= []).push({ name: 'Учасник ' + (members.length + 1) });
+          this.changed(false); draw();
+          [...list.querySelectorAll('input')].pop()?.select();
+        } }, '+ Учасник'));
+      };
+      draw(); return list;
+    }
     const area = el('textarea', { rows: 3, placeholder: 'Кожен учасник з нового рядка' });
     area.value = (team.members || []).map(m => m.name || '').join('\n');
     area.addEventListener('input', () => {
-      const names = area.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 16);
+      const names = area.value.split('\n').map(x => x.trim()).filter(Boolean);
       const old = team.members || [];
       team.members = names.map((name, i) => Object.assign({}, old[i] || {}, { name }));
       if (!team.members.length) delete team.members;
@@ -427,9 +463,9 @@ const Editor = {
     return el('label', {}, 'Учасники', area);
   },
   abilitiesForm() {
-    const p = this.pkg; p.abilities = p.abilities || [];
+    const p = this.pkg, abilities = p.abilities || [];
     const list = el('div', { class: 'cards-list' });
-    p.abilities.forEach((a, i) => {
+    abilities.forEach((a, i) => {
       const eff = a.effect || 'manual';
       const fields = [this.text(a, 'title', 'Назва карти'), this.choice(a, 'effect', 'Що робить', CARD_EFFECTS, undefined, () => { if (a.effect !== 'block') { delete a.target; delete a.questions; } this.renderForm(); })];
       fields.push(this.choice(a, 'public', 'Видно на екрані', [[true, 'Так'], [false, 'Ні']], true));
@@ -437,22 +473,34 @@ const Editor = {
       if (['multiplier', 'extraTime', 'consult', 'bonus'].includes(eff)) fields.push(this.text(a, 'value', { multiplier: 'У скільки разів', extraTime: 'Скільки секунд', consult: 'Скільки секунд', bonus: 'Скільки балів' }[eff], { type: 'number' }));
       fields.push(this.text(a, 'cost', 'Ціна в балах', { type: 'number', placeholder: 'безкоштовно' }), this.text(a, 'grant', 'Кожна команда має на старті', { type: 'number', placeholder: '0' }), this.text(a, 'limit', 'Найбільше на команду', { type: 'number', placeholder: 'без обмеження' }));
       list.append(el('div', { class: 'card-item editor-card' }, el('div', { class: 'grid2 grow' }, fields), this.text(a, 'description', 'Опис для ведучого', { area: true, rows: 2, cls: 'wide' }),
-        el('button', { class: 'small ghost', onclick: () => { p.abilities.splice(i, 1); this.changed(); this.renderForm(); } }, 'Видалити карту')));
+        el('button', { class: 'small ghost', onclick: () => { abilities.splice(i, 1); if (!abilities.length) delete p.abilities; this.changed(); this.renderForm(); } }, 'Видалити карту')));
     });
     return el('div', {}, el('h2', {}, 'Карти'), el('p', { class: 'muted' }, 'Карти команди купують за бали або отримують на старті. Лампа сама рахує їхню дію.'), list,
-      el('button', { class: 'small', disabled: p.abilities.length >= 12, onclick: () => { p.abilities.push({ id: this.uniqueAbility(), title: 'Нова карта', effect: 'block' }); this.changed(); this.renderForm(); } }, '+ Карта'));
+      el('button', { class: 'small', disabled: abilities.length >= 12, onclick: () => { (p.abilities ||= []).push({ id: this.uniqueAbility(), title: 'Нова карта', effect: 'block' }); this.changed(); this.renderForm(); } }, '+ Карта'));
   },
   uniqueAbility() { const used = new Set(this.pkg.abilities.map(a => a.id)); let i = 1; while (used.has('card' + i)) i++; return 'card' + i; },
   finalForm() {
     const p = this.pkg, f = p.final || {}, prizes = f.prizes || [];
-    const commit = () => { if (!f.title && !prizes.length) delete p.final; else { p.final = f; if (prizes.length) f.prizes = prizes; else delete f.prizes; } };
+    const commit = () => {
+      if (prizes.length) f.prizes = prizes; else delete f.prizes;
+      if (Object.keys(f).length) p.final = f; else delete p.final;
+    };
     const list = el('div', { class: 'cards-list' });
     prizes.forEach((prize, i) => list.append(el('div', { class: 'card-item' }, el('b', { class: 'place-badge' }, `${prize.place} місце`),
       el('div', { class: 'grow' }, this.text(prize, 'title', 'Приз', { after: commit })), this.picture(prize, 'image', 'Фото призу'),
-      el('button', { class: 'small ghost', 'aria-label': 'Видалити приз ' + (i + 1), onclick: () => { prizes.splice(i, 1); prizes.forEach((x, n) => { x.place = n + 1; }); commit(); this.changed(); this.renderForm(); } }, '×'))));
+      el('button', { class: 'small ghost', 'aria-label': 'Видалити приз ' + prize.place, onclick: async () => {
+        if (!await ask('Видалити приз?', 'Приз за ' + prize.place + ' місце зникне. Інші призи залишаться на своїх місцях.', 'Видалити', { danger: true })) return;
+        if (this.pkg !== p || p.final !== f || prizes[i] !== prize) return;
+        prizes.splice(i, 1); commit(); this.changed(); this.renderForm();
+      } }, '×'))));
     return el('div', {}, el('h2', {}, 'Фінал і призи'), el('p', { class: 'muted' }, 'Наприкінці гри ведучий відкриває місця по одному, від останнього до першого, і показує призи.'),
       this.text(f, 'title', 'Заголовок фіналу', { placeholder: 'Переможці', after: commit }), list,
-      el('button', { class: 'small', disabled: prizes.length >= 32, onclick: () => { prizes.push({ place: prizes.length + 1, title: '' }); commit(); this.changed(); this.renderForm(); } }, '+ Приз'));
+      el('button', { class: 'small', disabled: prizes.length >= 32, onclick: () => {
+        let place = 1; while (prizes.some(p => p.place === place)) place++;
+        const next = prizes.findIndex(p => p.place > place);
+        prizes.splice(next < 0 ? prizes.length : next, 0, { place, title: '' });
+        commit(); this.changed(); this.renderForm();
+       } }, '+ Приз'));
   },
   blockForm(bi) {
     const b = this.pkg.blocks[bi], kind = b.kind || 'sequence';
@@ -460,10 +508,18 @@ const Editor = {
       el('button', { class: 'small ghost', disabled: bi === 0, onclick: () => this.moveBlock(bi, -1), 'aria-label': 'Раунд вище' }, '↑'),
       el('button', { class: 'small ghost', disabled: bi === this.pkg.blocks.length - 1, onclick: () => this.moveBlock(bi, 1), 'aria-label': 'Раунд нижче' }, '↓')),
       el('div', { class: 'grid2' }, this.text(b, 'title', 'Назва раунду'), this.choice(b, 'kind', 'Вигляд', Object.entries(ROUND_KIND), 'sequence', () => {
-        if (b.kind === 'board') { b.columns = b.columns || ['Тема 1', 'Тема 2', 'Тема 3']; b.rows = b.rows || [100, 200, 300]; for (const q of b.questions || []) delete q.price; this.placeOnBoard(b); }
-        if (b.kind === 'info') { if ((b.questions || []).length) { notify('Спершу приберіть питання', 'Заставка не може містити питань.'); b.kind = 'sequence'; } else delete b.questions; }
+        if (b.kind === 'board') this.placeOnBoard(b);
+        else if (b.kind === 'info') delete b.questions;
+        else if (kind === 'board') {
+          // A sequence has no row prices. Materialise the inherited points
+          // without losing the row link if the author immediately goes back.
+          for (const q of b.questions || []) if (q.price === undefined) {
+            q.price = b.rows[q.row];
+            this.inheritedPrices.set(q, q.price);
+          }
+        }
         this.renderTree(); this.renderForm();
-      })));
+      }, next => this.canChangeRound(b, next))));
     if (kind === 'info') box.append(this.text(b, 'text', 'Текст на екрані', { area: true }));
     if (kind === 'board') box.append(this.boardEditor(bi));
     if (kind === 'sequence') box.append(this.sequenceList(bi));
@@ -496,7 +552,7 @@ const Editor = {
       cols.forEach((c, ci) => {
         const qi = at[ci + ',' + ri], q = qi !== undefined ? b.questions[qi] : null;
         const summary = q ? this.preview(q) : 'Додати питання';
-        grid.append(el('button', { class: 'cell ed-cell' + (q && (q.text || q.clues) ? ' filled' : q ? '' : ' empty'), title: summary, 'aria-label': [c, q?.price ?? price, summary].join(' · '), onclick: () => {
+        grid.append(el('button', { class: 'cell ed-cell' + (q && (q.text || q.title || q.clues || q.media?.length || q.target !== undefined) ? ' filled' : q ? '' : ' empty'), title: summary, 'aria-label': [c, q?.price ?? price, summary].join(' · '), onclick: () => {
           if (q) return this.go({ kind: 'q', b: bi, q: qi });
           b.questions.push({ id: this.uniqueId('q'), col: ci, row: ri, type: 'buzzer' }); this.changed(); this.go({ kind: 'q', b: bi, q: b.questions.length - 1 });
         } }, el('b', {}, q && q.label ? q.label : String(q && q.price !== undefined ? q.price : price)), el('small', {}, q ? this.preview(q) : '+')));
@@ -508,26 +564,65 @@ const Editor = {
     return el('div', { class: 'section' }, el('h3', {}, 'Поле'), el('p', { class: 'muted' }, 'Назви тем і ціни можна правити прямо тут. Натисніть клітинку, щоб написати питання.'), grid,
       el('button', { class: 'small', disabled: rows.length >= 16, onclick: () => { b.rows.push((rows[rows.length - 1] || 0) + (rows.length > 1 ? rows[1] - rows[0] : 100)); this.changed(); this.renderForm(); } }, '+ Рядок цін'));
   },
-  removeColumn(bi, ci) {
-    const b = this.pkg.blocks[bi];
-    const used = b.questions.filter(q => q.col === ci && (q.text || q.answer || q.clues));
-    const go = () => { b.columns.splice(ci, 1); b.questions = b.questions.filter(q => q.col !== ci); b.questions.forEach(q => { if (q.col > ci) q.col--; }); this.changed(); this.renderForm(); };
-    if (!used.length) return go();
-    ask('Прибрати тему?', `Разом з темою зникнуть питання (${used.length}).`, 'Прибрати', { danger: true }).then(ok => { if (ok) go(); });
+  removeColumn(bi, ci) { return this.removeAxis(bi, 'col', ci); },
+  removeRow(bi, ri) { return this.removeAxis(bi, 'row', ri); },
+  async removeAxis(bi, axis, index) {
+    const b = this.pkg.blocks[bi], column = axis === 'col', list = column ? b.columns : b.rows;
+    if (list.length <= 1 || index < 0 || index >= list.length) return;
+    // A cell may contain only a picture, a numeric target (including zero),
+    // or host-only notes. Count actual records, never just visible text.
+    const count = b.questions.filter(q => q[axis] === index).length, revision = this.revision;
+    if (count && !await ask(column ? 'Прибрати тему?' : 'Прибрати рядок?',
+      'Буде видалено ' + plural(count, 'питання', 'питання', 'питань') + ' разом із медіа та налаштуваннями.',
+      'Прибрати', { danger: true })) return;
+    if (this.pkg.blocks[bi] !== b || this.revision !== revision) return;
+    list.splice(index, 1);
+    b.questions = b.questions.filter(q => q[axis] !== index);
+    for (const q of b.questions) if (q[axis] > index) q[axis]--;
+    this.changed(); this.renderForm();
   },
-  removeRow(bi, ri) {
-    const b = this.pkg.blocks[bi];
-    const used = b.questions.filter(q => q.row === ri && (q.text || q.answer || q.clues));
-    const go = () => { b.rows.splice(ri, 1); b.questions = b.questions.filter(q => q.row !== ri); b.questions.forEach(q => { if (q.row > ri) q.row--; }); this.changed(); this.renderForm(); };
-    if (!used.length) return go();
-    ask('Прибрати рядок?', `Разом з рядком зникнуть питання (${used.length}).`, 'Прибрати', { danger: true }).then(ok => { if (ok) go(); });
+  canChangeRound(b, next) {
+    const questions = b.questions || [];
+    if (next === 'info' && questions.length) {
+      notify('У раунді є питання', 'Заставка не може містити питань. Створіть для неї окремий раунд.');
+      return false;
+    }
+    if (next === 'board' && (questions.length > 12 * 16 || questions.some(q => q.type === 'info'))) {
+      notify('Не вдалося створити поле', questions.length > 12 * 16
+        ? 'На полі є місце для 192 питань. Розділіть цей раунд на кілька менших.'
+        : 'На полі не може бути заставок. Перенесіть їх в окремий раунд.');
+      return false;
+    }
+    return true;
   },
+  inheritedPrices: new WeakMap(),
   placeOnBoard(b) {
-    const used = new Set();
-    for (const q of b.questions || []) {
-      if (Number.isInteger(q.col) && Number.isInteger(q.row) && q.col < b.columns.length && q.row < b.rows.length && !used.has(q.col + ',' + q.row)) { used.add(q.col + ',' + q.row); continue; }
-      const free = this.freeCell(b, used); if (!free) break;
-      q.col = free[0]; q.row = free[1]; used.add(free.join(','));
+    const questions = b.questions || [];
+    if (!b.columns?.length) b.columns = ['Тема 1', 'Тема 2', 'Тема 3'];
+    if (!b.rows?.length) b.rows = [100, 200, 300];
+    // Grow the grid before placing questions. Keep existing cells first,
+    // then allocate free positions without overwriting any custom prices.
+    while (b.rows.length < 16 && b.rows.length * b.columns.length < questions.length)
+      b.rows.push(Math.min(9999, b.rows[b.rows.length - 1] + 100));
+    while (b.columns.length < 12 && b.rows.length * b.columns.length < questions.length)
+      b.columns.push('Тема ' + (b.columns.length + 1));
+    const used = new Set(), unplaced = [];
+    for (const q of questions) {
+      const key = q.col + ',' + q.row;
+      if (Number.isInteger(q.col) && Number.isInteger(q.row) && q.col >= 0 && q.row >= 0 &&
+          q.col < b.columns.length && q.row < b.rows.length && !used.has(key)) used.add(key);
+      else unplaced.push(q);
+    }
+    for (const q of unplaced) {
+      [q.col, q.row] = this.freeCell(b, used);
+      used.add(q.col + ',' + q.row);
+    }
+    for (const q of questions) {
+      // A sequence award without a price is zero. A board cell without
+      // one inherits its row price. Do not change scoring on conversion.
+      if (q.price === undefined) q.price = 0;
+      if (this.inheritedPrices.has(q) && this.inheritedPrices.get(q) === q.price && q.price === b.rows[q.row]) delete q.price;
+      this.inheritedPrices.delete(q);
     }
   },
   boardPosition(bi, qi, axis, label) {
@@ -585,19 +680,34 @@ const Editor = {
     }
     if (type === 'numeric') {
       const aw = el('input', { value: (q.awards || []).join(', '), placeholder: 'напр. 300, 200, 100' });
-      aw.addEventListener('change', () => { q.awards = aw.value.split(/[,;\s]+/).filter(Boolean).map(Number).filter(Number.isInteger).slice(0, 4); if (!q.awards.length) delete q.awards; this.changed(); });
-      box.append(el('div', { class: 'grid2' }, this.text(q, 'target', 'Правильне число', { type: 'number' }), el('label', {}, 'Бали за 1-ше, 2-ге… місце', aw, el('small', { class: 'muted' }, 'Порожньо — лише найближча команда отримує ціну питання'))));
+      aw.addEventListener('input', () => {
+        // Keep an invalid place visible and block save. Filtering it out
+        // would award third place points to the second team.
+        if (!aw.value.trim()) delete q.awards;
+        else q.awards = aw.value.trim().split(/[,;]/).flatMap(group =>
+          group.trim().split(/\s+/).map(v => /^[+-]?\d+$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : v));
+        const bad = q.awards?.length > 4 || q.awards?.some(v => !Number.isInteger(v) || Math.abs(v) > 9999);
+        aw.setAttribute('aria-invalid', String(!!bad));
+        this.changed(false);
+      });
+      box.append(el('div', { class: 'grid2' }, this.text(q, 'target', 'Правильне число', { type: 'number' }), el('label', {}, 'Бали за 1-ше, 2-ге… місце', aw, el('small', { class: 'muted' }, 'До 4 цілих чисел. Порожньо — за перше місце дають ціну питання'))));
     }
     if (type === 'auction') {
-      q.auction = q.auction || {};
+      // Merely viewing an imported lot must not write defaults to the file.
+      const auction = q.auction || {};
+      const commit = () => {
+        if (Object.values(auction).some(v => v !== undefined)) q.auction = auction;
+        else delete q.auction;
+      };
       box.append(el('div', { class: 'grid2' },
-        this.choice(q.auction, 'win', 'Переможець отримує', [['bid', 'Свою ставку'], ['price', 'Ціну питання'], ['price+bid', 'Ціну й ставку']], 'bid'),
-        this.choice(q.auction, 'blind', 'Коли показати питання залу', [
+        this.choice(auction, 'judge', 'Хто відповідає', [['best', 'Лише лідер торгів'], ['each', 'Кожна команда зі ставкою']], 'best', commit),
+        this.choice(auction, 'win', 'За правильну відповідь', [['bid', 'Свою ставку'], ['price', 'Ціну питання'], ['price+bid', 'Ціну й ставку']], 'bid', commit),
+        this.choice(auction, 'blind', 'Коли показати питання залу', [
           [undefined, b.hidden ? 'Як у прихованому раунді' : 'Як у відкритому раунді'],
           [true, 'Тільки після закриття ставок'], [false, 'За правилами показу питання']
-        ], undefined),
-        this.text(q.auction, 'step', 'Крок ставки', { type: 'number', placeholder: '1' }),
-        this.text(q.auction, 'min', 'Найменша ставка', { type: 'number' }), this.text(q.auction, 'max', 'Найбільша ставка', { type: 'number', placeholder: 'усі бали' })));
+        ], undefined, commit),
+        this.text(auction, 'step', 'Крок ставки', { after: commit, type: 'number', placeholder: '1' }),
+        this.text(auction, 'min', 'Найменша ставка', { after: commit, type: 'number' }), this.text(auction, 'max', 'Найбільша ставка', { after: commit, type: 'number', placeholder: 'усі бали' })));
     }
     box.append(this.mediaForm(q),
       this.text(q, 'notes', 'Нотатка для ведучого', { area: true, rows: 2, hint: 'Бачите лише ви, на екран залу не потрапляє.' }),
@@ -608,7 +718,13 @@ const Editor = {
         board ? null : el('button', { class: 'small ghost', disabled: qi === 0, onclick: () => this.moveQuestion(bi, qi, -1) }, 'Вище'),
         board ? null : el('button', { class: 'small ghost', disabled: qi === b.questions.length - 1, onclick: () => this.moveQuestion(bi, qi, 1) }, 'Нижче'),
         board ? null : el('button', { class: 'small ghost', onclick: () => this.duplicate(bi, qi) }, 'Копія'), el('span', { class: 'grow' }),
-        el('button', { class: 'small warn', onclick: () => { b.questions.splice(qi, 1); this.changed(); this.go(board || !b.questions.length ? { kind: 'block', b: bi } : { kind: 'q', b: bi, q: Math.min(qi, b.questions.length - 1) }); } }, board ? 'Очистити клітинку' : 'Видалити питання')));
+        el('button', { class: 'small warn', onclick: async () => {
+          const revision = this.revision;
+          if (!await ask(board ? 'Очистити клітинку?' : 'Видалити питання?', this.preview(q) + ' · Буде видалено також медіа та налаштування питання.', 'Видалити', { danger: true })) return;
+          if (this.revision !== revision || this.pkg.blocks[bi] !== b || b.questions[qi] !== q) return;
+          b.questions.splice(qi, 1); this.changed();
+          this.go(board || !b.questions.length ? { kind: 'block', b: bi } : { kind: 'q', b: bi, q: Math.min(qi, b.questions.length - 1) });
+        } }, board ? 'Очистити клітинку' : 'Видалити питання')));
     return box;
   },
   renderTreeSoon() { clearTimeout(this.treeTimer); this.treeTimer = setTimeout(() => this.renderTree(), 400); },

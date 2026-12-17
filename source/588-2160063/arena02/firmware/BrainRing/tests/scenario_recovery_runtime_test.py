@@ -14,6 +14,10 @@ runtime = here.parent / "src/runtime"
 tree = ast.parse((here / "classic_recovery_runtime_test.py").read_text())
 fakes = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
              and any(isinstance(t, ast.Name) and t.id == "fakes" for t in n.targets))
+# The classic harness accepts ACKs only. Both ACKs and team frames now
+# carry a session epoch on the same production notifyFrame signature.
+assert fakes.count('bool notifyFrame(')==1
+fakes = fakes.replace('bool notifyFrame(', 'bool notifyAck(')
 adapter = (runtime / "ScenarioRuntime.cpp").read_text()
 adapter = adapter[adapter.index("uint8_t scenarioMigrateLegacyOriginal()"):]
 worker = "\n".join(line for line in (runtime / "SettingsRuntime.cpp").read_text().splitlines()
@@ -49,6 +53,7 @@ int mbedtls_sha256_ret(const uint8_t *p,size_t n,uint8_t *out,int){
 '''
 stubs = r'''
 namespace BrainRingRuntime {
+bool notifyFrame(const uint8_t *,size_t,uint32_t epoch=UINT32_MAX);
 CompleteFiles &scenarioFiles=completeFiles;
 int scenarioFilesLock=0;
 bool suiteActive(){return false;}
@@ -65,7 +70,9 @@ void teamRuntime(uint32_t);
 FILE *capture=nullptr;
 uint8_t expectedOwner=0;
 uint32_t emitted=0;
-bool notifyFrame(const uint8_t *p,size_t n){
+bool notifyFrame(const uint8_t *p,size_t n,uint32_t epoch){
+  if(n==4)return notifyAck(p,n,epoch);
+  if(epoch!=UINT32_MAX&&epoch!=blePeer.epoch)return false;
   assert(n==20);
   if(capture){assert(fwrite(p,1,n,capture)==n);return true;}
   if(p[0]!=0x70)return true;

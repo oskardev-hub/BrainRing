@@ -1,5 +1,5 @@
 // BrainRing game package library ("brainring.arena", version 1).
-// The same rules as tools/arena_pack.py and firmware src/arena/ArenaPackage.h.
+// Mirrors the rules of firmware src/arena/ScenarioPackage.h.
 // Works in browsers (window.BRPack) and Node (require).
 (function (root) {
   'use strict';
@@ -214,6 +214,7 @@
           if (!isObj(au)) { errors.push(`${qw}: налаштування аукціону записані неправильно`); au = {}; }
           if (!['points', 'count'].includes(au.stake === undefined ? 'points' : au.stake)) errors.push(`${qw}: аукціон — stake має бути points або count`);
           if (!['bid', 'price', 'price+bid'].includes(au.win === undefined ? 'bid' : au.win)) errors.push(`${qw}: аукціон — win має бути bid, price або price+bid`);
+          if (au.judge !== undefined && !['best', 'each'].includes(au.judge)) errors.push(qw + ': аукціон — оберіть найвищу ставку або кожну команду зі ставкою');
           if (au.blind !== undefined && typeof au.blind !== 'boolean') errors.push(`${qw}: приховування питання до закриття ставок має бути true або false`);
           for (const k of ['min', 'max', 'lose', 'step']) { const v = au[k] === undefined ? 0 : au[k]; if (!intIn(v, 0, 9999)) errors.push(`${qw}: аукціон — ${k} від 0 до 9999`); }
           if (isInt(au.max) && au.max && isInt(au.min) && au.min > au.max) errors.push(`${qw}: аукціон — мінімальна ставка більша за максимальну`);

@@ -86,6 +86,13 @@ def profile_of(game, chosen=None):
     return profile if profile in PROFILES else 'original'
 
 
+def bounded(items, maximum, label):
+    """Never turn an oversized original into an apparently successful partial import."""
+    if len(items) > maximum:
+        raise ValueError(f'{label}: {len(items)} (дозволено до {maximum}). Розділіть список і спробуйте ще раз.')
+    return items
+
+
 def convert(game, package_id='bible-arena', root=None, profile=None):
     profile = profile_of(game, profile)
     out = {'format': 'brainring.arena', 'version': 1, 'id': package_id,
@@ -115,7 +122,7 @@ def convert(game, package_id='bible-arena', root=None, profile=None):
         if captain:
             team['captain'] = captain[:96]
         members = []
-        for m in (t.get('members') or [])[:16]:
+        for m in bounded(t.get('members') or [], 16, f"Учасники команди «{team['name']}»"):
             person = {'name': text(m.get('name') if isinstance(m, dict) else m)[:96]}
             ref = media('image', m.get('img') if isinstance(m, dict) else None, root)
             if ref:
@@ -132,7 +139,7 @@ def convert(game, package_id='bible-arena', root=None, profile=None):
             team['mentor'] = mentor
         teams.append(team)
     if teams:
-        out['teams'] = teams[:32]
+        out['teams'] = bounded(teams, 32, 'Команди')
     abilities = [{'id': 'mentor', 'title': 'Допомога наставника', 'effect': 'consult', 'value': 30,
                   'grant': 1, 'limit': 1, 'types': NOT_AUCTION,
                   'description': '30 секунд порадитися з наставником, один раз за гру.'}]
@@ -150,7 +157,7 @@ def convert(game, package_id='bible-arena', root=None, profile=None):
         abilities.append(ability)
     out['abilities'] = abilities
     prizes = []
-    for i, p in enumerate((game.get('prizes') or [])[:32]):
+    for i, p in enumerate(bounded(game.get('prizes') or [], 32, 'Призи')):
         src = p.get('img') if isinstance(p, dict) else p
         prize = {'place': i + 1}
         if isinstance(p, dict) and text(p.get('title')):
@@ -186,7 +193,7 @@ def convert(game, package_id='bible-arena', root=None, profile=None):
         if isinstance(clues, list) and len(clues) >= 2:
             item['type'] = 'cascade'
             item['clues'] = []
-            for c in clues[:8]:
+            for c in bounded(clues, 8, f"Підказки «{text(cat.get('name'))}», питання {row+1}"):
                 clue = {'text': text(c.get('text') if isinstance(c, dict) else c)}
                 m = CLUE_PRICE.match(clue['text'])
                 if isinstance(c, dict) and isinstance(c.get('price'), int):
@@ -220,13 +227,13 @@ def convert(game, package_id='bible-arena', root=None, profile=None):
             for i, q in enumerate(cat.get('qs') or []):
                 if i >= len(rows):
                     rows.append(price(q.get('pts'), 100 * (i + 1)))
-        rows = rows[:16] or [100]
+        rows = bounded(rows, 16, 'Рядки: ' + title) or [100]
         block = {'id': bid, 'title': title, 'kind': 'board',
                  'columns': [text(c.get('name'))[:60] or '?' for c in cats], 'rows': rows, 'questions': []}
         if requires:
             block['requires'] = requires
         for col, cat in enumerate(cats):
-            for row, q in enumerate((cat.get('qs') or [])[:len(rows)]):
+            for row, q in enumerate(cat.get('qs') or []):
                 block['questions'].append(question(cat, q, col, row, rows))
         return block
 
@@ -256,7 +263,7 @@ def convert(game, package_id='bible-arena', root=None, profile=None):
         blocks.append({'id': f'auction{i + 1}' if i else 'auction', 'title': text(cat.get('name')) or 'Аукціон',
                        'kind': 'sequence', 'requires': played, 'hidden': True, 'questions': qs})
         played += len(qs)
-    out['blocks'] = blocks[:24]
+    out['blocks'] = bounded(blocks, 24, 'Раунди разом зі вступом')
     return out
 
 
@@ -309,7 +316,10 @@ def write_game_file(package, reader, output):
         lambda n: open(os.path.join(reader, n), 'rb').read() if reader and os.path.isfile(os.path.join(reader, n)) else None)
     files, missing = {}, []
     for ref in refs(package):
-        name = ref['src'][len('media/'):] if ref['src'].startswith('media/') else ref['src']
+        # References are relative to the original game.json. Keep the
+        # entire source path *under* the archive's media/ directory: a
+        # picture and a different media/picture must remain two assets.
+        name = ref['src']
         if '..' in name.split('/') or name.startswith('/'):
             raise SystemExit(f'unsafe media name: {name}')
         data = files.get(name)
@@ -355,7 +365,10 @@ def run(args, workdir):
     game, reader = source(args.source, workdir)
     if args.media_root:
         reader = args.media_root
-    package = convert(game, args.id, reader, args.rules)
+    try:
+        package = convert(game, args.id, reader, args.rules)
+    except ValueError as e:
+        raise SystemExit(f'Не вдалося перетворити гру: {e}') from None
     extra = ''
     if args.output.lower().endswith(('.brainring', '.zip')):
         extra = f', {write_game_file(package, reader, args.output)} media files'

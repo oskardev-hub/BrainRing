@@ -545,9 +545,34 @@ inline Result clueNext(Game &g,ControllerCore &c,const Package &p,uint32_t now) 
 }
 
 struct Distance {double value=0;bool half=false;};
+// Work backwards from the persisted double, never an epsilon. Short decimal
+// literals round-trip either by ordinary division or by the *same* powers
+// used by the vendored JSON reader (it parses "0.3" as 0.30000000000000004).
+// Accept a candidate only if its exact reconstruction is the original input.
+// The limits keep subtraction exact in integer units and bound work per team.
+inline bool decimalUnits(double value,double &units,double &scale) {
+  scale=1;
+  for(int digits=0;digits<=15;++digits,scale*=10){
+    units=round(value*scale);
+    if(fabs(units)>=1e15)return false;
+    if(units/scale==value)return true;
+    if(units&&ARDUINOJSON_NAMESPACE::FloatTraits<double>::make_float(units,-digits)==value)return true;
+  }
+  return false;
+}
 inline Distance distance(double value,double target) {
   Distance d;d.value=fabs(value-target);
-  if(!isfinite(d.value)){d.half=true;d.value=fabs(value*0.5-target*0.5);}return d;
+  if(!isfinite(d.value)){d.half=true;d.value=fabs(value*0.5-target*0.5);return d;}
+  if(value==trunc(value)&&target==trunc(target))return d;
+  // Subtract in common decimal units before sorting. A fuzzy comparison
+  // would make chained ties depend on team order.
+  double a,b,sa,sb;
+  if(decimalUnits(value,a,sa)&&decimalUnits(target,b,sb)){
+    const double scale=sa>sb?sa:sb;
+    a*=scale/sa;b*=scale/sb;
+    if(fabs(a)<1e15&&fabs(b)<1e15)d.value=fabs(a-b)/scale;
+  }
+  return d;
 }
 inline int compare(Distance a,Distance b) {
   if(a.half&&!b.half)b.value*=0.5;else if(b.half&&!a.half)a.value*=0.5;

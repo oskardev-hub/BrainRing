@@ -45,26 +45,15 @@ final class BleDiscovery {
       return;
     }
     host.disconnect();
-    BluetoothAdapter a = host.adapter();
-    if (a == null) {
-      host.status("Телефон не підтримує Bluetooth");
+    try {
+      if (!prepareScanner()) return;
+    } catch (SecurityException denied) {
+      host.status(android.os.Build.VERSION.SDK_INT >= 31
+          ? "Надайте дозвіл «Пристрої поблизу» для Bluetooth"
+          : "Надайте дозвіл на геолокацію для пошуку");
       return;
-    }
-    if (!a.isEnabled()) {
-      host.status("Увімкніть Bluetooth та повторіть пошук");
-      return;
-    }
-    if (android.os.Build.VERSION.SDK_INT < 31) {
-      android.location.LocationManager location = (android.location.LocationManager) host.context.getSystemService(Context.LOCATION_SERVICE);
-      boolean enabled = location != null && (android.os.Build.VERSION.SDK_INT >= 28 ? location.isLocationEnabled() : location.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) || location.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER));
-      if (!enabled) {
-        host.status("Для пошуку на Android 6–11 увімкніть геолокацію");
-        return;
-      }
-    }
-    host.scanner = a.getBluetoothLeScanner();
-    if (host.scanner == null) {
-      host.status("Bluetooth недоступний");
+    } catch (IllegalStateException radioUnavailable) {
+      host.status("Перевірте Bluetooth та повторіть пошук");
       return;
     }
     host.found.clear();
@@ -73,15 +62,33 @@ final class BleDiscovery {
     host.resultsScheduled = false;
     host.scanning = true;
     host.status("Шукаємо лампу…");
-    try {
-      host.launchScan(null, 15000);
-    } catch (SecurityException e) {
-      host.scanning = false;
-      host.status("Надайте дозвіл «Пристрої поблизу» для Bluetooth");
-    } catch (Exception e) {
-      host.scanning = false;
-      host.status("Не вдалося запустити пошук. Перевірте Bluetooth");
+    host.launchScan(null, 15000);
+  }
+
+  private boolean prepareScanner() {
+    BluetoothAdapter a = host.adapter();
+    if (a == null) {
+      host.status("Телефон не підтримує Bluetooth");
+      return false;
     }
+    if (!a.isEnabled()) {
+      host.status("Увімкніть Bluetooth та повторіть пошук");
+      return false;
+    }
+    if (android.os.Build.VERSION.SDK_INT < 31) {
+      android.location.LocationManager location = (android.location.LocationManager) host.context.getSystemService(Context.LOCATION_SERVICE);
+      boolean enabled = location != null && (android.os.Build.VERSION.SDK_INT >= 28 ? location.isLocationEnabled() : location.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) || location.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER));
+      if (!enabled) {
+        host.status("Для пошуку на Android 6–11 увімкніть геолокацію");
+        return false;
+      }
+    }
+    host.scanner = a.getBluetoothLeScanner();
+    if (host.scanner == null) {
+      host.status("Bluetooth недоступний");
+      return false;
+    }
+    return true;
   }
 
   void launchScan(final List<ScanFilter> filters, final long timeout) {
@@ -140,7 +147,7 @@ final class BleDiscovery {
                     return;
                   }
                   BluetoothDevice fresh = r.getDevice();
-                  host.stopScan();
+                  if (!finishScan()) return;
                   host.reconnectScan = false;
                   host.seekFreshAdvertisement = false;
                   host.retryDevice = fresh;
@@ -195,13 +202,12 @@ final class BleDiscovery {
               return;
             if (error == 6)
               host.scanBudget.throttled(android.os.SystemClock.elapsedRealtime());
+            if (!finishScan()) return;
             if (host.reconnectScan) {
-              host.stopScan();
               host.reconnectScan = false;
               host.connectionFailure(257);
               return;
             }
-            host.stopScan();
             host.status(error == 6 ? "Пошук запускався надто часто. Зачекайте 30 секунд" : "Помилка пошуку Bluetooth: " + error + ". Вимкніть/увімкніть Bluetooth");
           }
         });
@@ -209,15 +215,52 @@ final class BleDiscovery {
     };
   }
 
+  private enum ScanStop { STOPPED, PERMISSION_LOST, RADIO_OFF }
+
+  // Explicit cancellation has its own reason (back, shutdown, radio broadcast).
+  // A discovery completing on its own must not offer stale results or start
+  // GATT if Bluetooth went away before the matching broadcast arrived.
   void stopScan() {
+    retireScan();
+  }
+
+  boolean finishScan() {
+    ScanStop stopped = retireScan();
+    if (stopped == ScanStop.STOPPED) return true;
+    BluetoothDevice target = host.retryDevice;
+    host.disconnect();
+    if (stopped == ScanStop.PERMISSION_LOST) {
+      host.status("Надайте дозвіл Bluetooth та повторіть пошук");
+    } else {
+      if (host.mayRestore(target)) host.radioRestoreDevice = target;
+      host.status("Увімкніть Bluetooth та повторіть пошук");
+    }
+    return false;
+  }
+
+  private ScanStop retireScan() {
     host.scanEpoch++;
     host.h.removeCallbacks(host.scanEnd);
     host.h.removeCallbacks(host.showResults);
-    if (host.scanning && host.scanner != null)
-      try {
-        host.scanner.stopScan(host.activeScan);
-      } catch (SecurityException ignored) {
-      }
+    // Retire callbacks first. The platform may already have stopped the
+    // radio by the time its STATE_TURNING_OFF broadcast reaches this process.
+    BluetoothLeScanner scanner = host.scanner;
+    ScanCallback active = host.activeScan;
+    boolean stop = host.scanning && scanner != null && active != null;
     host.scanning = false;
+    host.resultsScheduled = false;
+    host.activeScan = null;
+    host.scanner = null;
+    if (!stop) return ScanStop.STOPPED;
+    try {
+      scanner.stopScan(active);
+      return ScanStop.STOPPED;
+    } catch (SecurityException denied) {
+      host.record("Scan retired after Bluetooth permission loss");
+      return ScanStop.PERMISSION_LOST;
+    } catch (IllegalStateException radioUnavailable) {
+      host.record("Scan retired while Bluetooth was unavailable");
+      return ScanStop.RADIO_OFF;
+    }
   }
 }

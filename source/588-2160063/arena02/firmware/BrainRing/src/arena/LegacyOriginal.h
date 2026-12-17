@@ -78,6 +78,14 @@ inline Result migrate(Files &files) {
 }
 
 /** The host deleted the record: now (and only now) the old mode's files go too. */
-inline void forget(Files &files) { for (const char *p : Paths) files.remove(p); }
+inline bool forget(Files &files) {
+  // Remove the authoritative OGS record last. If any unlink fails,
+  // the same migration can restore the history row for a clean retry.
+  for (size_t i = sizeof Paths / sizeof Paths[0]; i > 0; --i) {
+    const char *path = Paths[i - 1];
+    if (files.exists(path) && !files.remove(path)) return false;
+  }
+  return true;
+}
 } // namespace LegacyOriginal
 } // namespace Scenario

@@ -288,6 +288,7 @@ const snap = async (page, name) => { if (process.env.BR_NO_SCREENSHOTS) return; 
           hdr['X-BR-Token'] = token = await pc.evaluate(() => localStorage.getItem('br.op.token'));
           s = await api();
           check(s.arena && s.arena.stage === 'written' && scoreOf(s).join() === before.join(), 'lamp restart during a written question: stage and scores kept');
+          check(free.every(i => s.arena.teams[i].entry === (i % 2 ? 4 : 3)), 'lamp restart also keeps every submitted mark');
           rebooted = true;
         }
         await page.waitForFunction(() => !state.arena.timer || state.arena.timer.left <= 0, null, { timeout: 15000 });

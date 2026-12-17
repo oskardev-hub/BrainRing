@@ -158,8 +158,18 @@ const Access = {
       return Object.assign({}, data && typeof data === 'object' ? data : {}, { status: r.status });
     } finally { clearTimeout(deadline); }
   },
-  proof() { try { return sessionStorage.getItem(this.pendingKey) || ''; } catch (e) { return ''; } },
-  setProof(value) { try { if (value) sessionStorage.setItem(this.pendingKey, value); else sessionStorage.removeItem(this.pendingKey); } catch (e) { /* private mode */ } },
+  // Owner approval still belongs to this tab when storage is blocked or full.
+  // An explicit empty value also masks stale storage after a failed removal.
+  pendingProof: undefined,
+  proof() {
+    if (this.pendingProof !== undefined) return this.pendingProof;
+    try { return sessionStorage.getItem(this.pendingKey) || ''; } catch (e) { return ''; }
+  },
+  setProof(value) {
+    this.pendingProof = value;
+    try { if (value) sessionStorage.setItem(this.pendingKey, value); else sessionStorage.removeItem(this.pendingKey); }
+    catch (e) { /* keep this document's pending request only */ }
+  },
   // Returns {done} | {mode:'code'} | {mode:'request', message} | {mode:'waiting', code} | {mode:'offline'}.
   async resume() {
     const proof = this.proof();

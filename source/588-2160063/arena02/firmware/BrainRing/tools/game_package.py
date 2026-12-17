@@ -278,7 +278,8 @@ def import_html(html_text, files):
 def media_refs(g):
     names = [g.get('logo'), g.get('intro')]
     for t in g['teams']:
-        names += [t.get('img'), t.get('video'), t.get('pastorImg')] + [m.get('img') for m in t.get('members', [])]
+        names += [t.get('img'), t.get('video'), t.get('pastorImg')]
+        names.extend(m.get('img') for m in t.get('members') or [] if isinstance(m, dict))
     for c in g['cats']:
         names += [q.get('img') for q in c['qs']]
     names += [p.get('img') if isinstance(p, dict) else p for p in g.get('prizes', [])]
@@ -294,10 +295,14 @@ def replace_ref(g, old, new):
     for t in g['teams']:
         for k in ('img', 'video', 'pastorImg'):
             if t.get(k) == old: t[k] = new
+        for member in t.get('members') or []:
+            if isinstance(member, dict) and member.get('img') == old: member['img'] = new
     for c in g['cats']:
         for q in c['qs']:
             if q.get('img') == old: q['img'] = new
-    g['prizes'] = [new if p == old else p for p in g.get('prizes', [])]
+    for i, prize in enumerate(g.get('prizes') or []):
+        if prize == old: g['prizes'][i] = new
+        elif isinstance(prize, dict) and prize.get('img') == old: prize['img'] = new
 
 
 # ------------------------------------------------------------------- media
@@ -406,10 +411,16 @@ def build(inputs, output, rules=None, transcode=True, log=print):
             if len(cands) == 1: chosen[ref] = cands[0]; report['notes'].append('%s → %s (інший регістр)' % (ref, cands[0]))
             elif len(cands) > 1: report['ambiguous'].append(ref)
             else: report['missing'].append(ref)
-        out_files = {}
+        # Reserve *all* original names and every derived name. Two inputs
+        # like clip.mov and clip.mkv must never overwrite one another, even
+        # if clip.mp4 and the usual fallback clip.br.mp4 already exist.
+        reserved = set(lower)
+        converted, out_files = {}, {}
         work = tmp / 'out'; work.mkdir()
         for ref, name in chosen.items():
-            target = name
+            if name in converted:
+                replace_ref(game, ref, converted[name])
+                continue
             if transcode and VIDEO.search(name):
                 info = probe(local[name])
                 if info is None: report['notes'].append('Не вдалося прочитати відео %s' % name)
@@ -419,7 +430,14 @@ def build(inputs, output, rules=None, transcode=True, log=print):
                     if not ok and video:
                         stem = name.rsplit('.', 1)[0]
                         target = stem + '.h264.mp4' if name.lower().endswith('.mp4') else stem + '.mp4'
-                        if target.lower() in lower: target = stem + '.br.mp4'
+                        if target.lower() in reserved:
+                            target = stem + '.br.mp4'
+                            i = 2
+                            while target.lower() in reserved:
+                                target = f'{stem}.br-{i}.mp4'
+                                i += 1
+                        reserved.add(target.lower())
+                        converted[name] = target
                         dst = work / target; dst.parent.mkdir(parents=True, exist_ok=True)
                         log('Готую сумісне відео: %s → %s' % (name, target))
                         derive(local[name], dst, video, audio)

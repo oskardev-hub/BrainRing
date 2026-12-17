@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 
 const [sim, webDir, driver, shots] = process.argv.slice(2);
-const PORT = 18080, BASE = `http://127.0.0.1:${PORT}`;
+const PORT = Number(process.env.BR_SIM_PORT || 18080), BASE = `http://127.0.0.1:${PORT}`;
 fs.mkdirSync(shots, { recursive: true });
 let failures = 0;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failures++; };
@@ -37,10 +37,10 @@ async function android(kind, team = 0) {
     proc.stdout.on('data', d => { const m = /pairing code (\d{4})/.exec(String(d)); if (m) ok(m[1]); });
     setTimeout(() => fail(new Error('simulator did not start')), 5000);
   });
-  console.log('simulator up, pairing code', code);
+  console.log('simulator up');
   await post('/sim/setup', 'teams=5&n1=Леви&n2=Сокіл&n3=Ковчег&n4=Світло&n5=Маяк&answer=30&wait=20&max=10&auto=0&attempts=1');
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM });
   const opCtx = await browser.newContext({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 2 });
   const prCtx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   const op = await opCtx.newPage();
@@ -156,12 +156,16 @@ async function android(kind, team = 0) {
   await op2.waitForFunction(() => document.querySelector('#phaseTitle').textContent.includes('завершено'));
 
   // 8. Lamp reboot (RAM API state lost): the operator re-pairs; game is kept.
+  const oldBoot = await op2.evaluate(() => state.boot);
   await post('/sim/reboot', '');
   await op2.waitForFunction(() => document.querySelector('#pairVeil').classList.contains('show'), null, { timeout: 5000 });
   check(true, 'after lamp restart the console asks to pair again (sessions are not persisted)');
   for (const [i, d] of [...code].entries()) await op2.locator('#code input').nth(i).fill(d);
   await op2.waitForFunction(() => !document.querySelector('#pairVeil').classList.contains('show'));
 
+  // Pairing hides the veil before the first post-boot state is applied.
+  // Buttons correctly refuse to act while the old snapshot is still on screen.
+  await op2.waitForFunction(boot => lastOk && state?.boot !== boot && !busy, oldBoot);
   // 9. Finish: final podium on the projector.
   check(!(await op2.locator('button.act', { hasText: 'Завершити гру' }).count()), 'finish is kept away from the verdict buttons');
   await op2.click('#finish');

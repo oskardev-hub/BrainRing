@@ -51,7 +51,28 @@ static void originalPresentation(){
   assert(!has(json(priv),"SECRET_"));
 }
 
+static void numericReveal(){
+  const char *source=R"JSON({"format":"brainring.arena","version":1,"id":"target","blocks":[{"id":"b","questions":[
+    {"id":"micro","type":"numeric","target":0.00000002},
+    {"id":"empty","type":"numeric","target":0,"answer":""},
+    {"id":"named","type":"numeric","target":50,"answer":"50 км"}
+  ]}]})JSON";
+  Package p;assert(p.load(source,strlen(source)));
+  ControllerCore core; Game g;g.state=Running;g.phase=Resolved;g.questions=p.count;
+  Document pub(192*1024);
+  for(int i=0;i<3;++i){
+    g.q=i;g.answerShown=false;
+    assert(publicState(pub,g,&p,core,1,1000)&&!pub["question"].containsKey("answer"));
+    g.answerShown=true;assert(publicState(pub,g,&p,core,1,1000));
+    auto answer=pub["question"]["answer"].as<const char*>();
+    assert(answer&&*answer);
+    if(!i)assert(strtod(answer,nullptr)==2e-8);
+    else assert(!strcmp(answer,i==1?"0":"50 км"));
+  }
+}
+
 int main(){
+  numericReveal();
   originalPresentation();
   Package p;assert(p.load(fixture,strlen(fixture)));
   ControllerCore core;core.resizeTeams(3);core.scores[0]=70000;core.scores[1]=-70000;core.scores[2]=80000;
