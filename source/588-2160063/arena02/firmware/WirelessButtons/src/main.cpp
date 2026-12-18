@@ -197,11 +197,9 @@ void showButtonFrame(bool lit){
  pixelPending=true;pixelLit=lit;
  servicePixelOutput(millis());
 }
-bool buttonDown(){return ButtonOptions::contactDown(options.pull(),digitalRead(BUTTON_GPIO)==HIGH);}
-void configureContact(){
-  const uint8_t mode=options.pull();
-  pinMode(BUTTON_GPIO,mode==ButtonOptions::PullDown?INPUT_PULLDOWN:mode==ButtonOptions::PullOff?INPUT:INPUT_PULLUP);
-}
+bool buttonDown(){return digitalRead(BUTTON_GPIO)==LOW;}
+// Contact pull-up is fixed in firmware (press = LOW); it is not a setting.
+void configureContact(){pinMode(BUTTON_GPIO,INPUT_PULLUP);}
 RTC_DATA_ATTR uint8_t savedChannel=6;
 RTC_DATA_ATTR bool ecoLow=false;
 // Cold boot starts guarded too: the cell must reach 3.1V to start work.
@@ -524,7 +522,7 @@ void process(const Rx &r,uint32_t now){
     }
     if(r.p.flags!=0)return;
     uint8_t b[13];memcpy(b,&r.p.sequence,4);memcpy(b+4,&r.p.token,4);memcpy(b+8,&r.p.color,4);b[12]=r.p.phase;
-    if(ButtonOptions::valid(b)&&memcmp(b,options.p,13)){const bool pullChanged=ButtonOptions::pullMode(b[7])!=options.pull();if(pullChanged&&(activeQuestion()||inputRecovering))return;uint8_t check[13];bool saved=storageOpen&&bindingPrefs.putBytes("options",b,13)==13&&bindingPrefs.getBytes("options",check,13)==13&&!memcmp(b,check,13);if(saved){memcpy(options.p,b,13);if(pullChanged){configureContact();wakePress.cancel();recoverInput(now,"contact_pull_changed");powerPolicy.touch();}if(!buttonEffects.enabled)buttonEffects.inherit(options);ledDirty=true;}else Serial.println("OPTIONS SAVE FAILED");}
+    if(ButtonOptions::valid(b)&&memcmp(b,options.p,13)){uint8_t check[13];bool saved=storageOpen&&bindingPrefs.putBytes("options",b,13)==13&&bindingPrefs.getBytes("options",check,13)==13&&!memcmp(b,check,13);if(saved){memcpy(options.p,b,13);if(!buttonEffects.enabled)buttonEffects.inherit(options);ledDirty=true;}else Serial.println("OPTIONS SAVE FAILED");}
     return;
   }
   if(r.p.type==LIGHT_CONFIG){
@@ -744,8 +742,7 @@ bool armButtonSleep(bool protection){
   if(esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL)!=ESP_OK){sleepSetupErrors|=1;if(!protection)return false;}
   for(int pin:{chargeGpio,chargeFullGpio}){rtc_gpio_pullup_en(gpio_num_t(pin));rtc_gpio_pulldown_dis(gpio_num_t(pin));}
   const auto contact=gpio_num_t(BUTTON_GPIO);
-  if(options.pull()==ButtonOptions::PullUp)rtc_gpio_pullup_en(contact);else rtc_gpio_pullup_dis(contact);
-  if(options.pull()==ButtonOptions::PullDown)rtc_gpio_pulldown_en(contact);else rtc_gpio_pulldown_dis(contact);
+  rtc_gpio_pullup_en(contact);rtc_gpio_pulldown_dis(contact);
   if(esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH,ESP_PD_OPTION_ON)!=ESP_OK)sleepSetupErrors|=16;
   sleepWakeOnRelease=buttonDown();
   const uint64_t asserted=assertedChargePins();

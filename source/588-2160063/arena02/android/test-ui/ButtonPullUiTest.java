@@ -9,11 +9,8 @@ public class ButtonPullUiTest {
  @After public void close(){s.close();c.pause().stop().destroy();}
  Spinner pull(View v){if(v instanceof Spinner&&((Spinner)v).getCount()==3&&((Spinner)v).getItemAtPosition(0).toString().contains("3,3"))return (Spinner)v;if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){Spinner found=pull(g.getChildAt(i));if(found!=null)return found;}}return null;}
  void idle(){Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();}
- @Test public void allThreeModesEncodeIntoExistingOptionPacket(){
-  for(int mode=1;mode<=3;mode++){s.options[0][7]=(byte)mode;s.editOptions(0);idle();android.app.AlertDialog d=s.optionsDialog;Spinner sp=pull(d.getWindow().getDecorView());assertNotNull(sp);assertTrue(sp.isEnabled());assertEquals(mode-1,sp.getSelectedItemPosition());int next=mode%3+1;sp.setSelection(next-1);a.mini.commands.clear();d.getButton(-1).performClick();idle();byte[] sent=a.mini.commands.peekLast();assertNotNull(sent);assertEquals(4,sent[2]);assertEquals(next,sent[11]);d.dismiss();}
- }
- @Test public void oldFirmwareAndReplacementAreNotWritable(){
-  a.mini.firmwareVersion="OTA2_LOCAL_2160034";s.editOptions(0);idle();android.app.AlertDialog d=s.optionsDialog;assertFalse(pull(d.getWindow().getDecorView()).isEnabled());d.dismiss();
-  a.mini.firmwareVersion="OTA2_LOCAL_2160035";s.editOptions(0);idle();d=s.optionsDialog;s.rows[0][8]=3;a.mini.commands.clear();d.getButton(-1).performClick();idle();assertTrue(a.mini.commands.isEmpty());assertTrue(d.isShowing());
+ /** Pull-up is fixed in firmware: no choice is shown and saving always sends pull-up. */
+ @Test public void pullIsNotEditableAndSaveAlwaysSendsPullUp(){
+  for(int stored=1;stored<=3;stored++){s.options[0][7]=(byte)stored;s.editOptions(0);idle();android.app.AlertDialog d=s.optionsDialog;assertNull(pull(d.getWindow().getDecorView()));assertNull(ActivitySmokeTest.findText(d.getWindow().getDecorView(),"Підтяжка входу"));a.mini.commands.clear();d.getButton(-1).performClick();idle();byte[] sent=a.mini.commands.peekLast();assertNotNull(sent);assertEquals(4,sent[2]);assertEquals(1,sent[11]);d.dismiss();}
  }
 }
