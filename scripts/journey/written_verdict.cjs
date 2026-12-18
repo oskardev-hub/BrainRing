@@ -45,9 +45,6 @@ async function run(browser) {
     assert.equal(await points(1).inputValue(), '65', 'do not discard a different team');
     await mark(1, 'Невірно'); await waitMark(1, 'wrong');
     assert.equal(await points(1).inputValue(), '');
-    await button(host, 'Зафіксувати результати').click();
-    assert.equal(await host.evaluate(() => App.state.arena.phase), 'entry', 'team 3 is still editing');
-    assert.equal(await points(2).inputValue(), '70');
 
     // A real edit made while the previous verdict is in flight has priority.
     let resume;
@@ -63,8 +60,10 @@ async function run(browser) {
     assert.equal(await points(2).inputValue(), '75', 'preserve edits made after send');
     await mark(2, '×'); await waitMark(2, 'none');
     assert.equal(await points(2).inputValue(), '', 'remove also abandons the superseded points draft');
+    // Points typed but not saved row by row are saved by the commit itself.
+    await points(2).fill('40');
     await button(host, 'Зафіксувати результати').click(); await at('resolved');
-    assert.deepEqual(await host.evaluate(() => App.state.teams.map(t => t.score)), [100, 0, 0]);
+    assert.deepEqual(await host.evaluate(() => App.state.teams.map(t => t.score)), [100, 0, 40]);
     assert.deepEqual(errors, []);
     console.log('PASS written: correct, wrong, clear, neighbouring and in-flight drafts, one final score');
   } finally { await context.close(); sim.stop(); }

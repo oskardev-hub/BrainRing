@@ -146,23 +146,16 @@ async function main() {
     assert.equal(stale.err, 'stale');
     assert.equal(await p.evaluate(async () => (await BR.json('GET', 'state')).teams[0].score), 200);
 
-    // Numeric entries survive every fresh timer snapshot and cannot be
-    // committed before the operator saves the edited value.
+    // Numeric entries survive every fresh timer snapshot. One press of
+    // «Зафіксувати результати» while teams still write saves every typed
+    // number, stops the clock and commits: nothing typed is lost.
     await p.locator('#dock button.primary').click(); await p.waitForFunction(() => App.state.arena.q === 1 && App.state.arena.phase === 'ready');
     await p.locator('#dock button.primary').click(); await p.waitForFunction(() => App.state.arena.phase === 'writing');
     const number = p.getByLabel('Число команди Команда; "А"'); await number.fill('42');
     await p.waitForTimeout(1200); assert.equal(await number.inputValue(), '42');
-    const beforeCommit = commands.filter(c => c.op === 'entries.commit').length;
-    await p.getByRole('button', { name: 'Зафіксувати результати', exact: true }).click();
-    assert.equal(commands.filter(c => c.op === 'entries.commit').length, beforeCommit);
-    await number.locator('..').getByRole('button', { name: 'Зберегти', exact: true }).click();
-    await p.waitForFunction(() => App.state.arena.entries[0].value === 42 && !App.busy);
     const second = p.getByLabel('Число команди =Команда Б'); await second.fill('50');
-    await second.locator('..').getByRole('button', { name: 'Зберегти', exact: true }).click();
-    await p.waitForFunction(() => App.state.arena.entries[1].value === 50 && !App.busy);
-    await p.locator('#dock button.primary').click(); await p.waitForFunction(() => App.state.arena.phase === 'entry');
     await p.getByRole('button', { name: 'Зафіксувати результати', exact: true }).click();
-    await p.waitForFunction(() => App.state.arena.phase === 'resolved');
+    await p.waitForFunction(() => App.state.arena.phase === 'resolved' && !App.busy);
     assert.deepEqual(await p.evaluate(() => App.state.teams.map(t => t.score)), [250, 20]);
 
     await p.locator('#dock button.primary').click(); await p.waitForFunction(() => App.state.arena.q === 2 && App.state.arena.phase === 'ready');

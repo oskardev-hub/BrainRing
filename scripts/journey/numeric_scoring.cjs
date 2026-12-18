@@ -88,7 +88,7 @@ async function run(browser) {
       }, expected);
       assert.equal(await hall.locator('.answer').count(), 0, 'points are not a reveal');
       if (sample.resave) {
-        const values = sample.values.map((value, i) => names[i] + ': ' + value).join(' ');
+        const values = sample.values.map((value, i) => names[i] + ': ' + value).join(' · ');
         await hall.getByText(values, { exact: true }).waitFor();
       }
       await button(page, 'Показати відповідь').first().click();

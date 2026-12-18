@@ -345,7 +345,7 @@ async function results(sim, p, hall, session, peer) {
   ]);
   await shot(hall, 'tied-winners');
   const ranked = [[0, 1, 100], [2, 1, 100], [3, 3, 0]];
-  for (const [label, count] of [['Оголосити наступну команду', 1], ['Оголосити наступну команду', 2],
+  for (const [label, count] of [['Оголосити місця по черзі', 1], ['Оголосити наступну команду', 2],
     ['Сховати місце', 1], ['Оголосити наступну команду', 2], ['Оголосити наступну команду', 3]]) {
     await button(panel, label).click();
     await hall.waitForFunction(n => document.querySelectorAll('.final-row:not(.hidden)').length === n, count);

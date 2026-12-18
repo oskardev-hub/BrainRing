@@ -1,11 +1,11 @@
 const assert=require('node:assert/strict');
-function proof(code){
+async function proof(code,flush){
  const actions=[];
  const flatten=(a)=>a.flat(Infinity).filter(x=>x!=null);
  const app={questionCache:{'scope:0':{text:'Fixture',auction:{judge:'each'}}},drafts:new Map()};
  const el=(tag,attrs,...children)=>({tag,attrs,children:flatten(children),append(...u){this.children.push(...flatten(u));},value:attrs?.value??-1});
- const act=async (op,args)=>{actions.push({op,...args});return {ok:true};};
- const qp=new Function('App','el','scopeKey','actionFor','rememberSelect','draftInput',code+';return questionPanel;')(app,el,()=> 'scope',()=>act,x=>x,(k,p)=>el('input',p));
+ const act=async (op,args)=>{actions.push({op,...args});if(op==='mark'){const e=a.entries.find(x=>x.team===args.team);if(e)e.mark=args.mark;}return {ok:true};};
+ const qp=new Function('App','el','scopeKey','actionFor','rememberSelect','draftInput','toast','clearDraft','ERR',flush+';'+code+';return questionPanel;')(app,el,()=> 'scope',()=>act,x=>x,(k,p)=>el('input',p),()=>{},(k,d)=>app.drafts.get(k)===d&&app.drafts.delete(k),{stale:'stale'});
  const tree=(x)=>typeof x==='string'?[x]:[x,...x.children.flatMap(tree)];
  const a={type:'auction',phase:'entry',q:0,header:{blocks:[{kind:'list'}]},block:0,questions:[[]],entries:[{team:0,bid:10},{team:1,bid:13}]};
  const state={arena:a,teams:[{name:'Alpha',active:true},{name:'Beta',active:true},{name:'Passing',active:true},{name:'Locked',active:true,blocked:true},{name:'Inactive',active:false}]};
@@ -17,21 +17,28 @@ function proof(code){
  assert(!entry.includes('Passing'));assert(!entry.includes('Locked'));assert(!entry.includes('Inactive'));
  buttons.find(x=>x.children.includes('Вірно')).attrs.onclick();
  buttons.filter(x=>x.children.includes('Невірно'))[1].attrs.onclick();
- commit.attrs.onclick();
+ await commit.attrs.onclick();
  const baseActions=[{op:'mark',q:0,team:0,mark:'correct'},{op:'mark',q:0,team:1,mark:'wrong'},{op:'entries.commit',q:0}];
  assert.deepEqual(actions,baseActions);
  a.phase='bidding';let nodes=tree(qp(state));assert(!nodes.includes('При нічиї грає'));
- nodes.find(x=>x.tag==='button'&&x.children.includes('Закрити ставки')).attrs.onclick();
+ await nodes.find(x=>x.tag==='button'&&x.children.includes('Закрити ставки')).attrs.onclick();
  assert.deepEqual(actions.at(-1),{op:'bids.close',q:0,team:-1});
  app.questionCache['scope:0'].auction.judge='best';
  nodes=tree(qp(state));assert(nodes.includes('При нічиї грає'));assert(!nodes.includes('Locked'));assert(!nodes.includes('Inactive'));nodes.find(x=>x.tag==='select').value=1;
- nodes.find(x=>x.tag==='button'&&x.children.includes('Закрити ставки')).attrs.onclick();
+ await nodes.find(x=>x.tag==='button'&&x.children.includes('Закрити ставки')).attrs.onclick();
  assert.deepEqual(actions.at(-1),{op:'bids.close',q:0,team:1});
+ // An unsaved bid is saved by the close button itself (no row «Зберегти» needed).
+ app.state=state;app.drafts.set('0.bid.0',{value:'25'});actions.length=0;
+ nodes=tree(qp(state));await nodes.find(x=>x.tag==='button'&&x.children.includes('Закрити ставки')).attrs.onclick();
+ assert.deepEqual(actions,[{op:'bid',q:0,team:0,value:25},{op:'bids.close',q:0,team:-1}]);
+ assert(!app.drafts.has('0.bid.0'));
  return true;
 }
 const fs=require('node:fs'),path=require('node:path');
 const source=fs.readFileSync(path.resolve(__dirname,'../../web/arena/console.js'),'utf8');
 const begin=source.indexOf('function questionPanel('),end=source.indexOf('function abilityLine(',begin);
 assert(begin>=0&&end>begin,'auction renderer fixture boundary');
-assert.equal(proof(source.slice(begin,end)),true);
-console.log('PASS each-auction row verdicts, passing team excluded, best-bid ties and commit');
+const fb=source.indexOf('async function flushDrafts('),fe=source.indexOf('function clearHostMedia(',fb);
+assert(fb>=0&&fe>fb,'draft flush fixture boundary');
+proof(source.slice(begin,end),source.slice(fb,fe)).then(ok=>{assert.equal(ok,true);
+console.log('PASS each-auction row verdicts, passing team excluded, best-bid ties and commit');});

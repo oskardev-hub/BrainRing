@@ -187,7 +187,7 @@
           else cells.add(c + ',' + r);
         }
         if (q.price !== undefined && !intIn(q.price, -9999, 9999)) errors.push(`${qw}: ціна від -9999 до 9999`);
-        if (kind !== 'board' && q.price === undefined && !['info', 'manual', 'auction'].includes(t)) warnings.push(`${qw}: без ціни, 0 балів`);
+        if (kind !== 'board' && q.price === undefined && !['info', 'auction'].includes(t)) warnings.push(`${qw}: без ціни, 0 балів`);
         if (q.label !== undefined && !bytesOk(q.label, 8)) errors.push(`${qw}: підпис клітинки до 8 байт`);
         if (q.hidePrice !== undefined && typeof q.hidePrice !== 'boolean') errors.push(`${qw}: hidePrice має бути true або false`);
         checkRules(q.rules, qw, errors, warnings);
@@ -195,6 +195,7 @@
         for (const f of ['text', 'answer', 'notes', 'title', 'props', 'category']) if (q[f] !== undefined && typeof q[f] !== 'string') errors.push(`${qw}: ${f} має бути текстом`);
         if (q.media !== undefined && (!Array.isArray(q.media) || q.media.length > 16)) errors.push(`${qw}: не більше 16 медіафайлів`);
         (Array.isArray(q.media) ? q.media.slice(0, 16) : []).forEach((m, mi) => checkMedia(m, `${qw}, медіа ${mi + 1}`, errors, warnings, true));
+        if (t !== 'cascade' && !String(q.text || '').trim() && !String(q.title || '').trim() && !(Array.isArray(q.media) && q.media.length)) warnings.push(`${qw}: ${t === 'info' ? 'порожній екран' : 'питання без тексту'}`);
         if (t === 'cascade') {
           aux++;
           const clues = q.clues;
@@ -202,10 +203,11 @@
           else clues.forEach((c, ci) => {
             if (!isObj(c) || (c.text !== undefined && typeof c.text !== 'string')) errors.push(`${qw}, підказка ${ci + 1}: має бути текстом`);
             else if (c.price !== undefined && !intIn(c.price, -9999, 9999)) errors.push(`${qw}, підказка ${ci + 1}: ціна від -9999 до 9999`);
+            else if (!String(c.text || '').trim()) warnings.push(`${qw}, підказка ${ci + 1}: порожня`);
           });
         } else if (t === 'numeric') {
           aux++;
-          if (typeof q.target !== 'number' || !isFinite(q.target)) errors.push(`${qw}: вкажіть правильне число (target)`);
+          if (typeof q.target !== 'number' || !isFinite(q.target)) errors.push(`${qw}: вкажіть правильне число`);
           const aw = q.awards === undefined ? [] : q.awards;
           if (!Array.isArray(aw) || aw.length > 4 || !aw.every(x => intIn(x, -9999, 9999))) errors.push(`${qw}: до 4 нагород за місця (awards)`);
         } else if (t === 'auction') {

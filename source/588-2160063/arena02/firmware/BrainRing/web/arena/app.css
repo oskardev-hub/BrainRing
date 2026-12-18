@@ -367,7 +367,10 @@ body:not(.has-dock) #toasts{bottom:24px}
 .arena-board .board .col{display:flex;align-items:center;justify-content:center;align-self:stretch;min-height:58px;padding:10px 8px;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;color:#ffd58a;font-size:clamp(12px,1.15vw,16px);font-weight:800;line-height:1.3;letter-spacing:.025em;overflow-wrap:anywhere;text-transform:uppercase;min-width:0}
 .arena-board .cell{min-height:clamp(60px,8.4vh,96px);padding:10px 6px;font-size:clamp(24px,2.8vw,38px);border-radius:8px;color:var(--text);background:var(--panel2);border:1px solid var(--line2);box-shadow:0 3px 8px #0003;min-width:0}
 .arena-board .cell:hover:not(:disabled){background:var(--panel3);border-color:var(--accent)}
-.arena-board .cell.s1,.arena-board .cell.s2{background:var(--bg2);border-color:var(--line);color:var(--muted);box-shadow:none;opacity:1}
+.arena-board .cell{position:relative}
+.arena-board .cell.s1,.arena-board .cell.s2{background:transparent;border-style:dashed;border-color:var(--line);color:var(--dim);box-shadow:none;opacity:.55}
+.arena-board .cell.s1:after{content:"✓";position:absolute;top:4px;right:8px;font:700 14px/1 var(--font);color:var(--ok)}
+.arena-board .cell.s1:hover:not(:disabled),.arena-board .cell.s2:hover:not(:disabled){opacity:.9;background:transparent}
 .arena-board .cell.s2{text-decoration:line-through}
 .board-instruction{color:var(--muted);font-size:.88em;line-height:1.45;margin:10px 2px 0;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .arena-teams{padding:12px;margin-bottom:12px;background:#121317}
@@ -882,3 +885,5 @@ body.has-dock #toasts{bottom:var(--dock-space,164px)}
  :root:not([data-still]) .cue-arrival{animation:cue-arrival .24s cubic-bezier(.2,.76,.24,1)}
  @keyframes cue-arrival{from{opacity:.8;transform:translateY(3px)}to{opacity:1;transform:none}}
 }
+.link-button{display:inline;min-height:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.link-button:hover{background:none;color:var(--text)}

@@ -558,7 +558,7 @@
       case 'board': {
         const cells = s.cells || [], left = cells.filter(c => !c[4]).length;
         return [top(s, [block.title ? h('span', {}, block.title) : null,
-          cells.length ? h('b', {}, 'Залишилося: ' + left + ' з ' + cells.length) : null]), board(s, block), scores(s)];
+          cells.length ? h('b', {}, 'Залишилося: ' + left + '/' + cells.length) : null]), board(s, block), scores(s)];
       }
       case 'question': return [head, question(s), scores(s, { floor: s.phase === 'answer' ? s.team : -1 })];
       default: return [splash(s)];
@@ -625,7 +625,7 @@
     const block = sc.blocks[s.block] || {};
     const col = q.column !== undefined && block.columns ? block.columns[q.column] : null;
     const category = q.title || col;
-    const price = !q.hidePrice && q.price && !isQuick(s) ? h('b', {}, String(q.price)) : null;
+    const price = !q.hidePrice && q.price > 1 && !isQuick(s) ? h('b', {}, String(q.price)) : null;
     const label = category || price ? h('div', { class: category ? 'cat named' : 'cat' }, category, price) : null;
     const text = q.text || '';
     // A judged round can retain the previous player's frozen countdown.
@@ -668,10 +668,10 @@
   }
   function extras(s, hasCue = false) {
     const q = s.question || {};
-    return [q.values ? h('div', { class: 'sub' }, q.values.filter(v => teamName(s, v.team) !== null).map(v => `${teamName(s, v.team)}: ${v.value}`).join('   ')) : null,
+    return [q.values ? h('div', { class: 'sub' }, q.values.filter(v => teamName(s, v.team) !== null).map(v => `${teamName(s, v.team)}: ${v.value}`).join(' · ')) : null,
       Array.isArray(s.bids) && s.bids.length ? h('div', { class: 'bids' }, s.bids.filter(b => teamName(s, b.team) !== null).map(b => h('div', { class: 'bid' + (b.ok === true ? ' ok' : b.ok === false ? ' no' : ''), style: { '--c': s.teams[b.team].color } },
         h('b', {}, teamName(s, b.team)), h('span', {}, String(b.value)), b.ok === undefined ? null : h('em', {}, b.ok ? '✓' : '✗')))) : null,
-      s.bid && teamName(s, s.bid.team) !== null ? h('div', { class: 'sub' }, `Ставка ${teamName(s, s.bid.team)}: ${s.bid.value}`) : null,
+      s.bid && teamName(s, s.bid.team) !== null ? h('div', { class: 'sub' }, `${teamName(s, s.bid.team)} · ставка ${s.bid.value}`) : null,
       hasCue ? null : s.phase === 'writing' ? h('div', { class: 'sub' }, 'Пишемо відповіді') : s.phase === 'bidding' ? h('div', { class: 'sub' }, 'Ставки') : null,
       s.consult && teamName(s, s.consult.team) !== null ? h('div', { class: 'used' }, `Допомога наставника: ${teamName(s, s.consult.team)}`) : null,
       s.used && s.used.length ? h('div', { class: 'used' }, s.used.filter(u => teamName(s, u.team) !== null).map(u => `${teamName(s, u.team)}: ${abilityTitle(s, u.ability)}`).join(' · ')) : null].filter(Boolean);
@@ -852,9 +852,10 @@
   function tvFeedback() {
     const notice = TV.scene?.querySelector('.scene-video-notice');
     if (!notice) return;
-    notice.hidden = TV.state !== 'error' && TV.state !== 'missing';
-    notice.textContent = TV.state === 'missing' ? 'На цьому екрані немає файлу відео.' :
-      TV.state === 'error' ? 'Відео недоступне. Показуємо команду.' : '';
+    // A missing file is the host's business: the pult already says how to add
+    // it. The room just sees the team card, without a technical caption.
+    notice.hidden = TV.state !== 'error';
+    notice.textContent = TV.state === 'error' ? 'Відео недоступне. Показуємо команду.' : '';
   }
   function tvSet(state, reason) {
     TV.state = state; TV.reason = reason || '';
@@ -1025,7 +1026,7 @@
     const hiddenCount = Math.max(0, (f.total || 0) - (f.shown || 0));
     const top1 = rows.length && hiddenCount === 0 ? rows.filter(r => r.place === 1) : [];
     const confetti = top1.length ? confettiLayer(top1.map(r => s.teams[r.team].color)) : null;
-    return [top(s, hiddenCount ? h('b', {}, 'Відкрито: ' + shown + ' з ' + f.total) : null), center('final-scene',
+    return [top(s, hiddenCount ? h('b', {}, 'Відкрито: ' + shown + '/' + f.total) : null), center('final-scene',
       eyebrow('Фінал'), h('h1', {}, f.title || 'Переможці'),
       h('div', { class: 'final-list' + (f.total > 4 ? ' compact' : ''), style: { '--cols': f.total > 18 ? 4 : f.total > 10 ? 3 : 2 } },
         hiddenCount ? Array.from({ length: Math.min(hiddenCount, 3) }, (_, i) => h('div', { class: 'final-row hidden' }, h('span', { class: 'place' }, '?'), h('b', {}, '· · ·'))).reverse() : null,
