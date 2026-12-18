@@ -116,7 +116,8 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             host.status("Лампу знайдено · готуємо зв’язок…");
             host.discoveryStarted = false;
             host.h.removeCallbacks(host.discoveryLater);
-            int bond = source.getDevice().getBondState();
+            BluetoothDevice peer = source.getDevice();
+            int bond = peer == null ? BluetoothDevice.BOND_NONE : peer.getBondState();
             host.waitingForBond = bond == BluetoothDevice.BOND_BONDING;
             int settle = host.pixelHandshake() && bond != BluetoothDevice.BOND_NONE
                 ? (host.connectRetries == 0 ? 600 : 950) : 120;
@@ -202,7 +203,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           // retain the longer handshake deadline while the system dialog is up.
           host.readGate.begin(ACCESS);
           host.step("перевірка доступу");
-          host.status(source.getDevice().getBondState()==BluetoothDevice.BOND_BONDED
+          host.status(source.getDevice()!=null && source.getDevice().getBondState()==BluetoothDevice.BOND_BONDED
               ? "Перевіряємо доступ до лампи…"
               : "Введіть 6 цифр PIN лампи у вікні Bluetooth");
           host.accessPending = true;

@@ -79,7 +79,8 @@ final class BleHandshake {
     try {
       // Never queue ATT discovery while the system is still exchanging keys.
       // connectTimeout bounds the wait even if a phone never finishes bonding.
-      if (source.getDevice().getBondState() == BluetoothDevice.BOND_BONDING) {
+      BluetoothDevice peer = source.getDevice();
+      if (peer != null && peer.getBondState() == BluetoothDevice.BOND_BONDING) {
         if (!host.waitingForBond) host.record("SETUP waiting for bond");
         host.waitingForBond = true;
         host.step("створення пари");
