@@ -232,11 +232,15 @@ public class KnownKitEntryTest {
     assertTrue(a.mini.commands.isEmpty());
   }
 
-  @Test public void aMissingSavedLampOffersRecoveryInsteadOfAnEndlessInitialSearch() {
+  @Test public void manualSearchForSavedLampRemainsCancellableAfterFortySeconds() {
     allow();
     find("Відновити зв’язок").performClick();
     a.recoverKnownController();
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(40,TimeUnit.SECONDS);
+    assertTrue(a.mini.active());
+    assertEquals(KIT,a.mini.reconnectAddress());
+    find("Скасувати пошук").performClick();
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
     assertFalse(a.mini.active());
     assertEquals(KIT,prefs.getString("controllerAddress",""));
     assertTrue(find("Знайти іншу лампу").isEnabled());

@@ -47,6 +47,12 @@ public class ApkUpdateLifecycleTest {
   try{
    drainUntil(ApkUpdateJob.Phase.FAILED);assertTrue(AppInstaller.state().message.contains("Контрольна сума"));
    assertFalse(app.getSharedPreferences("demo",0).contains("pendingAppUpdate"));
+   Intent prompt=Shadows.shadowOf(a).getNextStartedActivity();
+   assertNotNull(prompt);
+   assertEquals("android.content.pm.action.REQUEST_PERMISSIONS",prompt.getAction());
+   assertArrayEquals(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
+       prompt.getStringArrayExtra("android.content.pm.extra.REQUEST_PERMISSIONS_NAMES"));
+   c.pause().resume();
    assertNull(Shadows.shadowOf(a).getNextStartedActivity());
   }finally{AppUpdateProvider.file(app).delete();a.finish();c.pause().stop().destroy();}
  }

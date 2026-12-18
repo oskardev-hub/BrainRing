@@ -188,7 +188,7 @@ public class StageJourneyTest {
     wifi(true);
     assertNotNull(contains(app.root, "Лампа в мережі Wi‑Fi"));
     wifi(false);
-    assertNotNull(contains(app.root, "Лампа втратила Wi‑Fi"));
+    assertNotNull(contains(app.root, "Лампа поза мережею"));
     assertTrue("Clarify why the lamp is connected but Wi-Fi is not",app.headerBadge.getText().toString().contains("Bluetooth"));
     assertNull(contains(app.root, "Лампа в мережі Wi‑Fi"));
     layout(360,800);
@@ -199,7 +199,7 @@ public class StageJourneyTest {
     app.mini.lampNetwork.observedAt = app.now() - 19_000;
     app.render();
     assertNull(contains(app.root, "Лампа в мережі Wi‑Fi"));
-    assertNull(contains(app.root, "Лампа втратила Wi‑Fi"));
+    assertNull(contains(app.root, "Лампа поза мережею"));
     assertSame(start, find("Почати"));
     start.performClick();
     assertTrue(app.dashboardReady);
@@ -878,7 +878,7 @@ public class StageJourneyTest {
     spot.observedAt = SystemClock.elapsedRealtime();
     java.util.Set<android.net.ConnectivityManager.NetworkCallback> initial =
         new java.util.HashSet<>(Shadows.shadowOf(connectivity()).getNetworkCallbacks());
-    app.remote.show();
+    app.remote.joinLampNetworkByRequest();
     java.util.Set<android.net.ConnectivityManager.NetworkCallback> requested =
         new java.util.HashSet<>(Shadows.shadowOf(connectivity()).getNetworkCallbacks());
     requested.removeAll(initial);
