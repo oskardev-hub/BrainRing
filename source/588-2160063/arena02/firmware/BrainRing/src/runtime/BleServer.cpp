@@ -254,7 +254,7 @@ class MetadataRead : public NimBLECharacteristicCallbacks {
     const bool sta=uint32_t(routerIp)!=0;
     String ip=routerIp.toString();
     String value = "{\"product\":\"BrainRing\",\"lightingBackend\":\"wled\",\"wledUi\":false,\"wled\":true,\"wifiBle\":true,\"ip\":\"" + ip +
-      "\",\"quizVersion\":\"" + String("BrainRing_Arena_0.5.9_OTA2_LOCAL_2160063") + "\",\"wifiSta\":" + (sta ? "true" : "false") +
+      "\",\"quizVersion\":\"" + String("BrainRing_Arena_0.5.9_OTA2_LOCAL_2160066") + "\",\"wifiSta\":" + (sta ? "true" : "false") +
       ",\"wifiConfigured\":" + (wifiConfigured() ? "true" : "false") +
       ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"scoreBits\":32,\"scoreHistoryVersion\":2,\"classicRetry\":1,\"teamNameCodepoints\":40,\"wiredIndicatorSettings\":" + String(indicatorSettingsAvailable ? 1 : 0) + ",\"settingsState\":" + String(unsigned(settingsState.load())) + "}";
     // Only the subscribed current BLE owner receives a diagnostic session map.
