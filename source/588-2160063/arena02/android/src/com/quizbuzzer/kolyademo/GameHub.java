@@ -133,7 +133,6 @@ final class GameHub {
     if (network == null || host.mini == null) return;
     refreshClassic();
     LampNetwork lan = host.mini.lampNetwork;
-    LampHotspot spot = host.mini.hotspot;
     boolean fresh = lan != null && lan.fresh(host.now());
     String message;
     int color = host.MUTED;
@@ -142,13 +141,11 @@ final class GameHub {
     } else if (fresh && !lan.address.isEmpty()) {
       message = "Лампа в мережі Wi‑Fi. Під’єднайте ноутбук і телефон до тієї ж мережі.";
       color = UiPalette.SUCCESS;
-    } else if (spot != null && spot.joinable()) {
-      message = "Під’єднайте ноутбук і телефон до Wi‑Fi лампи. Пароль є в розділі «Ноутбук і проєктор».";
     } else if (fresh && lan.configured) {
-      message = "Лампа втратила Wi‑Fi. Відновіть зв’язок у розділі «Ноутбук і проєктор».";
+      message = "Лампа поза мережею. Натисніть «Відкрити пульт», щоб налаштувати Wi‑Fi.";
       color = host.ACC;
     } else {
-      message = "Для пульта потрібна спільна мережа Wi‑Fi.";
+      message = "Натисніть «Відкрити пульт», щоб підключити лампу до вашого Wi‑Fi.";
     }
     host.put(network, message);
     if (network.getCurrentTextColor() != color) network.setTextColor(color);

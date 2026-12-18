@@ -127,11 +127,6 @@ final class RemoteConsole {
       else showNetworkHelp();
       return;
     }
-    LampNetwork current = network();
-    if (current != null && current.fresh(SystemClock.elapsedRealtime()) && !current.configured && current.address.isEmpty() && !hotspotReady()) {
-      if (hotspotCapable()) offerHotspot(); else host.wifiScreen.showForArena();
-      return;
-    }
     if (connectionReady()) return;
     looking = true; lookupUntil = SystemClock.uptimeMillis() + 6000;
     AlertDialog wait = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Відкриваємо пульт")
@@ -148,7 +143,7 @@ final class RemoteConsole {
     if (connectionReady()) return;
     if (SystemClock.uptimeMillis() >= lookupUntil || host.mini == null || !host.mini.connected()) {
       finishLookup();
-      if (hotspotCapable()) offerHotspot(); else showNetworkHelp();
+      showNetworkHelp();
       return;
     }
     host.mini.readWifiStatus();
@@ -160,8 +155,9 @@ final class RemoteConsole {
     if (lan != null && lan.fresh(SystemClock.elapsedRealtime()) && !lan.address.isEmpty()) {
       finishLookup(); open(lan.address, lan.code); return true;
     }
-    if (!hotspotReady()) return false;
-    finishLookup(); joinHotspot(lan == null ? -1 : lan.code);
+    if (lan == null || !lan.fresh(SystemClock.elapsedRealtime()) || lan.configured) return false;
+    finishLookup();
+    showNetworkHelp();
     return true;
   }
 
@@ -175,9 +171,9 @@ final class RemoteConsole {
     if (host.destroyed || !host.foreground) return;
     LampNetwork lan = network();
     boolean linked = host.mini != null && host.mini.connected();
-    AlertDialog prompt = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Лампа поза мережею Wi‑Fi")
-        .setMessage(linked && lan != null && lan.known
-            ? "Пульт працює через Wi‑Fi. Підключіть лампу до тієї ж мережі, що й ноутбук і телефон. Гра «Лише кнопки» працює і без Wi‑Fi."
+    AlertDialog prompt = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle(linked ? "Підключити лампу до Wi‑Fi?" : "Як підключити лампу?")
+        .setMessage(linked
+            ? "Виберіть для лампи ту саму мережу, що й на телефоні та ноутбуці. Телефон залишиться у своїй мережі."
             : "Підключіть лампу по Bluetooth, і застосунок сам знайде її в мережі Wi‑Fi.")
         .setPositiveButton(linked ? "Налаштувати Wi‑Fi" : "Підключити лампу", (d, w) -> {
           if (linked) host.wifiScreen.showForArena();
@@ -240,35 +236,13 @@ final class RemoteConsole {
 
   // ---- the lamp's own Wi‑Fi network (GAME-PACKAGE.md §5)
   private boolean hotspotReady() { LampHotspot h = hotspot(); return h != null && host.mini.connected() && h.joinable(); }
-  private boolean hotspotCapable() { LampHotspot h = hotspot(); return h != null && host.mini.connected() && h.known && !h.unsupported; }
 
-  private void offerHotspot() {
-    if (host.destroyed || !host.foreground || visible()) return;
-    AlertDialog d = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Мережа для гри")
-        .setMessage("Лампа може створити власну мережу Wi‑Fi, і роутер не знадобиться. Ноутбук і телефон підключаються до неї. Для гри інтернет не потрібен.")
-        .setPositiveButton("Увімкнути мережу лампи", (x, w) -> {
-          if (!host.mini.setHotspotMode(LampHotspot.AUTO)) { host.toast("Зачекайте завершення поточної дії й повторіть"); return; }
-          waitForHotspot();
-        })
-        .setNeutralButton("Підключити до роутера", (x, w) -> host.wifiScreen.showForArena())
-        .setNegativeButton("Скасувати", null).create();
-    connectDialog = d; d.setOnDismissListener(x -> { if (connectDialog == d) connectDialog = null; }); d.show();
-  }
 
-  private void waitForHotspot() {
-    final long until = SystemClock.uptimeMillis() + 20000;
-    AlertDialog wait = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Вмикаємо мережу лампи")
-        .setMessage("Це займає кілька секунд. Якщо зараз триває питання, мережа ввімкнеться після нього.")
-        .setNegativeButton("Скасувати", null).create();
-    connectDialog = wait;
-    final Runnable poll = new Runnable() { public void run() {
-      if (connectDialog != wait || host.destroyed) return;
-      if (hotspotReady()) { wait.dismiss(); joinHotspot(network() == null ? -1 : network().code); return; }
-      if (SystemClock.uptimeMillis() > until) { wait.dismiss(); host.toast("Мережа лампи ще не ввімкнулася. Спробуйте за хвилину."); return; }
-      host.mini.readHotspot(); host.handler.postDelayed(this, 1500);
-    }};
-    wait.setOnDismissListener(x -> { if (connectDialog == wait) connectDialog = null; host.handler.removeCallbacks(poll); });
-    wait.show(); host.handler.postDelayed(poll, 1500);
+  // Only the dedicated, explicitly labelled action in the projector settings may switch networks.
+  void joinLampNetworkByRequest() {
+    if (host.destroyed || !host.foreground || visible() || !hotspotReady()) return;
+    LampNetwork lan = network();
+    joinHotspot(lan == null ? -1 : lan.code);
   }
 
   private void joinHotspot(int lampCode) {

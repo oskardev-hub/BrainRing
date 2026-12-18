@@ -243,16 +243,22 @@ final class ArenaScreen {
   hotspotBox.addView(networkLabel);
   password = new HotspotPassword(host, null);
   hotspotBox.addView(password);
-  box.addView(hotspotBox);
+
   setupNetwork=host.button("Налаштувати Wi‑Fi",host.ACC,host.ON_ACC,v->{
    if(v!=setupNetwork||!open()||!host.mini.connected()||!host.foreground||!host.ownsSession())return;
-   if(!lampIp().isEmpty()){renderNetwork();return;}
+
    dialog.dismiss();
    host.wifiScreen.showForProjector();
   });
   LinearLayout.LayoutParams setup=new LinearLayout.LayoutParams(-1,-2);
   setup.topMargin=host.dp(10);
   box.addView(setupNetwork,setup);
+  hotspotBox.addView(host.button("Перейти на Wi‑Fi лампи без роутера",host.SOFT,host.INK,v->{
+   if(!open()||!hotspotAvailable()||!host.foreground||!host.ownsSession())return;
+   dialog.dismiss();
+   host.remote.joinLampNetworkByRequest();
+  }));
+  box.addView(hotspotBox);
   box.addView(section("2. Відкрийте пульт на ноутбуці"));
   addressLabel=host.text("",17,host.INK);
   addressLabel.setTypeface(UiType.medium());
@@ -351,7 +357,7 @@ final class ArenaScreen {
   }
   hotspotBox.setVisibility(ap?View.VISIBLE:View.GONE);
   host.put(networkLabel,ap?"Wi‑Fi лампи: "+host.mini.hotspot.ssid:"");
-  setupNetwork.setVisibility(linked&&ip.isEmpty()?View.VISIBLE:View.GONE);
+  setupNetwork.setVisibility(linked&&(ip.isEmpty()||LampHotspot.ADDRESS.equals(ip))?View.VISIBLE:View.GONE);
   // Leave a manual phone route for legacy lamps, but do not suggest that
   // everything is ready when the lamp has not confirmed a usable address.
   boolean ready=linked&&!ip.isEmpty();
@@ -360,7 +366,7 @@ final class ArenaScreen {
   String message;
   if(!linked)message="Зв’язок із лампою втрачено. Підключіть її через Bluetooth.";
   else if(ip.isEmpty())message="Під’єднайте лампу, телефон і ноутбук до однієї мережі Wi‑Fi.";
-  else if(ap&&LampHotspot.ADDRESS.equals(ip))message="Під’єднайте ноутбук і телефон до мережі лампи.";
+  else if(ap&&LampHotspot.ADDRESS.equals(ip))message="Підключіть лампу до вашого Wi‑Fi. Без роутера можна окремо вибрати мережу лампи.";
   else message="Лампа в мережі. Під’єднайте ноутбук і телефон до того самого Wi‑Fi.";
   host.put(status,message);
   host.put(addressLabel,nameUrl()+(linked&&legacyCode>=1000?"\nКод для попередньої версії лампи: "+legacyCode:""));
