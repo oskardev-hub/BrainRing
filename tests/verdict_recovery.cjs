@@ -73,9 +73,12 @@ const { startSim, watch, login } = require(path.resolve(fw, 'tools/lamp-sim/web_
     await pult.waitForFunction(() => window.releaseOldPoll !== undefined);
     // The host explicitly retries only after the lamp has confirmed no award.
     await attempt();
-    await pult.waitForFunction(() => !App.lastOk || !App.busy);
+    // Wait until the command has invalidated the old revision and queued a fresh GET.
+    // The last successful read timestamp survives transient transport errors.
+    await pult.waitForFunction(() => App.busy && App.rev < 0 && App.pollAgain);
     await pult.evaluate(() => window.releaseOldPoll());
     await pult.waitForFunction(() => window.freshPollFailed && !App.busy);
+    assert.equal(await pult.evaluate(() => document.getElementById('dock').inert), true);
     assert.equal(applied, true, 'the lamp accepted the second verdict');
     assert.notEqual(verdicts[0].n, verdicts[1].n, 'an explicit user action gets a new number');
     // Try the same verdict again while only stale information is available.
