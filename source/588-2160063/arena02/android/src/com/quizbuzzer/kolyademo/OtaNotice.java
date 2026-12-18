@@ -10,8 +10,7 @@ import android.widget.TextView;
 import android.view.Gravity;
 
 final class OtaNotice {
- static final long CHECK_INTERVAL_MS=24*60*60*1000L;
- static final String REMIND_AFTER="softwareUpdateRemindAfter";
+ static final long CHECK_INTERVAL_MS=60_000L;
  final MainActivity host;ManualUpdatePlan manual;final CheckpointRecovery recovery;
  BluetoothGatt checkedGatt;
  String checkedVersion="";
@@ -28,6 +27,8 @@ final class OtaNotice {
  void attachPlan(){manual=ManualUpdatePlan.attach(host);}
  void detachPlan(){manual.detach(host);manual=new ManualUpdatePlan(host);}
  void migratePreferences(SharedPreferences preferences){
+  // The old global timer has no release ID. Never apply it to a new offer.
+  if(preferences.contains(UpdateReminder.LEGACY))preferences.edit().remove(UpdateReminder.LEGACY).apply();
   if(preferences.getBoolean("buttonCachePromptRemoved432",false))return;
   SharedPreferences.Editor edit=preferences.edit();
   for(String key:preferences.getAll().keySet())
@@ -84,7 +85,7 @@ final class OtaNotice {
    if(transferBusy||(notice!=null&&notice.isShowing())||ProductDialog.hasOpen(host)&&menu==null)return;
    if(menu!=null||!canOfferUpdate())return;
    // Catalogue checks and notices are read-only. No background preparation.
-   if(menu==null&&!querying&&!deferred&&canRemind()&&(gatt!=null&&firmware>0&&firmwareCatalogueChecked||firmware==0&&app!=null&&(gatt!=null||restartIssued)))show(false);
+   if(!querying&&!deferred&&appCatalogueChecked&&canRemind())show(false);
   }
  };
 
@@ -93,7 +94,8 @@ final class OtaNotice {
  // for the chooser or settings, without deferring an explicit update.
  private boolean canOfferUpdate(){
   if(!host.ownsSession()||host.remote.visible())return false;
-  if(!host.mini.connected()||host.controllerLampMode)return true;
+  if(!host.mini.connected())return !host.localMode&&!host.pendingMiniScan&&!host.mini.active();
+  if(host.controllerLampMode)return true;
   TeamRosterState.Owner owner=host.gameHub.owner();
   if(owner.scenario()||owner==TeamRosterState.Owner.TOURNAMENT||
      owner==TeamRosterState.Owner.RECOVERY_BLOCKED)return false;
@@ -107,12 +109,12 @@ final class OtaNotice {
   nextCheck=host.now()+CHECK_INTERVAL_MS;
   final int request=epoch;
   final int installed=connection()==null?0:PhoneOtaCatalog.installed(checkedVersion);
-  final int installedApp=AppUpdateCatalog.installed(host);
+
   new Thread(new Runnable(){public void run(){
    int latest=0;
    AppUpdateCatalog candidate=null;
    try{candidate=AppUpdateCatalog.latest();}catch(Exception ignored){}
-   if(candidate!=null&&candidate.code<=installedApp&&installed>0)try{latest=PhoneOtaCatalog.latest();}catch(Exception ignored){}
+   if(candidate!=null&&installed>0)try{latest=PhoneOtaCatalog.latest();}catch(Exception ignored){}
    final int found=latest;
    final AppUpdateCatalog foundApp=candidate;
    host.handler.post(new Runnable(){public void run(){
@@ -121,7 +123,7 @@ final class OtaNotice {
     firmwareCatalogueChecked=found>0&&installed>0;
     if(firmwareCatalogueChecked)firmware=found>installed?found:0;
     observeApp(foundApp);
-    if(foundApp==null||(installed>0&&foundApp.code<=installedApp&&found==0))nextCheck=host.now()+60000;
+    nextCheck=host.now()+CHECK_INTERVAL_MS;
    }});
   }},"br-update-catalogues").start();
  }
@@ -137,6 +139,9 @@ final class OtaNotice {
    if(release==0)return;
   }
   final AppUpdateCatalog offer=apk!=null&&apk.code>AppUpdateCatalog.installed(host)?apk:null;
+  // Even when both catalogues advance, the action still installs the APK first.
+  final int shownFirmware=completed?0:(offer==null||firmwareCatalogueChecked?firmware:0);
+  final UpdateReminder shown=new UpdateReminder(offer==null?0:offer.code,shownFirmware);
   LinearLayout content=host.col();
   content.setPadding(host.dp(24),host.dp(24),host.dp(24),host.dp(20));
   boolean staged=release>0&&prepared(release);
@@ -149,7 +154,7 @@ final class OtaNotice {
    host.gap(content,12);TextView hint=host.text("Натисніть «Оновити»",17,host.INK);hint.setGravity(Gravity.CENTER);host.bold(hint);content.addView(hint);
    TextView arrow=host.text("↓",34,host.ACC);arrow.setGravity(Gravity.CENTER);content.addView(arrow);
   }
-  if(release>0)versionCard(content,"Лампа",SoftwareUpdateScreen.installedVersion(version),SoftwareUpdateScreen.catalogVersion(release));
+  if(shownFirmware>0)versionCard(content,"Лампа",SoftwareUpdateScreen.installedVersion(version),SoftwareUpdateScreen.catalogVersion(shownFirmware));
   if(offer!=null)versionCard(content,"Застосунок",AppUpdateCatalog.installedLabel(host),offer.version+" ("+offer.code+")");
 
   int installed=PhoneOtaCatalog.installed(version);
@@ -175,9 +180,9 @@ final class OtaNotice {
   LinearLayout actions=host.row();
   actions.setGravity(Gravity.TOP);
   LinearLayout postpone=host.col();
-  TextView later=host.button("Пізніше",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){later(completed);notice.dismiss();}});
+  TextView later=host.button("Пізніше",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){later(completed,shown);notice.dismiss();}});
   postpone.addView(later);host.gap(postpone,6);
-  TextView caption=host.text("Через 24 години",12,host.MUTED);
+  TextView caption=host.text("Цю версію нагадаємо через 24 години",12,host.MUTED);
   caption.setGravity(Gravity.CENTER);postpone.addView(caption);
   TextView update=host.button(staged?"Встановити та перезапустити":release>0?"Оновити прошивку":"Оновити",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){
    deferred=true;
@@ -197,7 +202,7 @@ final class OtaNotice {
   notice=new ProductDialog.Builder(host,R.style.ProductDialog).setView(scroll).create();
   notice.setCanceledOnTouchOutside(false);
   notice.setOnCancelListener(new android.content.DialogInterface.OnCancelListener(){
-   public void onCancel(android.content.DialogInterface dialog){later(completed);}
+   public void onCancel(android.content.DialogInterface dialog){later(completed,shown);}
   });
   center(notice);
   android.view.Window window=notice.getWindow();
@@ -241,12 +246,15 @@ final class OtaNotice {
  }
 
  boolean canRemind(){
-  return System.currentTimeMillis()>=host.getSharedPreferences("demo",0).getLong(REMIND_AFTER,0);
+  int apk=appRequired()?app.code:0;
+  int lamp=firmwareCatalogueChecked&&connection()!=null?firmware:0;
+  if(apk<=0&&lamp<=0)return false;
+  return new UpdateReminder(apk,lamp).due(host.getSharedPreferences("demo",0),System.currentTimeMillis());
  }
 
- void later(boolean completed){
+ private void later(boolean completed,UpdateReminder shown){
   deferred=false;
-  host.getSharedPreferences("demo",0).edit().putLong(REMIND_AFTER,System.currentTimeMillis()+CHECK_INTERVAL_MS).apply();
+  shown.postpone(host.getSharedPreferences("demo",0),System.currentTimeMillis());
   if(completed)readyApp=null;
  }
 

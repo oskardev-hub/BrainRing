@@ -38,11 +38,12 @@ public class SoftwareUpdateUiTest {
  @Test public void openingAutomaticallyChecksApp(){s.close();s=new SoftwareUpdateScreen(a);s.open();assertTrue(s.appChecking);assertFalse(s.primary.isEnabled());}
  @Test public void updateDialogKeepsSettingsVisible(){assertTrue(s.dialog.isShowing());assertEquals(android.view.View.VISIBLE,a.root.getVisibility());assertTrue(s.dialog.getWindow().getAttributes().height>0);assertEquals(android.view.Gravity.CENTER,s.dialog.getWindow().getAttributes().gravity);}
  @Test public void extraAndBack(){s.advanced.performClick();assertEquals(android.view.View.VISIBLE,s.extra.getVisibility());s.advanced.performClick();assertEquals(android.view.View.GONE,s.extra.getVisibility());a.onBackPressed();assertNull(a.softwareUpdates);assertEquals(android.view.View.VISIBLE,a.root.getVisibility());}
- private AppUpdateCatalog newerApp()throws Exception{
+ private AppUpdateCatalog newerApp()throws Exception{return newerApp(999);}
+ private AppUpdateCatalog newerApp(int code)throws Exception{
   org.json.JSONObject item=new org.json.JSONObject();
   item.put("schema",1);item.put("package",a.getPackageName());
-  item.put("versionCode",999);item.put("versionName","0.2.16");
-  item.put("path","/bootstrap/BrainRing_0.2.16_Android999.apk");
+  item.put("versionCode",code);item.put("versionName","0.2.16");
+  item.put("path","/bootstrap/BrainRing_0.2.16_Android"+code+".apk");
   item.put("sha256",new String(new char[64]).replace('\0','0'));
   return AppUpdateCatalog.parse(item.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
  }
@@ -63,25 +64,39 @@ public class SoftwareUpdateUiTest {
   p.versionCode=999;org.robolectric.Shadows.shadowOf(a.getPackageManager()).installPackage(p);
   a.otaNotice.observeApp(newerApp());assertTrue(a.otaNotice.firmwareAllowed());
  }
- @Test public void laterDefersUntilNextEntry(){
-  s.close();
+ @Test public void laterDefersOnlyTheDisplayedFirmware(){
+  connectLamp(2160012);s.close();
+  a.otaNotice.firmwareCatalogueChecked=true;
   a.otaNotice.firmware=2160014;a.otaNotice.checkedVersion="OTA2_LOCAL_2160012";
   a.otaNotice.show(false);
   assertEquals(android.view.Gravity.CENTER,a.otaNotice.notice.getWindow().getAttributes().gravity);
   android.view.View decor=a.otaNotice.notice.getWindow().getDecorView();
-  for(String text:new String[]{"Встановлено","Доступно","0.2.16 (12)","0.2.16 (14)","команда 40","Через 24 години"}){
+  for(String text:new String[]{"Встановлено","Доступно","0.2.16 (12)","0.2.16 (14)","команда 40","Цю версію нагадаємо через 24 години"}){
    java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();
    decor.findViewsWithText(found,text,android.view.View.FIND_VIEWS_WITH_TEXT);
    assertFalse(text,found.isEmpty());
   }
-  a.otaNotice.later(false);
+  assertTrue(a.otaNotice.canRemind());
+  assertTrue(ActivitySmokeTest.findText(decor,"Пізніше").performClick());
   org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
   assertFalse(a.otaNotice.canRemind());
   assertTrue(LocalWifiUpdater.get(a)==null);
   a.otaNotice.stop();
   assertFalse(a.otaNotice.deferred);
-  assertEquals(86400000,OtaNotice.CHECK_INTERVAL_MS);
+  assertEquals(60_000L,OtaNotice.CHECK_INTERVAL_MS);
   assertFalse(a.otaNotice.canRemind());
+  a.otaNotice.firmware=2160015;
+  assertTrue(a.otaNotice.canRemind());
+ }
+
+ @Test public void laterUsesTheApkOnScreenEvenIfCatalogueAdvances()throws Exception{
+  s.close();OtaNotice n=a.otaNotice;n.stop();
+  n.observeApp(newerApp());assertTrue(n.canRemind());n.show(false);
+  android.view.View decor=n.notice.getWindow().getDecorView();
+  n.observeApp(newerApp(1000));
+  assertTrue(ActivitySmokeTest.findText(decor,"Пізніше").performClick());
+  assertTrue(n.canRemind());
+  n.app=newerApp();assertFalse(n.canRemind());
  }
 
  @Test public void inputSelectorHasOnlyExplicitSources(){
