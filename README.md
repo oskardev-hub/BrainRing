@@ -10,11 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.apk"><strong>Скачать APK&nbsp;610</strong></a>
-  &nbsp;·&nbsp; <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.zip"><strong>Полный ZIP&nbsp;610</strong></a>
+  <a href="https://github.com/oskardev-hub/BrainRing/releases/latest"><strong>Скачать актуальный APK, ZIP и прошивки</strong></a>
   &nbsp;·&nbsp; <a href="docs/development/RELEASE-HISTORY.md">Все&nbsp;версии</a>
 </p>
-<p align="center"><sub>Android 0.7.10 · <a href="https://github.com/oskardev-hub/BrainRing/releases/latest">Страница последнего выпуска</a> · Для скачивания войдите в GitHub с доступом к репозиторию</sub></p>
+<p align="center"><sub>Актуальные номера сборок и состав файлов указаны в последнем релизе. Старые версии сохранены в истории.</sub></p>
 
 <p align="center">
   <a href="docs/images/brainring-hall-608.png"><img src="docs/images/brainring-hall-608.png" width="780" alt="Экран зала BrainRing 608: вопрос, центральный таймер и выделенная команда «Варта»"></a>
@@ -36,11 +35,11 @@
 
 | Что нужно | Как установить |
 | --- | --- |
-| **Android** | [Скачайте APK 610](https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.apk). Сначала экспортируйте игры вместе с медиа. Откройте APK и выберите «Обновить». При ошибке подписи не удаляйте рабочее приложение. |
+| **Android** | [Выберите официальный APK из Latest](https://github.com/oskardev-hub/BrainRing/releases/latest). Сначала экспортируйте игры вместе с медиа. Откройте APK и выберите «Обновить». При ошибке подписи не удаляйте рабочее приложение. |
 | **Лампа или кнопка · USB APP** | [Откройте список образов и инструкций](docs/development/RELEASE-HISTORY.md#прошивки-и-исходники). Берите файл именно своего устройства. USB APP подходит только при совместимой разметке и активном слоте `app0`. Если не уверены, не прошивайте. Это не OTA. |
 | **Чистая установка · USB FULL** | FULL может стереть игры, настройки и привязки. Используйте только для чистой установки или восстановления, после резервной копии. |
 
-В [полном ZIP 610](https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.zip) есть APK, отдельные образы лампы и кнопок, исходники, инструкция и SHA-256. [Что изменилось в 610](docs/development/releases/610.md) · [Проверить файлы без установки](docs/development/VERIFY-UPDATE-RU.md).
+Пример архивной сборки: в [полном ZIP 610](https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.zip) есть APK, отдельные образы лампы и кнопок, исходники, инструкция и SHA-256. [Что изменилось в 610](docs/development/releases/610.md) · [Проверить файлы без установки](docs/development/VERIFY-UPDATE-RU.md).
 
 ## Первый раунд
 
@@ -80,6 +79,8 @@
 </details>
 
 ## Документация
+
+- **[Общий старт для Claude, ChatGPT и разработчиков](docs/development/START-HERE.md)**: где актуальный код, как запустить сборку и передать работу в другой чат.
 
 - [Все версии: APK, ZIP, USB-образы и исходники](docs/development/RELEASE-HISTORY.md)
 - [Руководства и обслуживание](docs/README.md) · [Возврат к прошлым исходникам](docs/development/RELEASES-AND-ROLLBACK.md)
