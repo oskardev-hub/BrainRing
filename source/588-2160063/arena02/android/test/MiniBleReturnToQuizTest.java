@@ -35,6 +35,19 @@ public final class MiniBleReturnToQuizTest {
   x.check(!x.env.ble.quizReturning()&&x.env.latest[15]==0&&x.env.ble.connected(),"status read finishes return without disconnect");
   x.end();
 
+  x=new Link();x.observe(true);x.check(x.env.ble.returnToQuiz(x.light),"start return before a refused read");
+  ret=x.sent();x.ack(ret);int baseline=x.g.reads, attempts=x.g.readAttempts,writes=x.g.writes.size();
+  x.g.refuseReads=1;Handler.advance(310);
+  x.check(x.g.readAttempts==attempts+1&&x.g.reads==baseline&&x.env.ble.quizReturning(),"Android refused the first probe without queuing a read");
+  Handler.advance(750);
+  x.check(x.g.reads==baseline+1&&x.g.reading.getUuid().equals(MiniBle.TX),"refused read is retried before deadline");
+  x.g.cb.onCharacteristicRead(x.g,x.g.reading,x.board(false),0);Handler.advance(0);
+  x.check(!x.env.ble.quizReturning()&&x.env.ble.quizReturnError().isEmpty()&&x.env.latest[15]==0&&x.g.writes.size()==writes,"recovered via readback without re-sending the command");x.end();
+
+  x=new Link();x.observe(true);x.check(x.env.ble.returnToQuiz(x.light),"start return before continuous read refusals");
+  ret=x.sent();x.ack(ret);writes=x.g.writes.size();x.g.refuseReads=1000;Handler.advance(10005);
+  x.check(!x.env.ble.quizReturning()&&!x.env.ble.quizReturnError().isEmpty()&&x.g.writes.size()==writes,"continuous refusal stops on original return deadline without resending");x.end();
+
   x=new Link();x.observe(true);x.check(x.env.ble.returnToQuiz(x.light),"request before reject");
   ret=x.sent();MiniBleTransportTest.writeDone(x.g);
   MiniBleTransportTest.changed(x.g,new byte[]{0x45,4,ret[17],ret[18],3});

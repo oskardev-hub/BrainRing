@@ -347,7 +347,7 @@ final class BleRecovery {
     host.ackDeadline = 0;
     host.retries = 0;
     host.lastHostCommand = -800;
-    host.rx = null;
+    host.rx = host.notificationTx = null;
     host.lastWrite = 0;
     host.lastEvent = host.lastSent = -1;
     host.commands.clear();

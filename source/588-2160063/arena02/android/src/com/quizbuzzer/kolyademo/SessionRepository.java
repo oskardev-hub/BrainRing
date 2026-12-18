@@ -27,8 +27,16 @@ final class SessionRepository {
  // Bound only the initial lookup of a saved device. Once a real connection
  // has succeeded, recovery during a live game retains its existing policy.
  private static final long INITIAL_LOOKUP_MS=30000;
- private long initialLookupUntil;
+ private long initialLookupUntil,initialLookupPausedAt=-1;
  private boolean connectedInVisit;
+ // A native refusal on a protected read applies only to that peer, not every radio failure.
+ // Process-scoped: a new Activity must not immediately re-open the pairing flow.
+ private String accessRefusedPeer;
+ private void onAccessRefused(MiniBle source,String address){
+  if(source!=transport||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address))return;
+  accessRefusedPeer=address;
+  clearInitialLookup();
+ }
  private final Runnable recoveryClock=new Runnable(){public void run(){
   if(owner==null||!recoveryPermitted)return;
   recoverKnown();
@@ -91,8 +99,8 @@ final class SessionRepository {
   main.removeCallbacks(expire);
   boolean reuse=stagePinned()||owner==null&&canHandoff();
   if(reuse&&owner!=null)events.beginGap();
-  if(!reuse){retire();transportId=++nextId;events=new TransportEvents(null,this::transportStatusChanged,this::browserAccess);transport=new MiniBle(context,events);transport.setAdaptiveConnection(true);transport.setCompatibilityMode(true);}
-  if(!reuse){connectedInVisit=false;initialLookupUntil=0;}
+  if(!reuse){retire();transportId=++nextId;events=new TransportEvents(null,this::transportStatusChanged,this::browserAccess);transport=new MiniBle(context,events,this::onAccessRefused);transport.setAdaptiveConnection(true);transport.setCompatibilityMode(true);}
+  if(!reuse){connectedInVisit=false;clearInitialLookup();}
   owner=new Lease(this,transport,reuse);events.attach(listener);nextReconnect=SystemClock.elapsedRealtime()+RECOVERY_MS;return owner;
  }
  private boolean liveLink(){return transport!=null&&transport.keepGatt();}
@@ -165,7 +173,7 @@ final class SessionRepository {
  boolean updateRecoveryAllowed(Lease lease,UpdateCoordinator.Ticket ticket,MiniBle expected,String address){
   if(transport==null||transport!=expected||!UpdateCoordinator.owns(ticket)
       ||ticket.kind==UpdateCoordinator.Kind.APK||ticket.kind==UpdateCoordinator.Kind.FACTORY_RESET||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)
-      ||!address.equals(ticket.address)||transport.userDetached)return false;
+      ||!address.equals(ticket.address)||address.equals(accessRefusedPeer)||transport.userDetached)return false;
   if(!ownsStage(ticket)&&(!owns(lease)||stagePinned()))return false;
   String peer=transport.reconnectAddress();
   return peer==null||address.equals(peer);
@@ -191,18 +199,36 @@ final class SessionRepository {
  }
  boolean scan(Lease lease){
   if(!normalConnectionAllowed(lease))return false;
-  initialLookupUntil=0;transport.scan();return true;
+  clearInitialLookup();transport.scan();return true;
  }
  boolean connect(Lease lease,android.bluetooth.BluetoothDevice device){
   if(!normalConnectionAllowed(lease)||device==null)return false;
-  initialLookupUntil=0;transport.connect(device);return true;
+  clearInitialLookup();transport.connect(device);
+  clearAccessRefusalAfterUserAttempt(transport.reconnectAddress());
+  return true;
  }
- boolean reconnectSaved(Lease lease,String address){
+ private void clearAccessRefusalAfterUserAttempt(String address){
+  if(address!=null&&address.equals(accessRefusedPeer)&&transport.active())accessRefusedPeer=null;
+ }
+ boolean reconnectSaved(Lease lease,String address){return reconnectSaved(lease,address,false);}
+ private boolean reconnectSaved(Lease lease,String address,boolean explicit){
+  if(!explicit&&address!=null&&address.equals(accessRefusedPeer))return false;
   if(!normalConnectionAllowed(lease)||transport.userDetached||transport.active()||transport.connected()||!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address)||!transport.mayRestore(address))return false;
   transport.reconnect(address);
+  if(explicit)clearAccessRefusalAfterUserAttempt(address);
   if(!connectedInVisit&&initialLookupUntil==0&&transport.active())
    initialLookupUntil=SystemClock.elapsedRealtime()+INITIAL_LOOKUP_MS;
   return true;
+ }
+ private void clearInitialLookup(){initialLookupUntil=0;initialLookupPausedAt=-1;}
+ // A host can leave a saved kit disconnected for this visit without forgetting it.
+ // Preserve that choice only across Android's restoration of the same screen.
+ String suppressedPeer(Lease lease){
+  return owns(lease)&&transport.userDetached?savedController(context):null;
+ }
+ void restoreSuppressedPeer(Lease lease,String peer){
+  if(owns(lease)&&!lease.reused&&peer!=null&&peer.equals(savedController(context))
+      &&!transport.active()&&!transport.connected()&&!stagePinned())transport.userDetached=true;
  }
  static String savedController(Context context){
   android.content.SharedPreferences prefs=context.getSharedPreferences("demo",0);
@@ -217,8 +243,8 @@ final class SessionRepository {
       !displayed.equals(savedController(context)))return false;
   boolean wasDetached=transport.userDetached;
   transport.userDetached=false;
-  initialLookupUntil=0;
-  boolean started=reconnectSaved(lease,displayed)&&transport.active();
+  clearInitialLookup();
+  boolean started=reconnectSaved(lease,displayed,true)&&transport.active();
   if(!started)transport.userDetached=wasDetached;
   return started;
  }
@@ -227,7 +253,7 @@ final class SessionRepository {
  boolean stopSearch(Lease lease,SearchStop reason){
   if(!owns(lease)||stagePinned()||transport.ota!=null||UpdateCoordinator.firmwareBusy(context))return false;
   if(transport.connected()&&(reason!=SearchStop.TEMPORARY||transport.pendingChanges()))return false;
-  stopRecovery();resetRemoval();initialLookupUntil=0;
+  stopRecovery();resetRemoval();clearInitialLookup();
   // Only a deliberate cancel or temporary detach ends this visit.
   // An unplanned loss keeps the existing live recovery policy.
   connectedInVisit=false;
@@ -243,15 +269,25 @@ final class SessionRepository {
  }
  void rememberConnected(Lease lease){
   if(!owns(lease)||!transport.connected()||transport.userDetached)return;
-  connectedInVisit=true;initialLookupUntil=0;
+  connectedInVisit=true;clearInitialLookup();
   String address=transport.reconnectAddress();
   if(!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(address))return;
+  boolean changed = !address.equals(savedController(context));
   context.getSharedPreferences("demo",0).edit().putString("controllerAddress",address).putBoolean("rememberController",true).apply();
+  if(changed){
+   // The foreground entry hook ran before the first handshake, or with the old kit.
+   // Stop the old PendingIntent registration before installing its replacement.
+   LampWatch.stop(context);
+   LampWatch.ensure(context);
+  }
  }
  void pause(Lease lease,boolean retainUpdate){
   if(!owns(lease))return;
   stopRecovery();
-  if(!retainUpdate&&!stagePinned())transport.pauseDiscovery();
+  if(!retainUpdate&&!stagePinned()){
+   if(initialLookupUntil!=0&&initialLookupPausedAt<0)initialLookupPausedAt=SystemClock.elapsedRealtime();
+   transport.pauseDiscovery();
+  }
  }
  ControllerSnapshot snapshot(Lease lease){return owns(lease)&&events!=null?events.latest():null;}
  enum CommandResult { ACCEPTED, NOT_GAME, BUSY, INVALID, RETIRED }
@@ -335,6 +371,12 @@ final class SessionRepository {
  void resume(Lease lease,boolean rehydrate){
   if(!owns(lease))return;
   if(stagePinned())return;
+  if(initialLookupPausedAt>=0){
+   // No scan runs while hidden. The user gets the remaining foreground time,
+   // not a new allowance on each return or an immediate timeout on unlocking.
+   if(initialLookupUntil!=0)initialLookupUntil+=SystemClock.elapsedRealtime()-initialLookupPausedAt;
+   initialLookupPausedAt=-1;
+  }
   transport.resumeDiscovery();
   if(rehydrate&&lease.reused&&transport.connected()){
    if(retainable())transport.refreshSettings();else refreshAfterStage();
@@ -352,7 +394,7 @@ final class SessionRepository {
   if(owner==null||!recoveryPermitted||transport==null||transport.userDetached||stagePinned()||UpdateCoordinator.firmwareBusy(context))return;
   long now=SystemClock.elapsedRealtime();
   if(transport.connected()){
-   connectedInVisit=true;initialLookupUntil=0;nextReconnect=now+RECOVERY_MS;return;
+   connectedInVisit=true;clearInitialLookup();nextReconnect=now+RECOVERY_MS;return;
   }
   if(!connectedInVisit&&initialLookupUntil!=0&&now>=initialLookupUntil&&transport.gatt==null&&
       !transport.linkEstablished()&&transport.ota==null){

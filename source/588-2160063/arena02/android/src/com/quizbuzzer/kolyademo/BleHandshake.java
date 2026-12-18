@@ -166,6 +166,7 @@ final class BleHandshake {
         initiated = source.writeDescriptor(descriptor);
       }
       if (initiated) {
+        host.notificationTx = tx;
         host.subscriptionStartFailures = 0;
         return;
       }
@@ -209,7 +210,7 @@ final class BleHandshake {
     host.readGate.cancel();
     host.resourceReadRetries=host.readStartFailures=0;
     host.ready = false;
-    host.rx = null;
+    host.rx = host.notificationTx = null;
     java.util.Arrays.fill(host.initialSettings, null);
     host.resetQuizReturn();
     host.boardSnapshot = null;

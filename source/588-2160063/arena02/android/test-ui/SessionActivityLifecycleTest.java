@@ -7,7 +7,7 @@ import org.robolectric.*;import org.robolectric.annotation.*;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowBluetoothGatt;
 import org.robolectric.util.ReflectionHelpers;
-@RunWith(RobolectricTestRunner.class) @Config(sdk=35,qualifiers="w360dp-h800dp-mdpi",shadows=ReadableGattShadow.class)
+@RunWith(RobolectricTestRunner.class) @Config(sdk={35,37},qualifiers="w360dp-h800dp-mdpi",shadows=ReadableGattShadow.class)
 @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @SQLiteMode(SQLiteMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF)
 public class SessionActivityLifecycleTest {
  @Test public void destroyedActivityRebindsSameGattAndRehydrates(){
