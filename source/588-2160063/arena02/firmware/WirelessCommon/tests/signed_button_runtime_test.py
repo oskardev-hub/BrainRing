@@ -65,13 +65,17 @@ PREFS=r'''
 #include <vector>
 #include <cstring>
 inline std::map<std::string,std::vector<uint8_t>>nv;
+#define BR_TEST_NVS_RECLAIM
+inline int transientFailures=0;
+inline bool full=false;
 inline int writesLeft=-1;inline bool readbackBad=false;
 struct Preferences{
  std::string ns;bool begin(const char*n,bool){ns=n;return true;}
- size_t putBytes(const char*k,const void*p,size_t n){if(writesLeft==0)return 0;if(writesLeft>0)--writesLeft;nv[ns+k]=std::vector<uint8_t>((const uint8_t*)p,(const uint8_t*)p+n);return n;}
+ size_t putBytes(const char*k,const void*p,size_t n){if(transientFailures){--transientFailures;return 0;}if(full||writesLeft==0)return 0;if(writesLeft>0)--writesLeft;nv[ns+k]=std::vector<uint8_t>((const uint8_t*)p,(const uint8_t*)p+n);return n;}
  size_t getBytes(const char*k,void*p,size_t n){auto i=nv.find(ns+k);if(i==nv.end()||i->second.size()!=n)return 0;memcpy(p,i->second.data(),n);if(readbackBad&&n)((uint8_t*)p)[0]^=1;return n;}
  uint32_t getUInt(const char*k,uint32_t fallback){uint32_t v;return getBytes(k,&v,4)==4?v:fallback;}
  size_t putUInt(const char*k,uint32_t v){return putBytes(k,&v,4);}
+ bool remove(const char*k){bool removed=nv.erase(ns+k)>0;if(removed)full=false;return removed;}
  size_t getBytesLength(const char*k){auto i=nv.find(ns+k);return i==nv.end()?0:i->second.size();}
 };
 '''
@@ -123,6 +127,20 @@ int main(int argc,char**argv){
  auto raw=load(argv[2]);assert(raw.size()==sizeof(approval));memcpy(&approval,raw.data(),sizeof(approval));image=load(argv[3]);assert(approvedRelease(approval));std::string test=argv[1];
  if(test=="stage"){StagedOta s;stage(s);assert(s.status().state==1&&otaCommits==0);assert(!s.activate(1));assert(otaCommits==0);assert(s.activate(2));assert(selected!=running&&otaCommits==1);}
  else if(test=="restore_stage"){ {StagedOta s;stage(s);}StagedOta reboot;assert(reboot.open("stage")&&reboot.verify());assert(reboot.status().state==1&&selected==running);}
+ else if(test=="retry_record"){StagedOta s;transientFailures=1;stage(s);assert(s.verify()&&selected==running);}
+ else if(test=="full_record"){
+  StagedOta s;stage(s);assert(s.discard());auto active=nv.at("stageb");
+  full=true;stage(s);assert(!full&&nv.at("stageb")==active);
+  StagedOta reboot;assert(reboot.open("stage")&&reboot.verify()&&selected==running);
+ }
+ else if(test=="no_space"){
+  StagedOta s;assert(s.open("stage")&&s.begin(approval,2)&&s.write(0,image.data(),image.size()));
+  full=true;assert(!s.finish()&&s.stageWriteFailed()&&!s.discard()&&selected==running);
+ }
+ else if(test=="abort_full"){
+  StagedOta s;assert(s.open("stage")&&s.begin(approval,2));
+  full=true;assert(!s.finish()&&!s.stageWriteFailed()&&s.discard()&&nv.empty()&&selected==running);
+ }
  else if(test=="cancel"){ {StagedOta s;stage(s);assert(s.discard());}StagedOta reboot;assert(reboot.open("stage")&&reboot.status().state==0);assert(selected==running);}
  else if(test=="cancel_activation"){ {StagedOta s;stage(s);assert(s.activate(2));assert(s.discard());}StagedOta reboot;assert(reboot.open("stage")&&reboot.status().state==0&&selected==running);}
  else if(test=="cancel_power_cut"){StagedOta s;stage(s);writesLeft=0;assert(!s.discard());writesLeft=-1;StagedOta reboot;assert(reboot.open("stage")&&reboot.verify()&&reboot.status().state==1&&selected==running);}
@@ -224,7 +242,7 @@ def run():
         # A second binary exercises the opposite USB/version admission rule.
         compile_args=["g++","-std=c++17","-Wno-deprecated-declarations","-fsanitize=undefined","-fno-sanitize-recover=all","-I"+str(inc),str(cpp),"-lcrypto"]
         subprocess.run(compile_args+["-DBRAINRING_BUTTON_RELEASE="+str(release-1),"-o",str(exe)],check=True)
-        scenarios="stage restore_stage cancel cancel_activation cancel_power_cut torn_stage_record bad_readback bad_signature post_stage_corruption incomplete_transfer wrong_offset boot_accept rollback_floor activation_failure admission button_unsigned button_wrong_binding button_low_power button_in_use button_enrollment button_stage_activate auth_identity auth_bad_replay binding_epoch button_usb_replacement button_rollback_reconcile button_reconcile_read_error button_reconcile_storage_error".split()
+        scenarios="retry_record full_record no_space abort_full stage restore_stage cancel cancel_activation cancel_power_cut torn_stage_record bad_readback bad_signature post_stage_corruption incomplete_transfer wrong_offset boot_accept rollback_floor activation_failure admission button_unsigned button_wrong_binding button_low_power button_in_use button_enrollment button_stage_activate auth_identity auth_bad_replay binding_epoch button_usb_replacement button_rollback_reconcile button_reconcile_read_error button_reconcile_storage_error".split()
         for scenario in scenarios:subprocess.run([str(exe),scenario,manifest,image],check=True)
         newer=d/"newer-usb"
         subprocess.run(compile_args+["-DBRAINRING_BUTTON_RELEASE="+str(release+1),"-o",str(newer)],check=True)

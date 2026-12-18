@@ -510,16 +510,25 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   commandBusy=true;link.exchange(17,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] s){
    commandBusy=false;if(!current())return;
    int state=(s[5]&255)-16;
+   // Offset 9 is an IP address while waiting for TCP, and a token for checkpoints.
+   if(sending&&state==5&&(s[4]&255)==0){
+    long written=FirmwareFile.word(s,9)&0xffffffffL;
+    if(written<=image().length)acknowledgedBytes=Math.max(acknowledgedBytes,written);
+   }
    long debugNow=now();if(debugNow-lastDebugPoll>=2000||(s[4]&255)!=0||state==5){lastDebugPoll=debugNow;debug("controller state="+state+" status="+(s[4]&255)+" error="+(s[7]&255)+" confirmed="+acknowledgedBytes+" sent="+sentBytes+" mtu="+mini.negotiatedMtu);}
 
    if(!started&&(state==12||state==13||state==2)){started=true;work.removeCallbacks(deadline);work.postDelayed(deadline,240000);}
    if((s[4]&255)!=0||state==5){
     int error=s[7]&255;
-    MainActivity host=ui();if(host!=null&&(error==26||error==23)){host.otaNotice.nextPrepare=Long.MAX_VALUE;host.otaNotice.nextButtonCacheCheck=Long.MAX_VALUE;}
+    MainActivity host=ui();if(host!=null&&(error==26||error==23||error==39)){host.otaNotice.nextPrepare=Long.MAX_VALUE;host.otaNotice.nextButtonCacheCheck=Long.MAX_VALUE;}
     String message=ManagedUpdateScreen.errorText(error);
     if(error==23)message+="\nЛампа підтвердила "+acknowledgedBytes+" байт із "+image().length+".";
-    if((error==26||error==39)&&acknowledgedBytes>=image().length)message+="\nФайл передано повністю, але лампа не змогла зберегти оновлення. Найпростіше: оновіть лампу через USB (файл APP, адреса 0x10000), налаштування збережуться.";
+    if(error==26&&sending&&acknowledgedBytes==image().length)
+     message="Лампа отримала весь файл, але завершення OTA не вдалося (код 26). Перезапустіть лампу. Якщо помилка повториться, потрібна USB-діагностика.";
     else if(error==26)message+="\nПерезапустіть лампу. Якщо помилка повториться, потрібна USB-діагностика.";
+    // A terminal controller failure has already run cleanup. Do not
+    // issue another discard or hide the actual result with a socket close.
+    if(state==5&&(s[4]&255)==0)ownsMetadata=false;
     finish(message);return;
    }
    if((state==3||role==2&&state==6)&&(role==2?(s[6]&64)!=0||state==3&&(s[13]&255)==2:(s[13]&255)==1)){int seq=SignedFirmwareFile.word(file.envelope,12);handingOffFirmware=role==1;if(role==2)buttonCacheSatisfied=true;finish(null);return;}
@@ -529,7 +538,10 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
     long speed=bytes*1000/Math.max(1,now-transferStart)/1024;
     stage(38+(int)Math.min(52,bytes*52/image().length),"Передавання по Wi-Fi · BIN "+Math.min(100,bytes*100/image().length)+"% · "+bytes+" / "+image().length+" байт"+(now-transferStart>=2000?" · "+speed+" КіБ/с":""));}
    if(state!=2&&state!=12&&state!=13&&state!=1&&state!=6){finish("Лампа не підтвердила активний сеанс OTA");return;}
-   work.postDelayed(poll,state==2?1200:350);
+   // The lamp can spend 25 seconds joining Wi-Fi on the shared radio.
+   // Only STATUS gets this grace period. START is never replayed.
+   link.exchangeTimeoutMs=state==12?28000:12000;
+   work.postDelayed(poll,state==12?1500:state==2?1200:350);
   }});
  }};
  static int tcpResponse(InputStream in,int expected)throws IOException{
@@ -578,7 +590,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
     // Keep the legacy socket alive until the final BLE verification or cleanup.
     synchronized(flowLock){while(!closed)flowLock.wait(500);}
 
-   }catch(final Exception e){debug("tcp_failure type="+e.getClass().getSimpleName()+" sent="+sentBytes+" confirmed="+acknowledgedBytes);work.post(new Runnable(){public void run(){if(current()){String why=e.getMessage();stage(percent,"Передавання перервано; перевіряємо стан лампи…");work.postDelayed(new Runnable(){public void run(){if(current())finish("Локальне Wi-Fi: "+why);}},2500);}}});}
+   }catch(final Exception e){if(closed)return;debug("tcp_failure type="+e.getClass().getSimpleName()+" sent="+sentBytes+" confirmed="+acknowledgedBytes);work.post(new Runnable(){public void run(){if(current()){String why=e.getMessage();stage(percent,"Передавання перервано; перевіряємо стан лампи…");work.postDelayed(new Runnable(){public void run(){if(current())finish("Локальне Wi-Fi: "+why);}},2500);}}});}
    finally{Socket s=socket;if(s!=null)try{s.close();}catch(IOException ignored){}}
   }},"br-local-image");network.start();
  }

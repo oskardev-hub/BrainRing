@@ -153,7 +153,7 @@ final class FirmwareBleLink {
  void fail(String why){
   if(!active)return;host.record("OTA FAIL "+why);
   restorePriority();clearLane(false);
-  if(host.gatt==session)host.connectionFailure(257);
+  if(host.gatt==session){host.stage="OTA · "+why;host.connectionFailure(257);}
   failure.failed(why);
  }
  void disconnected(){if(!active)return;priorityRequested=false;clearLane(false);failure.failed("Зв’язок перервано. Якщо лампа перезапустилася, підключіться знову");}

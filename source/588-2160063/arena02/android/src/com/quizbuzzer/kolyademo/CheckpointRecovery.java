@@ -42,7 +42,7 @@ final class CheckpointRecovery {
     if((b[4]&255)!=0){nextAt=host.now()+30000;return;}
     OtaCommandJournal.observe(host,b);
     checked=g;
-    m.record("CHECKPOINT state="+((b[5]&255)-16)+" ready="+((b[6]&2)!=0));
+    m.record("CHECKPOINT state="+((b[5]&255)-16)+" error="+(b[7]&255)+" controllerReady="+((b[6]&2)!=0));
     if(held(b)){
      heldStatus=b.clone();
      m.status("Не відновлено стан гри після оновлення · потрібне відновлення");

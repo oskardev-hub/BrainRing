@@ -17,7 +17,23 @@ class StagedOta {
   Writer writer;
   Preferences prefs;
   StageRecord record;
-  bool storage=false,transferring=false,storageFault=false;
+  bool storage=false,transferring=false,stageWriteAttempted=false;
+  // Only reclaim the older replica after re-reading both generations.
+  // Never erase the active record, release floor or unrelated settings.
+  bool reclaimOlder(const char*key){
+#if defined(ARDUINO_ARCH_ESP32) || defined(BR_TEST_NVS_RECLAIM)
+    if(slot<0)return false;
+    StageRecord copy;
+    const char*active=slot==0?"a":"b";
+    if(prefs.getBytes(active,&copy,sizeof(copy))!=sizeof(copy)||
+       copy.generation!=record.generation||!valid(copy))return false;
+    if(prefs.getBytes(key,&copy,sizeof(copy))!=sizeof(copy)||
+       int32_t(record.generation-copy.generation)<=0||!valid(copy))return false;
+    return prefs.remove(key);
+#else
+    (void)key;return false;
+#endif
+  }
   uint32_t runningRelease=0;
   uint8_t runningRole=0;
   int slot=-1;
@@ -27,12 +43,16 @@ class StagedOta {
       !r.reserved[0]&&!r.reserved[1]&&r.crc==checksum(&r,offsetof(StageRecord,crc))&&approvedRelease(r.approval);
   }
   bool persist(StageRecord next){
-    if(!storage){storageFault=true;return false;}
+    if(!storage)return false;
     next.generation=record.generation+1;
     next.crc=checksum(&next,offsetof(StageRecord,crc));
     const char*key=slot==0?"b":"a";StageRecord check;
-    if(prefs.putBytes(key,&next,sizeof(next))!=sizeof(next)||prefs.getBytes(key,&check,sizeof(check))!=sizeof(check)||memcmp(&next,&check,sizeof(next))){storageFault=true;return false;}
-    record=next;slot=slot==0?1:0;storageFault=false;return true;
+    if(prefs.putBytes(key,&next,sizeof(next))!=sizeof(next)){
+      reclaimOlder(key);
+      if(prefs.putBytes(key,&next,sizeof(next))!=sizeof(next))return false;
+    }
+    if(prefs.getBytes(key,&check,sizeof(check))!=sizeof(check)||memcmp(&next,&check,sizeof(next)))return false;
+    record=next;slot=slot==0?1:0;return true;
   }
   const uint8_t*digest()const{return record.role==1?record.approval.manifest.lampHash:record.approval.manifest.buttonHash;}
   bool releaseAllowed(uint32_t release,uint8_t role){
@@ -64,21 +84,19 @@ public:
     const uint32_t n=role==1?approval.manifest.lampSize:approval.manifest.buttonSize;
     const uint8_t*hash=role==1?approval.manifest.lampHash:approval.manifest.buttonHash;
     if(!writer.begin(n,hash))return false;
-    record=next;transferring=true;return true;
+    record=next;stageWriteAttempted=false;transferring=true;return true;
   }
   bool write(uint32_t offset,const void*data,size_t n){return transferring&&writer.write(offset,data,n);}
+  bool stageWriteFailed()const{return transferring&&stageWriteAttempted;}
   bool finish(){
-    storageFault=false;
     if(!transferring||!writer.finish())return false;
     StageRecord next=record;next.state=1;next.address=writer.part->address;next.size=writer.total;
+    stageWriteAttempted=true;
     // No commit here: old firmware and its boot selection remain in place.
     if(!persist(next))return false;
     transferring=false;return true;
   }
   const StageRecord&status()const{return record;}
-  // True when the last record write failed (settings storage full or broken),
-  // as opposed to a flash/image verification failure.
-  bool storageFailed()const{return storageFault;}
   uint32_t offset()const{return transferring?writer.at:record.size;}
   const esp_partition_t*partition()const{
     if(!record.state)return nullptr;
@@ -133,7 +151,15 @@ public:
     // A selected boot partition must be restored before clearing its record.
     const auto*running=esp_ota_get_running_partition();
     if(record.state==2&&(!running||esp_ota_set_boot_partition(running)!=ESP_OK))return false;
-    writer.abort();transferring=false;
+    writer.abort();
+    // No durable record was touched for an interrupted download. Keep the
+    // previous generation and avoid another NVS allocation during cleanup.
+    if(transferring&&!stageWriteAttempted){
+      transferring=false;
+      const uint32_t gen=record.generation;record=StageRecord();record.generation=gen;
+      return true;
+    }
+    transferring=false;
     // A durable tombstone survives interruption between clearing two replicas.
     StageRecord tombstone; tombstone.state=3;
     if(!persist(tombstone))return false;

@@ -42,7 +42,7 @@ final class ArenaScreen {
    if(quiet){quiet=false;}
    else host.toast("Не вдалося підтвердити дію. Повторіть її.");
   }
-  if(now<nextAt||host.mini.busy||host.mini.awaitingAck||host.mini.pendingChanges())return;
+  if(UpdateCoordinator.firmwareBusy(host)||now<nextAt||host.mini.busy||host.mini.awaitingAck||host.mini.pendingChanges())return;
   if(action!=0){
    if(send(BrowserAccessFrame.read(BrowserAccessFrame.RESULT)))nextAt=now+550;
    return;
