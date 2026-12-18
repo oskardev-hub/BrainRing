@@ -73,7 +73,7 @@ void expectBasePull(uint8_t bright,uint8_t pull){
  configReply(0,blePeer.epoch);assert(txObject.status[0]==0x6d&&txObject.status[7]==bright&&txObject.status[10]==pull);
 }
 int main(){
- storage=true;ButtonOptions next;next.p[4]=81;next.p[7]=ButtonOptions::PullDown;next.p[10]=17;
+ storage=true;ButtonOptions next;next.p[4]=81;next.p[7]=2; // old apps could ask for pull-down; firmware keeps pull-upnext.p[10]=17;
  const size_t record=WirelessOptionsTransaction::Journal::SIZE;
  const size_t bytes=record+13+1+record;
  assert(record==37&&bytes==88);
@@ -85,7 +85,7 @@ int main(){
    try{assert(invoke(optionRequest(next)));}catch(const PowerCut&){}
    radioPrefs.budget=-1;coldBoot();
    const bool committed=cut>=record;
-   expectBasePull(committed?81:35,committed?2:1);
+   expectBasePull(committed?81:35,1);
    assert(!optionsTransaction.busy());assert(roster.find(macA)==0);
    assert(radioPrefs.data["opt0"][7]==1); // Preserve old-controller compatibility.
   }
@@ -96,14 +96,14 @@ int main(){
  for(const char* key:{"opt0","p020203040506","op_tx1"}){
   seed(false);radioPrefs.failKey=key;
   assert(invoke(optionRequest(next)));assert(optionsTransaction.pending);
-  expectBasePull(81,2);
-  auto other=next;other.p[4]=42;assert(!invoke(optionRequest(other,101)));expectBasePull(81,2);
+  expectBasePull(81,1);
+  auto other=next;other.p[4]=42;assert(!invoke(optionRequest(other,101)));expectBasePull(81,1);
   assert(!invoke(request(1,0,102)));assert(!pairToken);
   assert(!invoke(request(3,0,103)));assert(roster.find(macA)==0);
   assert(!invoke(request(7,1,104)));assert(inputMode==2);
   assert(!canResizeTeams(4)&&!canStartScenarioRoster(2));
-  assert(invoke(request(6,0,105)));expectBasePull(81,2);
-  coldBoot();expectBasePull(81,2);assert(optionsTransaction.pending);
+  assert(invoke(request(6,0,105)));expectBasePull(81,1);
+  coldBoot();expectBasePull(81,1);assert(optionsTransaction.pending);
   // Even a stray pre-existing CLAIM cannot change the binding before replay.
   pairToken=123;pairEpoch=blePeer.epoch;pairAt=clockMs;pairSlot=0;pairRole=1;
   auto claim=make(CLAIM,77,1,255,true,6);claim.token=123;seal(claim);
@@ -115,8 +115,8 @@ int main(){
   assert(invoke(pairing));claim.token=pairToken;claim.sequence=2;seal(claim);
   receive(macB,reinterpret_cast<const uint8_t*>(&claim),sizeof(claim));poll();
   assert(roster.find(macB)==0&&roster.find(macA)<0);expectBasePull(81,1);
-  assert(storedPull(macA)==2&&storedPull(macB)==1);
-  coldBoot();expectBasePull(81,1);assert(storedPull(macA)==2);
+  assert(storedPull(macA)==1&&storedPull(macB)==1);
+  coldBoot();expectBasePull(81,1);assert(storedPull(macA)==1);
  }
  puts("PASS durable accept despite failed replicas; retry/reboot recovery; rebind blocked then retains slot/MAC identities");
 
@@ -124,13 +124,13 @@ int main(){
  seed(false);radioPrefs.failKey="opt0";assert(invoke(optionRequest(next)));
  ButtonRoster replacement;assert(replacement.bind(0,macB,1));
  radioPrefs.putBytes("roster",replacement.entries,sizeof(replacement.entries));
- coldBoot();expectBasePull(81,1);assert(storedPull(macA)==2&&storedPull(macB)==1);
- radioPrefs.failKey.clear();clockMs+=1001;poll();coldBoot();expectBasePull(81,1);assert(storedPull(macA)==2);
+ coldBoot();expectBasePull(81,1);assert(storedPull(macA)==1&&storedPull(macB)==1);
+ radioPrefs.failKey.clear();clockMs+=1001;poll();coldBoot();expectBasePull(81,1);assert(storedPull(macA)==1);
 
  // A complete journal write with a pessimistic return is accepted only after
  // exact readback, while a failure before that commit leaves old RAM/storage.
- seed(false);radioPrefs.reportedFailure=true;assert(invoke(optionRequest(next)));expectBasePull(81,2);
- radioPrefs.reportedFailure=false;coldBoot();expectBasePull(81,2);
+ seed(false);radioPrefs.reportedFailure=true;assert(invoke(optionRequest(next)));expectBasePull(81,1);
+ radioPrefs.reportedFailure=false;coldBoot();expectBasePull(81,1);
  seed(false);radioPrefs.fail=true;assert(!invoke(optionRequest(next)));expectBasePull(35,1);
  radioPrefs.fail=false;coldBoot();expectBasePull(35,1);
  auto invalid=next;invalid.p[5]=0;assert(!invoke(optionRequest(invalid)));

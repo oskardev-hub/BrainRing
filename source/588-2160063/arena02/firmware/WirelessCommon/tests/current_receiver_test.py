@@ -109,12 +109,12 @@ int main(){
  blePeer.connect(7);initializeWiredPull();initializeWireless();poll();assert(cb);
  // Exercise the actual firmware handler, persisted GPIO state and correlated reply.
  auto pullRequest=[&](uint8_t op,uint8_t mode,uint16_t seq,uint8_t token){AudioRequest r={};r.epoch=blePeer.epoch;r.packet[0]=0x6a;r.packet[1]=4;r.packet[2]=op;r.packet[3]=mode;r.packet[4]=token;r.packet[17]=seq&255;r.packet[18]=seq>>8;ControllerCore::checksum(r.packet);processWirelessRequest(r,clockMs);assert(txObject.status.size()==20);assert(txObject.status[14]==WiredPull::Marker&&txObject.status[4]==token);};
- core.lamp.mode=true;pullRequest(13,1,1,17);assert(txObject.status[3]==1&&txObject.status[15]==1&&preferences.getUChar("wiredPull",0)==1&&gpioModes[8]==GPIO_PULLUP_ONLY);
- initializeWiredPull();assert(wiredPull==1&&gpioModes[2]==GPIO_PULLUP_ONLY);
- core.lamp.mode=false;core.live.phase=2;pullRequest(13,0,2,18);assert(txObject.status[3]==2&&txObject.status[15]==1);
+ preferences.putUChar("wiredPull",0);initializeWiredPull();assert(wiredPull==1&&gpioModes[8]==GPIO_PULLUP_ONLY&&gpioModes[2]==GPIO_PULLUP_ONLY&&preferences.getUChar("wiredPull",9)==9);
+ core.lamp.mode=true;pullRequest(13,1,1,17);assert(txObject.status[3]==1&&txObject.status[15]==1&&gpioModes[8]==GPIO_PULLUP_ONLY);
+ core.lamp.mode=false;core.live.phase=2;pullRequest(13,0,2,18);assert(txObject.status[3]==4&&txObject.status[15]==1&&gpioModes[8]==GPIO_PULLUP_ONLY);
  pullRequest(14,0,3,19);assert(txObject.status[3]==1&&txObject.status[15]==1);
- core.live.phase=4;pullRequest(13,0,4,20);assert(txObject.status[3]==1&&txObject.status[15]==0&&preferences.getUChar("wiredPull",1)==0&&gpioModes[8]==GPIO_FLOATING);
- puts("PASS actual pull command handler: on, reboot restore, busy rejection, correlated read, off");inputMode=2;core.lamp.mode=false;core.live.phase=2;
+ core.live.phase=4;pullRequest(13,0,4,20);assert(txObject.status[3]==4&&txObject.status[15]==1&&gpioModes[8]==GPIO_PULLUP_ONLY);
+ puts("PASS fixed pull-up: old setting dropped, off refused, correlated read");inputMode=2;core.lamp.mode=false;core.live.phase=2;
  assert(roster.bind(0,mac,0));feed(make(HELLO,9,0,0,false,6));
  ButtonContact contact;ButtonDelivery delivery;contact.reset(false,clockMs);
  assert(contact.sample(true,clockMs));clockMs+=2;assert(contact.commit(clockMs));

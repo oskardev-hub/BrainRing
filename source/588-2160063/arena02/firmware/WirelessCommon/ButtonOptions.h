@@ -3,12 +3,13 @@
 namespace BrainRadio {
 struct ButtonOptions {
  static constexpr uint8_t maxEffect=12;
- // Legacy byte 7 values 0 and 1 both meant the fixed pull-up input.
- static constexpr uint8_t PullUp=1,PullDown=2,PullOff=3;
+ // Byte 7 used to select the contact pull. Pull-up is now fixed in firmware:
+ // whatever an old app or lamp stores there, the contact is pull-up, press = LOW.
+ static constexpr uint8_t PullUp=1;
  static constexpr uint32_t pullRelease=2160035;
- static uint8_t pullMode(uint8_t v){return v==PullDown||v==PullOff?v:PullUp;}
- static bool contactDown(uint8_t mode,bool high){return pullMode(mode)==PullDown?high:!high;}
- static bool wakeHigh(uint8_t mode,bool held){return (pullMode(mode)==PullDown)!=held;}
+ static uint8_t pullMode(uint8_t){return PullUp;}
+ static bool contactDown(uint8_t,bool high){return !high;}
+ static bool wakeHigh(uint8_t,bool held){return held;}
  uint8_t pull()const{return pullMode(p[7]);}
  static bool spatial(uint8_t fx){return fx>=8&&fx<=maxEffect;}
  static unsigned bounce(unsigned step,unsigned count){if(count<2)return 0;unsigned period=2*(count-1);step%=period;return step<count?step:period-step;}
