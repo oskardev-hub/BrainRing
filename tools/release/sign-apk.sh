@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sign a CI-built APK with the official BrainRing key ON THE MACHINE THAT HOLDS THE KEY.
-# The key never leaves that machine and is never uploaded to GitHub.
+# This offline helper never uploads the key. The optional protected GitHub Actions route
+# is separately documented in docs/development/ANDROID-AUTOSIGN-RU.md.
 #
 #   bash sign-apk.sh BrainRing_Android_<ver>_<code>_UNSIGNED_<commit>.apk
 #

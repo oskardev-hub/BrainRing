@@ -1,6 +1,7 @@
 name: Checks and build
 # Tests and builds the maintained tree named in source/CURRENT.
-# Nothing here publishes a release, signs with the production key, flashes or sends OTA.
+# Ordinary checks have no production secrets. A verified new main version can yield a signed
+# Actions artifact; signing alone never publishes GitHub Latest or sends OTA.
 on:
   push:
     branches: [main]
@@ -19,7 +20,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  # Preserve the exact main push that introduced a version even if a docs-only push follows.
+  group: ci-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 env:
   PYTHONUNBUFFERED: "1"
@@ -114,6 +116,8 @@ jobs:
           yes | "$manager" --install "$platform" "$tools" > /dev/null
           echo "BR_COMPILE_API=$(ls -d "$sdk"/platforms/android-37*/android.jar | sort -V | tail -1)" >> "$GITHUB_ENV"
           echo "BR_BUILD_TOOLS=$sdk/build-tools/${tools#build-tools;}" >> "$GITHUB_ENV"
+      - name: Signing policy and real Android CLI tests (disposable synthetic application only)
+        run: python3 -m unittest discover -s tools/release/tests -p test_ci_apk_signing.py -v
       - uses: actions/cache@v4
         with:
           path: ~/.m2/repository
@@ -285,3 +289,67 @@ jobs:
           cat SHA256SUMS.txt
           gh release create "$tag" "${assets[@]}" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "BrainRing ${code}" --draft "${notes[@]}"
+
+  android-signing-gate:
+    name: Identify a new Android signing candidate
+    # No workflow_dispatch, tags, fork, PR build or user-supplied APK can request a signature.
+    needs: [checks, browser, android, firmware, bundle]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'oskardev-hub/BrainRing' && !github.event.forced && !github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.plan.outputs.code }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+          sparse-checkout: tools/release
+      - id: plan
+        name: Compare both source versions and the published GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          python3 tools/release/ci_apk_signing.py plan "$BEFORE_SHA" "$GITHUB_SHA" "$latest_tag" >> "$GITHUB_OUTPUT"
+
+  android-signed-candidate:
+    name: Official signed Android candidate (no publication)
+    needs: android-signing-gate
+    if: needs.android-signing-gate.outputs.code != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    # Configure this environment for the protected main branch only.
+    environment: brainring-signing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: tools/release
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          # No run ID, repository, URL, token or arbitrary file input: this run only.
+          name: part-android
+          path: incoming
+      - name: Sign the verified unsigned APK
+        env:
+          EXPECTED_CODE: ${{ needs.android-signing-gate.outputs.code }}
+          BR_SIGNING_KEYSTORE_B64: ${{ secrets.BR_SIGNING_KEYSTORE_B64 }}
+          BR_SIGNING_ALIAS: ${{ secrets.BR_SIGNING_ALIAS }}
+          BR_SIGNING_STOREPASS: ${{ secrets.BR_SIGNING_STOREPASS }}
+          BR_SIGNING_KEYPASS: ${{ secrets.BR_SIGNING_KEYPASS }}
+        run: python3 tools/release/ci_apk_signing.py sign incoming signed "$EXPECTED_CODE" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: BrainRing-signed-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: signed/
+          if-no-files-found: error
+          retention-days: 14
