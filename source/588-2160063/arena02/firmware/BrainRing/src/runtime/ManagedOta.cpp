@@ -33,7 +33,7 @@ ApprovedRelease release;
 std::atomic<uint8_t> state{MU_DISABLED},wanted{0};
 std::atomic<bool> worker{false},cancelDownload{false},verifiedCache{false},manifestNewer{false};
 std::atomic<uint32_t> progress{0},expectedSession{0};
-bool initialized=false,desktopCaller=false,stageStorageHealthy=false;uint32_t requestedAt=0;
+bool initialized=false,desktopCaller=false;std::atomic<bool> stageStorageHealthy{false};uint32_t requestedAt=0;
 std::atomic<bool> activationPending{false};
 std::atomic<uint32_t> rebootAt{0};uint32_t nextCheck=0,nextDiscovery=0,nextActivationCheck=0;bool wasOnline=false,emptyCatalogue=false;
 std::atomic<uint8_t> lastError{0};
@@ -143,7 +143,7 @@ bool matchingButtonCache(){
 // Distinguish transport, protocol, signature, compatibility and flash failures.
 // Never weaken TLS/signature verification to recover a failed download.
 enum DownloadError:uint8_t {DE_CONNECT=20,DE_HTTP=21,DE_LENGTH=22,DE_READ=23,
-  DE_SIGNATURE=24,DE_SEQUENCE=25,DE_STAGE=26,DE_WRITE=27,DE_VERIFY=28,
+  DE_SIGNATURE=24,DE_SEQUENCE=25,DE_STAGE=26,DE_RECORD=39,DE_WRITE=27,DE_VERIFY=28,
   DE_ABI=29,DE_CANCEL=30,DE_TIMEOUT=31,DE_NODE_RELEASE=32};
 // Local transfer carries the already signed envelope over BLE; only the
 // exact signed image may reach the inactive slot. No internet/TLS downgrade.
@@ -170,7 +170,7 @@ uint8_t localRefusalReason(){
 }
 // A single OTA worker owns these counters. Do not log data, credentials or tokens.
 #if defined(ARDUINO)
-const char* downloadName(uint8_t e){switch(e){case 0:return "OK";case DE_CONNECT:return "CONNECT";case DE_HTTP:return "HTTP";case DE_LENGTH:return "LENGTH";case DE_READ:return "TCP_READ";case DE_SIGNATURE:return "SIGNATURE";case DE_SEQUENCE:return "SEQUENCE";case DE_STAGE:return "STAGE";case DE_WRITE:return "FLASH_WRITE";case DE_VERIFY:return "VERIFY";case DE_ABI:return "ABI";case DE_CANCEL:return "CANCEL";case DE_TIMEOUT:return "TIMEOUT";case 35:return "WIFI_JOIN";case 36:return "AUTH_OR_ACCEPT_TIMEOUT";default:return "OTHER";}}
+const char* downloadName(uint8_t e){switch(e){case 0:return "OK";case DE_CONNECT:return "CONNECT";case DE_HTTP:return "HTTP";case DE_LENGTH:return "LENGTH";case DE_READ:return "TCP_READ";case DE_SIGNATURE:return "SIGNATURE";case DE_SEQUENCE:return "SEQUENCE";case DE_RECORD:return "NVS_RECORD";case DE_STAGE:return "STAGE";case DE_WRITE:return "FLASH_WRITE";case DE_VERIFY:return "VERIFY";case DE_ABI:return "ABI";case DE_CANCEL:return "CANCEL";case DE_TIMEOUT:return "TIMEOUT";case 35:return "WIFI_JOIN";case 36:return "AUTH_OR_ACCEPT_TIMEOUT";default:return "OTHER";}}
 uint32_t localReadCalls=0,localEmptyReads=0,localLastByteAt=0;
 const char* localReadReason="none";
 void localReadDiagnostic(const char*reason,size_t partial,size_t requested,int lastRead,int savedErrno,int fd){
@@ -309,14 +309,21 @@ void fetchLocalOnce(){
 #endif
       vTaskDelay(1);
     }
-    if(!error&&!cache.finish())error=DE_VERIFY;
+    if(!error&&!cache.finish())error=cache.stageWriteFailed()?DE_RECORD:DE_VERIFY;
     if(!error&&role==1&&!ManagedCheckpoint::compatibleImage(cache.partition(),size))error=DE_ABI;
   }
 #if defined(ARDUINO)
   quizDiag(BrDiag::Ota,candidate.manifest.release,role,error,int32_t(progress.load()),int(WiFi.status()));
   quizLog("DBG OTA RESULT code=%u name=%s cause=%s bytes=%lu wifi=%d rssi=%d auth=%u stage=%u cancel=%u",unsigned(error),downloadName(error),localReadReason,(unsigned long)progress.load(),int(WiFi.status()),int(WiFi.RSSI()),unsigned(authenticated),unsigned(staged),unsigned(cancelDownload.load()));
 #endif
-  if(error&&staged){if(!cache.discard())error=DE_STAGE;}
+  if(error&&staged&&!cache.discard()){
+    // Keep the primary failure on both transports. Block use of uncertain
+    // metadata until reboot loads the last durable generation.
+    verifiedCache=false;stageStorageHealthy=false;
+#if defined(ARDUINO)
+    quizLog("DBG OTA cleanup failed primary=%u restart required",unsigned(error));
+#endif
+  }
   if(!error){release=candidate;verifiedCache=true;}
 #if defined(ARDUINO)
   Serial.printf("BR PHONE OTA role=%u result=%u bytes=%lu heap=%u largest=%u minheap=%u stack_free=%u wifi=%d\n",
@@ -657,7 +664,7 @@ uint8_t managedCommand(uint8_t op){
   return 5;
 }
 void managedStatus(uint8_t*out){
-  out[5]=16+state.load();out[6]=(worker?1:0)|(!worker&&managedBootHealthy()&&cache.status().state!=2?2:0);if(manifestNewer)out[6]|=32;if(matchingButtonCache())out[6]|=64;out[6]|=128;out[7]=lastError.load();out[8]=0;
+  out[5]=16+state.load();out[6]=(worker?1:0)|(!worker&&stageStorageHealthy&&managedBootHealthy()&&cache.status().state!=2?2:0);if(manifestNewer)out[6]|=32;if(matchingButtonCache())out[6]|=64;out[6]|=128;out[7]=lastError.load();out[8]=0;
   for(auto&n:pendingNodes)if(n.pending==1)++out[8];
   // Preserve the error field. The spare non-checkpoint byte carries read-only
   // phase telemetry without changing the 20-byte BLE protocol.
@@ -718,7 +725,7 @@ uint8_t managedUpload(uint8_t op,const uint8_t*data,unsigned n,uint32_t epoch){
  if(sharedWorkBusy()||worker||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held)return 11;
  if(op==32||op==34||op==35||op==36)return 5;
  if(op==38){
-  if(!managedBootHealthy())return 11;
+  if(!stageStorageHealthy||!managedBootHealthy())return 11;
   if(uploading||n!=1||(data[0]!=1&&data[0]!=2))return 5;
 #ifndef BR_NATIVE_LOCAL_FIXTURE
   // Refuse before metadata when the transfer could never start: the phone

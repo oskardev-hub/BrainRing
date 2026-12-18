@@ -269,6 +269,20 @@ int main(int argc,char**argv){
   core.activeMask=0x80000001;assert(core.removeTeam(31,32)&&core.teamCount==31&&core.activeMask==1);
   assert(!core.removeTeam(30,32));core.resizeTeams(1);assert(!core.removeTeam(0,1));
  }
+ else if(test=="local_wifi_record_full"||test=="local_wifi_corrupt_full"){
+  localMetadata();peerBytes.assign(16,0x42);auto lamp=load("lamp.bin");
+  const bool corrupt=test=="local_wifi_corrupt_full";
+  if(corrupt)lamp[5000]^=1;
+  peerBytes.insert(peerBytes.end(),lamp.begin(),lamp.end());
+  assert(managedUpload(40,nullptr,0,1)==0);writesLeft=0;finishPhoneWorker();
+  const uint8_t expected=corrupt?DE_VERIFY:DE_RECORD;
+  assert(state==MU_ERROR&&lastError==expected&&progress==lamp.size());
+  assert(!worker&&!verifiedCache&&selected==running&&!ESP.restarted);
+  assert((peerReply==std::vector<uint8_t>{0xa5,0,0xa6,expected}));
+  uint8_t status[20]={};managedStatus(status);
+  assert(status[5]==16+MU_ERROR&&status[7]==expected);
+  if(!corrupt){assert(!(status[6]&2));uint8_t role=1;assert(managedUpload(38,&role,1,1)==11);}
+ }
  else if(test=="local_wifi_ok"){
   localMetadata();peerBytes.assign(16,0x42);auto lamp=load("lamp.bin");peerBytes.insert(peerBytes.end(),lamp.begin(),lamp.end());
   assert(managedUpload(40,nullptr,0,1)==0&&worker&&managedLocalWifi());finishPhoneWorker();
@@ -444,6 +458,8 @@ def run(root, d, include, prelude):
     cases=['existing_not_automatic','missing_reply_queue_keeps_gameplay','new_node','lost_install_ack','legacy_migration','timeout_restores_v3_gameplay','new_node_empty_catalogue','new_node_game_active','legacy_modes_disabled','cache_existing_and_new_nodes','returning_older_node','newer_node_not_downgraded','status_telemetry','cache_wrong_release','independent_button_release','manual_selection_only','cache_wrong_running_image','cache_corruption','cache_persists_offline','fast_offer_validation','fast_tcp_owns_transfer','finalize_timeout_restores_gameplay','obsolete_stage_recovery','nvs_failure_blocks_binding','checkpoint_preserves_actor_timer','checkpoint_migrate_2160032','checkpoint_migrate_2160029','checkpoint_migrate_pre_journal','checkpoint_corruption_holds','checkpoint_desktop_import_failure','checkpoint_local_resume_without_radio_health','checkpoint_storage_failure','pc_active_rejected','concurrent_update_rejected','two_phase_activation','checkpoint_usb_replacement','checkpoint_boot_rollback','unknown_layout_rejected','remove_middle_team','remove_guards','local_wifi_ok','local_wifi_ble_disconnect','button_cache_ble_disconnect','local_wifi_midstream_ble_disconnect','local_wifi_midstream_explicit_cancel','metadata_disconnect_rejected','local_wifi_bad_token','local_wifi_credit_ok','local_wifi_credit_low_heap','local_wifi_credit_bad_token','local_wifi_bad_signature','local_wifi_old_release','local_wifi_bad_config','local_wifi_join_failure','local_wifi_truncated','local_wifi_corruption','local_wifi_busy_game','local_wifi_cancel']
     cases += ['generic_game_ota_guards', 'generic_game_activation_guard', 'generic_game_activation_recheck']
     required=['existing_not_automatic', 'missing_reply_queue_keeps_gameplay', 'new_node', 'lost_install_ack', 'legacy_migration', 'timeout_restores_v3_gameplay', 'new_node_empty_catalogue', 'new_node_game_active', 'legacy_modes_disabled', 'cache_existing_and_new_nodes', 'cache_wrong_release', 'cache_wrong_running_image', 'cache_corruption', 'cache_persists_offline', 'fast_offer_validation', 'nvs_failure_blocks_binding', 'checkpoint_preserves_actor_timer', 'checkpoint_corruption_holds', 'checkpoint_desktop_import_failure', 'checkpoint_local_resume_without_radio_health', 'checkpoint_storage_failure', 'pc_active_rejected', 'concurrent_update_rejected', 'two_phase_activation', 'checkpoint_usb_replacement', 'checkpoint_boot_rollback', 'unknown_layout_rejected', 'remove_middle_team', 'remove_guards', 'local_wifi_ok', 'local_wifi_bad_token', 'local_wifi_credit_ok', 'local_wifi_credit_low_heap', 'local_wifi_credit_bad_token', 'local_wifi_bad_signature', 'local_wifi_old_release', 'local_wifi_bad_config', 'local_wifi_join_failure', 'local_wifi_truncated', 'local_wifi_corruption', 'local_wifi_busy_game', 'local_wifi_cancel', 'generic_game_ota_guards', 'generic_game_activation_guard', 'generic_game_activation_recheck']
+    cases += ['local_wifi_record_full','local_wifi_corrupt_full']
+    required += ['local_wifi_record_full','local_wifi_corrupt_full']
     assert set(required)<=set(cases)
     for case in required:subprocess.run([str(binary),case],check=True,cwd=d)
     print('Actual managed runtime/checkpoint, simulated HTTP/flash/NVS, UBSan:',len(required),'passed')
