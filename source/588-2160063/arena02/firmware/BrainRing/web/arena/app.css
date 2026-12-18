@@ -885,3 +885,5 @@ body.has-dock #toasts{bottom:var(--dock-space,164px)}
  :root:not([data-still]) .cue-arrival{animation:cue-arrival .24s cubic-bezier(.2,.76,.24,1)}
  @keyframes cue-arrival{from{opacity:.8;transform:translateY(3px)}to{opacity:1;transform:none}}
 }
+.link-button{display:inline;min-height:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.link-button:hover{background:none;color:var(--text)}

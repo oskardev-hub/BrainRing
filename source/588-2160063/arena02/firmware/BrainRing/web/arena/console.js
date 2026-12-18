@@ -1071,7 +1071,8 @@ async function prepareQuick(scope, revision, rehearsal) {
   await startScenario(QUICK_ID, rehearsal, rev);
 }
 async function createGame() {
-  if (await Editor.load(BRPack.newPackage(Editor.freshId(), 'Нова гра'), null, 'Нова гра')) showTab('editor');
+  // An untouched new game is not «unsaved changes»: the first edit makes it so.
+  if (await Editor.load(BRPack.newPackage(Editor.freshId(), 'Нова гра'), null, null)) showTab('editor');
 }
 // One button that opens any game file: .brainring (zip with media), JSON, JSONL.
 function gameFileButton(label, cls) {
@@ -1417,7 +1418,7 @@ function phaseLine(s) {
   const a = s.arena, q = a.q;
   if (a.state === 'finished') return { text: 'Гру завершено' };
   if (a.paused) return { text: a.technical ? 'Технічна пауза' : 'Пауза' };
-  if (q < 0) { const b = a.header.blocks[a.block] || {}; return { text: b.kind === 'info' ? b.title || 'Заставка' : 'Готові до наступного питання' }; }
+  if (q < 0) { const b = a.header.blocks[a.block] || {}; return { text: b.kind === 'info' ? b.title || 'Заставка' : (a.status || []).some(x => x & 3) ? 'Готові до наступного питання' : 'Гра готова: почніть перше питання' }; }
   const team = s.teams[a.player];
   switch (a.phase) {
     case 'ready': return { text: { written: 'Прочитайте завдання', numeric: 'Прочитайте завдання', auction: 'Аукціон: прочитайте тему', manual: 'Оцініть команди', info: 'Інформація для залу' }[a.type] || 'Читайте питання' };
@@ -1429,7 +1430,7 @@ function phaseLine(s) {
     case 'resolved': {
       const e = App.receipt;
       return e ? { text: `${s.teams[e.team].name}: +${e.delta}`, color: s.teams[e.team].color } :
-        { text: (a.status[q] & 3) === 2 ? 'Питання анульовано' : 'Питання завершено' };
+        { text: (a.status[q] & 3) === 2 ? 'Питання анульовано' : a.type === 'info' ? 'Показано залу' : 'Питання завершено' };
     }
     default: return { text: PHASE_UA[a.phase] || '' };
   }
@@ -1841,9 +1842,10 @@ function ceremonyPanel(s) {
       el('span',{class:'eyebrow'},'Далі в залі · місце ' + next.place),
       el('strong',{},name),
       Number.isInteger(next.score) ? el('span',{class:'award-total'}, plural(next.score,'бал','бали','балів')) : null) : null,
-    shown < total ? el('button', {class:finished ? 'primary' : '',onclick:announce,
+    shown < total ? el('button', {class:finished && staged ? 'primary' : '',onclick:announce,
       'aria-describedby':staged && finished && name ? 'next-honour' : null},
-      finished ? 'Оголосити наступну команду' : staged && shown > 0 ? 'Відкрити наступне місце' : 'Оголосити переможців') :
+      // The hall already shows the full table: offer the ceremony, quietly.
+      finished && !staged ? 'Оголосити місця по черзі' : finished ? 'Оголосити наступну команду' : staged && shown > 0 ? 'Відкрити наступне місце' : 'Оголосити переможців') :
       staged ? null : el('button',{onclick:() => act('view',{view:'final'})},'Показати всі місця'),
     staged && shown ? el('button',{class:'ghost',onclick:() => act('final.prev')},'Сховати місце') : null);
 }
@@ -2092,7 +2094,7 @@ function questionPanel(s) {
     if (boardMode) { if (data.title && ![category, `${category} · ${number}`, `Питання ${number}`].includes(data.title)) panel.append(el('h3', {}, data.title)); }
     else if (data.title || data.category) panel.append(el('h3', {}, [data.category, data.title].filter(Boolean).join(' · ')));
     if (data.text) panel.append(el('div', { class: 'qtext' }, data.text));
-    if (data.clues) panel.append(el('ol', { class: 'clues' }, data.clues.map((c, i) => el('li', { class: i === a.clue ? 'cur' : '', style: { opacity: i <= a.clue ? 1 : .45 } }, `${c.text || ''}${c.price !== undefined ? ` · ${c.price}` : ''}`))));
+    if (data.clues && a.type === 'cascade') panel.append(el('ol', { class: 'clues' }, data.clues.map((c, i) => el('li', { class: i === a.clue ? 'cur' : '', style: { opacity: i <= a.clue ? 1 : .45 } }, `${c.text || ''}${c.price !== undefined ? ` · ${c.price}` : ''}`))));
     if (data.props) panel.append(el('div', { class: 'notes' }, 'Реквізит: ' + data.props));
     const media = data.media || [], questionMedia = media.filter(m => m.show !== 'answer' && m.show !== 'host');
     if (questionMedia.length) panel.append(hostMedia(cacheKey + ':question', questionMedia));
@@ -2120,7 +2122,7 @@ function questionPanel(s) {
     const bid = (a.entries.find(e => e.team === a.player) || {}).bid;
     panel.append(el('p', { class: 'qtext' }, `Грає ${s.teams[a.player].name}, ставка ${bid}`));
   }
-  if (a.phase === 'resolved') panel.append(correctionTools(s));
+  if (a.phase === 'resolved' && a.type !== 'info') panel.append(correctionTools(s));
   return panel;
 }
 function entriesPanel(s) {
@@ -2141,19 +2143,19 @@ function entriesPanel(s) {
       const key = `${q}.value.${i}`, inp = draftInput(key, { type: 'number', step: 'any', value: e.value !== undefined ? e.value : '', style: { width: '140px' }, 'aria-label': `Число команди ${t.name}` });
       cell = el('div', { class: 'row' }, inp, el('button', { class: 'small', onclick: () => saveEntry(act, 'value', { q, team: i, value: inp.value === '' ? null : Number(inp.value) }, key, inp) }, 'Зберегти'));
     } else {
-      const key = `${q}.points.${i}`, pts = draftInput(key, { type: 'number', value: e.mark === 'points' ? e.points : '', placeholder: 'бали', style: { width: '90px' }, 'aria-label': `Бали команди ${t.name}` });
+      const key = `${q}.points.${i}`, pts = draftInput(key, { type: 'number', value: e.mark === 'points' ? e.points : '', placeholder: 'або бали', style: { width: '100px' }, 'aria-label': `Бали команди ${t.name}` });
       const verdict = mark => saveEntry(act, 'mark', { q, team: i, mark }, key);
       cell = el('div', { class: 'row' },
         el('button', { class: 'small ' + (e.mark === 'correct' ? 'ok' : ''), onclick: () => verdict('correct') }, 'Вірно'),
         el('button', { class: 'small ' + (e.mark === 'wrong' ? 'bad' : ''), onclick: () => verdict('wrong') }, 'Невірно'),
-        pts, el('button', { class: 'small', onclick: () => saveEntry(act, 'mark', { q, team: i, mark: 'points', points: Number(pts.value || 0) }, key, pts) }, 'Бали'),
+        pts, el('button', { class: 'small', onclick: () => saveEntry(act, 'mark', { q, team: i, mark: 'points', points: Number(pts.value || 0) }, key, pts) }, 'Внести'),
         el('button', { class: 'small ghost', title: 'Прибрати оцінку', onclick: () => verdict('none') }, '×'));
     }
     table.append(el('tr', {}, el('td', {}, t.name), el('td', {}, cell)));
   });
   return el('div', { style: { marginTop: '16px' } }, el('h3', {}, numeric ? 'Числа команд — бали за місцями нарахує лампа' : each ? 'Оцінки ставок' : 'Оцінки команд'), table,
     el('p'), el('button', { class: 'primary', onclick: async () => {
-      const commit = each ? act : await flushDrafts(act, s, q, numeric ? 'value' : 'points');
+      let commit = each ? act : await flushDrafts(act, s, q, numeric ? 'value' : 'points');
       if (!commit) return;
       // Say what is missing instead of the lamp's generic «waiting».
       const now = (App.state || s).arena, rows = now.entries || [], teams = (App.state || s).teams;
@@ -2164,6 +2166,15 @@ function entriesPanel(s) {
       if (missing) {
         toast(each ? 'Оцініть кожну ставку: «Вірно» або «Невірно».' : numeric ? 'Внесіть число хоча б однієї команди.' : 'Оцініть хоча б одну команду.', 4500, 'bad');
         return;
+      }
+      // Results can be entered while teams still write. Committing then
+      // means «time is over»: stop the clock first, as the dock button would.
+      if (now.phase === 'writing') {
+        const stop = await commit('next');
+        if (!stop?.ok) return;
+        const after = App.state;
+        if (!after || after.arena?.q !== q || after.arena?.phase !== 'entry') { toast(ERR.stale, 3500, 'bad'); return; }
+        commit = actionFor(after);
       }
       commit('entries.commit', { q }, 'Результати зафіксовано');
     } }, 'Зафіксувати результати'));
@@ -2203,11 +2214,17 @@ function abilitiesPanel(s) {
   const a = s.arena;
   const team = rememberSelect(el('select', { 'aria-label': 'Команда, що грає карту' }, el('option', { value: -1 }, 'Оберіть команду'), s.teams.map((t, i) => el('option', { value: i }, t.name))), 'abilityTeam');
   const cardAction = (op, ab, extra) => { const selected = Number(team.value); if (selected < 0) { toast('Спершу оберіть команду, що грає карту.'); return; } return act(op, Object.assign({ team: selected, ability: ab.id }, extra || {})); };
+  // Show how many cards the chosen team holds and when a card can be played,
+  // so «Зіграти» is not a guess that ends in «Зараз ця дія недоступна».
+  team.addEventListener('change', () => render());
+  const chosen = Number(team.value), holder = chosen >= 0 ? s.teams[chosen] : null;
   const list = el('div', { class: 'cards-list' });
-  for (const ab of a.abilities) {
+  for (const [index, ab] of a.abilities.entries()) {
     const blockCard = ab.effect === 'block';
     const target = blockCard && ab.target === 'chosen' ? rememberSelect(el('select', { 'aria-label': 'Кого блокує карта' }, el('option', { value: -1 }, 'Кого блокуємо?'), s.teams.map((t, i) => el('option', { value: i }, t.name))), `abilityTarget.${ab.id}`) : null;
-    const notNow = blockCard && a.phase !== 'ready';
+    const held = holder ? ((holder.cards || []).find(c => c[0] === index) || [index, 0, 0])[1] : null;
+    const when = abilityWhen(a, ab, chosen);
+    const notNow = !!when || held === 0;
     const use = () => {
       if (target && Number(target.value) < 0) { toast('Оберіть команду, яку блокує карта.'); return; }
       if (target && Number(target.value) === Number(team.value)) { toast('Команда не може заблокувати сама себе.'); return; }
@@ -2215,13 +2232,26 @@ function abilitiesPanel(s) {
     };
     list.append(el('div', { class: 'card-item' },
       el('div', { class: 'grow' }, el('b', {}, abilityTitle(s, ab.id)),
-        el('div', { class: 'muted small-text' }, abilityLine(ab) + (ab.cost ? ` · ціна ${ab.cost}` : '') + (notNow ? ' · лише до відкриття питання' : ''))),
+        el('div', { class: 'muted small-text' }, abilityLine(ab) + (ab.cost ? ` · ціна ${ab.cost}` : '') + (when ? ' · ' + when : '')),
+        held !== null ? el('div', { class: 'small-text ' + (held ? '' : 'muted') }, held ? `У команди: ${held}` : 'У команди немає цієї карти') : null),
       el('div', { class: 'row' }, target,
         el('button', { class: 'small primary', disabled: notNow, onclick: use }, 'Зіграти'),
         ab.cost ? el('button', { class: 'small', onclick: () => cardAction('ability.buy', ab) }, `Купити`) : null,
         el('button', { class: 'small ghost', onclick: () => cardAction('ability.grant', ab, { count: 1 }), title: 'Дати карту безкоштовно' }, 'Видати'))));
   }
   return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Карти'), el('label', { class: 'inline' }, 'Грає', team)), list);
+}
+// When the lamp accepts «Зіграти» (ScenarioEngine abilityCommand), as a hint.
+function abilityWhen(a, ab, team) {
+  if (a.q < 0 || ['idle', 'resolved'].includes(a.phase)) return 'під час питання';
+  if (ab.effect === 'block') return a.phase === 'ready' ? '' : 'лише до відкриття питання';
+  if (ab.effect === 'consult') {
+    if (!['answer', 'writing', 'bidding'].includes(a.phase)) return 'коли команда відповідає';
+    return a.phase === 'answer' && team >= 0 && a.player !== team ? 'лише для команди, що відповідає' : '';
+  }
+  if (ab.effect === 'extraTime') return a.timer?.running ? '' : 'коли йде час';
+  if (ab.effect === 'extraAttempt') return ['buzzer', 'cascade'].includes(a.type) ? '' : 'лише в питаннях на кнопках';
+  return '';
 }
 function journalPanel(s) {
   const act = actionFor(s);
@@ -2656,7 +2686,7 @@ async function renderHistory() {
     const s = g.summary || {};
     const ranking = historyTeams(s.teams || []);
     list.append(el('div', { class: 'item' },
-      el('div', { class: 'grow' }, el('b', {}, s.title || s.scenario), el('div', { class: 'muted', style: { fontSize: '.86em' } }, s.legacy ? 'Перенесено з версії 588: рахунок на момент оновлення лампи, гру не завершено' : `${s.epoch ? new Date(s.epoch * 1000).toLocaleString('uk-UA') : ''} · зіграно ${s.played}/${s.questions}${s.cancelled ? `, анульовано ${s.cancelled}` : ''}`),
+      el('div', { class: 'grow' }, el('b', {}, s.title || s.scenario), el('div', { class: 'muted', style: { fontSize: '.86em' } }, s.legacy ? 'Перенесено з версії 588: рахунок на момент оновлення лампи, гру не завершено' : `${s.epoch ? new Date(s.epoch * 1000).toLocaleString('uk-UA') : ''} · ${s.scenario === QUICK_ID ? `зіграно питань: ${s.played}` : `зіграно ${s.played}/${s.questions}`}${s.cancelled ? `, анульовано ${s.cancelled}` : ''}`),
         el('div', { style: { marginTop: '4px' } }, ranking.map(t => t.place === null
           ? el('div', { class: 'muted small-text' }, `${t.name} — ${t.score} · поза заліком`)
           : el('span', { class: 'pill' + (t.place === 1 ? ' accent' : ''), style: { marginRight: '6px' } }, `${t.place}. ${t.name} — ${t.score}`)))),
@@ -2841,7 +2871,7 @@ function screensHelp() {
     el('p', {}, 'Екран залу показує лише те, що можна бачити гравцям: без відповідей до показу, без ставок до закриття, без нотаток ведучого.'),
     el('p', { class: 'muted' }, secure && api ? 'Браузер підтримує автоматичне розміщення на другому моніторі: натисніть «Екран залу ↗» і дозвольте доступ до екранів.' :
       'Лампа працює через HTTP у локальній мережі, а автоматичне розміщення вікон на моніторах браузери дозволяють лише для HTTPS. Тому: натисніть «Екран залу ↗», перетягніть вікно на проектор і натисніть «На весь екран».'),
-    el('button', { onclick: openPublicScreen }, 'Відкрити публічний екран'));
+    el('button', { onclick: openPublicScreen }, 'Відкрити екран залу'));
 }
 
 document.addEventListener('DOMContentLoaded', boot);

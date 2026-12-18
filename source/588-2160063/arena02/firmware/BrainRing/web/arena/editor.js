@@ -27,6 +27,8 @@ const RULE_FIELDS = [
   ['buzzer', 'Кнопки', 'bool', [[true, 'Приймають відповіді'], [false, 'Вимкнені']]],
   ['reveal', 'Коли зал бачить текст', 'enum', [['onSelect', 'Одразу'], ['onOpen', 'Коли відкриті кнопки'], ['manual', 'Коли покаже ведучий']]]
 ];
+// Clues set aside while a cascade question is switched to another type.
+const parkedClues = new WeakMap();
 const Editor = {
   pkg: null, sel: { kind: 'pkg' }, baseRev: null, remoteId: null, file: null, dirty: false, check: { errors: [], warnings: [] }, timer: null,
   revision: 0, saving: false, draftFailed: false, draftChecked: false, mediaBusy: false,
@@ -133,9 +135,18 @@ const Editor = {
     document.getElementById('edExport').disabled = this.mediaBusy;
     const save = document.getElementById('edSave'); if (save) { save.disabled = this.saving || this.mediaBusy; save.textContent = this.saving ? 'Зберігаємо…' : 'Зберегти на лампу'; }
     const c = document.getElementById('edChecks');
-    c.replaceChildren(errors.length ? el('details', { class: 'panel banner bad' }, el('summary', {}, `Що виправити (${errors.length})`), el('ul', { class: 'errors' }, errors.slice(0, 30).map(e => el('li', {}, e)))) : '',
-      warnings.length && !errors.length ? el('details', { class: 'panel' }, el('summary', { class: 'muted' }, `Підказки (${warnings.length})`), el('ul', { class: 'warnings' }, warnings.slice(0, 30).map(e => el('li', {}, e)))) : '',
+    c.replaceChildren(errors.length ? el('details', { class: 'panel banner bad' }, el('summary', {}, `Що виправити (${errors.length})`), el('ul', { class: 'errors' }, errors.slice(0, 30).map(e => this.problemItem(e)))) : '',
+      warnings.length && !errors.length ? el('details', { class: 'panel' }, el('summary', { class: 'muted' }, `Варто перевірити (${warnings.length})`), el('ul', { class: 'warnings' }, warnings.slice(0, 30).map(e => this.problemItem(e)))) : '',
       this.draftFailed ? el('p', { class: 'banner warn' }, 'Браузер не зберіг чернетку. Збережіть файл гри перед закриттям сторінки.') : '');
+  },
+  // A problem names its round and question: one click opens that place.
+  problemItem(text) {
+    const m = /^Раунд (\d+)[^:]*?(?:, питання (\d+))?:/.exec(text);
+    const b = m ? Number(m[1]) - 1 : -1, q = m && m[2] ? Number(m[2]) - 1 : -1;
+    const blocks = this.pkg?.blocks || [];
+    if (!blocks[b]) return el('li', {}, text);
+    const target = q >= 0 && blocks[b].questions?.[q] ? { kind: 'q', b, q } : { kind: 'block', b };
+    return el('li', {}, el('button', { class: 'link-button', type: 'button', onclick: () => this.go(target) }, text));
   },
   renderTree() {
     const t = document.getElementById('edTree'); if (!t) return;
@@ -661,6 +672,10 @@ const Editor = {
     const types = el('div', { class: 'type-pick', role: 'radiogroup', 'aria-label': 'Вид питання' }, Object.entries(TYPE_INFO).filter(([t]) => !(board && t === 'info')).map(([t, [name, hint]]) =>
       el('button', { class: t === type ? 'on' : '', role: 'radio', tabindex: t === type ? 0 : -1, 'aria-checked': String(t === type), onclick: () => {
         if (t === type) return;
+        // Clues belong to a cascade only. Park them while another type is
+        // picked so a stray ladder never reaches the lamp or the pult.
+        if (type === 'cascade' && q.clues) { parkedClues.set(q, q.clues); delete q.clues; }
+        if (t === 'cascade' && !q.clues && parkedClues.has(q)) q.clues = parkedClues.get(q);
         if (t === 'buzzer') delete q.type; else q.type = t;
         this.changed(); this.renderForm();
         document.querySelector('#edForm .type-pick .on')?.focus({ preventScroll: true });
@@ -675,7 +690,7 @@ const Editor = {
     const box = el('div', {}, nav, el('h3', {}, 'Вид питання'), types,
       type === 'cascade' ? null : this.text(q, 'text', type === 'info' ? 'Текст на екрані' : 'Питання', { area: true, rows: 4, after: () => this.renderTreeSoon() }),
       type === 'info' ? null : this.text(q, 'answer', 'Правильна відповідь', { area: true, rows: 2, hint: 'Зал побачить її, лише коли ви натиснете «Показати відповідь».' }),
-      ['info', 'auction', 'manual'].includes(type) || board ? (board ? this.text(q, 'price', 'Ціна', { type: 'number', placeholder: String((b.rows || [])[q.row]) }) : null) : this.text(q, 'price', 'Скільки балів', { type: 'number', placeholder: '0' }));
+      ['info', 'auction'].includes(type) || board ? (board ? this.text(q, 'price', 'Ціна', { type: 'number', placeholder: String((b.rows || [])[q.row]) }) : null) : this.text(q, 'price', type === 'manual' ? 'Бали за «Вірно»' : 'Скільки балів', { type: 'number', placeholder: '0' }));
     if (type === 'cascade') {
       q.clues = q.clues || [{ text: '', price: 300 }, { text: '', price: 200 }, { text: '', price: 100 }];
       const list = el('div', { class: 'clue-list' });
