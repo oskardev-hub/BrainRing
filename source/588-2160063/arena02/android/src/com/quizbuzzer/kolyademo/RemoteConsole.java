@@ -186,6 +186,10 @@ final class RemoteConsole {
     prompt.show();
   }
 
+  void joinSharedLamp() {
+    if (!host.destroyed && host.foreground && !visible()) addressPrompt();
+  }
+
   private void addressPrompt() {
     if (host.destroyed) return;
     EditText field = new EditText(host);
@@ -195,7 +199,7 @@ final class RemoteConsole {
     LinearLayout box = host.col(); box.setPadding(host.dp(16), host.dp(8), host.dp(16), 0); box.addView(field);
     if (remembered()) box.addView(host.button("Остання відома: " + last, host.SOFT, host.INK, v -> field.setText(last)));
     AlertDialog d = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Адреса лампи")
-        .setMessage("Адресу лампи показано в розділі «Пристрої → Wi‑Fi лампи». Телефон і лампа мають бути в одній мережі.")
+        .setMessage("Підключіться до того самого Wi‑Fi. На першому телефоні відкрийте «Ноутбук і проєктор», введіть тут IP лампи й підтвердьте доступ на першому телефоні.")
         .setView(box).setNegativeButton("Скасувати", null).setPositiveButton("Відкрити", null).create();
     connectDialog = d; d.setOnDismissListener(x -> { if (connectDialog == d) connectDialog = null; }); d.show();
     d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {

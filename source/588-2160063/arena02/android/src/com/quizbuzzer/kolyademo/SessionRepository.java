@@ -29,6 +29,50 @@ final class SessionRepository {
  private static final long INITIAL_LOOKUP_MS=30000;
  private long initialLookupUntil,initialLookupPausedAt=-1;
  private boolean connectedInVisit;
+ private long nextRoster,backgroundDeadline;
+ private boolean manualWork(){
+  return transport!=null&&!transport.userDetached&&transport.manualLookup&&transport.active();
+ }
+ private boolean backgroundHeld(){
+  return transport!=null&&transport.serviceBackground&&!transport.userDetached&&(service!=null||serviceRequested);
+ }
+ boolean keepOnClose(Lease lease){return owns(lease)&&backgroundHeld();}
+ private void endBackground(){
+  main.removeCallbacks(backgroundTick);
+  if(transport!=null)transport.serviceBackground=false;
+ }
+ private final Runnable backgroundTick=new Runnable(){
+  public void run(){
+   if(!backgroundHeld())return;
+   long now=SystemClock.elapsedRealtime();
+   if(stagePinned()||UpdateCoordinator.firmwareBusy(context)||transport.ota!=null){
+    main.postDelayed(this,2000);return;
+   }
+   if(transport.connected()){
+    connectedInVisit=true;
+    backgroundDeadline=now+300000;
+    nextReconnect=now+RECOVERY_MS;
+    if(now>=nextRoster&&!transport.busy&&!transport.pendingChanges()&&!transport.awaitingAck){
+     nextRoster=now+30000;
+     transport.wirelessCommand(WirelessProtocol.packet(0,0,0));
+    }
+   }else if(!transport.active()){
+    String address=savedController(context);
+    if(transport.pickerUntil>now){
+     // Keep the chooser result for a short return to the app.
+    }else if(!connectedInVisit||address==null||address.equals(accessRefusedPeer)||now>=backgroundDeadline){
+     endBackground();
+     if(owner==null)retireOrphan();else {transport.pauseDiscovery();stopUnusedService();}
+     return;
+    }else if(now>=nextReconnect){
+     nextReconnect=now+30000;
+     transport.reconnect(address);
+    }
+   }
+   if(backgroundHeld())main.postDelayed(this,2000);
+  }
+ };
+
  // A native refusal on a protected read applies only to that peer, not every radio failure.
  // Process-scoped: a new Activity must not immediately re-open the pairing flow.
  private String accessRefusedPeer;
@@ -105,18 +149,18 @@ final class SessionRepository {
  }
  private boolean liveLink(){return transport!=null&&transport.keepGatt();}
  private boolean retainable(){return liveLink()&&transport.connected()&&!transport.busy&&!transport.awaitingAck&&!transport.pendingChanges()&&transport.ota==null;}
- private boolean canHandoff(){return retainable()||liveLink()&&service!=null;}
+ private boolean canHandoff(){return backgroundHeld()||retainable()||liveLink()&&service!=null;}
  void ensureLinkService(Lease lease,MainActivity activity){
   if(!owns(lease)||!activity.foreground)return;
-  if(!liveLink()){stopUnusedService();return;}
+  if(!liveLink()&&!manualWork()){stopUnusedService();return;}
   if(service!=null||serviceRequested)return;
   serviceRequested=ConnectionService.startLink(activity);
  }
- private boolean keepService(){return liveLink()||stagePinned()||
+ private boolean keepService(){return backgroundHeld()||manualWork()||liveLink()||stagePinned()||
      transport!=null&&transport.ota!=null||UpdateCoordinator.firmwareBusy(context)||AppInstaller.needsService();}
  private void browserAccess(BrowserAccessFrame frame){
   if(frame.index==BrowserAccessFrame.SUMMARY&&liveLink()&&transport!=null&&
-      (!transport.foregroundAllowed||owner==null))accessNotifications.pending(frame.id);
+      (transport.serviceBackground||!transport.foregroundAllowed||owner==null))accessNotifications.pending(frame.id);
  }
  private void transportStatusChanged(){
   if(!liveLink())accessNotifications.clear();
@@ -199,7 +243,7 @@ final class SessionRepository {
  }
  boolean scan(Lease lease){
   if(!normalConnectionAllowed(lease))return false;
-  clearInitialLookup();transport.scan();return true;
+  connectedInVisit=false;clearInitialLookup();transport.scan();return true;
  }
  boolean connect(Lease lease,android.bluetooth.BluetoothDevice device){
   if(!normalConnectionAllowed(lease)||device==null)return false;
@@ -245,6 +289,7 @@ final class SessionRepository {
   transport.userDetached=false;
   clearInitialLookup();
   boolean started=reconnectSaved(lease,displayed,true)&&transport.active();
+  if(started)transport.manualLookup=true;
   if(!started)transport.userDetached=wasDetached;
   return started;
  }
@@ -285,6 +330,16 @@ final class SessionRepository {
   if(!owns(lease))return;
   stopRecovery();
   if(!retainUpdate&&!stagePinned()){
+   if((service!=null||serviceRequested)&&!transport.userDetached&&
+      (transport.connected()||manualWork()||connectedInVisit&&liveLink())){
+    transport.serviceBackground=true;
+    if(transport.connected())connectedInVisit=true;
+    backgroundDeadline=SystemClock.elapsedRealtime()+300000;
+    nextRoster=SystemClock.elapsedRealtime()+1000;
+    main.removeCallbacks(backgroundTick);
+    main.post(backgroundTick);
+    return;
+   }
    if(initialLookupUntil!=0&&initialLookupPausedAt<0)initialLookupPausedAt=SystemClock.elapsedRealtime();
    transport.pauseDiscovery();
   }
@@ -347,13 +402,13 @@ final class SessionRepository {
   stopRecovery();events.beginGap();owner=null;
   if(stagePinned())return true;
   if(allowHandoff&&canHandoff()){
-   transport.pauseDiscovery();scheduleExpiryIfUnheld();return true;
+   if(!backgroundHeld())transport.pauseDiscovery();scheduleExpiryIfUnheld();return true;
   }
   retire();return false;
  }
  void finishDetachedUpdate(){if(owner==null&&!stagePinned())retireOrphan();}
  private void retireOrphan(){if(owner!=null||stagePinned())return;retire();if(!AppInstaller.needsService())context.stopService(new Intent(context,ConnectionService.class));}
- private void retire(){accessNotifications.clear();stagePin=null;nextUpdateReconnect=0;serviceRequested=false;stopRecovery();main.removeCallbacks(expire);owner=null;service=null;resetRemoval();if(events!=null){events.retire();events=null;}if(transport!=null){MiniBle old=transport;transport=null;old.close();}}
+ private void retire(){endBackground();accessNotifications.clear();stagePin=null;nextUpdateReconnect=0;serviceRequested=false;stopRecovery();main.removeCallbacks(expire);owner=null;service=null;resetRemoval();if(events!=null){events.retire();events=null;}if(transport!=null){MiniBle old=transport;transport=null;old.close();}}
  static boolean hasLiveTransport(){SessionRepository r=instance;return r!=null&&r.transport!=null&&(r.stagePinned()||r.transport.connected()||r.transport.ota!=null);}
  static boolean serviceStarted(ConnectionService s,long id){
   SessionRepository r=instance;
@@ -365,7 +420,12 @@ final class SessionRepository {
  }
  static void serviceStopped(ConnectionService s){
   SessionRepository r=instance;if(r==null||r.service!=s)return;
-  r.service=null;r.serviceRequested=false;r.scheduleExpiryIfUnheld();
+  r.service=null;r.serviceRequested=false;
+  if(r.transport!=null&&r.transport.serviceBackground){
+   r.endBackground();
+   if(!r.stagePinned()&&r.transport.ota==null)r.transport.pauseDiscovery();
+  }
+  r.scheduleExpiryIfUnheld();
  }
  void resume(Lease lease){resume(lease,true);}
  void resume(Lease lease,boolean rehydrate){
@@ -377,7 +437,13 @@ final class SessionRepository {
    if(initialLookupUntil!=0)initialLookupUntil+=SystemClock.elapsedRealtime()-initialLookupPausedAt;
    initialLookupPausedAt=-1;
   }
-  transport.resumeDiscovery();
+  boolean continuous=transport.serviceBackground;
+  endBackground();
+  if(!continuous)transport.resumeDiscovery();
+  else if(transport.pickerUntil>0){
+   nextReconnect=SystemClock.elapsedRealtime()+30000;
+   transport.deliverPendingPicker();
+  }
   if(rehydrate&&lease.reused&&transport.connected()){
    if(retainable())transport.refreshSettings();else refreshAfterStage();
   }else if(lease.reused&&transport.connected())transport.requestSnapshot();
@@ -394,15 +460,15 @@ final class SessionRepository {
   if(owner==null||!recoveryPermitted||transport==null||transport.userDetached||stagePinned()||UpdateCoordinator.firmwareBusy(context))return;
   long now=SystemClock.elapsedRealtime();
   if(transport.connected()){
-   connectedInVisit=true;clearInitialLookup();nextReconnect=now+RECOVERY_MS;return;
+   transport.manualLookup=false;connectedInVisit=true;clearInitialLookup();nextReconnect=now+RECOVERY_MS;return;
   }
-  if(!connectedInVisit&&initialLookupUntil!=0&&now>=initialLookupUntil&&transport.gatt==null&&
+  if(!transport.manualLookup&&!connectedInVisit&&initialLookupUntil!=0&&now>=initialLookupUntil&&transport.gatt==null&&
       !transport.linkEstablished()&&transport.ota==null){
    if(stopSearch(owner,SearchStop.CANCEL))
     transport.status("Лампа не відповідає. Перевірте живлення або виберіть її зі списку.");
    return;
   }
-  if(transport.active()||transport.radioRestoreDevice!=null||now<nextReconnect||transport.ota!=null)return;
+  if(now<transport.pickerUntil||transport.active()||transport.radioRestoreDevice!=null||now<nextReconnect||transport.ota!=null)return;
   String address=savedController(context);if(address==null)return;
   nextReconnect=now+RECOVERY_MS;reconnectSaved(owner,address);
  }

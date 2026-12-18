@@ -1443,9 +1443,10 @@ public class MainActivity extends Activity {
     AppInstaller.resume(this);
     pendingFirmwareInstall=0; // No automatic activation on returning to the app.
     boolean reused=!sessionResumed&&sessionLease.reused&&mini.linkEstablished();
+    if(mini.pickerUntil>0)resumeAddress=null;
     sessionLease.repository.resume(sessionLease,!sessionResumed);sessionResumed=true;
     sessionLease.repository.ensureLinkService(sessionLease,this);
-    if(reused||LocalWifiUpdater.retained(this)||ManagedUpdateScreen.retained(this)||SignedFirmwareUploader.retained(this))resumeAddress=null;
+    if(reused||mini.active()||mini.pickerUntil>0||LocalWifiUpdater.retained(this)||ManagedUpdateScreen.retained(this)||SignedFirmwareUploader.retained(this))resumeAddress=null;
     if (resumeAddress != null) {
       String address = resumeAddress;
       resumeAddress = null;
@@ -1545,7 +1546,7 @@ public class MainActivity extends Activity {
     remote.destroy();
     arenaScreen.destroy();
     AppInstaller.detach(this);
-    boolean handoff=ownsSession&&(LocalWifiUpdater.retained(this)||ManagedUpdateScreen.retained(this)||SignedFirmwareUploader.retained(this)||!localMode&&!UpdateLane.firmwareBusy(this)&&mini.keepGatt());
+    boolean handoff=ownsSession&&(LocalWifiUpdater.retained(this)||ManagedUpdateScreen.retained(this)||SignedFirmwareUploader.retained(this)||!localMode&&!UpdateLane.firmwareBusy(this)&&(mini.keepGatt()||sessionLease.repository.keepOnClose(sessionLease)));
     otaNotice.detachPlan();
     if(ownsSession)sessionLease.repository.detachUi(sessionLease);
     sceneFocus.destroy();

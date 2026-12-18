@@ -3,7 +3,7 @@ import android.app.*;
 import android.content.*;
 import android.os.*;
 import android.content.pm.ServiceInfo;
-/** Foreground lease for the current process transport. No background scan or new connection. */
+/** Foreground lease for the current process transport. Keeps user-initiated discovery and linked devices alive. */
 public final class ConnectionService extends Service {
  static final String CHANNEL="brainring_connection";
  static void start(MainActivity h){start(h,false);}
@@ -31,7 +31,7 @@ public final class ConnectionService extends Service {
   final boolean linkOnly=i!=null&&i.getBooleanExtra("linkOnly",false)&&
       !AppInstaller.needsService()&&!UpdateCoordinator.firmwareBusy(this);
   Notification notification=b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setContentTitle("BrainRing")
-      .setContentText(linkOnly?"Лампа підключена через Bluetooth":"З’єднання або оновлення триває")
+      .setContentText(linkOnly?"Пошук або зв’язок із лампою через Bluetooth":"З’єднання або оновлення триває")
       .setContentIntent(pi).setOngoing(true).build();
   if(linkOnly&&Build.VERSION.SDK_INT>=29)
    startForeground(431,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);

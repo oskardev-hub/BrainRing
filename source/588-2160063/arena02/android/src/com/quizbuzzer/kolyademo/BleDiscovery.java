@@ -85,7 +85,9 @@ final class BleDiscovery {
     host.resultsScheduled = false;
     host.scanning = true;
     host.status("Шукаємо лампу…");
-    host.launchScan(null, 15000);
+    // A filtered scan can still receive matching advertisements with the screen off.
+    host.launchScan(java.util.Collections.singletonList(new ScanFilter.Builder()
+        .setServiceUuid(new ParcelUuid(host.SERVICE)).build()), 15000);
   }
 
   private boolean prepareScanner() {

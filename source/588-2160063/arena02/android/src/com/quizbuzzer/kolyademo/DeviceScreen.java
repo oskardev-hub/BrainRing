@@ -196,6 +196,10 @@ final class DeviceScreen {
         else host.startMiniScan();
       }
     }));
+    if(!linked)box.addView(host.textAction("Другий пульт через Wi‑Fi",v->{
+      holder[0].dismiss();
+      host.remote.joinSharedLamp();
+    }));
     if (linked || searching) {
       host.gap(box, 10);
       box.addView(host.button(linked ? "Від’єднати й забути лампу" : "Скасувати пошук", host.WHITE, host.MUTED, new View.OnClickListener() {
@@ -230,11 +234,21 @@ final class DeviceScreen {
 
   void addConnectionControls(LinearLayout target) {
     if(host.mini.active()){
+      if(!host.mini.manualLookup&&!host.mini.connected()&&host.mini.reconnectAddress()!=null){
+        target.addView(host.button("Продовжити пошук у фоні",host.ACC,host.ON_ACC,v->{
+          if(!host.ownsSession()||!host.mini.active()||host.mini.connected())return;
+          host.mini.manualLookup=true;
+          SessionRepository.Lease lease=host.updateSessionLease();
+          lease.repository.ensureLinkService(lease,host);
+          host.build();
+        }));
+      }
       target.addView(host.textAction("Скасувати підключення",new View.OnClickListener(){public void onClick(View v){cancelSearch();}}));
     }else{
       TextView connect=host.button(connectLabel(),host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){host.startMiniScan();}});
       target.addView(connect,new LinearLayout.LayoutParams(-1,-2));
     }
+    target.addView(host.textAction("Другий пульт через Wi‑Fi",v->host.remote.joinSharedLamp()));
 
   }
 

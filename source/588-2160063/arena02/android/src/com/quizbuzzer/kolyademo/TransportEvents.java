@@ -13,6 +13,8 @@ final class TransportEvents implements MiniBle.Listener {
  private int phase=-1, dropped;
  private ControllerSnapshot latest;
  private byte[] wideScores;
+ private final byte[][] buttons=new byte[128][];
+ private final long[] buttonAt=new long[128];
  final TeamRosterState roster=new TeamRosterState();
  ControllerSnapshot latest(){return latest;}
  private final ArrayDeque<ControllerHardwareEvent> history=new ArrayDeque<>();
@@ -41,6 +43,9 @@ final class TransportEvents implements MiniBle.Listener {
   MiniBle.Listener s=subscriber;if(retired||s==null)return;boolean uiGap=gap;gap=false;
   if(uiGap){
    if(wideScores!=null)s.settings(wideScores.clone());
+   long now=android.os.SystemClock.elapsedRealtime();
+   for(int i=0;i<buttons.length;i++)
+    if(buttons[i]!=null&&now-buttonAt[i]<35000)s.settings(buttons[i].clone());
    for(TeamRosterState.Update u:roster.drain())s.roster(u,true);
   }
   while(!history.isEmpty()){
@@ -54,10 +59,14 @@ final class TransportEvents implements MiniBle.Listener {
  public void wifiCommandRejected(int op,int reason){if(!retired&&subscriber!=null)subscriber.wifiCommandRejected(op,reason);}
  public void lampNetworkChanged(){if(!retired&&subscriber!=null)subscriber.lampNetworkChanged();}
  public void scoreHistoryChanged(){if(!retired&&subscriber!=null)subscriber.scoreHistoryChanged();}
- public void sessionReset(){latest=null;wideScores=null;phase=-1;roster.reset();if(!history.isEmpty()){dropped+=history.size();history.clear();}if(!retired&&subscriber!=null)subscriber.sessionReset();}
+ public void sessionReset(){java.util.Arrays.fill(buttons,null);latest=null;wideScores=null;phase=-1;roster.reset();if(!history.isEmpty()){dropped+=history.size();history.clear();}if(!retired&&subscriber!=null)subscriber.sessionReset();}
  public void settings(byte[] frame){
   if(retired)return;
   MiniBle.Listener s=subscriber;
+  if(frame!=null&&frame.length==20&&frame[0]==0x6b&&(frame[2]&255)<128&&WirelessProtocol.response(frame)){
+   int index=frame[2]&255;
+   buttons[index]=frame.clone();buttonAt[index]=android.os.SystemClock.elapsedRealtime();
+  }
   if(frame!=null&&frame.length>0&&frame[0]==0x53)roster.observeScores(frame);
   if(MiniPacket.configValid(frame,0x73))wideScores=frame.clone();
   if(TeamRosterState.response(frame)){

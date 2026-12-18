@@ -104,6 +104,15 @@ public final class MiniBle {
 
   boolean nativeDisconnected;
   boolean userDetached=false;
+  // A foreground service may own the transport without owning any UI.
+  boolean manualLookup, serviceBackground;
+  long pickerUntil;
+  void deliverPendingPicker() {
+    long deadline=pickerUntil;
+    pickerUntil=0;
+    if(deadline>android.os.SystemClock.elapsedRealtime()&&!active()&&!userDetached&&!found.isEmpty())
+      listener.devices(new ArrayList<BluetoothDevice>(found.values()));
+  }
 
   long attemptAt, retireUntil;
 
@@ -135,6 +144,7 @@ public final class MiniBle {
   };
 
   public void restartConnection() {
+    manualLookup=true;
     userDetached=false;
     BluetoothDevice target = retryDevice != null ? retryDevice : radioRestoreDevice;
     disconnect();
@@ -234,6 +244,7 @@ public final class MiniBle {
 
   public void reconnect(String address) {
     if(userDetached||!foregroundAllowed)return;
+    manualLookup=false;pickerUntil=0;
     try {
       BluetoothAdapter a = adapter();
       if (a != null && a.isEnabled()) {
@@ -476,6 +487,7 @@ public final class MiniBle {
   }
 
   public void scan() {
+    manualLookup=true;pickerUntil=0;userDetached=false;
     bleDiscovery.scan();
   }
 
@@ -493,6 +505,11 @@ public final class MiniBle {
       if (!scanning || found.isEmpty())
         return;
       if (!bleDiscovery.finishScan()) return;
+      if(serviceBackground){
+        pickerUntil=android.os.SystemClock.elapsedRealtime()+30000;
+        status("Лампу знайдено. Відкрийте BrainRing для вибору.");
+        return;
+      }
       status("Оберіть лампу зі списку");
       listener.devices(new ArrayList<BluetoothDevice>(found.values()));
     }
@@ -530,6 +547,7 @@ public final class MiniBle {
   public void connect(BluetoothDevice d) {
     if(!foregroundAllowed)return;
     userDetached=false;
+    manualLookup=true;pickerUntil=0;
     bleRecovery.connect(d);
   }
 
@@ -853,7 +871,7 @@ public final class MiniBle {
   }
 
 
-  public void detachByUser(){userDetached=true;disconnect();}
+  public void detachByUser(){userDetached=true;manualLookup=false;pickerUntil=0;disconnect();}
 
   public void disconnect() {
     bleRecovery.disconnect();
