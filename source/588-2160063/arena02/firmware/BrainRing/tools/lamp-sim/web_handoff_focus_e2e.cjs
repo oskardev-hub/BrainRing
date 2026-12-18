@@ -165,11 +165,11 @@ async function main() {
     await p.route('**/api/v1/cmd', async route => { await pending; await route.continue(); }, {times:1});
     await p.locator('#dock button.ok').click();
     try {
-      await p.waitForFunction(() => App.busy && document.getElementById('sending').innerText.includes('Надсилаємо'));
+      await p.waitForFunction(() => App.busy && document.body.classList.contains('command-pending'));
       await p.keyboard.press('1');
       assert.match(await p.locator('#dock .score-now').innerText(), /300 балів/);
       assert.equal(await p.locator('.last-receipt').count(),0);
-      await hall('question'); await onScreen(p,'#sending'); await shot(p,'pending');
+      await hall('question'); assert.equal(await p.locator('#conn').getAttribute('data-connection'),'online'); await onScreen(p,'#conn'); await shot(p,'pending');
     } finally { release(); }
     await ready(p,'resolved'); await signal(p,'питання'); await hall('question');
     assert.equal(await p.evaluate(() => App.state.teams[1].score),400);

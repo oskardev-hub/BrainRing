@@ -158,9 +158,10 @@ async function testHall(hall, sim) {
   await hall.route('**/arena/scenarios/api/v1/public*', route => route.fulfill({ json: snapshot }));
   await hall.goto(sim.base + '/arena/scenarios/public');
   await hall.locator('#place').waitFor({ timeout: 4000 });
+  assert.equal(await hall.locator('#place #theme, #place #still').count(), 0);
   await hall.locator('#placeSkip').focus();
   await hall.keyboard.press('Tab');
-  assert.equal(await hall.evaluate(() => document.activeElement.id), 'theme', 'focus stays inside placement help');
+  assert.equal(await hall.evaluate(() => document.activeElement.id), 'prepareMedia', 'focus stays inside placement help');
   await shot(hall, 'live-projector-setup');
   await hall.keyboard.press('Escape');
   await hall.locator('#place').waitFor({ state: 'hidden' });
