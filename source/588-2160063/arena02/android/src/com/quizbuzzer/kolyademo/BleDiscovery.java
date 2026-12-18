@@ -24,6 +24,19 @@ final class BleDiscovery {
   }
   private final Map<String, Map<Integer, Observation>> seen = new HashMap<>();
 
+  boolean consumeSelection(BluetoothDevice device) {
+    String address = device.getAddress();
+    if (host.found.get(address) != device) return false;
+    Map<Integer, Observation> sets = seen.remove(address);
+    if (sets == null) return false;
+    long now = android.os.SystemClock.elapsedRealtimeNanos();
+    for (Observation set : sets.values()) {
+      long age = now - set.at;
+      if (set.available && age >= 0 && age <= 4000000000L) return true;
+    }
+    return false;
+  }
+
   BleDiscovery(MiniBle host) {
     this.host = host;
   }

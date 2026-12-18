@@ -121,6 +121,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             host.h.removeCallbacks(host.discoveryLater);
             BluetoothDevice peer = source.getDevice();
             int bond = peer == null ? BluetoothDevice.BOND_NONE : peer.getBondState();
+            host.observeBond(bond);
             host.waitingForBond = bond == BluetoothDevice.BOND_BONDING;
             int settle = host.pixelHandshake() && bond != BluetoothDevice.BOND_NONE
                 ? (host.connectRetries == 0 ? 600 : 950) : 120;
@@ -513,6 +514,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         }
         if(!host.ready&&host.profilesAvailable&&host.readStage<11){host.readStage=11;host.requestRead(source);return;}
         boolean first = !host.ready;
+        host.pairingRecovery.clear();
         host.ready = true;
         host.recoveryFinished();
         host.hadReadySession = true;

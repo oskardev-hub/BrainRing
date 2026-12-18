@@ -56,6 +56,32 @@ public final class MiniBle {
   int negotiatedMtu=23, resourceReadRetries;
   long metadataRetryAt;
 
+  // Main-thread only. Survives manual cancellation, never persists a device address.
+  static final class PairingRecovery {
+    String address;
+    long until;
+    int failures;
+    boolean matches(String target, long now) {
+      return address != null && address.equals(target) && now < until;
+    }
+    void timeout(String target, long now) {
+      failures = matches(target, now) ? failures + 1 : 1;
+      address = target;
+      until = now + 60000;
+    }
+    void clear() { address = null; failures = 0; }
+  }
+  final PairingRecovery pairingRecovery = new PairingRecovery();
+  int setupBond = -1;
+  boolean freshSelection(BluetoothDevice device) {
+    return pixelHandshake() && bleDiscovery.consumeSelection(device);
+  }
+  void observeBond(int bond) {
+    if (setupBond != bond) {
+      record("SETUP bond=" + setupBond + "->" + bond);
+      setupBond = bond;
+    }
+  }
   boolean adaptiveConnection=true;
   public boolean adaptiveConnection(){return adaptiveConnection;}
   public boolean setAdaptiveConnection(boolean enabled){

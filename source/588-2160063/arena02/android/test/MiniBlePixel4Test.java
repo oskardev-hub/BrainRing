@@ -18,6 +18,38 @@ public class MiniBlePixel4Test {
   e=new MiniBleTransportTest.Env();e.ble.setCompatibilityMode(true);d=MiniBleTransportTest.device();e.ble.connect(d);Handler.advance(350);e.ble.disconnect();adv(e,d);Handler.advance(120000);ok(d.clients.isEmpty()&&!e.ble.active(),"cancel during fresh initial scan prevents any connection");e.ble.close();
   e=new MiniBleTransportTest.Env();e.ble.setCompatibilityMode(true);d=MiniBleTransportTest.device();e.ble.connect(d);Handler.advance(350);adv(e,d);a=d.clients.get(0);e.ble.disconnect();Handler.advance(1499);ok(!a.closed,"retirement waits for native callback or deadline");Handler.advance(1);ok(a.closed&&!e.ble.active(),"cancel closes a pending automatic GATT client");e.ble.close();
   e=new MiniBleTransportTest.Env();e.ble.setAdaptiveConnection(false);e.ble.setCompatibilityMode(true);d=MiniBleTransportTest.device();e.ble.connect(d);Handler.advance(350);a=d.clients.get(0);ok("modern".equals(d.lastApi)&&!d.lastAutomatic&&e.manager.adapter.scanner.starts==0,"control profile restores original Test2 direct initial API37 path");a.cb.onConnectionStateChange(a,147,0);Handler.advance(1200);adv(e,d);ok(d.lastAutomatic&&"modern".equals(d.lastApi),"control profile retains Test2 automatic retry and1.2s delay");ok(e.ble.diagnostics().contains("profile=legacy-compatible"),"reference is explicitly identified in exported report");e.ble.close();
+  // Pixel 8, Android 17: a saved bond enters pairing while discovery is delayed.
+  e=new MiniBleTransportTest.Env();
+  e.ble.setCompatibilityMode(true);
+  final int[] bond={BluetoothDevice.BOND_BONDED};
+  d=new BluetoothDevice("AA:BB:CC:DD:EE:FF","QuizGPIO10-S3"){
+    @Override public int getBondState(){return bond[0];}
+  };
+  e.ble.scan();Handler.advance(0);adv(e,d);Handler.advance(1500);
+  e.ble.connect(d);Handler.advance(350);
+  ok(d.clients.size()==1&&e.manager.adapter.scanner.starts==1,"picker uses recent connectable advertisement once");
+  a=d.clients.get(0);
+  a.cb.onConnectionStateChange(a,0,2);Handler.advance(100);
+  bond[0]=BluetoothDevice.BOND_BONDING;
+  e.ble.pauseDiscovery();Handler.advance(700);
+  ok(!a.disconnected&&!a.closed&&a.discoveries==0,"early PIN dialog parks the link");
+  e.ble.resumeDiscovery();Handler.advance(4200);
+  ok(a.discoveries==0&&e.ble.diagnostics().contains("bond=12->11"),"no ATT during re-pair");
+  a.cb.onConnectionStateChange(a,147,0);Handler.advance(2000);
+  e.ble.disconnect();Handler.advance(1700);
+  bond[0]=BluetoothDevice.BOND_BONDED;
+  e.ble.scan();Handler.advance(0);adv(e,d);Handler.advance(1500);
+  e.ble.connect(d);Handler.advance(350);
+  ok(d.clients.size()==2&&d.lastForcedPhy&&!d.lastAutomatic,"manual retry keeps LE1M fallback");
+  b=d.clients.get(1);
+  b.cb.onConnectionStateChange(b,0,2);Handler.advance(100);
+  bond[0]=BluetoothDevice.BOND_BONDING;
+  Handler.advance(850);
+  ok(b.discoveries==0,"no discovery while Android exchanges keys");
+  bond[0]=BluetoothDevice.BOND_BONDED;
+  Handler.advance(900);
+  ok(b.discoveries==1,"exactly one discovery after pairing");
+  e.ble.close();
   Build.VERSION.SDK_INT=35;System.out.println("PASS "+checks+" PixelTest4 fresh-first-ADV, boundedauto/1M profiles, rapid147cooldown, latecallbacks, cancellation and durable connection history checks");
  }
 }

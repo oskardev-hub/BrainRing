@@ -14,12 +14,17 @@ import java.util.*;
 final class BleRecovery {
 
   private final MiniBle host;
+  private boolean fallbackFirst;
 
   BleRecovery(MiniBle host) {
     this.host = host;
   }
 
-  void connect(BluetoothDevice d) { connect(d, host.compatibilityMode && host.adaptiveConnection); }
+  void connect(BluetoothDevice d) {
+    boolean fresh = d != null && host.freshSelection(d);
+    if (fresh) host.record("ADV reuse recent picker result");
+    connect(d, host.compatibilityMode && host.adaptiveConnection && !fresh);
+  }
 
   void connect(BluetoothDevice d, final boolean scanFirst) {
     if (!host.foregroundAllowed)
@@ -106,6 +111,7 @@ final class BleRecovery {
     final int bond;
     try {
       bond = d.getBondState();
+      host.setupBond = bond;
       host.record("DEVICE " + d.getAddress() + " type=" + d.getType() + " bond=" + bond);
     } catch (SecurityException e) {
       host.disconnect();
@@ -120,7 +126,12 @@ final class BleRecovery {
       // For a paired Pixel with a live advertisement use direct, LE1M, then
       // bounded automatic. Keep the existing unpaired and legacy profiles.
       boolean adaptive = host.adaptiveConnection;
-      boolean modern = host.compatibilityMode && (!adaptive || host.connectRetries != 1);
+      if (host.connectRetries == 0)
+        fallbackFirst = host.pixelHandshake() && host.pairingRecovery.matches(d.getAddress(), host.attemptAt);
+      boolean resumeFallback = fallbackFirst && host.connectRetries == 0;
+      if (resumeFallback) host.record("PROFILE resume LE1M after pairing timeout");
+      int explicitAttempt = fallbackFirst ? 0 : 1;
+      boolean modern = host.compatibilityMode && (!adaptive || host.connectRetries != explicitAttempt);
       boolean automatic = modern && (adaptive
           ? host.connectRetries == 2 || bond == BluetoothDevice.BOND_NONE
           : host.connectRetries > 0);
@@ -169,6 +180,11 @@ final class BleRecovery {
     boolean waitForAdvertisement = host.seekFreshAdvertisement;
     long now = android.os.SystemClock.elapsedRealtime();
     long deadline = host.recoveryDeadline != 0 ? host.recoveryDeadline : now + (host.compatibilityMode ? 120000 : 90000);
+    if (nativeStatus && code == 147 && host.pixelHandshake() && host.physicalConnected
+        && host.waitingForBond && device != null && !host.ready) {
+      host.pairingRecovery.timeout(device.getAddress(), now);
+      host.record("SETUP pairing timeout count=" + host.pairingRecovery.failures);
+    }
     boolean withinWindow = now < deadline;
     boolean recover = host.hadReadySession && rounds < 2 && withinWindow && BlePolicy.retry(code, 0);
     String failure = BlePolicy.failure(host.ready, code, host.stage);
@@ -200,7 +216,10 @@ final class BleRecovery {
       // Only a real Android status can justify a radio-specific hint. A
       // synthetic 257 is also used to retire our own timed-out ATT requests.
       String next = "Спробуйте підключити лампу ще раз.";
-      if (nativeStatus && code == 147)
+      if (host.pixelHandshake() && device != null && host.pairingRecovery.failures >= 2
+          && host.pairingRecovery.matches(device.getAddress(), now))
+        next = "Повторний збій створення пари. Забудьте лише лампу в налаштуваннях Bluetooth і підключіть її знову в BrainRing.";
+      else if (nativeStatus && code == 147)
         next = "Перевірте живлення лампи, підійдіть ближче й спробуйте знову.";
       else if (nativeStatus && code == 257)
         next = "Перевірте, чи лампа не підключена до іншого телефона, і спробуйте знову.";
@@ -214,10 +233,25 @@ final class BleRecovery {
     // Stay on the fast link in the background too: a relaxed interval with slave latency made the
     // lamp lose the phone (supervision timeout 0x208) while its radio was busy with Wi-Fi and buttons.
     host.h.removeCallbacks(host.retryConnect);
+    // The PIN dialog may appear before the delayed discovery callback.
+    if (host.pixelHandshake() && host.physicalConnected && host.gatt != null &&
+        host.servicesRequested && !host.discoveryStarted && !host.userDetached) {
+      try {
+        BluetoothDevice peer = host.gatt.getDevice();
+        if (peer != null) {
+          host.observeBond(peer.getBondState());
+          if (host.setupBond == BluetoothDevice.BOND_BONDING) host.waitingForBond = true;
+        }
+      } catch (SecurityException denied) {
+        host.disconnect();
+        host.status("Надайте дозвіл Bluetooth");
+        return;
+      }
+    }
     // The PIN dialog can pause MainActivity during the first access read.
     // Leave both original deadlines armed. Never start another ATT operation here.
     if (host.physicalConnected && host.gatt != null && !host.userDetached &&
-        !host.hadReadySession && (host.accessPending || host.parkedAccess || host.waitingForBond)) {
+        ((!host.hadReadySession && (host.accessPending || host.parkedAccess)) || host.waitingForBond)) {
       host.parkedAccess = true;
       host.h.removeCallbacks(host.discoveryLater);
       host.record("SETUP paused during pairing/access");
