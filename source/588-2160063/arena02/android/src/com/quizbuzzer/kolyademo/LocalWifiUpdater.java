@@ -89,7 +89,7 @@ final class LocalWifiUpdater {
  volatile boolean closed=false;boolean ownsMetadata=false;boolean commandBusy=false,started=false,sending=false,permissionPending=false,launchIssued=false,confirmed=false,hotspotPending=false;
  String stageText="Готуємо оновлення…";
  int recoveryAttempts=0,launchRetries=0,percent=0;int lastOp=0,confirmedMeta=0;long bleReadyUntil=0;
- long busySince=0;int busyOp=0;
+ long busySince=0;int busyOp=0,busyReason=-1;
  volatile Socket socket;Thread network;
  final Object flowLock=new Object();boolean flashReady=false;volatile long acknowledgedBytes=0;
  static final int TCP_BUFFER=8192;
@@ -284,7 +284,16 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
  }
  void cancelByUser(){stopPreparation("Підготовку скасовано. Можна повторити вручну.");}
 
+ // An open (even finished) game keeps the lamp busy for OTA. Say so before
+ // a hotspot is created instead of retrying a START the lamp must refuse.
+ static final String GAME_OPEN="Спочатку завершіть і закрийте гру. Під час гри лампа не оновлюється.";
+ boolean gameOpen(){
+  MainActivity h=ui();if(h==null||h.controllerLampMode)return false;
+  TeamRosterState.Owner owner=h.gameHub.owner();
+  return owner.scenario()||owner==TeamRosterState.Owner.TOURNAMENT||owner==TeamRosterState.Owner.RECOVERY_BLOCKED;
+ }
  void hotspot(){
+  if(current()&&(gameOpen()||!idleNow())){debug("blocked_before_hotspot gameOpen="+gameOpen()+" idle="+idleNow());finish(GAME_OPEN);return;}
   if(!current()||(!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Лампа не готова до оновлення");return;}
   debug("hotspot_start installed="+installed+" target="+SignedFirmwareFile.word(file.envelope,12)+" bytes="+image().length);
   stage(20,"Створюємо тимчасову точку Wi-Fi…");hotspotPending=true;
@@ -425,15 +434,27 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
    if(e==11&&(op==38||op==40)){
     long now=android.os.SystemClock.elapsedRealtime();
     if(busySince==0||busyOp!=op){busySince=now;busyOp=op;}
-    int mode=(s[5]&255)-16,flags=s[6]&255;
-    String why=mode==8||mode==10?"Спочатку завершіть попереднє встановлення":
+    int mode=(s[5]&255)-16,flags=s[6]&255,reason=s[19]&255;
+    if(reason!=busyReason){busyReason=reason;debug("busy op="+op+" state="+mode+" flags="+flags+" reason="+reason+" error="+(s[7]&255));}
+    // Firmware 2160066+ names the cause in byte 19 (60..64). Older lamps send 0.
+    if(reason==60){finish(GAME_OPEN);return;}
+    if(reason==61){finish("Лампою керує програма на комп’ютері. Закрийте пульт на комп’ютері й повторіть оновлення.");return;}
+    String why=mode==8||mode==10||reason==64?"Спочатку завершіть попереднє встановлення":
       mode==6?"Лампа оновлює кнопку":
       (flags&1)!=0?"Лампа виконує попередню перевірку або завантаження":
       (flags&2)==0?"Лампа ще не готова до оновлення":
+      reason==62?"Лампа підключається до Wi-Fi":
+      reason==63?"Лампа завершує попереднє передавання":
       "Лампа зайнята іншою операцією";
     stage(percent,why+"…");
-    if(mode==8||mode==10||now-busySince>=60000){
-      if(mode==8||mode==10){finish(null);if(!quiet&&ui()!=null)ManagedUpdateScreen.show(ui());}else finish(why+". Повторіть після завершення поточної операції.");return;
+    // Without a named, temporary cause the refusal will not clear by itself:
+    // stop after 20 s with the actions that do clear it.
+    long limit=reason==62||reason==63||mode==6||(flags&1)!=0?60000:20000;
+    if(mode==8||mode==10||now-busySince>=limit){
+      boolean stuck=reason!=62&&reason!=63&&reason!=64&&mode!=6&&(flags&1)==0&&(flags&2)!=0;
+      if(mode==8||mode==10){finish(null);if(!quiet&&ui()!=null)ManagedUpdateScreen.show(ui());}
+      else finish(stuck?"Лампа не дозволяє почати оновлення. Завершіть і закрийте гру, перезапустіть лампу й повторіть.":why+". Повторіть після завершення поточної операції.");
+      return;
     }
     // The existing firmware accepts another sequence after a definitive
     // busy response; no cancellation of another task or activation.
@@ -480,7 +501,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
     return;
    }
    if(op==38)ownsMetadata=true;
-   busySince=0;busyOp=0;done.run();
+   busySince=0;busyOp=0;busyReason=-1;done.run();
   }});
  }
  final Runnable poll=new Runnable(){public void run(){
