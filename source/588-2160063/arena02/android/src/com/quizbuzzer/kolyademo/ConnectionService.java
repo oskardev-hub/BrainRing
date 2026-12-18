@@ -19,7 +19,24 @@ public final class ConnectionService extends Service {
   }
  }
  static void stop(MainActivity h){h.stopService(new Intent(h,ConnectionService.class));}
- @Override public void onDestroy(){SessionRepository.serviceStopped(this);super.onDestroy();}
+ private final Handler handler=new Handler(Looper.getMainLooper());
+ private String last;
+ private Notification.Builder builder;
+ private String label(){
+  if(AppInstaller.needsService())return "Оновлюємо застосунок";
+  if(UpdateCoordinator.firmwareBusy(this))return "Оновлюємо обладнання";
+  return SessionRepository.linkLabel();
+ }
+ private final Runnable refresh=new Runnable(){public void run(){
+  String next=label();
+  if(!next.equals(last)){
+   last=next;
+   try{getSystemService(NotificationManager.class).notify(431,builder.setContentTitle(next).build());}
+   catch(SecurityException ignored){}
+  }
+  handler.postDelayed(this,2000);
+ }};
+ @Override public void onDestroy(){handler.removeCallbacks(refresh);SessionRepository.serviceStopped(this);super.onDestroy();}
  public IBinder onBind(Intent i){return null;}
  public int onStartCommand(Intent i,int flags,int id){
   NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
@@ -30,9 +47,13 @@ public final class ConnectionService extends Service {
   final long transportId=i==null?0:i.getLongExtra("transportId",0);
   final boolean linkOnly=i!=null&&i.getBooleanExtra("linkOnly",false)&&
       !AppInstaller.needsService()&&!UpdateCoordinator.firmwareBusy(this);
-  Notification notification=b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setContentTitle("BrainRing")
-      .setContentText(linkOnly?"Пошук або зв’язок із лампою через Bluetooth":"З’єднання або оновлення триває")
+  builder=b;last=label();
+  if(Build.VERSION.SDK_INT>=31)b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED);
+  Notification notification=b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+      .setContentTitle(last).setOnlyAlertOnce(true).setShowWhen(false)
+      .setPriority(Notification.PRIORITY_LOW).setCategory(Notification.CATEGORY_SERVICE)
       .setContentIntent(pi).setOngoing(true).build();
+  handler.removeCallbacks(refresh);handler.postDelayed(refresh,2000);
   if(linkOnly&&Build.VERSION.SDK_INT>=29)
    startForeground(431,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
   else startForeground(431,notification);

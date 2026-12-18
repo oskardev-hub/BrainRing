@@ -83,7 +83,7 @@ final class OtaNotice {
    if(manual.active()){manual.tick();return;}
    if(recovery.tick(transferBusy))return;
    if(transferBusy||(notice!=null&&notice.isShowing())||ProductDialog.hasOpen(host)&&menu==null)return;
-   if(menu!=null||!canOfferUpdate())return;
+   if(menu!=null||host.arenaScreen.asking()||!canOfferUpdate())return;
    // Catalogue checks and notices are read-only. No background preparation.
    if(!querying&&!deferred&&appCatalogueChecked&&canRemind())show(false);
   }
@@ -123,6 +123,7 @@ final class OtaNotice {
     firmwareCatalogueChecked=found>0&&installed>0;
     if(firmwareCatalogueChecked)firmware=found>installed?found:0;
     observeApp(foundApp);
+    if(!deferred&&canRemind())UpdateAlerts.offer(host,foundApp,firmware);
     nextCheck=host.now()+CHECK_INTERVAL_MS;
    }});
   }},"br-update-catalogues").start();

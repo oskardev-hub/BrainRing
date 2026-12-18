@@ -328,7 +328,11 @@ public final class MiniBle {
   int snapshotReadRetries, readStartFailures, writeStartFailures;
   long snapshotNotificationRevision,snapshotReadNotificationRevision;
   boolean gameSnapshotRequested, pollSnapshot;
-  long lastSnapshotPoll;
+  long lastSnapshotPoll,lastLiveBoard,lastAuxRead;
+  int accessGeneration=-1;
+  boolean liveBoardFresh(long now){
+    return lastLiveBoard>0&&now-lastLiveBoard<2500&&now-lastSnapshotPoll<9000;
+  }
   /** Re-read the controller status once; used when the app returns to the screen. */
   void requestSnapshot(){gameSnapshotRequested=true;}
 
@@ -697,6 +701,8 @@ public final class MiniBle {
     flush(); return true;
   }
   void observeLampWifi(byte[] status){
+    if(status!=null&&status.length==20&&status[14]==(byte)0xa7&&status[16]==(byte)0xc2)
+      accessGeneration=connectionGeneration;
     long now=android.os.SystemClock.elapsedRealtime();
     if(LampHotspot.response(status)){if(hotspot.update(status,now))listener.lampNetworkChanged();return;}
     if(lampNetwork.update(status,now))listener.lampNetworkChanged();
@@ -839,12 +845,14 @@ public final class MiniBle {
             if(gameSnapshotRequested){gameSnapshotRequested=false;readStage=0;}
             else if(diagnosticRequested&&now>=diagnosticNotBefore&&readStage!=diagnosticField){readStage=diagnosticField;}else if(scoreHistoryRequested&&supportsScoreHistory()&&now>=scoreHistoryPollAt){
               scoreHistoryRequested=false;scoreHistoryPollAt=now+2000;readStage=12;
-            } else if (now - lastSnapshotPoll >= 3000) {
+            } else if (now - lastSnapshotPoll >= 3000 && !liveBoardFresh(now)) {
               // Status arrives by notification, which can be lost. Re-read it so a missed frame
               // (phase, buttons, queue) cannot leave the phone out of step with the lamp.
               lastSnapshotPoll = now;
               pollSnapshot = true;
               readStage = 0;
+            } else if (liveBoardFresh(now)&&now-lastAuxRead<2000&&!diagnosticRequested) {
+              h.postDelayed(this,1000);return;
             } else if (readStage == 4)
               readStage = 5;
             else if (deviceMetadata && now >= metadataRetryAt && now - lastMetadataPoll >= 15000) {
@@ -852,6 +860,7 @@ public final class MiniBle {
               lastMetadataPoll = now;
             } else
               readStage = 4;
+            lastAuxRead=now;
             requestRead(gatt);
           }
         }

@@ -12,14 +12,16 @@ final class SoftwareUpdateScreen {
  static final int CHECKING=0,CURRENT=1,AVAILABLE=2,ERROR=3,UNKNOWN=4,DISCONNECTED=5,UNCHECKED=6,RECOVER=7,USB=8;
  final MainActivity host;
  AlertDialog dialog,childDialog;
- TextView status,statusHint,version,appVersion,buttonVersion,primary,advanced,controllerActivity,cancelWaiting;
- long activityAt,nextActivity;boolean activityReading;
- int buttonPending=-1,buttonState=-1,buttonError=0,buttonLatest=0,cachedButtonRelease=-1,nextLampButton=0;boolean retryRequested=false,buttonCachePresent=false;
- LinearLayout extra;
- View activityGap;boolean layoutExpanded,layoutActivity,layoutCancel;boolean layoutReady;
+ TextView status,statusHint,version,appVersion,buttonVersion,primary,cancelWaiting;
+ FrameLayout mark;
+ int markStyle=-1;
+ String layoutKey="";
+ long nextActivity;boolean activityReading;
+ int buttonPending=-1,buttonState=-1,buttonPhase=0,buttonLatest=0,cachedButtonRelease=-1,nextLampButton=0;
+ boolean retryRequested=false,buttonCachePresent=false;
  ExpressiveProgress progress;
  AppUpdateCatalog appLatest;
- boolean closed=false,appChecking=false,appInstalling=false,appError=false,appChecked=false,expanded=false,checkingState=false;
+ boolean closed=false,appChecking=false,appInstalling=false,appError=false,appChecked=false,checkingState=false;
  int generation=0,appGeneration=0,installed=0,latest=0,mode=UNCHECKED;
  String connectionKey="",installMessage="";
  SoftwareUpdateScreen(MainActivity h){host=h;}
@@ -54,37 +56,48 @@ final class SoftwareUpdateScreen {
   ScrollView scroll=new ProductScrollView(host);
   LinearLayout box=host.col();
   scroll.addView(box,new ScrollView.LayoutParams(-1,-2));
-  status=host.text("",14,host.MUTED);
-  LinearLayout card=host.card();card.setPadding(host.dp(12),host.dp(4),host.dp(12),host.dp(4));card.setElevation(0);card.setBackground(host.shape(0xff262d28,14,0));
-  version=row(card,"Лампа",5);host.divider(card);appVersion=row(card,"Застосунок",6);host.divider(card);
-  buttonVersion=row(card,"Кнопки команд і ведучого",7);
-  View buttonRow=(View)buttonVersion.getParent().getParent();
-  View lampRow=(View)version.getParent().getParent(),appRow=(View)appVersion.getParent().getParent();
-  for(View item:new View[]{buttonRow,lampRow,appRow}){item.setFocusable(true);item.setMinimumHeight(host.dp(58));item.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3094b9ff),null,host.shape(0xffffffff,12,0)));}
-  lampRow.setContentDescription("Оновлення лампи");lampRow.setOnClickListener(new View.OnClickListener(){public void onClick(View v){componentPanel(1);}});
-  appRow.setContentDescription("Оновлення застосунку");appRow.setOnClickListener(new View.OnClickListener(){public void onClick(View v){componentPanel(2);}});
-  buttonRow.setContentDescription("Оновлення безпроводових кнопок");buttonRow.setOnClickListener(new View.OnClickListener(){public void onClick(View v){buttonPanel();}});
-  box.addView(card);host.gap(box,16);
-  status.setTextSize(20);status.setMinLines(1);status.setTextColor(host.INK);host.bold(status);box.addView(status);
-  status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  statusHint=host.text("",14,host.MUTED);box.addView(statusHint);
-  statusHint.setVisibility(View.GONE);
-  controllerActivity=host.text("Стан лампи: очікуємо дані…",13,host.MUTED);controllerActivity.setMinLines(1);
-  activityGap=new View(host);box.addView(activityGap,new LinearLayout.LayoutParams(1,host.dp(4)));box.addView(controllerActivity);
-  host.gap(box,10);
-  progress=new ExpressiveProgress(host,"Оновлення");
-  primary=host.button("Перевірити оновлення",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){action();}});
-  primary.setMinimumHeight(host.dp(56));FrameLayout actionSlot=new FrameLayout(host);actionSlot.addView(primary,new FrameLayout.LayoutParams(-1,-2));FrameLayout.LayoutParams indicator=new FrameLayout.LayoutParams(-1,host.dp(6),Gravity.BOTTOM);indicator.bottomMargin=host.dp(3);actionSlot.addView(progress,indicator);box.addView(actionSlot,new LinearLayout.LayoutParams(-1,-2));host.gap(box,8);
-  advanced=host.textAction("Додаткові параметри",new View.OnClickListener(){public void onClick(View v){expanded=!expanded;render();}});
-  cancelWaiting=host.textAction("Скасувати очікування",new View.OnClickListener(){public void onClick(View v){host.otaNotice.manual.cancel();render();}});
-  box.addView(cancelWaiting);
-  box.addView(host.button("Оновити з файлу .brota",host.SOFT,host.ACC,v->signedFile()));
-  box.addView(host.text("Один пакет для лампи й кнопок. Після перевірки виберіть пристрій. Встановлення підтверджується окремо.",13,host.MUTED));
-  box.addView(advanced);
-  extra=host.col();box.addView(extra);
-  host.gap(extra,6);
-  extra.addView(host.textAction("Відновити роботу лампи",new View.OnClickListener(){public void onClick(View v){if(host.mini.connected()){close();ManagedUpdateScreen.show(host);}}}));
+  box.setPadding(host.dp(16),host.dp(4),host.dp(16),host.dp(8));
+  LinearLayout hero=host.col();
+  hero.setPadding(host.dp(14),host.dp(14),host.dp(14),host.dp(14));
+  hero.setBackground(host.shape(UiPalette.DARK,24,UiPalette.LINE));
+  box.addView(hero,new LinearLayout.LayoutParams(-1,-2));
 
+  mark=new FrameLayout(host);
+  mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+  LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(host.dp(46),host.dp(46));
+  badge.gravity=Gravity.CENTER_HORIZONTAL;
+  hero.addView(mark,badge);host.gap(hero,10);
+  status=host.text("",20,host.INK);host.bold(status);status.setGravity(Gravity.CENTER);
+  if(android.os.Build.VERSION.SDK_INT>=28)status.setAccessibilityHeading(true);
+  status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  hero.addView(status,new LinearLayout.LayoutParams(-1,-2));
+  statusHint=host.text("",14,host.MUTED);
+  statusHint.setGravity(Gravity.CENTER);statusHint.setPadding(0,host.dp(4),0,0);
+  hero.addView(statusHint,new LinearLayout.LayoutParams(-1,-2));
+  host.gap(hero,14);
+  progress=new ExpressiveProgress(host,"Триває оновлення або перевірка");
+  primary=host.button("Перевірити оновлення",host.ACC,host.ON_ACC,v->action());
+  primary.setMinimumHeight(host.dp(52));
+  FrameLayout actionSlot=new FrameLayout(host);
+  actionSlot.addView(primary,new FrameLayout.LayoutParams(-1,-2));
+  FrameLayout.LayoutParams indicator=new FrameLayout.LayoutParams(-1,host.dp(6),Gravity.BOTTOM);
+  indicator.bottomMargin=host.dp(3);
+  actionSlot.addView(progress,indicator);
+  hero.addView(actionSlot,new LinearLayout.LayoutParams(-1,-2));
+  cancelWaiting=host.textAction("Скасувати очікування",v->{host.otaNotice.manual.cancel();render();});
+  hero.addView(cancelWaiting);
+
+  host.gap(box,16);
+  TextView components=host.text("Компоненти",14,host.MUTED);host.bold(components);
+  if(android.os.Build.VERSION.SDK_INT>=28)components.setAccessibilityHeading(true);
+  box.addView(components);host.gap(box,6);
+  LinearLayout card=host.col();
+  card.setPadding(host.dp(4),host.dp(3),host.dp(4),host.dp(3));
+  card.setBackground(host.shape(UiPalette.DARK,18,UiPalette.LINE));
+  box.addView(card,new LinearLayout.LayoutParams(-1,-2));
+  appVersion=row(card,"Застосунок",6,v->componentPanel(2));host.divider(card);
+  version=row(card,"Лампа",20,v->componentPanel(1));host.divider(card);
+  buttonVersion=row(card,"Кнопки",7,v->buttonPanel());
 
   connectionKey=key();installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);mode=host.mini.connected()?UNCHECKED:DISCONNECTED;
   if(auto){check();checkApp();}
@@ -99,10 +112,43 @@ final class SoftwareUpdateScreen {
   dialog.show();
   host.handler.postDelayed(tick,700);
  }
- TextView row(LinearLayout card,String name,int icon){
-  LinearLayout line=host.row(),copy=host.col();line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(0,host.dp(8),0,host.dp(8));line.setMinimumHeight(host.dp(52));
-  ProductIcon pic=new ProductIcon(host,icon,host.ACC);LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(host.dp(22),host.dp(22));il.rightMargin=host.dp(10);line.addView(pic,il);
-  TextView label=host.text(name,15,host.INK);host.bold(label);copy.addView(label);host.gap(copy,2);TextView value=host.text("",13,host.MUTED);value.setMinLines(1);copy.addView(value);line.addView(copy,new LinearLayout.LayoutParams(0,-2,1));TextView arrow=host.text("›",24,host.MUTED);arrow.setGravity(Gravity.CENTER);line.addView(arrow,new LinearLayout.LayoutParams(host.dp(20),-2));card.addView(line);return value;
+ TextView row(LinearLayout card,String name,int icon,View.OnClickListener open){
+  LinearLayout line=host.row(),copy=host.col();
+  line.setGravity(Gravity.CENTER_VERTICAL);
+  line.setPaddingRelative(host.dp(8),host.dp(8),host.dp(9),host.dp(8));
+  line.setMinimumHeight(host.dp(59));line.setFocusable(true);line.setOnClickListener(open);
+  line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+  copy.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+  line.setBackground(new android.graphics.drawable.RippleDrawable(
+      android.content.res.ColorStateList.valueOf(UiPalette.ACC_SOFT),null,host.shape(0xffffffff,12,0)));
+  FrameLayout tile=new FrameLayout(host);
+  tile.setBackground(host.shape(UiPalette.SOFT,11,0));
+  tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+  tile.addView(new ProductIcon(host,icon,host.ACC),new FrameLayout.LayoutParams(host.dp(20),host.dp(20),Gravity.CENTER));
+  LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(host.dp(35),host.dp(35));il.setMarginEnd(host.dp(10));
+  line.addView(tile,il);
+  TextView label=host.text(name,15,host.INK);host.bold(label);copy.addView(label);host.gap(copy,2);
+  TextView value=host.text("",13,host.MUTED);value.setMinLines(1);copy.addView(value);
+  line.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+  line.addView(new ProductIcon(host,21,host.MUTED),new LinearLayout.LayoutParams(host.dp(15),host.dp(15)));
+  card.addView(line,new LinearLayout.LayoutParams(-1,-2));
+  line.setTag(name);
+  return value;
+ }
+ void showComponent(TextView label,String detail){
+  host.put(label,detail);
+  View line=(View)label.getParent().getParent();
+  String description=line.getTag()+". "+detail;
+  if(!description.contentEquals(line.getContentDescription()==null?"":line.getContentDescription()))
+   line.setContentDescription(description);
+ }
+ void showMark(int style){
+  if(style==markStyle)return;
+  markStyle=style;mark.removeAllViews();
+  boolean good=style==1,issue=style==2;
+  mark.setBackground(host.shape(good?UiPalette.SUCCESS_SOFT:issue?UiPalette.DANGER_SOFT:0xff362b1d,15,0));
+  mark.addView(new ProductIcon(host,good?4:issue?18:14,good?UiPalette.SUCCESS:issue?UiPalette.DANGER:host.ACC),
+      new FrameLayout.LayoutParams(host.dp(28),host.dp(28),Gravity.CENTER));
  }
  void close(){
   if(closed)return;closed=true;generation++;appGeneration++;host.handler.removeCallbacks(tick);
@@ -112,7 +158,7 @@ final class SoftwareUpdateScreen {
  }
  String key(){return host.mini.connected()?host.mini.reconnectAddress()+"|"+host.mini.firmwareVersion:"";}
  boolean active(int check){return !closed&&!host.destroyed&&check==generation;}
- final Runnable tick=new Runnable(){public void run(){if(closed||host.destroyed)return;String now=key();if(!now.equals(connectionKey)){generation++;connectionKey=now;installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);latest=0;buttonPending=-1;buttonState=-1;buttonError=0;buttonLatest=0;cachedButtonRelease=-1;nextLampButton=0;buttonCachePresent=false;retryRequested=false;activityAt=0;checkingState=false;mode=now.isEmpty()?DISCONNECTED:UNCHECKED;render();if(!now.isEmpty()&&host.foreground)check();}render();if(host.now()>=nextActivity)readActivity();host.handler.postDelayed(this,700);}};
+ final Runnable tick=new Runnable(){public void run(){if(closed||host.destroyed)return;String now=key();if(!now.equals(connectionKey)){generation++;connectionKey=now;installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);latest=0;buttonPending=-1;buttonState=-1;buttonPhase=0;buttonLatest=0;cachedButtonRelease=-1;nextLampButton=0;buttonCachePresent=false;retryRequested=false;checkingState=false;mode=now.isEmpty()?DISCONNECTED:UNCHECKED;render();if(!now.isEmpty()&&host.foreground)check();}render();if(host.now()>=nextActivity)readActivity();host.handler.postDelayed(this,700);}};
  boolean appNew(){return appLatest!=null&&appLatest.code>AppUpdateCatalog.installed(host)||host.otaNotice.appRequired();}
  void render(){
   if(closed||status==null)return;
@@ -129,6 +175,7 @@ final class SoftwareUpdateScreen {
   else if(preparing){heading=transfer.percent+"% · "+transfer.stageText;action="Підготовка у фоні…";}
   else if(buttonTransfer){heading="Кнопки · "+transfer.percent+"% · "+transfer.stageText;action="Очікуємо…";}
   else if(planned){heading=host.otaNotice.manual.message;action="Оновлення…";}
+  else if(buttonState==6&&buttonPending>0&&mode!=CURRENT){heading="Оновлення кнопок триває";action="Оновлення…";}
   else if(working){heading=host.mini.connected()?"Шукаємо нові версії застосунку, лампи й кнопок":"Шукаємо нову версію застосунку";action="Зачекайте…";}
   else if(mode==RECOVER){heading="Потрібно відновити лампу";action="Відновити роботу";}
   else if(appNew()){
@@ -155,46 +202,80 @@ final class SoftwareUpdateScreen {
    heading=buttonPending>0?(buttonState==6?"Оновлення кнопок триває":buttonState==5?"Оновлення кнопок не завершено":"Кнопки очікують оновлення"):"Лампа і застосунок актуальні";
    action=plannedButtons()>0?"Оновити кнопки":"Перевірити оновлення";
   }
-  else{heading="Перевірте оновлення";action="Перевірити оновлення";}
-  if(!installMessage.isEmpty()&&!working&&mode!=RECOVER)heading=installMessage;
-  else if(!working&&!appNew()&&mode==AVAILABLE&&!host.otaNotice.prepared(latest)&&!host.otaNotice.preparationMessage.isEmpty())heading=host.otaNotice.preparationMessage;
-  host.put(status,heading);if(mode==DISCONNECTED&&!working)host.put(controllerActivity,"");
-  status.setVisibility(View.VISIBLE);
-  String hint=working?"":mode==RECOVER?"Спочатку відновіть лампу.":mode==DISCONNECTED?
-      "Застосунок можна оновити без лампи. Для перевірки прошивки підключіть Bluetooth.":
-      mode==USB?"Ця версія лампи не приймає оновлення через OTA. Застосунок оновлюється окремо.":
-      appNew()&&mode==AVAILABLE?"Спочатку Android, потім лампа.":mode==ERROR||appError?
-      "Перевірте інтернет на телефоні й спробуйте ще раз.":"";
-  host.put(statusHint,hint);statusHint.setVisibility(hint.isEmpty()?View.GONE:View.VISIBLE);
-  host.put(version,mode==DISCONNECTED?"Не підключено":mode==AVAILABLE?installedVersion(host.mini.firmwareVersion)+" → "+catalogVersion(latest):installedVersion(host.mini.firmwareVersion)+(mode==CURRENT?" · ✓":mode==USB?" · USB":mode==ERROR?" · не перевірено":""));
-  AppUpdateCatalog shown=host.otaNotice.appRequired()?host.otaNotice.app:appLatest;
-  host.put(appVersion,AppUpdateCatalog.installedLabel(host)+(appNew()&&shown!=null?" → "+shown.version+" ("+shown.code+")":appChecked&&!appError?" · ✓":appError?" · не перевірено":""));
-  host.put(buttonVersion,!host.mini.connected()?"Не підключено":
-   !working&&suiteButtons>0?"Після лампи: "+catalogVersion(suiteButtons):
-   !ManualUpdatePlan.supportsButtons(installed)&&(buttonUpdateAvailable()||buttonPending>0)?"Спочатку оновіть лампу":
-   buttonUpdateAvailable()?"Доступне оновлення":buttonPending>0?(buttonState==6?"Оновлення триває":buttonState==5?"Не завершено · "+buttonPending:"Очікують оновлення: "+buttonPending):
-   buttonPending==0&&buttonCachePresent?"Передачі немає · перевірте версії":mode==USB?"Версії — у меню кнопок":"Стан уточнюється");
-  host.put(primary,action);primary.setEnabled(mode==RECOVER&&host.mini.connected()&&!planned&&!preparing&&!buttonTransfer||!working&&!retryRequested&&buttonState!=6);
-  cancelWaiting.setVisibility(host.otaNotice.manual.canCancelWaiting()&&buttonState!=6?View.VISIBLE:View.GONE);
-  progress.busy(working||buttonState==6);progress.setVisibility(working||buttonState==6?View.VISIBLE:View.GONE);
-  host.put(advanced,expanded?"Згорнути параметри":"Додаткові параметри");
+  else{heading="Версії ще не перевірено";action="Перевірити оновлення";}
+  boolean recentMessage=!installMessage.isEmpty()&&!working&&mode!=RECOVER;
+  boolean preparationIssue=!working&&!appNew()&&mode==AVAILABLE&&!host.otaNotice.prepared(latest)&&!host.otaNotice.preparationMessage.isEmpty();
+  if(recentMessage)heading=installMessage;
+  else if(preparationIssue)heading=host.otaNotice.preparationMessage;
+  host.put(status,heading);
 
-  extra.setVisibility(expanded?View.VISIBLE:View.GONE);
-  layout();
-  for(int i=0;i<extra.getChildCount();i++){View v=extra.getChildAt(i);v.setEnabled(!working&&host.mini.connected());v.setAlpha(v.isEnabled()?1f:.45f);}
+  boolean buttonBusy=buttonState==6&&buttonPending>0;
+  String hint=appInstalling?"Підтвердьте встановлення, якщо Android попросить.":
+      preparing||buttonTransfer?"Не вимикайте лампу, поки триває оновлення.":
+      planned||working?"":
+      buttonBusy?buttonHint(buttonState,buttonPhase):
+      mode==RECOVER?"Відновіть лампу перед наступним оновленням.":
+      appNew()&&(plannedLamp()>0||plannedButtons()>0)?"Спочатку застосунок, потім пристрої. Перед початком покажемо весь список.":
+      appNew()?"Лампу підключати не потрібно. Android попросить підтвердити встановлення.":
+      host.otaNotice.prepared(host.otaNotice.preparedRelease)?"Під час встановлення лампа перезапуститься.":
+      mode==ERROR||appError?"Перевірте інтернет на телефоні й спробуйте ще раз.":
+      mode==DISCONNECTED?"Застосунок можна оновити окремо. Підключіть лампу, щоб перевірити її та кнопки.":
+      mode==USB?"Застосунок оновлюється окремо, без кабелю.":
+      buttonState==5?buttonHint(buttonState,buttonPhase):
+      mode==AVAILABLE?"Покажемо, що оновиться, перед встановленням.":
+      mode==UNKNOWN?"Підключіться до лампи знову, щоб прочитати її версію.":
+      mode==UNCHECKED||!appChecked&&!appNew()?"Перевірте, чи є нова версія застосунку або прошивки.":"";
+  if(preparationIssue&&!recentMessage)hint="Спробуйте ще раз, коли лампа буде підключена.";
+  host.put(statusHint,hint);statusHint.setVisibility(hint.isEmpty()?View.GONE:View.VISIBLE);
+  boolean issue=!working&&(mode==RECOVER||mode==ERROR||appError||mode==UNKNOWN||preparationIssue||buttonState==5);
+  boolean current=!working&&!recentMessage&&mode==CURRENT&&appChecked&&!appNew()
+      &&buttonPending<=0&&!buttonUpdateAvailable()&&buttonState!=6;
+  showMark(issue?2:current?1:0);
+
+  showComponent(version,!host.mini.connected()?"Не підключено":mode==AVAILABLE?
+      installedVersion(host.mini.firmwareVersion)+" → "+catalogVersion(latest):
+      installedVersion(host.mini.firmwareVersion)+(mode==CURRENT?" · актуально":mode==USB?" · через USB":mode==ERROR?" · не перевірено":""));
+  AppUpdateCatalog shown=appOffer();
+  showComponent(appVersion,AppUpdateCatalog.installedLabel(host)+(appNew()&&shown!=null?" → "+shown.version+" ("+shown.code+")":
+      appChecked&&!appError&&!appChecking?" · актуально":appError?" · не перевірено":""));
+  showComponent(buttonVersion,!host.mini.connected()?"Потрібна лампа":
+      !working&&suiteButtons>0?"Після лампи: "+catalogVersion(suiteButtons):
+      !ManualUpdatePlan.supportsButtons(installed)&&(buttonUpdateAvailable()||buttonPending>0)?"Спочатку оновіть лампу":
+      buttonUpdateAvailable()?"Доступне оновлення":buttonPending>0?(buttonState==6?"Оновлюються":
+          buttonState==5?"Оновлення не завершено":"Очікують оновлення: "+buttonPending):
+      buttonPending==0&&buttonCachePresent?"Перегляньте версії":mode==USB?"Версії — у меню кнопок":"Версії ще не перевірено");
+
+  host.put(primary,action);
+  boolean enabled=mode==RECOVER&&host.mini.connected()&&!planned&&!preparing&&!buttonTransfer||!working&&!retryRequested&&buttonState!=6;
+  primary.setEnabled(enabled);primary.setAlpha(enabled?1f:.75f);
+  cancelWaiting.setVisibility(host.otaNotice.manual.canCancelWaiting()&&buttonState!=6?View.VISIBLE:View.GONE);
+  progress.busy(working||buttonState==6);
+  // Resize only when visible copy changes. Polling must not keep remeasuring
+  // or moving the controls below a tap while the progress marker animates.
+  String nextLayout=heading+"\n"+hint+"\n"+action+"\n"+version.getText()+"\n"+
+      appVersion.getText()+"\n"+buttonVersion.getText()+"\n"+cancelWaiting.getVisibility();
+  if(!nextLayout.equals(layoutKey)){layoutKey=nextLayout;if(dialog!=null&&dialog.isShowing())ProductDialog.resize(dialog,true);}
  }
- void setActivity(String value){host.put(controllerActivity,value);if(dialog!=null)layout();}
- void layout(){
-  boolean activity=controllerActivity.getText().length()>0, cancel=cancelWaiting.getVisibility()==View.VISIBLE;
-  controllerActivity.setVisibility(activity?View.VISIBLE:View.GONE);activityGap.setVisibility(activity?View.VISIBLE:View.GONE);
-  boolean structural=!layoutReady||layoutActivity!=activity||layoutCancel!=cancel||layoutExpanded!=expanded;
-  layoutReady=true;layoutActivity=activity;layoutCancel=cancel;layoutExpanded=expanded;
-  // Labels, progress and network responses can change every tick. Measure
-  // only when rows are added/removed; the scroll container already handles
-  // wrapped text. Re-measuring here used to move the controls under a tap
-  // and cancel in-flight expansion animations on the next status callback.
-  if(structural&&dialog!=null&&dialog.isShowing())ProductDialog.resize(dialog,true);
+ static String buttonHint(int state,int phase){
+  if(state==6){
+   switch(phase){
+    case 40:return "Готуємо з’єднання з кнопкою.";
+    case 41:return "Очікуємо кнопку. Тримайте її поруч із лампою.";
+    case 42:case 43:return "Передаємо прошивку. Не вимикайте живлення.";
+    case 44:return "Кнопка перезапускається. Перевіряємо версію.";
+    case 45:return "Перевіряємо сумісність і підпис прошивки.";
+    default:return "Тримайте кнопку поруч із лампою до завершення.";
+   }
+  }
+  if(state==5){
+   if(phase==46)return "Розбудіть кнопку й перевірте заряд. Потрібно щонайменше 20 %.";
+   if(phase==47)return "Дочекайтеся повторної спроби.";
+   if(phase==48)return "Завершіть поточне питання перед оновленням.";
+   return "Оновлення не завершено. Перевірте заряд кнопки й спробуйте ще раз.";
+  }
+  return "";
  }
+ // Kept for the dedicated device recovery/transfer screen.
  static String activityText(byte[] s){
   if(s==null||s.length!=20||(s[4]&255)!=0)return "Стан лампи: не вдалося прочитати";
   int st=(s[5]&255)-16,flags=s[6]&255,error=s[7]&255,n=s[8]&255,role=s[13]&255,phaseCode=s[19]&255;
@@ -218,16 +299,16 @@ final class SoftwareUpdateScreen {
  }
  void readActivity(){
   nextActivity=host.now()+4000;
-  if(host.otaNotice.manual.phase==ManualUpdatePlan.BUTTON_WAIT){if(controllerActivity!=null)setActivity(host.otaNotice.manual.message);return;}
-  if(host.otaNotice.manual.startingButtons()||host.otaNotice.manual.phase==ManualUpdatePlan.LAMP_WAIT){if(controllerActivity!=null)setActivity("Лампа: надсилаємо команду, попередній статус не актуальний");return;}
-  if(closed||retryRequested||activityReading||controllerActivity==null||appNew()||appChecking||appInstalling||!host.foreground)return;
-  LocalWifiUpdater u=LocalWifiUpdater.get(host);
-  if(u!=null){setActivity((u.role==2?"Підготовка прошивки кнопок: ":"Підготовка лампи: ")+u.percent+"% · "+u.stageText);return;}
-  if(!host.mini.connected()){setActivity("");return;}
-  if(host.mini.ota!=null||checkingState){if(activityAt==0||host.now()-activityAt>12000)setActivity("Стан лампи: перевірка після завершення обміну");return;}
-  FirmwareBleLink l=FirmwareBleLink.acquire(host.mini,new FirmwareBleLink.Failure(){public void failed(String why){activityReading=false;if(!closed&&activityAt==0)setActivity("Стан лампи: "+why);}},false);
-  if(l==null){if(activityAt==0)setActivity("Стан лампи: очікуємо підтвердження команд");return;}
-  activityReading=true;setActivity(activityAt==0?"Стан лампи: читаємо статус…":controllerActivity.getText().toString());l.exchangeTimeoutMs=10000;final String statusKey=key();byte[] hello=new byte[4];FirmwareFile.word(hello,0,l.nonce);
+  if(host.otaNotice.manual.phase==ManualUpdatePlan.BUTTON_WAIT||
+      host.otaNotice.manual.startingButtons()||host.otaNotice.manual.phase==ManualUpdatePlan.LAMP_WAIT)return;
+  if(closed||retryRequested||activityReading||appNew()||appChecking||appInstalling||!host.foreground||
+      LocalWifiUpdater.get(host)!=null||!host.mini.connected()||host.mini.ota!=null||checkingState)return;
+  // The main screen doesn't render protocol logs, but still reads the same
+  // verified state for queued work, recovery and the update journal.
+  FirmwareBleLink l=FirmwareBleLink.acquire(host.mini,why->activityReading=false,false);
+  if(l==null)return;
+  activityReading=true;l.exchangeTimeoutMs=10000;final String statusKey=key();
+  byte[] hello=new byte[4];FirmwareFile.word(hello,0,l.nonce);
   l.exchange(16,hello,new FirmwareBleLink.Reply(){public void received(byte[] ignored){if((ignored[4]&255)!=0){l.release();activityReading=false;return;}l.exchange(17,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] b){if(PhoneOtaCatalog.independentButtons(installed)&&b!=null&&(b[4]&255)==0){
     l.exchange(25,new byte[0],new FirmwareBleLink.Reply(){public void received(byte[] c){
       if(!closed&&statusKey.equals(key())&&(c[4]&255)==0)cachedButtonRelease=FirmwareFile.word(c,9);
@@ -238,7 +319,14 @@ final class SoftwareUpdateScreen {
   }});}});
  }
  void acceptActivity(FirmwareBleLink l,String statusKey,byte[] b){
-  l.release();activityReading=false;if(!closed&&statusKey.equals(key())&&b!=null&&b.length==20&&(b[4]&255)==0){OtaCommandJournal.observe(host,b);activityAt=host.now();buttonPending=b[8]&255;buttonCachePresent=(b[6]&64)!=0;buttonState=(b[5]&255)-16;buttonError=b[7]&255;if(buttonState==6&&(installMessage.equals("Оновлення кнопок запущено")||installMessage.equals(ManualUpdatePlan.startReply(0))))installMessage="";if(buttonState==8||buttonState==10)mode=RECOVER;else if(mode==RECOVER){mode=UNCHECKED;nextActivity=0;check();}render();setActivity(activityText(b)+(!host.otaNotice.buttonPreparationMessage.isEmpty()&&(b[6]&64)==0?"\nКнопки: "+host.otaNotice.buttonPreparationMessage:""));}
+  l.release();activityReading=false;
+  if(closed||!statusKey.equals(key())||b==null||b.length!=20||(b[4]&255)!=0)return;
+  OtaCommandJournal.observe(host,b);buttonPending=b[8]&255;buttonCachePresent=(b[6]&64)!=0;
+  buttonState=(b[5]&255)-16;buttonPhase=b[19]&255;
+  if(buttonState==6&&(installMessage.equals("Оновлення кнопок запущено")||installMessage.equals(ManualUpdatePlan.startReply(0))))installMessage="";
+  if(buttonState==8||buttonState==10)mode=RECOVER;
+  else if(mode==RECOVER){mode=UNCHECKED;nextActivity=0;check();}
+  render();
  }
  boolean buttonUpdateAvailable(){return PhoneOtaCatalog.independentButtons(installed)&&cachedButtonRelease>=0&&buttonLatest>cachedButtonRelease&&buttonState!=6;}
  void check(){
@@ -267,8 +355,8 @@ final class SoftwareUpdateScreen {
    final AppUpdateCatalog value=found;host.handler.post(new Runnable(){public void run(){if(closed||host.destroyed||run!=appGeneration)return;appChecking=false;appLatest=value;appError=value==null||AppUpdateCatalog.installed(host)<=0;appChecked=!appError;host.otaNotice.observeApp(value);render();}});
   }},"br-app-update-check").start();
  }
- void signedFile(){
-  if(closed||childDialog!=null&&childDialog.isShowing())return;
+ private void signedFile(DialogInterface detail){
+  if(closed||detail!=childDialog||!host.foreground||mode==RECOVER)return;
   String problem=SignedFirmwareUploader.fileProblem(host);
   if(problem!=null){host.toast(problem);return;}
   if(!canOpenPanel()){host.toast("Дочекайтеся завершення поточного оновлення");return;}
@@ -322,6 +410,15 @@ final class SoftwareUpdateScreen {
     if(!host.otaNotice.manual.begin(null,target,0,null))host.toast("Не вдалося розпочати оновлення");
    }else if(!host.otaNotice.manual.begin(offer,0,0,null))host.toast("Не вдалося розпочати оновлення");
   }});
+  // Keep the signed file fallback on the lamp itself, not in a
+  // second settings area on the update screen.
+  if(lamp&&host.mini.connected()&&mode!=RECOVER&&PhoneOtaCatalog.installed(host.mini.firmwareVersion)>0)
+   b.setNeutralButton("З файлу .brota",(d,w)->{
+    if(session!=host.mini.connectionGeneration||!selectedController.equals(key())){
+     host.toast("Лампа змінилася. Повторіть перевірку.");return;
+    }
+    signedFile(d);
+   });
   AlertDialog child=b.create();showChild(child);
  }
  static int readyVersion(byte[] row,byte[] ver,long rowQuiet,long versionQuiet){

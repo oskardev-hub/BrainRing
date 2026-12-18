@@ -22,6 +22,7 @@ import org.robolectric.shadows.ShadowToast;
 public class SignedFileEntryTest {
   ActivityController<MainActivity> controller; MainActivity a; SoftwareUpdateScreen screen;
   @Before public void setup() {
+    Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
     controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup()); a=controller.get(); a.otaNotice.stop();
     OtaCommandJournalTest.connect(a); a.mini.commands.clear();
     screen=new SoftwareUpdateScreen(a); screen.open(false);
@@ -31,8 +32,14 @@ public class SignedFileEntryTest {
     LocalWifiUpdater local=LocalWifiUpdater.get(a);if(local!=null)local.finish(null);
     screen.close(); a.finish(); controller.pause().stop().destroy();
   }
+  AlertDialog openLamp(){
+    View window=screen.dialog.getWindow().getDecorView();
+    assertNull(ActivitySmokeTest.findText(window,"З файлу .brota"));
+    OperatorUi618Test.tapLabel(window,"Лампа");
+    assertNotNull(screen.childDialog);assertTrue(screen.childDialog.isShowing());return screen.childDialog;
+  }
   void openPicker() {
-    View entry=ActivitySmokeTest.findText(screen.dialog.getWindow().getDecorView(),"Оновити з файлу .brota");
+    AlertDialog lamp=openLamp();View entry=lamp.getButton(AlertDialog.BUTTON_NEUTRAL);
     assertNotNull(entry);assertTrue(entry.isShown());assertTrue(entry.performClick());
     Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
     assertFalse(screen.dialog.isShowing());assertNull(a.mini.ota);assertNull(LocalWifiUpdater.get(a));
@@ -48,11 +55,20 @@ public class SignedFileEntryTest {
   }
   @Test public void usbBuildAndUnknownChannelRemainExplicitlyUnavailable() {
     for(String version:new String[]{"BrainRing_Arena_0.4.0_ACCESS_USB_2160048","unknown"}) {
-      a.mini.firmwareVersion=version; screen.signedFile();
-      assertNull(SignedFirmwareUploader.get(a)); assertNull(Shadows.shadowOf(a).getNextStartedActivityForResult());
-      assertTrue(ShadowToast.getTextOfLatestToast().contains(version.equals("unknown")?"не підтверджено":"USB"));
+      a.mini.firmwareVersion=version;screen.connectionKey=screen.key();screen.render();
+      AlertDialog lamp=openLamp();
+      assertFalse(lamp.getButton(AlertDialog.BUTTON_NEUTRAL).isShown());
+      assertNull(SignedFirmwareUploader.get(a));assertNull(Shadows.shadowOf(a).getNextStartedActivityForResult());
+      assertTrue(SignedFirmwareUploader.fileProblem(a).contains(version.equals("unknown")?"не підтверджено":"USB"));
+      lamp.dismiss();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
       assertTrue(screen.dialog.isShowing());
     }
+  }
+  @Test public void staleLampCardCannotOpenDocumentPicker(){
+    AlertDialog lamp=openLamp();a.mini.connectionGeneration++;
+    assertTrue(lamp.getButton(AlertDialog.BUTTON_NEUTRAL).performClick());Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    assertNull(SignedFirmwareUploader.get(a));assertNull(Shadows.shadowOf(a).getNextStartedActivityForResult());
+    assertTrue(screen.dialog.isShowing());assertTrue(ShadowToast.getTextOfLatestToast().contains("Лампа змінилася"));
   }
   @Test public void changedControllerRejectsPickerResultBeforeReading() {
     openPicker();SignedFirmwareUploader uploader=SignedFirmwareUploader.get(a);assertNotNull(uploader);
@@ -64,10 +80,13 @@ public class SignedFileEntryTest {
     assertTrue(a.otaNotice.preparationMessage.contains("Лампа змінилася"));
   }
   @Test public void answeringOrBusyControllerDoesNotBeginFileTransfer() {
-    a.game.phase=Game.WON; a.game.winner=0; screen.signedFile();
-    assertNull(SignedFirmwareUploader.get(a)); assertTrue(ShadowToast.getTextOfLatestToast().contains("Завершіть питання"));
-    a.game.phase=Game.READING; SignedFirmwareUploader current=new SignedFirmwareUploader(a); assertTrue(current.register());
-    screen.signedFile(); assertSame(current,SignedFirmwareUploader.get(a));
+    a.game.phase=Game.WON;a.game.winner=0;
+    openLamp().getButton(AlertDialog.BUTTON_NEUTRAL).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    assertNull(SignedFirmwareUploader.get(a));assertTrue(ShadowToast.getTextOfLatestToast().contains("Завершіть питання"));
+    a.game.phase=Game.READING;AlertDialog lamp=openLamp();
+    SignedFirmwareUploader current=new SignedFirmwareUploader(a);assertTrue(current.register());
+    lamp.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    assertSame(current,SignedFirmwareUploader.get(a));
     assertNull(Shadows.shadowOf(a).getNextStartedActivityForResult()); current.finish(null);
   }
   @Test public void malformedFileNeverAcquiresBluetoothWriteLane() throws Exception {

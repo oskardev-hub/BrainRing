@@ -56,7 +56,7 @@ public class Gallery480Test {
   for(int state=0;state<=7;state++){sw.mode=state;sw.appChecked=state==SoftwareUpdateScreen.CURRENT;sw.buttonPending=0;sw.buttonCachePresent=true;sw.render();frame(sw.dialog.getWindow().getDecorView(),"58-ota-"+state,0,true);assertTrue(sw.dialog.getWindow().getAttributes().height>0);int stable=sw.dialog.getWindow().getAttributes().height;sw.render();assertEquals(stable,sw.dialog.getWindow().getAttributes().height);}
   sw.mode=SoftwareUpdateScreen.CURRENT;sw.appChecked=true;sw.buttonPending=2;sw.buttonState=5;sw.render();frame(sw.dialog.getWindow().getDecorView(),"59-ota-button-error",0,true);assertTrue(sw.status.getText().toString().contains("не завершено"));
   sw.buttonState=6;sw.render();frame(sw.dialog.getWindow().getDecorView(),"60-ota-button-progress",0,true);assertFalse(sw.primary.isEnabled());
-  sw.buttonState=0;sw.advanced.performClick();frame(sw.dialog.getWindow().getDecorView(),"61-ota-advanced",0,true);sw.close();
+  sw.close();
  }
  @Test public void gallery()throws Exception{
   a.otaNotice.stop();page("01-connect",0,0);

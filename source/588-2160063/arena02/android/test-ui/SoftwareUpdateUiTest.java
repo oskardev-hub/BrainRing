@@ -22,12 +22,12 @@ public class SoftwareUpdateUiTest {
   a.otaNotice.stop();OtaCommandJournalTest.connect(a);
   a.mini.firmwareVersion="OTA2_LOCAL_"+release;s.connectionKey=s.key();s.installed=release;
  }
- @Test public void disconnectedState(){assertEquals("Не підключено",s.version.getText().toString());assertEquals("Лампу не підключено",s.status.getText().toString());assertEquals("Перевірити оновлення",s.primary.getText().toString());assertEquals(android.view.View.GONE,s.extra.getVisibility());}
+ @Test public void disconnectedState(){assertEquals("Не підключено",s.version.getText().toString());assertEquals("Лампу не підключено",s.status.getText().toString());assertEquals("Перевірити оновлення",s.primary.getText().toString());}
  @Test public void emptyQueueDoesNotClaimButtonsHaveInstalledTheCachedImage(){connectLamp(2160036);s.mode=SoftwareUpdateScreen.CURRENT;s.appChecked=true;s.buttonPending=0;s.buttonCachePresent=true;s.render();assertEquals("Лампа і застосунок актуальні",s.status.getText().toString());assertFalse(s.buttonVersion.getText().toString().contains("Актуальні"));assertEquals("Перевірити оновлення",s.primary.getText().toString());}
  @Test public void networkErrorNeverClaimsUpToDate(){s.mode=SoftwareUpdateScreen.ERROR;s.render();assertEquals("Не вдалося перевірити",s.status.getText().toString());}
  @Test public void availableStateShowsVersionAndOneAction(){connectLamp(2160009);s.latest=2160010;s.mode=SoftwareUpdateScreen.AVAILABLE;s.render();assertEquals("Доступне оновлення лампи",s.status.getText().toString());assertTrue(s.version.getText().toString().contains("0.2.16 (10)"));assertEquals("Оновити лампу",s.primary.getText().toString());}
- @Test public void recoveryIsContextual(){s.mode=SoftwareUpdateScreen.RECOVER;s.render();assertEquals("Відновити роботу",s.primary.getText().toString());assertEquals(android.view.View.GONE,s.extra.getVisibility());}
- @Test public void versionRowDoesNotInventButtonVersion(){assertEquals("Не підключено",s.buttonVersion.getText().toString());assertEquals("Версія невідома",a.wirelessScreen.versionText(0));}
+ @Test public void recoveryIsContextual(){s.mode=SoftwareUpdateScreen.RECOVER;s.render();assertEquals("Відновити роботу",s.primary.getText().toString());}
+ @Test public void versionRowDoesNotInventButtonVersion(){assertEquals("Потрібна лампа",s.buttonVersion.getText().toString());assertEquals("Версія невідома",a.wirelessScreen.versionText(0));}
  @Test public void reportedVersionMustMatchButtonIdentity(){
   a.mini.ready=true;byte[] row=new byte[20];row[0]=0x6b;row[1]=4;row[2]=0;row[6]=0;row[8]=42;MiniPacket.checksum(row);a.wirelessScreen.receive(row);
   byte[] ver=new byte[20];ver[0]=0x72;ver[1]=4;ver[3]=43;FirmwareFile.word(ver,9,2160010);MiniPacket.checksum(ver);a.wirelessScreen.receive(ver);
@@ -37,7 +37,9 @@ public class SoftwareUpdateUiTest {
  }
  @Test public void openingAutomaticallyChecksApp(){s.close();s=new SoftwareUpdateScreen(a);s.open();assertTrue(s.appChecking);assertFalse(s.primary.isEnabled());}
  @Test public void updateDialogKeepsSettingsVisible(){assertTrue(s.dialog.isShowing());assertEquals(android.view.View.VISIBLE,a.root.getVisibility());assertTrue(s.dialog.getWindow().getAttributes().height>0);assertEquals(android.view.Gravity.CENTER,s.dialog.getWindow().getAttributes().gravity);}
- @Test public void extraAndBack(){s.advanced.performClick();assertEquals(android.view.View.VISIBLE,s.extra.getVisibility());s.advanced.performClick();assertEquals(android.view.View.GONE,s.extra.getVisibility());a.onBackPressed();assertNull(a.softwareUpdates);assertEquals(android.view.View.VISIBLE,a.root.getVisibility());}
+ @Test public void backReturnsFromUpdateToTheHostScreen(){
+  a.onBackPressed();assertNull(a.softwareUpdates);assertEquals(android.view.View.VISIBLE,a.root.getVisibility());
+ }
  private AppUpdateCatalog newerApp()throws Exception{return newerApp(999);}
  private AppUpdateCatalog newerApp(int code)throws Exception{
   org.json.JSONObject item=new org.json.JSONObject();
@@ -146,10 +148,14 @@ public class SoftwareUpdateUiTest {
   assertTrue(s.dialog.isShowing());assertFalse(s.primary.isEnabled());assertTrue(s.status.getText().toString().contains("Кнопки"));
   UpdateCoordinator.release(LocalWifiUpdater.get(a).ticket);
  }
- @Test public void actualButtonTransferStatusShowsBytesAndMissingCache(){
-  byte[] b=new byte[20];b[5]=22;b[6]=64;b[8]=1;FirmwareFile.word(b,9,12345);
-  assertTrue(SoftwareUpdateScreen.activityText(b).contains("12345"));b[19]=42;assertTrue(SoftwareUpdateScreen.activityText(b).contains("Wi-Fi"));
-  b[5]=20;b[6]=0;assertTrue(SoftwareUpdateScreen.activityText(b).contains("ще не збережено"));
+ @Test public void buttonTransferOffersInstructionsWithoutRawProtocolData(){
+  connectLamp(2160036);s.mode=SoftwareUpdateScreen.CURRENT;s.appChecked=true;s.buttonPending=1;s.buttonState=6;
+  s.buttonPhase=42;s.render();
+  assertEquals("Оновлення кнопок триває",s.status.getText().toString());
+  assertEquals("Передаємо прошивку. Не вимикайте живлення.",s.statusHint.getText().toString());
+  assertFalse(s.primary.isEnabled());
+  s.buttonState=5;s.buttonPhase=46;s.render();
+  assertTrue(s.statusHint.getText().toString().contains("20 %"));
  }
  @Test public void preparationHasNoStopButton(){
   LocalWifiUpdater u=new LocalWifiUpdater(a,1);assertTrue(u.register());
@@ -338,11 +344,12 @@ public class SoftwareUpdateUiTest {
   a.otaNotice.manual.finish("Тест");
   assertFalse(a.otaNotice.manual.startingButtons());
  }
- @Test public void compactMenuKeepsDiagnosticsInExpandableDetails(){
-  assertNotSame(s.extra,s.controllerActivity.getParent());
-  assertEquals(android.view.View.GONE,s.extra.getVisibility());
-  s.advanced.performClick();assertEquals(android.view.View.VISIBLE,s.extra.getVisibility());
-  s.mode=SoftwareUpdateScreen.AVAILABLE;s.render();assertEquals(android.view.View.VISIBLE,s.status.getVisibility());
+ @Test public void mainUpdateViewHasNoServiceSectionOrManualFile(){
+  android.view.View window=s.dialog.getWindow().getDecorView();
+  s.mode=SoftwareUpdateScreen.AVAILABLE;s.render();
+  assertNotNull(ActivitySmokeTest.findText(window,"Компоненти"));
+  assertNull(ActivitySmokeTest.findText(window,"Додаткові параметри"));
+  assertNull(ActivitySmokeTest.findText(window,"З файлу .brota"));
   s.mode=SoftwareUpdateScreen.ERROR;s.render();assertEquals(android.view.View.VISIBLE,s.status.getVisibility());
  }
  @Test public void restoredLampPlanRecognizesChangedVersionAndHasBoundedWait(){

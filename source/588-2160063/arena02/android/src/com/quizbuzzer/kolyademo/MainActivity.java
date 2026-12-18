@@ -1396,6 +1396,7 @@ public class MainActivity extends Activity {
   protected void onNewIntent(android.content.Intent intent){
     super.onNewIntent(intent);
     setIntent(intent);
+    if(startupReady&&foreground)UpdateAlerts.consume(this);
     if(startupReady&&foreground&&AccessNotifications.OPEN.equals(intent.getAction())){
       intent.setAction(null);
       arenaScreen.openPending();
@@ -1437,6 +1438,7 @@ public class MainActivity extends Activity {
     handler.post(()->FactoryResetScreen.receipt(this));
     startFrameDiagnostics();
     arenaScreen.foregrounded();
+    UpdateAlerts.consume(this);
     if(getIntent()!=null&&AccessNotifications.OPEN.equals(getIntent().getAction())){
       getIntent().setAction(null);
       arenaScreen.openPending();
@@ -1528,6 +1530,8 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onStop() {
+    // Forget only the disclosure: never touch the device configuration.
+    if (!isChangingConfigurations()) settingsScreen.closeTechnicalSettings();
     if (!startupReady) {
       startupPaused = true;
       startupResumed = false;

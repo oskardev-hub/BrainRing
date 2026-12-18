@@ -37,23 +37,23 @@ public class WeatherThemeTest {
   int[] stops=a.shape(UiPalette.ACC,22,0).getColors();
   assertEquals(3,stops.length);assertEquals(UiPalette.ACC,stops[1]);assertNotEquals(stops[0],stops[2]);
  }
- @Test public void updateWindowFitsContentAndExpands(){
+ @Test public void updateWindowFitsContentAndStableStatesDoNotResize(){
   android.provider.Settings.Global.putFloat(a.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,0);
-  SoftwareUpdateScreen sw=new SoftwareUpdateScreen(a);sw.open(false);int small=sw.dialog.getWindow().getAttributes().height;
-  assertTrue(small>0&&small<650);
-  sw.advanced.performClick();int large=sw.dialog.getWindow().getAttributes().height;assertTrue("collapsed="+small+" expanded="+large,large>small);
-  sw.advanced.performClick();assertEquals(small,sw.dialog.getWindow().getAttributes().height);
-  sw.mode=SoftwareUpdateScreen.ERROR;sw.render();int stable=sw.dialog.getWindow().getAttributes().height;sw.render();assertEquals(stable,sw.dialog.getWindow().getAttributes().height);sw.close();
+  SoftwareUpdateScreen sw=new SoftwareUpdateScreen(a);sw.open(false);int initial=sw.dialog.getWindow().getAttributes().height;
+  assertTrue(initial>0&&initial<650);
+  assertNull(ActivitySmokeTest.findText(sw.dialog.getWindow().getDecorView(),"Додаткові параметри"));
+  sw.mode=SoftwareUpdateScreen.ERROR;sw.render();
+  int stable=sw.dialog.getWindow().getAttributes().height;
+  assertTrue(stable>0&&stable<650);sw.render();assertEquals(stable,sw.dialog.getWindow().getAttributes().height);sw.close();
  }
- @Test public void progressDoesNotReserveASeparateRow(){
+ @Test public void progressBelongsToTheSingleActionSlot(){
   android.provider.Settings.Global.putFloat(a.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,0);
   SoftwareUpdateScreen sw=new SoftwareUpdateScreen(a);sw.open(false);
-  assertSame(sw.primary.getParent(),sw.progress.getParent());assertEquals(View.GONE,sw.controllerActivity.getVisibility());
-  int h=sw.dialog.getWindow().getAttributes().height;
-  sw.mode=SoftwareUpdateScreen.CHECKING;sw.render();assertEquals(View.VISIBLE,sw.progress.getVisibility());
-  assertEquals(h,sw.dialog.getWindow().getAttributes().height);
-  sw.mode=SoftwareUpdateScreen.DISCONNECTED;sw.render();assertEquals(View.GONE,sw.progress.getVisibility());
-  assertEquals(h,sw.dialog.getWindow().getAttributes().height);sw.close();
+  assertSame(sw.primary.getParent(),sw.progress.getParent());
+  sw.mode=SoftwareUpdateScreen.CHECKING;sw.render();
+  assertEquals(View.VISIBLE,sw.progress.getVisibility());assertFalse(sw.primary.isEnabled());
+  sw.mode=SoftwareUpdateScreen.DISCONNECTED;sw.render();
+  assertEquals(View.GONE,sw.progress.getVisibility());assertTrue(sw.primary.isEnabled());sw.close();
  }
  @Test public void focusFollowsPageAndNestedDialogs(){
   android.provider.Settings.Global.putFloat(a.getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,0);

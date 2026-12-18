@@ -523,6 +523,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         if (first) {
           host.lastMetadataPoll = android.os.SystemClock.elapsedRealtime();
           host.lastSnapshotPoll = host.lastMetadataPoll;
+          host.lastLiveBoard=host.lastAuxRead=0;
           host.hydrating = true;
           for (byte[] config : host.initialSettings) if (config != null)
             deliverReadConfig(config.clone());

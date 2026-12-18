@@ -41,6 +41,14 @@ final class SessionRepository {
   main.removeCallbacks(backgroundTick);
   if(transport!=null)transport.serviceBackground=false;
  }
+ static String linkLabel(){
+  MiniBle t=instance==null?null:instance.transport;
+  if(t==null)return "Запускаємо Bluetooth";
+  if(t.connected())return "Лампу підключено";
+  if(t.linkEstablished())return "Синхронізуємо лампу";
+  return t.gatt!=null?"Підключаємо лампу":"Шукаємо лампу";
+ }
+ private long nextAccess;
  private final Runnable backgroundTick=new Runnable(){
   public void run(){
    if(!backgroundHeld())return;
@@ -55,6 +63,10 @@ final class SessionRepository {
     if(now>=nextRoster&&!transport.busy&&!transport.pendingChanges()&&!transport.awaitingAck){
      nextRoster=now+30000;
      transport.wirelessCommand(WirelessProtocol.packet(0,0,0));
+    }else if(now>=nextAccess&&transport.accessGeneration==transport.connectionGeneration
+        &&!transport.busy&&!transport.pendingChanges()&&!transport.awaitingAck){
+     nextAccess=now+6000;
+     transport.wifiCommands(new byte[][]{BrowserAccessFrame.read(BrowserAccessFrame.SUMMARY)});
     }
    }else if(!transport.active()){
     String address=savedController(context);

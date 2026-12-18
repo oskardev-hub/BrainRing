@@ -40,9 +40,10 @@ final class AccessNotifications {
   PendingIntent open=PendingIntent.getActivity(context,ID,back,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   Notification.Builder builder=Build.VERSION.SDK_INT>=26?new Notification.Builder(context,CHANNEL):new Notification.Builder(context);
   builder.setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("Запит доступу до пульта")
-      .setContentText("Відкрийте BrainRing, щоб дозволити або відхилити доступ.")
+      .setContentText("Звірте код із комп’ютером у BrainRing.")
       .setContentIntent(open).setAutoCancel(true)
       .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_MESSAGE);
+  if(Build.VERSION.SDK_INT>=26)builder.setTimeoutAfter(60000);
   if(Build.VERSION.SDK_INT<26)builder.setPriority(Notification.PRIORITY_HIGH)
       .setDefaults(Notification.DEFAULT_ALL);
   try{manager.notify(TAG,ID,builder.build());shown=id;}catch(SecurityException ignored){}

@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -19,7 +20,13 @@ final class ArenaScreen {
  private TextView copyControl,copyHall,openRemote;
  private HotspotPassword password;
  private String shownIp = "";
- private BrowserAccessFrame pending;
+ private BrowserAccessFrame pending,shown;
+ private long nextSummary;
+ boolean asking(){return request!=null&&request.isShowing();}
+ private boolean matches(BrowserAccessFrame f){
+  return f!=null&&pending!=null&&pending.id==f.id&&pending.comparison==f.comparison
+      &&pending.tls==f.tls&&pending.address.equals(f.address);
+ }
  private int nextRead,action;
  private long hotspotReadAt;
  private long actionId,actionUntil,nextAt,shownId,snoozedId,snoozedUntil,lastNetworkStatus;
@@ -60,6 +67,10 @@ final class ArenaScreen {
    if(host.mini.readHotspot()){nextAt=now+900;return;}
   }
   if(!open()&&!tapRequested){
+   if(approvedFlow&&now>=nextSummary&&action==0){
+    nextSummary=now+6500;
+    send(BrowserAccessFrame.read(BrowserAccessFrame.SUMMARY));
+   }
    return;
   }
   if(!approvedFlow||lastNetworkStatus==0||now-lastNetworkStatus>=12000){
@@ -99,7 +110,7 @@ final class ArenaScreen {
     quiet=false;
    }
    renderPending();
-   if(shownId!=0&&(pending==null||shownId!=pending.id))closeRequest();
+   if(request!=null&&!matches(shown))closeRequest();
    if(pending!=null&&host.foreground&&action==0&&
        (snoozedId!=pending.id||SystemClock.elapsedRealtime()>=snoozedUntil))ask(pending);
   }else if(frame.index==BrowserAccessFrame.RESULT){
@@ -149,7 +160,11 @@ final class ArenaScreen {
   }
   nextAt=SystemClock.elapsedRealtime()+1500;
  }
- void backgrounded(){hidePassword();closeRequest();}
+ void backgrounded(){
+  if(asking()&&pending!=null&&host.updateSessionLease()!=null)
+   host.updateSessionLease().repository.accessNotifications.pending(pending.id);
+  hidePassword();closeRequest();
+ }
  void foregrounded(){
   if(host.updateSessionLease()!=null)host.updateSessionLease().repository.accessNotifications.clear();
   pending=null;tapRequested=approvedFlow;nextAt=0;renderPending();
@@ -192,20 +207,58 @@ final class ArenaScreen {
  private void ask(BrowserAccessFrame item){
   if(request!=null||host.destroyed||!host.foreground)return;
   final int generation=host.mini.connectionGeneration;
-  shownId=item.id;
-  AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog)
-      .setTitle("Дозволити доступ до пульта?")
-      .setMessage("На комп’ютері має бути цей код\n\n"+item.comparison+"\n\n"+
-          browserLabel(item)+"\nПідтверджуйте лише запит, який ви щойно надіслали.")
-      .setNegativeButton("Відхилити",(d,w)->decide(BrowserAccessFrame.DENY,item.id,generation))
-      .setNeutralButton("Пізніше",(d,w)->snooze(item.id))
-      .setPositiveButton("Дозволити",(d,w)->decide(BrowserAccessFrame.APPROVE,item.id,generation))
-      .create();
-  request=window;
-  window.setCanceledOnTouchOutside(false);
-  window.setOnCancelListener(d->snooze(item.id));
-  window.setOnDismissListener(d->{if(request==window){request=null;shownId=0;}});
-  window.show();
+  shownId=item.id;shown=item;
+  android.widget.ScrollView scroll=new ProductScrollView(host);
+  LinearLayout box=host.col();scroll.addView(box);
+  LiftSheet w=new LiftSheet(host,"запит доступу",scroll,box);
+  request=w;
+  LinearLayout hero=host.col();w.reveal=hero;box.addView(hero);
+  hero.addView(w.art("kit1.webp"),new LinearLayout.LayoutParams(-1,host.dp(177)));
+  TextView eyebrow=host.text("BRAINRING   /   ПУЛЬТ",12,host.ACC);
+  eyebrow.setGravity(17);hero.addView(eyebrow);host.gap(hero,16);
+  TextView title=w.heading("Дозволити доступ до пульта?",21);
+  title.setGravity(Gravity.CENTER);box.addView(title);host.gap(box,8);
+  TextView hint=host.text("Звірте ці чотири цифри з кодом на ноутбуці.",15,host.INK);
+  hint.setGravity(Gravity.CENTER);box.addView(hint);host.gap(box,12);
+
+  // A single code stays together at narrow widths and has one TalkBack target.
+  String digits=String.valueOf(item.comparison);
+  TextView code=host.text(digits,32,host.ACC);
+  code.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);
+  code.setLetterSpacing(.12f);code.setTextDirection(View.TEXT_DIRECTION_LTR);
+  code.setGravity(Gravity.CENTER);code.setMinHeight(host.dp(64));code.setPadding(host.dp(4),host.dp(4),host.dp(4),host.dp(4));
+  code.setBackground(host.shape(0xff30291e,16,0xff6a522c));
+  code.setContentDescription("Код: "+digits.charAt(0)+", "+digits.charAt(1)+", "+digits.charAt(2)+", "+digits.charAt(3));
+  box.addView(code,new LinearLayout.LayoutParams(-1,-2));
+  w.morph=f->{float scale=.96f+.04f*f;code.setScaleX(scale);code.setScaleY(scale);};
+  host.gap(box,8);
+  TextView browser=host.text(browserLabel(item),13,host.MUTED);browser.setGravity(Gravity.CENTER);box.addView(browser);
+  host.gap(box,12);
+  TextView caution=host.text("Код не збігається або ви не надсилали запит? Натисніть «Відхилити».",14,host.INK);
+  caution.setGravity(Gravity.CENTER);box.addView(caution);host.gap(box,16);
+  android.content.res.Configuration config=host.getResources().getConfiguration();
+  boolean stack=config.screenWidthDp<350||config.fontScale>=1.3f;
+  LinearLayout actions=stack?host.col():host.row();box.addView(actions);
+  w.deny=w.key("Відхилити","Відхилити");w.allow=w.key("Дозволити","Дозволити");
+  for(android.widget.Button b:new android.widget.Button[]{w.deny,w.allow}){
+   boolean yes=b==w.allow;
+   b.setTextSize(16);b.setAllCaps(false);b.setTextColor(yes?host.ON_ACC:host.INK);
+   b.setBackground(host.shape(yes?host.ACC:0xff292b32,18,0));b.setMinHeight(host.dp(56));
+   b.setOnClickListener(v->{
+    if(request!=w||!matches(item)||!host.foreground||action!=0)return;
+    decide(yes?BrowserAccessFrame.APPROVE:BrowserAccessFrame.DENY,item.id,generation);
+    if(action!=0)closeRequest();
+   });
+   LinearLayout.LayoutParams lp=stack?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
+   if(yes){if(stack)lp.topMargin=host.dp(6);else lp.leftMargin=host.dp(10);}actions.addView(b,lp);
+  }
+  box.addView(host.textAction("Пізніше",v->w.cancel()));
+  w.setOnCancelListener(d->{if(request==w)snooze(item.id);});
+  w.setOnDismissListener(d->{if(request==w){request=null;shownId=0;}
+   if(request==null&&open())dialog.getWindow().getDecorView().setVisibility(View.VISIBLE);
+  });
+  if(open())dialog.getWindow().getDecorView().setVisibility(View.INVISIBLE);
+  w.show();
  }
  private void snooze(long id){
   snoozedId=id;snoozedUntil=SystemClock.elapsedRealtime()+30000;

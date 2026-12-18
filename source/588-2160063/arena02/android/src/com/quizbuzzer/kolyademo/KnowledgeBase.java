@@ -29,7 +29,8 @@ final class KnowledgeBase {
  }
  /** Shown first on the help home page. */
  static final String[] POPULAR={"Перше підключення","Класична гра: швидкий старт",
-     "Гра на ноутбуці","Пульт ведучого на телефоні","Кнопка ведучого: жести","Кнопка не реагує"};
+     "Гра на ноутбуці","Пульт ведучого на телефоні","Кнопка ведучого: жести","Кнопка не реагує",
+     "Запит доступу від браузера","Оновлення ПЗ"};
  final List<Category> categories=new ArrayList<>();
 
  static KnowledgeBase parse(String source){

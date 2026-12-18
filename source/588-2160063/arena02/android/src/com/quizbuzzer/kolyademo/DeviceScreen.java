@@ -56,17 +56,25 @@ final class DeviceScreen {
     }
     String heading = restoring ? "Відновлюємо зв’язок" : connecting ? "Шукаємо лампу"
         : paired ? "Лампу збережено" : "Підключіть лампу";
-    intro.addView(title(heading,shortScreen ? 20 : 23));
+    // Keep the status block on the same axis as the ring and the actions.
+    // The tablet's two-column layout and the numbered help steps stay left aligned.
+    int copyGravity = split ? Gravity.START : Gravity.CENTER_HORIZONTAL;
+    TextView connectionTitle = title(heading,shortScreen ? 20 : 23);
+    connectionTitle.setGravity(copyGravity);
+    intro.addView(connectionTitle,new LinearLayout.LayoutParams(-1,-2));
     host.gap(intro,8);
     String instructions = connecting
         ? "Тримайте телефон поруч із увімкненою лампою."
         : paired ? "Увімкніть лампу й Bluetooth. Налаштовувати комплект знову не потрібно."
         : "Увімкніть лампу й Bluetooth на телефоні. Далі оберіть гру з ноутбуком або лише з кнопками.";
-    intro.addView(host.text(instructions,15,host.MUTED));
+    TextView instruction = host.text(instructions,15,host.MUTED);
+    instruction.setGravity(copyGravity);
+    intro.addView(instruction,new LinearLayout.LayoutParams(-1,-2));
     host.miniStatus = host.text("",14,host.INK);
+    host.miniStatus.setGravity(copyGravity);
     host.miniStatus.setPadding(0,host.dp(10),0,0);
     host.miniStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    welcome.addView(host.miniStatus);
+    welcome.addView(host.miniStatus,new LinearLayout.LayoutParams(-1,-2));
     renderConnectionStatus(host.mini.label());
     host.connectionProgress = new ExpressiveProgress(host,"Підключення лампи");
     welcome.addView(host.connectionProgress,new LinearLayout.LayoutParams(-1,host.dp(22)));

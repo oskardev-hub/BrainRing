@@ -16,6 +16,10 @@ import java.util.ArrayList;
 final class SettingsScreen {
 
   private final MainActivity host;
+  // Disclosure is navigation state, not a device setting or a saved preference.
+  private boolean technicalOpen;
+  private LinearLayout technicalRows;
+  private TextView technicalToggle;
 
   SettingsScreen(MainActivity host) {
     this.host = host;
@@ -433,22 +437,32 @@ final class SettingsScreen {
     if(host.mini.connected()){wifiCard();host.gap(host.body,18);}
     deviceGroup("Історія та обслуговування",
       new Entry(3,"Історія гри","Події та рахунок",()->host.selectPage(3)),
-      new Entry(14,"Оновлення","Застосунок, лампа, кнопки та файл .brota",()->SoftwareUpdateScreen.show(host)),
+      new Entry(14,"Оновлення","Версії застосунку, лампи й кнопок",()->SoftwareUpdateScreen.show(host)),
       new Entry(18,"PIN лампи через USB","Переглянути або змінити код доступу",()->host.startActivity(new Intent(host,UsbOwnerActivity.class))),
       new Entry(18,"Скинути лампу","Заводські налаштування · видалить усі дані лампи",()->FactoryResetScreen.show(host)));
     // Rarely used, technical settings stay available but out of the everyday path.
-    final boolean open=host.getSharedPreferences("demo",0).getBoolean("advancedOpen",false);
-    TextView toggle=host.textAction(open?"Сховати технічні налаштування":"Технічні налаштування",v->{
-      host.getSharedPreferences("demo",0).edit().putBoolean("advancedOpen",!open).apply();host.build();
-    });
-    toggle.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
-    host.body.addView(toggle);
-    if(open){
-      deviceGroup(null,
-        linked(11,"Індикатори команд","Світлодіоди біля команд",host::indicatorOptions),
-        linked(13,"MagicQ / Art‑Net","Світлові пульти в залі",host.artNetScreen::show),
-        new Entry(18,"Діагностика","Журнал для підтримки",this::showDebug));
-    }
+    technicalToggle=host.textAction("",v->{technicalOpen=!technicalOpen;renderTechnical();});
+    technicalToggle.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+    host.body.addView(technicalToggle);
+    technicalRows=host.col();
+    host.body.addView(technicalRows,new LinearLayout.LayoutParams(-1,-2));
+    renderTechnical();
+  }
+
+  void closeTechnicalSettings(){
+    technicalOpen=false;
+    if(technicalRows!=null)renderTechnical();
+  }
+
+  private void renderTechnical(){
+    technicalToggle.setText(technicalOpen?"Сховати технічні налаштування":"Технічні налаштування");
+    if(Build.VERSION.SDK_INT>=30)technicalToggle.setStateDescription(technicalOpen?"Розгорнуто":"Згорнуто");
+    technicalRows.removeAllViews();
+    technicalRows.setVisibility(technicalOpen?View.VISIBLE:View.GONE);
+    if(technicalOpen)deviceGroup(technicalRows,null,
+      linked(11,"Індикатори команд","Світлодіоди біля команд",host::indicatorOptions),
+      linked(13,"MagicQ / Art‑Net","Світлові пульти в залі",host.artNetScreen::show),
+      new Entry(18,"Діагностика","Журнал для підтримки",this::showDebug));
   }
 
   /** Check the connection at tap time, including after a disconnect. */
@@ -499,10 +513,11 @@ final class SettingsScreen {
     host.body.addView(card);
   }
 
-  private void deviceGroup(String title, Entry... rows){
+  private void deviceGroup(String title, Entry... rows){deviceGroup(host.body,title,rows);}
+  private void deviceGroup(LinearLayout parent,String title, Entry... rows){
     if(title!=null){
       TextView groupTitle=host.text(title,13,host.MUTED);host.bold(groupTitle);groupTitle.setLetterSpacing(.02f);
-      groupTitle.setPadding(host.dp(4),0,0,host.dp(8));host.body.addView(groupTitle);
+      groupTitle.setPadding(host.dp(4),0,0,host.dp(8));parent.addView(groupTitle);
     }
     LinearLayout card=host.card();card.setPadding(host.dp(14),host.dp(4),host.dp(14),host.dp(4));
     for(int i=0;i<rows.length;i++){
@@ -510,7 +525,7 @@ final class SettingsScreen {
       host.actionRow(card,row.icon,row.title,row.hint,v->row.open.run());
       if(i+1<rows.length)host.divider(card);
     }
-    host.body.addView(card);host.gap(host.body,18);
+    parent.addView(card);host.gap(parent,18);
   }
 
   void showDebug(){

@@ -214,6 +214,7 @@ final class BleTransactions {
     int[] board = MiniPacket.snapshot(value, MiniBle.SCOPED_TX.equals(host.readIds[0]));
     if (board != null) {
       host.snapshotNotificationRevision++;
+      host.lastLiveBoard=android.os.SystemClock.elapsedRealtime();
       host.boardSnapshot = board.clone();
       acceptModeSnapshot(board);
       host.ackTime = android.os.SystemClock.elapsedRealtime();

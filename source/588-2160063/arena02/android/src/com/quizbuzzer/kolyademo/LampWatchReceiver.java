@@ -51,11 +51,11 @@ public final class LampWatchReceiver extends BroadcastReceiver {
 
   private static void notifyRequest(Context context, NotificationManager nm) {
     nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Запити від комп’ютера", NotificationManager.IMPORTANCE_HIGH));
-    Intent open = new Intent(context, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    Intent open = new Intent(context, MainActivity.class).setAction(AccessNotifications.OPEN).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     PendingIntent pi = PendingIntent.getActivity(context, 1, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     Notification n = new Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
         .setContentTitle("Запит на вхід з комп’ютера")
-        .setContentText("Лампа поруч. Відкрийте BrainRing, щоб дозволити або відхилити вхід.")
+        .setContentText("Відкрийте BrainRing і звірте код із комп’ютером.")
         .setContentIntent(pi).setAutoCancel(true).setTimeoutAfter(LampWatchPolicy.COOLDOWN_MS).build();
     nm.notify(NOTIFICATION, n);
   }
