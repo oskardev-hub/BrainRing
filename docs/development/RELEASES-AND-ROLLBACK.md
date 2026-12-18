@@ -6,6 +6,7 @@
 
 | Выпуск | Точный коммит исходников | Загрузки |
 | --- | --- | --- |
+| 0.7.10 (610) | [`121ed6ad`](https://github.com/oskardev-hub/BrainRing/commit/121ed6ad316e35616995792c3b7e856e5ff277c2) | [Подписанный выпуск](https://github.com/oskardev-hub/BrainRing/releases/tag/build-610-121ed6ad) |
 | 0.7.7 (607) | [`b196c6b5`](https://github.com/oskardev-hub/BrainRing/commit/b196c6b5c8e401be03296519b90eacb6ed664b5f) | [Подписанный выпуск](https://github.com/oskardev-hub/BrainRing/releases/tag/build-607-b196c6b5) |
 | 0.6.2 (592) | [`d0b3db5`](https://github.com/oskardev-hub/BrainRing/commit/d0b3db5ce3754e7257eeb9d55df73b4b31c569e1) · [тег `build-592-d0b3db5c`](https://github.com/oskardev-hub/BrainRing/tree/build-592-d0b3db5c) | [Архивный выпуск](https://github.com/oskardev-hub/BrainRing/releases/tag/build-592-d0b3db5c) |
 | 0.5.9 (588) | [`c833316`](https://github.com/oskardev-hub/BrainRing/commit/c8333166ea1912211d0ea62da5d30b75a5490b85) · [ветка `archive/588`](https://github.com/oskardev-hub/BrainRing/tree/archive/588) | [Архив](https://github.com/oskardev-hub/BrainRing/releases/tag/v0.4.0-537) |

@@ -10,11 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-608-0f3258ce/BrainRing-608.apk"><strong>Скачать APK&nbsp;608</strong></a>
-  &nbsp;·&nbsp; <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-608-0f3258ce/BrainRing-608.zip"><strong>Полный ZIP&nbsp;608</strong></a>
+  <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.apk"><strong>Скачать APK&nbsp;610</strong></a>
+  &nbsp;·&nbsp; <a href="https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.zip"><strong>Полный ZIP&nbsp;610</strong></a>
   &nbsp;·&nbsp; <a href="docs/development/RELEASE-HISTORY.md">Все&nbsp;версии</a>
 </p>
-<p align="center"><sub>Android 0.7.8 · <a href="https://github.com/oskardev-hub/BrainRing/releases/latest">Страница последнего выпуска</a> · Для скачивания войдите в GitHub с доступом к репозиторию</sub></p>
+<p align="center"><sub>Android 0.7.10 · <a href="https://github.com/oskardev-hub/BrainRing/releases/latest">Страница последнего выпуска</a> · Для скачивания войдите в GitHub с доступом к репозиторию</sub></p>
 
 <p align="center">
   <a href="docs/images/brainring-hall-608.png"><img src="docs/images/brainring-hall-608.png" width="780" alt="Экран зала BrainRing 608: вопрос, центральный таймер и выделенная команда «Варта»"></a>
@@ -32,13 +32,15 @@
 
 ## Установка
 
+В версии 610 «Пізніше» откладывает напоминание только для показанных версий. Если старое приложение ещё скрывает обновление, откройте «Оновлення» и запустите проверку вручную. Для изменения напоминаний достаточно обновить Android-приложение.
+
 | Что нужно | Как установить |
 | --- | --- |
-| **Android** | [Скачайте APK 608](https://github.com/oskardev-hub/BrainRing/releases/download/build-608-0f3258ce/BrainRing-608.apk). Сначала экспортируйте игры вместе с медиа. Откройте APK и выберите «Обновить». При ошибке подписи не удаляйте рабочее приложение. |
+| **Android** | [Скачайте APK 610](https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.apk). Сначала экспортируйте игры вместе с медиа. Откройте APK и выберите «Обновить». При ошибке подписи не удаляйте рабочее приложение. |
 | **Лампа или кнопка · USB APP** | [Откройте список образов и инструкций](docs/development/RELEASE-HISTORY.md#прошивки-и-исходники). Берите файл именно своего устройства. USB APP подходит только при совместимой разметке и активном слоте `app0`. Если не уверены, не прошивайте. Это не OTA. |
 | **Чистая установка · USB FULL** | FULL может стереть игры, настройки и привязки. Используйте только для чистой установки или восстановления, после резервной копии. |
 
-В [полном ZIP 608](https://github.com/oskardev-hub/BrainRing/releases/download/build-608-0f3258ce/BrainRing-608.zip) есть APK, отдельные образы лампы и кнопок, исходники, инструкция и SHA-256. [Что изменилось в 608](docs/development/releases/608.md) · [Проверить файлы без установки](docs/development/VERIFY-UPDATE-RU.md).
+В [полном ZIP 610](https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.zip) есть APK, отдельные образы лампы и кнопок, исходники, инструкция и SHA-256. [Что изменилось в 610](docs/development/releases/610.md) · [Проверить файлы без установки](docs/development/VERIFY-UPDATE-RU.md).
 
 ## Первый раунд
 
