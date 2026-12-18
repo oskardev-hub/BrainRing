@@ -10,6 +10,9 @@
 #include "ScenarioRuntime.h"
 #include "OriginalRuntime.h"
 #include "ManagedDeployment.h"
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+#include "SettingsNvs.h"
+#endif
 #include "SettingsWork.h"
 #include "FactoryReset.h"
 #include "RadioCoordinator.h"
@@ -153,6 +156,21 @@ bool localIdle(){
   bool idle=!scenarioActiveLocked()&&!originalActiveLocked()&&(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);
   xSemaphoreGive(lock);return idle&&!desktopActive();
 }
+// The signed stage record needs a few hundred bytes of NVS. Scenario session
+// replicas (up to 2 x 6.5 KB in "brsession2") are only a backup of the
+// LittleFS checkpoint and no game is open during a phone update, so drop them
+// when NVS is nearly full instead of failing at the very end of a transfer.
+void reclaimSettingsStorage(){
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+  nvs_stats_t stats{};
+  if(nvs_get_stats(nullptr,&stats)!=ESP_OK||stats.free_entries>=SettingsStorageReserveEntries)return;
+  nvs_handle_t h;
+  if(nvs_open("brsession2",NVS_READWRITE,&h)!=ESP_OK)return;
+  const esp_err_t erased=nvs_erase_all(h);if(erased==ESP_OK)nvs_commit(h);nvs_close(h);
+  nvs_stats_t after{};nvs_get_stats(nullptr,&after);
+  quizLog("DBG OTA NVS reclaim free=%u->%u erase=%d",unsigned(stats.free_entries),unsigned(after.free_entries),int(erased));
+#endif
+}
 // Why a phone transfer cannot start now. Sent in byte 19 of a busy (11)
 // reply to op 38/40 so the phone can name the cause instead of waiting.
 // 60 game open, 61 PC operator controls the lamp, 62 lamp Wi-Fi busy
@@ -272,7 +290,7 @@ void fetchLocalOnce(){
   }
   if(!error&&cache.status().state){verifiedCache=false;if(!cache.discard())error=DE_STAGE;}
   bool staged=false;
-  if(!error){fastDiagnostic("phone_flash_begin");staged=cache.begin(candidate,role);if(!staged)error=DE_STAGE;}
+  if(!error){reclaimSettingsStorage();fastDiagnostic("phone_flash_begin");staged=cache.begin(candidate,role);if(!staged)error=DE_STAGE;}
   if(!error){
     verifiedCache=false;state=MU_DOWNLOADING;progress=0;
     const uint8_t ready[2]={LocalOtaWire::Ready,0};const size_t readyWritten=client.write(ready,sizeof(ready));
