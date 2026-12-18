@@ -153,6 +153,21 @@ bool localIdle(){
   bool idle=!scenarioActiveLocked()&&!originalActiveLocked()&&(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);
   xSemaphoreGive(lock);return idle&&!desktopActive();
 }
+// Why a phone transfer cannot start now. Sent in byte 19 of a busy (11)
+// reply to op 38/40 so the phone can name the cause instead of waiting.
+// 60 game open, 61 PC operator controls the lamp, 62 lamp Wi-Fi busy
+// (scan/join/settings), 63 radio owned by another transfer, 64 install.
+uint8_t managedLocalRefusal(){
+  xSemaphoreTake(lock,portMAX_DELAY);
+  const bool game=scenarioActiveLocked()||originalActiveLocked()||!(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);
+  xSemaphoreGive(lock);
+  if(game)return 60;
+  if(desktopActive())return 61;
+  if(cache.status().state==2)return 64;
+  if(radioCoordinator().mode()!=RadioCoordinator::Normal)return 63;
+  if(!localWifiCanStart())return 62;
+  return 0;
+}
 // A single OTA worker owns these counters. Do not log data, credentials or tokens.
 #if defined(ARDUINO)
 const char* downloadName(uint8_t e){switch(e){case 0:return "OK";case DE_CONNECT:return "CONNECT";case DE_HTTP:return "HTTP";case DE_LENGTH:return "LENGTH";case DE_READ:return "TCP_READ";case DE_SIGNATURE:return "SIGNATURE";case DE_SEQUENCE:return "SEQUENCE";case DE_STAGE:return "STAGE";case DE_WRITE:return "FLASH_WRITE";case DE_VERIFY:return "VERIFY";case DE_ABI:return "ABI";case DE_CANCEL:return "CANCEL";case DE_TIMEOUT:return "TIMEOUT";case 35:return "WIFI_JOIN";case 36:return "AUTH_OR_ACCEPT_TIMEOUT";default:return "OTHER";}}
@@ -702,6 +717,11 @@ uint8_t managedUpload(uint8_t op,const uint8_t*data,unsigned n,uint32_t epoch){
  if(op==38){
   if(!managedBootHealthy())return 11;
   if(uploading||n!=1||(data[0]!=1&&data[0]!=2))return 5;
+#ifndef BR_NATIVE_LOCAL_FIXTURE
+  // Refuse before metadata when the transfer could never start: the phone
+  // then stops at once with the reason instead of retrying START for a minute.
+  if(managedLocalRefusal())return 11;
+#endif
   clearManual();localRequested=op==38;localConfigSize=0;memset(localConfig,0,sizeof(localConfig));
   uploading=true;uploadStarted=false;uploadRole=data[0];uploadMeta=0;uploadOwner=epoch;uploadAt=millis();uploadApproval=ApprovedRelease();progress=0;state=MU_CHECKING;return 0;
  }

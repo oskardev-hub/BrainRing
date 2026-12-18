@@ -165,4 +165,4 @@ bool desktopMaintenanceAllowed();bool desktopQuiescent();unsigned desktopCheckpo
 uint8_t managedDesktopCommand(uint8_t,uint32_t=0);uint8_t managedCommit(uint32_t);uint32_t managedCheckpointToken();
 }
 
-namespace BrainRingRuntime {uint8_t managedUpload(uint8_t,const uint8_t*,unsigned,uint32_t);}
+namespace BrainRingRuntime {uint8_t managedUpload(uint8_t,const uint8_t*,unsigned,uint32_t);uint8_t managedLocalRefusal();}

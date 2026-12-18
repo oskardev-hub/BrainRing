@@ -39,6 +39,7 @@ void snapshot(uint32_t epoch,uint32_t replyNonce,uint16_t seq,uint8_t error,uint
  uint8_t b[20]={0xb8,1};b[2]=seq;b[3]=seq>>8;b[4]=error;b[14]=1;memcpy(b+15,&replyNonce,4);managedStatus(b);
  if(op==16&&!error)b[19]=0xe1; // capability marker on HELLO only
  if(op==LampReset::Operation&&!error)b[19]=0xfa;
+ if((op==38||op==40)&&error==11&&!managedHeld())b[19]=managedLocalRefusal();
  if(op==25&&!error){uint32_t cached=managedButtonCacheRelease();memcpy(b+9,&cached,4);}
  if(op==ButtonOtaEvidence::OP&&!error){
   if(length==1&&data[0]==ButtonOtaEvidence::HEADER){
