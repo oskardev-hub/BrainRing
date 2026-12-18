@@ -67,7 +67,8 @@ unsigned suiteRoster(uint8_t (*)[6]){return 0;}
 bool suiteNodeEvidence(const uint8_t*,uint32_t&,uint32_t&){return false;}
 uint8_t managedCommit(uint32_t){return 0;}
 uint8_t managedSelectButtons(const uint8_t*,uint32_t){return 0;}
-uint8_t managedUpload(uint8_t,const uint8_t*,unsigned,uint32_t){++uploads;return 0;}
+uint8_t managedUpload(uint8_t op,const uint8_t*,unsigned,uint32_t){if(op==40)return 11;++uploads;return 0;}
+uint8_t managedLocalRefusal(){return 60;}
 uint8_t managedCommand(uint8_t){return 6;}
 uint8_t requestFactoryReset(){++resets;held=true;return 0;}
 }
@@ -121,12 +122,17 @@ int main(){
  assert(writeFrame(oldChunk));suiteLoop(6000);
  assert(readReply()[4]==2&&readReply()[15]==0&&uploads==1);
  const uint8_t nextHello[]={0xb7,16,1,0,9,8,7,6};
- const uint8_t reset[]={0xb7,30,2,0,9,8,7,6,'B','R','F','R'};
- assert(writeFrame(nextHello));assert(writeFrame(reset));suiteLoop(6100);
+ // A refused phone START names its cause (60: game open) in byte 19.
+ const uint8_t start[]={0xb7,40,2,0};
+ assert(writeFrame(nextHello));suiteLoop(6050);readReply();
+ assert(writeFrame(start));suiteLoop(6080);
+ const auto busy=readReply();assert(busy[4]==11&&busy[19]==60&&uploads==1);
+ const uint8_t reset[]={0xb7,30,3,0,9,8,7,6,'B','R','F','R'};
+ assert(writeFrame(reset));suiteLoop(6100);
  auto committed=readReply();assert(committed[19]==0xfa&&resets==1);
  assert(writeFrame(nextHello));assert(readReply()==committed);
  suiteLoop(6200);assert(readReply()==committed&&resets==1);
- puts("PASS OTA immediate HELLO read, exact retry, nonce, queue full, wrap, reconnect, reset receipt");
+ puts("PASS OTA immediate HELLO read, exact retry, nonce, queue full, wrap, reconnect, busy reason, reset receipt");
 }
 '''
 

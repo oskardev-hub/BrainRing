@@ -446,7 +446,6 @@ final class SettingsScreen {
     if(open){
       deviceGroup(null,
         linked(11,"Індикатори команд","Світлодіоди біля команд",host::indicatorOptions),
-        linked(7,"Дротові входи лампи","Підтяжка GPIO для дротових кнопок",host.wirelessScreen::showWiredPull),
         linked(13,"MagicQ / Art‑Net","Світлові пульти в залі",host.artNetScreen::show),
         new Entry(18,"Діагностика","Журнал для підтримки",this::showDebug));
     }
@@ -516,7 +515,7 @@ final class SettingsScreen {
 
   void showDebug(){
     android.widget.ScrollView scroll=new android.widget.ScrollView(host);TextView log=host.text(host.mini.diagnostics(),11,host.INK);log.setTypeface(android.graphics.Typeface.MONOSPACE);log.setTextIsSelectable(true);log.setPadding(host.dp(12),host.dp(10),host.dp(12),host.dp(10));scroll.addView(log);
-    android.app.AlertDialog d=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Діагностика · DEBUG").setView(scroll).setNegativeButton("Закрити",null).setNeutralButton("Зчитати лампу",null).setPositiveButton("Копіювати",(dialog,w)->{android.content.ClipboardManager c=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);if(c!=null){c.setPrimaryClip(android.content.ClipData.newPlainText("BrainRing debug",host.mini.diagnostics()));host.toast("Діагностику скопійовано");}}).show();
+    android.app.AlertDialog d=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Діагностика").setView(scroll).setNegativeButton("Закрити",null).setNeutralButton("Зчитати лампу",null).setPositiveButton("Копіювати",(dialog,w)->{android.content.ClipboardManager c=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);if(c!=null){c.setPrimaryClip(android.content.ClipData.newPlainText("BrainRing debug",host.mini.diagnostics()));host.toast("Діагностику скопійовано");}}).show();
     if(host.mini.diagnosticRequested){d.getButton(-3).setEnabled(false);host.handler.post(new Runnable(){public void run(){if(!d.isShowing())return;if(host.mini.diagnosticRequested){host.handler.postDelayed(this,500);return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(true);}});}
     d.getButton(-3).setOnClickListener(v->{if(!host.mini.collectDiagnostic()){host.toast("Потрібна підключена лампа з BRD1 та MTU ≥ 247");return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(false);host.handler.post(new Runnable(){public void run(){if(!d.isShowing())return;if(host.mini.diagnosticRequested){host.handler.postDelayed(this,500);return;}log.setText(host.mini.diagnostics());d.getButton(-3).setEnabled(true);}});});
   }

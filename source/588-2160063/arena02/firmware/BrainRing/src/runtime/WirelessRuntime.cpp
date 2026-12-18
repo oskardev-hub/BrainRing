@@ -50,11 +50,10 @@ struct IndicatorPress { uint32_t at=0; uint16_t question=0; uint8_t cue=StageCou
 IndicatorPress indicatorPresses[ControllerCore::TEAMS];
 void indicatorKey(char* key,unsigned slot,unsigned stage){snprintf(key,12,"gi%u_%u",slot,stage);}
 bool effectCapable[BrainRadio::BUTTON_CAPACITY]={};uint8_t inputMode=2;
-uint8_t wiredPull=WiredPull::Off;
-bool applyWiredPull(uint8_t mode){
- const gpio_pull_mode_t pull=mode==WiredPull::Up?GPIO_PULLUP_ONLY:GPIO_FLOATING;
- bool ok=true;for(uint8_t pin:BUTTON_PINS)ok=(gpio_set_pull_mode(gpio_num_t(pin),pull)==ESP_OK)&&ok;
- return (gpio_set_pull_mode(gpio_num_t(RESET_PIN),pull)==ESP_OK)&&ok;
+const uint8_t wiredPull=WiredPull::Up;
+bool applyWiredPull(){
+ bool ok=true;for(uint8_t pin:BUTTON_PINS)ok=(gpio_set_pull_mode(gpio_num_t(pin),GPIO_PULLUP_ONLY)==ESP_OK)&&ok;
+ return (gpio_set_pull_mode(gpio_num_t(RESET_PIN),GPIO_PULLUP_ONLY)==ESP_OK)&&ok;
 }
 bool owner(uint32_t epoch);
 uint8_t pullReplyFrame[20]={};uint32_t pullReplyEpoch=0;bool pullReplyPending=false;
@@ -401,9 +400,9 @@ void publishRoster(uint32_t now){
 // Central runs NimBLE: IDF 4.4 requires MIN_MODEM even during ESP-NOW recovery.
 // This is modem coexistence, not deep sleep of the controller.
 void initializeWiredPull(){
- wiredPull=WiredPull::sanitize(preferences.getUChar("wiredPull",WiredPull::Off));
- if(!applyWiredPull(wiredPull)){wiredPull=WiredPull::Off;applyWiredPull(wiredPull);}
- quizLog("WIRED PULL mode=%u",unsigned(wiredPull));
+ // Drop the old selectable mode left by test builds; pull-up is fixed now.
+ preferences.remove("wiredPull");
+ if(!applyWiredPull())quizLog("WIRED PULL apply failed");
 }
 void initializeWireless(){
  inbox=xQueueCreate(64,sizeof(Rx));
@@ -451,12 +450,9 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
 #endif
   break;}
  case WiredPull::Read:break;
- case WiredPull::Write:{
-  ok=idle&&WiredPull::valid(p[3]);if(!idle)pullResult=WiredPull::Busy;else if(!ok)pullResult=WiredPull::Invalid;
-  if(ok){const uint8_t old=wiredPull;ok=WiredPull::change(wiredPull,p[3],[](uint8_t v){return preferences.putUChar("wiredPull",v)==1&&preferences.getUChar("wiredPull",255)==v;},applyWiredPull);
-   if(!ok)pullResult=WiredPull::Failed;
-   if(ok&&old!=wiredPull){inputPulses.fetch_and(~uint32_t(0x1f),std::memory_order_relaxed);if(inputMode!=2){modeGate.consume=true;modeGate.releasing=false;}quizLog("WIRED PULL mode=%u",unsigned(wiredPull));}
-  }break;}
+ case WiredPull::Write:
+  // Fixed pull-up: confirm Up, refuse anything else without changing pins.
+  ok=WiredPull::valid(p[3]);if(!ok)pullResult=WiredPull::Invalid;break;
  case 4:{
   ok=idle&&!pairToken&&p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6]&&ButtonOptions::valid(p+4)&&(ButtonOptions::pullMode(p[11])==options[p[3]].pull()||buttonReleases[p[3]]>=ButtonOptions::pullRelease)&&((p[5]<=7&&p[6]<=7&&p[7]<=7)||buttonReleases[p[3]]>=2160028);
 #if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
