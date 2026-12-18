@@ -11,6 +11,8 @@ import java.util.*;
 final class BleGattCallbacks extends BluetoothGattCallback {
 
   private final MiniBle host;
+  // ATT error codes on the protected characteristic, not HCI link status codes.
+  private static final int ATT_INSUFFICIENT_AUTHENTICATION = 0x05, ATT_INSUFFICIENT_AUTHORIZATION = 0x08;
   private static final UUID ACCESS = UUID.fromString("91510024-19aa-4410-b503-74da6065c010");
 
   BleGattCallbacks(MiniBle host) {
@@ -59,6 +61,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           return;
         host.record("ANDROID Service Changed · pending write=" + host.awaitingAck);
         if(host.ota!=null){host.ota.fail("Bluetooth: сервіси лампи змінилися під час OTA");return;}
+        host.notificationTx = null;
         host.serviceRefresh = true;
         host.ready = false;
         host.awaitingAck = false;
@@ -286,6 +289,8 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             return;
           }
           if(code!=BluetoothGatt.GATT_SUCCESS || value==null || value.length!=1 || value[0]!=1) {
+            if((code==ATT_INSUFFICIENT_AUTHENTICATION || code==ATT_INSUFFICIENT_AUTHORIZATION) && host.accessRefusal!=null)
+              host.accessRefusal.refused(host,host.reconnectAddress());
             host.disconnect();
             host.status("Доступ не підтверджено. Перевірте PIN. Після зміни коду забудьте лампу в Bluetooth.");
             return;
@@ -464,7 +469,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             if (!host.ready)
               host.initialSettings[host.readStage] = value.clone();
             else
-              host.listener.settings(value);
+              deliverReadConfig(value);
           }
           if (host.readStage == 1)
             host.lastColors = value.clone();
@@ -476,6 +481,22 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         advanceRead(source);
       }
     });
+  }
+
+  // A periodic scores read may complete after a later scoped game notification.
+  // Do not apply scores/round or unlock a controller mode from the older question.
+  // Check again when publishing buffered hydration data, not only on ATT completion.
+  private void deliverReadConfig(byte[] frame) {
+    if (frame != null && frame.length == 20 && frame[0] == 0x53) {
+      int[] board = host.boardSnapshot;
+      int question = (frame[10]&255) | ((frame[11]&255)<<8);
+      if (board != null && board.length >= 19 && board[18] > 0 && question != board[18]) {
+        host.gameSnapshotRequested = true; // The read may also have been ahead; poll, do not guess.
+        host.record("Ignored scores for a different scoped question");
+        return;
+      }
+    }
+    host.listener.settings(frame);
   }
 
   private void advanceRead(BluetoothGatt source) {
@@ -502,7 +523,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.lastSnapshotPoll = host.lastMetadataPoll;
           host.hydrating = true;
           for (byte[] config : host.initialSettings) if (config != null)
-            host.listener.settings(config.clone());
+            deliverReadConfig(config.clone());
           if (host.boardSnapshot != null)
             host.listener.snapshot(host.boardSnapshot.clone());
           host.hydrating = false;
@@ -574,22 +595,23 @@ final class BleGattCallbacks extends BluetoothGattCallback {
 
   @Override
   public void onCharacteristicChanged(final BluetoothGatt source, BluetoothGattCharacteristic characteristic, byte[] value) {
-    notification(source, characteristic.getUuid(), value);
+    notification(source, characteristic, value);
   }
 
   @Override
   public void onCharacteristicChanged(final BluetoothGatt source, BluetoothGattCharacteristic characteristic) {
-    notification(source, characteristic.getUuid(), characteristic.getValue());
+    notification(source, characteristic, characteristic.getValue());
   }
 
-  private void notification(final BluetoothGatt source, final UUID id, byte[] value) {
+  private void notification(final BluetoothGatt source, final BluetoothGattCharacteristic tx, byte[] value) {
     final byte[] b = value == null ? null : value.clone();
     host.h.post(new Runnable() {
 
       public void run() {
-        // Old handles can still send queued notifications during discovery.
-        // Once discovery finishes allow live updates even during hydration.
-        if (source == host.gatt && !host.serviceRefresh && !host.servicesRequested && host.readIds[0].equals(id))
+        // The same GATT may rediscover a different TX with an identical UUID.
+        // Keep early updates during hydration for the actual registered handle.
+        if (source == host.gatt && tx != null && tx == host.notificationTx &&
+            !host.serviceRefresh && !host.servicesRequested)
           host.notifyAck(b);
       }
     });

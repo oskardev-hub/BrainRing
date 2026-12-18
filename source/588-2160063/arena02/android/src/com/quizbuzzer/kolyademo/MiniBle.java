@@ -28,6 +28,8 @@ public final class MiniBle {
 
     void hardware(int team, boolean down, int token, int action);
 
+    // During scoped settings hydration the visible Activity can still show the old question.
+    default void pendingHardware(ControllerHardwareEvent event){hardware(event.team,event.down,event.token,event.action);}
     default void historicalHardware(ControllerHardwareEvent event){}
     default void historyGap(int dropped){}
     default void hydrationComplete(){}
@@ -41,6 +43,8 @@ public final class MiniBle {
   final Context context;
 
   final Listener listener;
+  interface AccessRefusal { void refused(MiniBle owner,String address); }
+  final AccessRefusal accessRefusal;
   final LampNetwork lampNetwork=new LampNetwork();
   final LampHotspot hotspot=new LampHotspot();
 
@@ -300,6 +304,9 @@ public final class MiniBle {
   BluetoothGatt gatt;
 
   BluetoothGattCharacteristic rx;
+  // One physical GATT can discover a new set of objects with the same UUIDs.
+  // A callback belongs to the subscribed characteristic, not just its UUID.
+  BluetoothGattCharacteristic notificationTx;
 
   String firmwareVersion = "";
 
@@ -380,7 +387,9 @@ public final class MiniBle {
     }
   };
 
-  public MiniBle(Context c, Listener l) {
+  public MiniBle(Context c, Listener l) { this(c,l,null); }
+  MiniBle(Context c, Listener l, AccessRefusal refusal) {
+    accessRefusal = refusal;
     context = c;
     listener = l;
     diagnosticPrefs=c.getSharedPreferences("br-diag-private",Context.MODE_PRIVATE);previousFaults=diagnosticPrefs.getString("faults","");if(previousFaults.length()>7000)previousFaults="";

@@ -37,7 +37,13 @@ final class BleTransactions {
       host.readGate.begin(host.readIds[0]);host.busy=true;quizStatusRead=true;
       host.snapshotReadNotificationRevision=host.snapshotNotificationRevision;
       host.operationAt=android.os.SystemClock.elapsedRealtime();
-      if(!gatt.readCharacteristic(tx)){host.readGate.cancel();host.busy=false;quizStatusRead=false;host.flush();}
+      if(!gatt.readCharacteristic(tx)){
+        // Android queued no ATT read, so no callback will schedule the next probe.
+        // Retry only the readback; the mode command already received its ACK.
+        host.readGate.cancel();host.busy=false;quizStatusRead=false;
+        if(quizReturning&&host.foregroundAllowed)host.h.postDelayed(this,750);
+        host.flush();
+      }
     }catch(SecurityException|IllegalStateException e){
       if(quizStatusRead){host.readGate.cancel();host.busy=false;quizStatusRead=false;}
       host.flush();
@@ -221,7 +227,14 @@ final class BleTransactions {
       if (host.lastEvent >= 0 && (short) (id - host.lastEvent) <= 0)
         return;
       host.lastEvent = id;
-      host.listener.hardware(event[1], event[2] != 0, event[3], event[4]);
+      if (!host.ready && MiniBle.SCOPED_TX.equals(host.readIds[0])) {
+        ControllerSnapshot seen = ControllerSnapshot.decode(host.boardSnapshot);
+        int question = seen == null ? -1 : seen.questionFor(event[3]);
+        int phase = question>0 ? host.boardSnapshot[0] : -1;
+        host.listener.pendingHardware(new ControllerHardwareEvent(event[1],event[2]!=0,event[3],event[4],phase,question==0?-1:question));
+      } else {
+        host.listener.hardware(event[1], event[2] != 0, event[3], event[4]);
+      }
       return;
     }
     int seq = MiniPacket.ack(value);

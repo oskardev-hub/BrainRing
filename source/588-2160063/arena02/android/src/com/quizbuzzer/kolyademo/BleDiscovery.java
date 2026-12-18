@@ -15,6 +15,15 @@ final class BleDiscovery {
 
   private final MiniBle host;
 
+  // One device can have several advertising sets. A newer non-connectable report
+  // for one must not hide another still-connectable set belonging to the lamp.
+  private static final class Observation {
+    final long at;
+    final boolean available;
+    Observation(long at, boolean available) { this.at = at; this.available = available; }
+  }
+  private final Map<String, Map<Integer, Observation>> seen = new HashMap<>();
+
   BleDiscovery(MiniBle host) {
     this.host = host;
   }
@@ -56,6 +65,7 @@ final class BleDiscovery {
       host.status("Перевірте Bluetooth та повторіть пошук");
       return;
     }
+    seen.clear();
     host.found.clear();
     host.names.clear();
     host.sawNonConnectable = false;
@@ -133,13 +143,15 @@ final class BleDiscovery {
             if (!host.scanning || epoch != host.scanEpoch)
               return;
             try {
+              if (r == null || r.getDevice() == null) return;
+              final long observedAt = r.getTimestampNanos();
+              if (observedAt < host.scanStartedNanos) return;
               ScanRecord record = r.getScanRecord();
               String name = record == null ? null : record.getDeviceName();
               if (name == null)
                 name = r.getDevice().getName();
               boolean service = record != null && record.getServiceUuids() != null && record.getServiceUuids().contains(new ParcelUuid(host.SERVICE));
               if (host.reconnectScan) {
-                if (r.getTimestampNanos() < host.scanStartedNanos) return;
                 if (host.retryDevice != null && r.getDevice().getAddress().equals(host.retryDevice.getAddress())) {
                   host.record("ADV selected RSSI=" + r.getRssi() + " connectable=" + (android.os.Build.VERSION.SDK_INT < 26 || r.isConnectable()));
                   if (android.os.Build.VERSION.SDK_INT >= 26 && !r.isConnectable()) {
@@ -162,14 +174,33 @@ final class BleDiscovery {
                 }
                 return;
               }
-              if (!ScanMatch.accepts(name, service))
-                return;
               String address = r.getDevice().getAddress();
-              if (!host.found.containsKey(address))
-                host.record("ADV " + address + " RSSI=" + r.getRssi() + " connectable=" + (android.os.Build.VERSION.SDK_INT < 26 || r.isConnectable()));
-              if (android.os.Build.VERSION.SDK_INT >= 26 && !r.isConnectable()) {
+              Map<Integer, Observation> sets = seen.get(address);
+              if (sets == null) {
+                if (!ScanMatch.accepts(name, service)) return;
+                sets = new HashMap<>();
+                seen.put(address, sets);
+              }
+              final boolean modern = android.os.Build.VERSION.SDK_INT >= 26;
+              final int sid = modern ? r.getAdvertisingSid() : -1;
+              final boolean available = !modern || r.isConnectable();
+              Observation prior = sets.get(sid);
+              if (prior != null && (observedAt < prior.at ||
+                  observedAt == prior.at && !prior.available && available)) return;
+              sets.put(sid, new Observation(observedAt, available));
+              if (prior == null)
+                host.record("ADV " + address + " RSSI=" + r.getRssi() + " connectable=" + available);
+              if (!available) {
                 host.sawNonConnectable = true;
-                host.status("Лампу знайдено, але вона поки не приймає підключення");
+                for (Observation set : sets.values()) if (set.available) return;
+                host.found.remove(address);
+                if (host.found.isEmpty()) {
+                  host.h.removeCallbacks(host.showResults);
+                  host.resultsScheduled = false;
+                  host.status("Лампу знайдено, але вона поки не приймає підключення");
+                } else {
+                  host.status("Знайдено ламп: " + host.found.size() + " · готуємо список…");
+                }
                 return;
               }
               host.found.put(address, r.getDevice());

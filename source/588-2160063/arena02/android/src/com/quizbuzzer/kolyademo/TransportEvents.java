@@ -38,16 +38,23 @@ final class TransportEvents implements MiniBle.Listener {
   MiniBle.Listener s=subscriber;if(s!=null)s.snapshot(values);
  }
  public void hydrationComplete(){
-  MiniBle.Listener s=subscriber;if(retired||!gap||s==null)return;gap=false;
-  if(wideScores!=null)s.settings(wideScores.clone());
-  for(TeamRosterState.Update u:roster.drain())s.roster(u,true);
-  while(!history.isEmpty())s.historicalHardware(history.removeFirst());
+  MiniBle.Listener s=subscriber;if(retired||s==null)return;boolean uiGap=gap;gap=false;
+  if(uiGap){
+   if(wideScores!=null)s.settings(wideScores.clone());
+   for(TeamRosterState.Update u:roster.drain())s.roster(u,true);
+  }
+  while(!history.isEmpty()){
+   ControllerHardwareEvent e=history.removeFirst().withSnapshot(latest);
+   if(!uiGap && latest!=null && e.observedQuestion>0 && latest.questionFor(e.token)==e.observedQuestion && (e.phase<0||e.phase==phase))
+    s.hardware(e.team,e.down,e.token,e.action);
+   else s.historicalHardware(e);
+  }
   if(dropped>0)s.historyGap(dropped);dropped=0;
  }
  public void wifiCommandRejected(int op,int reason){if(!retired&&subscriber!=null)subscriber.wifiCommandRejected(op,reason);}
  public void lampNetworkChanged(){if(!retired&&subscriber!=null)subscriber.lampNetworkChanged();}
  public void scoreHistoryChanged(){if(!retired&&subscriber!=null)subscriber.scoreHistoryChanged();}
- public void sessionReset(){latest=null;wideScores=null;phase=-1;roster.reset();if(gap){dropped+=history.size();history.clear();}if(!retired&&subscriber!=null)subscriber.sessionReset();}
+ public void sessionReset(){latest=null;wideScores=null;phase=-1;roster.reset();if(!history.isEmpty()){dropped+=history.size();history.clear();}if(!retired&&subscriber!=null)subscriber.sessionReset();}
  public void settings(byte[] frame){
   if(retired)return;
   MiniBle.Listener s=subscriber;
@@ -63,9 +70,14 @@ final class TransportEvents implements MiniBle.Listener {
   if(s!=null)s.settings(frame);
  }
  public void devices(List<BluetoothDevice> devices){MiniBle.Listener s=subscriber;if(!retired&&s!=null)s.devices(devices);}
+ public void pendingHardware(ControllerHardwareEvent e){
+  if(retired||!e.relevant())return;
+  if(history.size()==CAPACITY){history.removeFirst();dropped++;}
+  history.addLast(e);
+ }
  public void hardware(int team,boolean down,int token,int action){
   if(retired)return;
-  if(gap){ControllerHardwareEvent e=new ControllerHardwareEvent(team,down,token,action,phase);if(!e.relevant())return;if(history.size()==CAPACITY){history.removeFirst();dropped++;}history.addLast(e);return;}
+  if(gap){pendingHardware(new ControllerHardwareEvent(team,down,token,action,phase,latest==null?0:latest.questionFor(token)));return;}
   MiniBle.Listener s=subscriber;if(s!=null)s.hardware(team,down,token,action);
  }
 }

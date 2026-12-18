@@ -370,6 +370,7 @@ public class MainActivity extends Activity {
     if (state != null)
       soundUi.restorePending(state.getInt("soundPending", -1), state.getInt("soundMillis", 1000), state.getInt("soundGeneration", -1));
     if (state != null) {
+      sessionLease.repository.restoreSuppressedPeer(sessionLease,state.getString("bleSuppressedPeer"));
       resumeAddress = state.getString("resumeAddress");
       deviceScreen.pendingPeer = state.getString("pendingPeer");
       pendingMiniScan = state.getBoolean("pendingMiniScan",false);
@@ -1584,6 +1585,7 @@ public class MainActivity extends Activity {
       b.putInt("soundMillis", soundUi.pendingMillis());
       b.putInt("soundGeneration", soundUi.pendingGeneration());
     }
+    b.putString("bleSuppressedPeer",sessionLease.repository.suppressedPeer(sessionLease));
     b.putString("resumeAddress", mini.reconnectAddress());
     b.putString("pendingPeer", deviceScreen.pendingPeer);
     b.putBoolean("pendingMiniScan",pendingMiniScan);
