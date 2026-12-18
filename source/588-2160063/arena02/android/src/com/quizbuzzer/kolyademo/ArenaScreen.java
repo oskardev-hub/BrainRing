@@ -3,10 +3,8 @@ package com.quizbuzzer.kolyademo;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Intent;
 import android.os.Build;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -215,20 +213,6 @@ final class ArenaScreen {
  private String browserLabel(BrowserAccessFrame item){
   return (item.address.isEmpty()?"Браузер":("Браузер · "+item.address))+(item.tls?" · HTTPS":" · HTTP");
  }
- private void requestNotifications(){
-  AccessNotifications access=host.updateSessionLease().repository.accessNotifications;
-  if(access.permitted()){host.toast("Сповіщення про запити ввімкнено");return;}
-  if(Build.VERSION.SDK_INT>=33&&host.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-      !=android.content.pm.PackageManager.PERMISSION_GRANTED){
-   host.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},84);
-   return;
-  }
-  Intent settings=Build.VERSION.SDK_INT>=26?
-      new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,host.getPackageName()):
-      new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+host.getPackageName()));
-  host.startActivity(settings);
- }
-
  void show(){
   if(open())return;
   if(!host.mini.connected()){host.toast("Підключіть лампу, щоб відкрити цей розділ");return;}
@@ -297,7 +281,6 @@ final class ArenaScreen {
   pendingBox=host.col();box.addView(pendingBox);host.gap(box,10);
   box.addView(host.text("Довірені браузери",15,host.INK));
   devicesBox=host.col();box.addView(devicesBox);
-  box.addView(host.textAction("Сповіщати про нові запити",v->requestNotifications()));
   box.addView(host.text("Доступ діє для цього профілю браузера й тієї самої адреси. Після відкликання або очищення даних браузера знадобиться нове підтвердження.",12,host.MUTED));
   ProductScrollView scroll=new ProductScrollView(host);scroll.addView(box);
   AlertDialog window=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Ноутбук і проєктор")

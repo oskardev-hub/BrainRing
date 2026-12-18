@@ -35,7 +35,7 @@ const BR = {
     const control = new AbortController(), external = extra && extra.signal;
     const abort = () => control.abort();
     if (external) { if (external.aborted) abort(); else external.addEventListener('abort', abort, { once: true }); }
-    const deadline = setTimeout(abort, 8000);
+    const deadline = setTimeout(abort, method === 'GET' && (path === 'state' || path.startsWith('state?')) ? 2250 : 8000);
     try {
       const r = await fetch(API + path, Object.assign({ method, headers, body, credentials: 'same-origin', cache: 'no-store' }, extra || {}, { signal: control.signal }));
       if (Number(r.headers.get('Content-Length')) > 128 * 1024) throw new Error('Відповідь лампи завелика');

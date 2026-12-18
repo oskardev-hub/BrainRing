@@ -809,8 +809,9 @@ body.has-dock #toasts{bottom:var(--dock-space,164px)}
 .stage.finished .standings{margin-top:14px}
 
 /* The hand-off follows the last committed frame, even on another host. */
-#sending:empty,#sending:not(:empty)+#conn{display:none}
-#sending{font-size:.87em;color:var(--accent);font-weight:650}
+#sending{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#conn{justify-content:flex-end}
+@media(max-width:720px){#conn{min-width:5.6em}}
 .hall-signal{display:flex;align-items:center;gap:.6em;color:var(--accent);font-weight:650;font-size:.94rem;overflow-wrap:anywhere}
 .hall-signal::before{content:"";width:1em;height:.66em;border:1.7px solid currentColor;border-radius:3px;flex:none}
 .hall-signal.unknown{color:var(--muted)}

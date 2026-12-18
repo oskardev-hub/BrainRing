@@ -630,7 +630,7 @@ final class RemoteConsole {
     final int observedCommand = n;
     final long requestedAt = SystemClock.elapsedRealtime();
     polling = true;
-    final String path = RemotePresentation.statePath(state);
+    final String path = lastOk > 0 && requestedAt - lastOk >= STATE_FRESH_MS ? "state" : RemotePresentation.statePath(state);
     try {
       io.execute(() -> {
         JSONObject next = null; int status = 0; String why = "";
@@ -1284,11 +1284,11 @@ final class RemoteConsole {
     long now = SystemClock.elapsedRealtime();
     shown = renderKey(now);
     boolean fresh = state != null && now - lastOk < STATE_FRESH_MS;
-    link.setText(busy ? "Надсилаємо…" : fresh && scopeNow()==null ? "Оновлюємо стан…" :
+    link.setText(
         fresh && viewer() ? "Лише перегляд" :
         fresh ? (LampHotspot.ADDRESS.equals(lamp.address) ? "Мережа лампи" : host.compact() ? "На зв’язку" : "Лампа на зв’язку") :
         lastOk == 0 ? "Підключення…" : "Відновлюємо зв’язок…");
-    link.setTextColor(busy || fresh && scopeNow()==null ? host.ACC : fresh ? UiPalette.SUCCESS : lastOk == 0 ? host.MUTED : host.ACC);
+    link.setTextColor(fresh ? UiPalette.SUCCESS : lastOk == 0 ? host.MUTED : host.ACC);
     JSONObject a = arena();
     host.handler.removeCallbacks(clock);
     // Leave the safety controls attached and visible while they are still
@@ -1461,8 +1461,7 @@ final class RemoteConsole {
     if (!fresh || waiting) {
       verdictRow.clock("");
       verdictRow.bind("Стан не підтверджено", host.MUTED, false);
-      if (fresh) setPhase("Оновлюємо стан…", "", "Чекаємо на підтвердження лампи", host.SOFT, host.ACC);
-      else setPhase("Немає зв’язку", "", "Показано останні дані. Чекаємо на лампу.", host.SOFT, host.ACC);
+      if (!fresh) setPhase("Немає зв’язку", "", "Показано останні дані. Чекаємо на лампу.", host.SOFT, host.ACC);
     } else if (finished) {
       String note = RemotePresentation.saved(state)
           ? a.optBoolean("rehearsal") ? "Репетицію не записано в історію" : "Підсумки збережено в історії"
@@ -1590,7 +1589,7 @@ final class RemoteConsole {
       ready=ready && entries.canCommit();
     }
     primary.setVisibility(!answering && !label.isEmpty() ? View.VISIBLE : View.GONE);
-    primary.setText(busy ? "Надсилаємо…" : fresh && waiting && !finished ? "Оновлюємо стан…" : label);
+    primary.setText(label);
     primary.setEnabled(ready && !unconfirmedClockSave); primary.setAlpha(primary.isEnabled() ? 1f : .5f);
 
     secondaryRow.removeAllViews();

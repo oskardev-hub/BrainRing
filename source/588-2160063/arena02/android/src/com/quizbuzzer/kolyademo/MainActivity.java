@@ -1421,6 +1421,14 @@ public class MainActivity extends Activity {
 
   private void resumeReady() {
     LampWatch.appVisible = true;
+    if (Build.VERSION.SDK_INT >= 33 && !BuildInfo.TOUR &&
+        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      android.content.SharedPreferences permissions = getSharedPreferences("demo", 0);
+      if (!permissions.getBoolean("notificationsAsked", false)) {
+        permissions.edit().putBoolean("notificationsAsked", true).apply();
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 84);
+      }
+    }
     LampWatch.ensure(this);
     refreshLegacyBanner();
     if(sessionLease==null||!sessionLease.repository.owns(sessionLease)){finish();return;}

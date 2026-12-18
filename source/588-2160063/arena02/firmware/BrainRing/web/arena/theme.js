@@ -10,7 +10,7 @@
     ['summer', 'Літня'],
     ['autumn', 'Осіння'],
   ]);
-  const picker = document.getElementById('theme');
+  const picker = document.getElementById('theme') || document.createElement('select');
   const note = document.getElementById('theme-note');
   const root = document.documentElement;
   // The lamp and the offline simulator both allow local blob images. Keep
@@ -21,7 +21,7 @@
     <circle cx='16' cy='16' r='7.5' fill='url(#d)'/>
   </svg>`], { type: 'image/svg+xml' });
   root.style.setProperty('--br-buzzer', 'url("' + URL.createObjectURL(buzzer) + '")');
-  const still = document.getElementById('still');
+  const still = document.getElementById('still') || document.createElement('input');
   const preview = document.getElementById('preview');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   for (const [id, label] of labels) picker.add(new Option(label, id));
@@ -78,7 +78,7 @@
   });
   if (reduced.addEventListener) reduced.addEventListener('change', refresh);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refresh();
+    if (!document.hidden) saved ? load() : refresh();
   });
   window.addEventListener('pageshow', (e) => {
     if (e.persisted && saved) load();

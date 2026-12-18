@@ -288,7 +288,7 @@ body.fs #fullscreen,body.idle #fullscreen{opacity:0;pointer-events:none}
 body.idle .media-setup,body.fs .media-setup:not(:hover){opacity:0;pointer-events:none}
 #net{position:fixed;left:50%;transform:translateX(-50%);top:3vh;font-size:clamp(15px,2.2vh,36px);color:#ffe0ba;background:#2a1d10f2;border:1px solid #906130;border-radius:1em;padding:.7em 1em;display:flex;align-items:center;gap:.7em;opacity:0;transition:opacity .25s;z-index:9;pointer-events:none;max-width:90vw;width:max-content}
 #net.on{opacity:1}#net i{width:1.1vh;height:1.1vh;border-radius:50%;background:#e8a04f;animation:tick 1.4s infinite}
-#place{position:fixed;inset:0;z-index:70;display:grid;place-items:safe center;background:#04050be6;backdrop-filter:blur(6px);padding:12px;overflow:auto}
+#place{grid-template-columns:minmax(0,1fr);position:fixed;inset:0;z-index:70;display:grid;place-items:safe center;background:#04050be6;backdrop-filter:blur(6px);padding:12px;overflow:auto}
 body.fs #place,body.placed #place{display:none}
 .place-card{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:560px;padding:36px 40px;text-align:center;border:1px solid #2a3150;border-radius:22px;background:#0d1020;font:16px/1.45 var(--text);color:var(--ink);box-shadow:0 30px 80px #000a}
 .place-card b{font-size:24px}.place-card p{margin:0;color:var(--muted)}.place-card small{color:#aab3cb}
@@ -415,7 +415,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,.media-setup:focus
 body #fullscreen:focus-visible,body .media-setup:focus-within{opacity:1!important;pointer-events:auto!important}
 .media-setup,#fullscreen,.place-card button,.place-card select,.motion-option{min-height:44px}
 .media-setup{display:grid;align-content:center}
-.place-card{width:min(100%,560px);min-width:0;padding:clamp(16px,4vw,36px);background:var(--panel,#0d1020);border-color:var(--line2,#343e5e)}
+.place-card{overflow-wrap:anywhere;width:min(100%,560px);min-width:0;padding:clamp(16px,4vw,36px);background:var(--panel,#0d1020);border-color:var(--line2,#343e5e)}
 .place-card button{min-width:min(100%,260px)}
 .place-card button:not(.ghost){background:linear-gradient(125deg,var(--gold2),var(--gold));color:#10121a}
 .place-card select{max-width:100%}

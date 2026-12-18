@@ -227,9 +227,20 @@ function setConn(ok) {
   c.title = ok ? 'Лампа на зв’язку' : banner.textContent;
   if (!ok) for (const entry of App.media.values()) for (const media of entry.node.querySelectorAll('audio,video')) media.pause();
 }
+// The POST may already have succeeded. Only retry the read, never the command.
+async function confirmState() {
+  App.rev = -1;
+  const epoch = App.epoch;
+  await poll(true);
+  if (App.rev < 0 && !App.pairing && !App.otherMode && epoch === App.epoch && App.lastOk && Date.now() - App.lastOk < 3500) {
+    await new Promise(resolve => setTimeout(resolve, 180));
+    if (App.rev < 0 && !App.pairing && epoch === App.epoch) await poll(true);
+  }
+  if (App.rev < 0 && epoch === App.epoch && !App.pairing) { App.lastOk = 0; setConn(false); }
+}
 async function act(op, args, okText, context) {
   if (App.busy) return { ok: false, err: 'busy' };
-  if (App.pairing || !App.state || Date.now() - App.lastOk >= 3500) { toast('Немає свіжого стану лампи. Зачекайте відновлення зв\'язку.', 3500, 'bad'); return { ok: false, err: 'network' }; }
+  if (App.pairing || App.rev < 0 || !App.state || Date.now() - App.lastOk >= 3500) { toast('Немає свіжого стану лампи. Зачекайте відновлення зв\'язку.', 3500, 'bad'); return { ok: false, err: 'network' }; }
   if (App.state.persist && App.state.persist.recoveryFailed && op !== 'session.start') { toast('Збережену гру не вдалося відновити. Почніть нову лише після перевірки підсумків.', 5000, 'bad'); return { ok: false, err: 'recovery' }; }
   context = context || scopeOf(App.state);
   const latest = scopeOf(App.state);
@@ -238,19 +249,17 @@ async function act(op, args, okText, context) {
   }
   App.busy = true; document.body.classList.add('command-pending');
   const sending = document.getElementById('sending');
-  if (sending) sending.textContent = 'Надсилаємо…';
+  const progress = setTimeout(() => { if (sending) sending.textContent = 'Очікуємо підтвердження…'; }, 900);
   try {
     const r = await BR.cmd(op, Object.assign({}, args || {}, context));
     if (r.status === 401) { pairing(); return r; }
-    if (sending) sending.textContent = 'Звіряємо стан…';
     if (!r.ok) toast(op === 'unselect' && r.err === 'locked' ? 'Питання вже розпочато. Завершіть його перед поверненням на поле.' : explain(r), 4500, 'bad'); else if (okText) toast(okText);
     App.epoch++;
-    if (r.err === 'unconfirmed') App.lastOk = 0;
-    App.rev = -1; await poll(true);
-    if (App.rev < 0) { App.lastOk = 0; setConn(false); }
+    await confirmState();
     return r;
   } finally {
     App.busy = false; document.body.classList.remove('command-pending');
+    clearTimeout(progress);
     if (sending) sending.textContent = '';
   }
 }
@@ -1106,8 +1115,7 @@ async function classicAction(s, c, op) {
     App.busy = false; document.body.classList.remove('command-pending');
     App.epoch++; App.rev = -1; App.renderFailed = true;
     if (!App.pairing) {
-      await poll(true);
-      if (App.rev < 0) { App.lastOk = 0; setConn(false); }
+      await confirmState();
     }
   }
 }
