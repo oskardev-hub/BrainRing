@@ -339,7 +339,7 @@ int main(int argc,char**argv){
  else if(test=="local_wifi_join_failure"){localMetadata();joinFails=true;assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();assert(lastError==35&&!managedLocalWifi()&&cache.status().state==0&&selected==running);}
  else if(test=="local_wifi_truncated"){localMetadata();peerBytes.assign(16,0x42);peerBytes.resize(2048);assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();assert(lastError==DE_READ&&!managedLocalWifi()&&cache.status().state==0&&selected==running);}
  else if(test=="local_wifi_corruption"){localMetadata();peerBytes.assign(16,0x42);auto lamp=load("lamp.bin");lamp[5000]^=1;peerBytes.insert(peerBytes.end(),lamp.begin(),lamp.end());assert(managedUpload(40,nullptr,0,1)==0);finishPhoneWorker();assert(lastError==DE_VERIFY&&!managedLocalWifi()&&cache.status().state==0&&selected==running);}
- else if(test=="local_wifi_busy_game"){localMetadata();core.lamp.mode=false;core.live.phase=3;assert(managedUpload(40,nullptr,0,1)==11&&!worker);}
+ else if(test=="local_wifi_busy_game"){localMetadata();core.lamp.mode=false;core.live.phase=3;assert(managedUpload(40,nullptr,0,1)==11&&!worker&&managedLocalRefusal()==60);}
  else if(test=="generic_game_ota_guards"){
   newNode();prepareCache();assert(!managedBusy()&&managedReserved());
   core.lamp.mode=false;genericActive=true;
@@ -348,10 +348,10 @@ int main(int argc,char**argv){
   }
   genericActive=false;assert(managedSelectButtons(nullptr,2160045)==0);
   genericActive=true;managedLoop(clockMs);assert(!waiting&&managedGameplayAllowed(roster[0].data()));
-  // A signed metadata exchange can be cancelled, but never switches Wi-Fi
-  // during a generic session whose projected legacy phase appears idle.
-  localMetadata();assert(managedBusy());assert(managedUpload(40,nullptr,0,1)==11&&!worker);
-  assert(managedUpload(37,nullptr,0,1)==0&&!managedBusy());
+  // A phone transfer never starts (or even opens metadata) during a generic
+  // session whose projected legacy phase appears idle; the cause is named.
+  {uint8_t role=1;assert(managedUpload(38,&role,1,1)==11&&!managedBusy()&&!worker);}
+  assert(managedLocalRefusal()==60);
   genericActive=false;assert(localIdle());
  }
  else if(test=="generic_game_activation_guard"||test=="generic_game_activation_recheck"){

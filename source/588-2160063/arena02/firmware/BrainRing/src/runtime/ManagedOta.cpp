@@ -157,7 +157,7 @@ bool localIdle(){
 // reply to op 38/40 so the phone can name the cause instead of waiting.
 // 60 game open, 61 PC operator controls the lamp, 62 lamp Wi-Fi busy
 // (scan/join/settings), 63 radio owned by another transfer, 64 install.
-uint8_t managedLocalRefusal(){
+uint8_t localRefusalReason(){
   xSemaphoreTake(lock,portMAX_DELAY);
   const bool game=scenarioActiveLocked()||originalActiveLocked()||!(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);
   xSemaphoreGive(lock);
@@ -532,6 +532,9 @@ bool scheduleAudioRead(){
  return false;
 #endif
 }
+#ifndef BR_NATIVE_LOCAL_FIXTURE
+uint8_t managedLocalRefusal(){return localRefusalReason();}
+#endif
 bool managedBusy(){return uploading||worker||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held;}
 bool managedReserved(){return managedBusy()||cache.status().state;}
 static std::atomic<bool> resetDrain{false};
@@ -720,7 +723,7 @@ uint8_t managedUpload(uint8_t op,const uint8_t*data,unsigned n,uint32_t epoch){
 #ifndef BR_NATIVE_LOCAL_FIXTURE
   // Refuse before metadata when the transfer could never start: the phone
   // then stops at once with the reason instead of retrying START for a minute.
-  if(managedLocalRefusal())return 11;
+  if(localRefusalReason())return 11;
 #endif
   clearManual();localRequested=op==38;localConfigSize=0;memset(localConfig,0,sizeof(localConfig));
   uploading=true;uploadStarted=false;uploadRole=data[0];uploadMeta=0;uploadOwner=epoch;uploadAt=millis();uploadApproval=ApprovedRelease();progress=0;state=MU_CHECKING;return 0;
