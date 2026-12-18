@@ -558,7 +558,7 @@
       case 'board': {
         const cells = s.cells || [], left = cells.filter(c => !c[4]).length;
         return [top(s, [block.title ? h('span', {}, block.title) : null,
-          cells.length ? h('b', {}, 'Залишилося: ' + left + ' з ' + cells.length) : null]), board(s, block), scores(s)];
+          cells.length ? h('b', {}, 'Залишилося: ' + left + '/' + cells.length) : null]), board(s, block), scores(s)];
       }
       case 'question': return [head, question(s), scores(s, { floor: s.phase === 'answer' ? s.team : -1 })];
       default: return [splash(s)];
@@ -1025,7 +1025,7 @@
     const hiddenCount = Math.max(0, (f.total || 0) - (f.shown || 0));
     const top1 = rows.length && hiddenCount === 0 ? rows.filter(r => r.place === 1) : [];
     const confetti = top1.length ? confettiLayer(top1.map(r => s.teams[r.team].color)) : null;
-    return [top(s, hiddenCount ? h('b', {}, 'Відкрито: ' + shown + ' з ' + f.total) : null), center('final-scene',
+    return [top(s, hiddenCount ? h('b', {}, 'Відкрито: ' + shown + '/' + f.total) : null), center('final-scene',
       eyebrow('Фінал'), h('h1', {}, f.title || 'Переможці'),
       h('div', { class: 'final-list' + (f.total > 4 ? ' compact' : ''), style: { '--cols': f.total > 18 ? 4 : f.total > 10 ? 3 : 2 } },
         hiddenCount ? Array.from({ length: Math.min(hiddenCount, 3) }, (_, i) => h('div', { class: 'final-row hidden' }, h('span', { class: 'place' }, '?'), h('b', {}, '· · ·'))).reverse() : null,

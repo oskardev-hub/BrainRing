@@ -29,16 +29,21 @@ const RULE_FIELDS = [
 ];
 const Editor = {
   pkg: null, sel: { kind: 'pkg' }, baseRev: null, remoteId: null, file: null, dirty: false, check: { errors: [], warnings: [] }, timer: null,
-  revision: 0, saving: false, draftFailed: false, mediaBusy: false,
+  revision: 0, saving: false, draftFailed: false, draftChecked: false, mediaBusy: false,
+  // An unsaved game survives a reload: bring it back once, so the «Редактор»
+  // tab is visible right away instead of only after «Створити нову».
+  restoreDraft() {
+    if (this.pkg || this.draftChecked) return;
+    this.draftChecked = true;
+    let draft = null; try { draft = localStorage.getItem('br.scenarios.draft'); } catch (e) { this.draftFailed = true; }
+    if (draft) { try {
+      const d = JSON.parse(draft);
+      if (!this.editableShape(d.pkg)) throw Error('draft');
+      this.pkg = d.pkg; this.baseRev = d.baseRev; this.remoteId = d.remoteId; this.dirty = true;
+    } catch (e) { this.draftFailed = true; toast('Не вдалося відкрити збережену чернетку.', 5000, 'bad'); } }
+  },
   show() {
-    if (!this.pkg) {
-      let draft = null; try { draft = localStorage.getItem('br.scenarios.draft'); } catch (e) { this.draftFailed = true; }
-      if (draft) { try {
-        const d = JSON.parse(draft);
-        if (!this.editableShape(d.pkg)) throw Error('draft');
-        this.pkg = d.pkg; this.baseRev = d.baseRev; this.remoteId = d.remoteId; this.dirty = true;
-      } catch (e) { this.draftFailed = true; toast('Не вдалося відкрити збережену чернетку.', 5000, 'bad'); } }
-    }
+    this.restoreDraft();
     if (!this.pkg) this.pkg = BRPack.newPackage(this.freshId(), 'Нова гра');
     this.render();
   },

@@ -310,6 +310,7 @@ function render() {
   name.textContent = s.mode === 'arena' ? (s.arena.rehearsal ? 'Репетиція · ' : '') + (s.arena.title || 'Гра') : 'Пульт ведучого';
   document.body.classList.toggle('in-game', s.mode === 'arena');
   document.title = s.mode === 'arena' ? `${s.arena.title || 'Гра'} · BrainRing` : 'BrainRing · Пульт ведучого';
+  if (window.Editor && !Editor.pkg) Editor.restoreDraft();
   const editorTab = document.getElementById('editorTab'); if (editorTab) editorTab.classList.toggle('hidden', !(window.Editor && Editor.pkg && (Editor.dirty || App.tab === 'editor')));
   renderBanners(s);
   if (App.tab === 'game' && s.arena?.state === 'running' && !s.arena.technical &&
@@ -700,6 +701,32 @@ async function saveEntry(action, op, args, key, input) {
   const r = await action(op, args);
   if (r.ok && clearDraft(key, submitted)) render();
 }
+// The commit buttons save what the host typed but did not save row by row:
+// one press of «Зафіксувати результати» / «Закрити ставки» is enough.
+// Each accepted command moves the lamp revision, so the following command
+// takes a fresh scope, but only while the same game is on the same question.
+// Returns the action for the final command, or null when a save failed.
+async function flushDrafts(action, s, q, kind) {
+  const session = s.arena.session;
+  for (const [i, t] of s.teams.entries()) {
+    if (!t.active || t.blocked) continue;
+    const key = `${q}.${kind}.${i}`, draft = App.drafts.get(key);
+    if (!draft) continue;
+    const text = String(draft.value).trim(), number = Number(text);
+    if (text !== '' && !Number.isFinite(number) || kind === 'points' && text === '') {
+      toast(`Введіть допустиме число для команди ${t.name}.`, 4000, 'bad'); return null;
+    }
+    const value = text === '' ? null : number;
+    const r = kind === 'points' ? await action('mark', { q, team: i, mark: 'points', points: value }) :
+      await action(kind, { q, team: i, value });
+    if (!r.ok) return null;
+    clearDraft(key, draft);
+    const now = App.state;
+    if (!now || now.arena?.session !== session || now.arena?.q !== q) { toast(ERR.stale, 3500, 'bad'); return null; }
+    action = actionFor(now);
+  }
+  return action;
+}
 function clearHostMedia() {
   for (const entry of App.media.values()) {
     entry.active = false;
@@ -869,6 +896,7 @@ function programCard(g, info, roster) {
 function renderHome(s) {
   setDock(null);
   if (!App.libraryError) loadLibrary();
+  resumeButtonCheck();
   const running = (s.closedScenarioHall === true || hasClassicProgress(s)) && !s.persist?.recoveryFailed;
   const games = App.library && !App.libraryError ? userGames() : [];
   const selected = selectedGame(games);
@@ -973,31 +1001,45 @@ async function startButtonCheck() {
     const r = await Classic.cmd('check_on');
     if (App.pairing || App.state?.arena) return;
     if (!r.ok) { toast(r.res === 'unavailable' ? 'Зараз перевірка недоступна: спершу завершіть гру.' : 'Лампа не почала перевірку. Спробуйте між питаннями.', 4000, 'bad'); return; }
-    const check = App.check = { seen: [], last: 0, age: 0 }; render();
-    const tick = async () => {
-      if (App.check !== check) return;
-      const visual = () => JSON.stringify([check.seen, check.last, check.age < 1500, check.offline]);
-      const before = visual();
-      let st;
-      try { st = await Classic.state(); } catch (e) { /* retry */ }
-      if (App.check !== check) return;
-      if (App.state?.arena) { App.check = null; return; }
-      if (st?.status !== 200) { check.offline = true; check.last = 0; }
-      else if (Array.isArray(st.check?.seen)) Object.assign(check, st.check, { offline: false });
-      else App.check = null;
-      if (!App.check || before !== visual()) {
-        const panel = document.getElementById('home-button-check');
-        if (panel) {
-          const focused = panel.contains(document.activeElement), next = buttonCheckPanel(App.state);
-          panel.replaceWith(next);
-          if (focused) next.querySelector('button').focus({ preventScroll: true });
-        }
-      }
-      if (App.check) App.checkTimer = setTimeout(tick, check.offline ? 1200 : 300);
-    };
-    tick();
+    followButtonCheck({ seen: [], last: 0, age: 0 });
   } catch (e) { toast('Немає зв’язку з лампою.', 3000, 'bad'); }
   finally { App.checkBusy = false; }
+}
+// A check left running (page reloaded, another laptop) is shown again with
+// its «Готово», instead of looking like a Classic game on the lamp.
+async function resumeButtonCheck() {
+  if (App.check || App.checkBusy || App.checkProbed) return;
+  App.checkProbed = true;
+  try {
+    const st = await Classic.state();
+    if (!App.check && !App.pairing && !App.state?.arena && st?.status === 200 && Array.isArray(st.check?.seen))
+      followButtonCheck(Object.assign({ seen: [], last: 0, age: 0 }, st.check));
+  } catch (_) { /* nothing to resume */ }
+}
+function followButtonCheck(initial) {
+  const check = App.check = initial; render();
+  const tick = async () => {
+    if (App.check !== check) return;
+    const visual = () => JSON.stringify([check.seen, check.last, check.age < 1500, check.offline]);
+    const before = visual();
+    let st;
+    try { st = await Classic.state(); } catch (e) { /* retry */ }
+    if (App.check !== check) return;
+    if (App.state?.arena) { App.check = null; return; }
+    if (st?.status !== 200) { check.offline = true; check.last = 0; }
+    else if (Array.isArray(st.check?.seen)) Object.assign(check, st.check, { offline: false });
+    else App.check = null;
+    if (!App.check || before !== visual()) {
+      const panel = document.getElementById('home-button-check');
+      if (panel) {
+        const focused = panel.contains(document.activeElement), next = buttonCheckPanel(App.state);
+        panel.replaceWith(next);
+        if (focused) next.querySelector('button').focus({ preventScroll: true });
+      }
+    }
+    if (App.check) App.checkTimer = setTimeout(tick, check.offline ? 1200 : 300);
+  };
+  tick();
 }
 async function stopButtonCheck() {
   clearTimeout(App.checkTimer); App.check = null; render();
@@ -1043,11 +1085,19 @@ function gameFileButton(label, cls) {
 const CLASSIC_PHASES = { 0: 'Читання питання', 2: 'Кнопки відкриті', 3: 'Команда відповідає', 4: 'Питання завершено', 6: 'Час на відповідь вийшов', 7: 'Гру завершено' };
 function knownClassic(s) {
   return s?.mode === 'classic' && s.closedScenarioHall !== true && !s.persist?.recoveryFailed && s.classicProgress === true &&
-    Number.isInteger(s.question) && s.question > 0 && Number.isInteger(s.classicPhase) && !!CLASSIC_PHASES[s.classicPhase];
+    Number.isInteger(s.question) && s.question > 0 && Number.isInteger(s.classicPhase) && !!CLASSIC_PHASES[s.classicPhase] &&
+    !leftoverScores(s);
+}
+// Closing a finished game keeps its score on the lamp board (question 1,
+// reading). That is the last result, not a Classic game to «continue».
+function leftoverScores(s) {
+  return s?.mode === 'classic' && s.question === 1 && s.classicPhase === 0 && !!s.teams?.some(t => t.score !== 0);
 }
 function classicChoice(s) {
   if (s.closedScenarioHall === true) return el('div', { class: 'banner', role: 'status' },
     'Гру закрито. Зал не бачить підсумків. Оберіть наступну гру.');
+  if (leftoverScores(s)) return el('div', { class: 'banner', role: 'status' },
+    'На лампі залишився рахунок попередньої гри. Нова гра почне з нуля.');
   if (!knownClassic(s) || s.classicPhase === 7) return el('div', { class: 'banner warn' },
     'На лампі є попередній рахунок. Перевірте його на телефоні: нова гра або репетиція обнулить бали.');
   return el('div', { class: 'resume-classic' },
@@ -1395,7 +1445,7 @@ function stageCard(s, block, finished) {
   const rows = a.questions.filter(r => r[1] === a.block), at = q >= 0 ? rows.indexOf(a.questions[q]) : -1;
   const line = phaseLine(s), clock = a.technical ? null : stageClock(a);
   const quick = a.scenario === QUICK_ID;
-  const eyebrow = [a.header.blocks.length > 1 ? block.title || `Раунд ${a.block + 1}` : null, at >= 0 ? (quick ? `Питання ${at + 1}` : `Питання ${at + 1} з ${rows.length}`) : null].filter(Boolean).join(' · ');
+  const eyebrow = [a.header.blocks.length > 1 ? block.title || `Раунд ${a.block + 1}` : null, at >= 0 ? (quick ? `Питання ${at + 1}` : `Питання ${at + 1}/${rows.length}`) : null].filter(Boolean).join(' · ');
   const chips = [];
   if (q >= 0 && a.type !== 'buzzer') chips.push(el('span', { class: 'pill' }, QTYPE_UA[a.type] || a.type));
   if (q >= 0 && a.price && a.price !== 1) chips.push(el('span', { class: 'pill' }, plural(a.price, 'бал', 'бали', 'балів')));
@@ -2102,9 +2152,20 @@ function entriesPanel(s) {
     table.append(el('tr', {}, el('td', {}, t.name), el('td', {}, cell)));
   });
   return el('div', { style: { marginTop: '16px' } }, el('h3', {}, numeric ? 'Числа команд — бали за місцями нарахує лампа' : each ? 'Оцінки ставок' : 'Оцінки команд'), table,
-    el('p'), el('button', { class: 'primary', onclick: () => {
-      if (!each && s.teams.some((t, i) => t.active && !t.blocked && App.drafts.has(`${q}.${numeric ? 'value' : 'points'}.${i}`))) { toast('Спочатку збережіть введені числа / бали для кожної команди.', 4500, 'bad'); return; }
-      act('entries.commit', { q }, 'Результати зафіксовано');
+    el('p'), el('button', { class: 'primary', onclick: async () => {
+      const commit = each ? act : await flushDrafts(act, s, q, numeric ? 'value' : 'points');
+      if (!commit) return;
+      // Say what is missing instead of the lamp's generic «waiting».
+      const now = (App.state || s).arena, rows = now.entries || [], teams = (App.state || s).teams;
+      const playing = i => teams[i] && teams[i].active && !teams[i].blocked;
+      const missing = each ? rows.filter(e => playing(e.team) && e.bid !== undefined && e.mark !== 'correct' && e.mark !== 'wrong').length > 0 :
+        numeric ? !rows.some(e => playing(e.team) && e.value !== undefined && e.value !== null) :
+        !rows.some(e => playing(e.team) && e.mark && e.mark !== 'none');
+      if (missing) {
+        toast(each ? 'Оцініть кожну ставку: «Вірно» або «Невірно».' : numeric ? 'Внесіть число хоча б однієї команди.' : 'Оцініть хоча б одну команду.', 4500, 'bad');
+        return;
+      }
+      commit('entries.commit', { q }, 'Результати зафіксовано');
     } }, 'Зафіксувати результати'));
 }
 function bidsPanel(s, each = false) {
@@ -2120,8 +2181,12 @@ function bidsPanel(s, each = false) {
   const choose = each ? null : rememberSelect(el('select', { 'aria-label': 'При нічиї грає' }, el('option', { value: -1 }, 'найвища ставка'), s.teams.map((t, i) => t.active && !t.blocked ? el('option', { value: i }, t.name) : null)), `${q}.bidTie`);
   return el('div', { style: { marginTop: '16px' } }, el('h3', {}, 'Ставки — глядачі не бачать їх до закриття'), table, el('p'),
     el('div', { class: 'row' }, el('button', { class: 'primary', onclick: async () => {
-      if (s.teams.some((t, i) => t.active && !t.blocked && App.drafts.has(`${q}.bid.${i}`))) { toast('Спочатку збережіть введені ставки кожної команди.', 4000, 'bad'); return; }
-      const r = await act('bids.close', { q, team: choose ? Number(choose.value) : -1 });
+      const close = await flushDrafts(act, s, q, 'bid');
+      if (!close) return;
+      if (!((App.state || s).arena.entries || []).some(e => e.bid !== undefined && e.bid !== null)) {
+        toast('Внесіть ставку хоча б однієї команди.', 4500, 'bad'); return;
+      }
+      const r = await close('bids.close', { q, team: choose ? Number(choose.value) : -1 });
       if (r.err === 'tie') toast('Однакові ставки: оберіть команду в списку «При нічиї грає» й закрийте ще раз', 5000);
     } }, 'Закрити ставки'), choose ? el('label', { class: 'inline' }, 'При нічиї грає', choose) : null));
 }
