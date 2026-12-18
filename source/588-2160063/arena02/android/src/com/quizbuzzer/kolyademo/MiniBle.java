@@ -131,6 +131,12 @@ public final class MiniBle {
   boolean receiverRegistered;
 
   boolean foregroundAllowed = true;
+  // Initial encrypted access may display Android's system PIN activity.
+  // Neither flag grants access or allows background subscriptions.
+  boolean accessPending, parkedAccess, waitingForBond;
+  boolean pixelHandshake() {
+    return compatibilityMode && adaptiveConnection && android.os.Build.VERSION.SDK_INT >= 37;
+  }
 
   int scanEpoch;
 
@@ -253,7 +259,7 @@ public final class MiniBle {
     if(value.startsWith("OTA retry ")||value.startsWith("OTA FAIL ")||value.startsWith("TEST profile=")||value.startsWith("DEVICE ")||value.startsWith("PROFILE ")||
        value.startsWith("ADV ")||value.startsWith("GATT ")||value.startsWith("ANDROID GATT=")||
        value.startsWith("FAIL ")||value.startsWith("APP deadline")||value.startsWith("APP recovery")||
-       value.startsWith("ANDROID MTU=")||value.startsWith("MTU completed")||value.startsWith("RECOVERY ")||
+       value.startsWith("SETUP ")||value.startsWith("ANDROID MTU=")||value.startsWith("MTU completed")||value.startsWith("RECOVERY ")||
        value.startsWith("ATT insufficient")||value.startsWith("OPTIONAL metadata")||value.equals("готово")){
       if(connectionTrace.size()>=160)connectionTrace.removeFirst();
       connectionTrace.addLast(line);
@@ -521,7 +527,7 @@ public final class MiniBle {
   final Runnable connectTimeout = new Runnable() {
 
     public void run() {
-      if (!ready&&(foregroundAllowed||!keepGatt())) {
+      if (!ready&&(foregroundAllowed||parkedAccess||!keepGatt())) {
         record("APP deadline · connection/handshake · stage=" + stage + "");
         connectionFailure(147);
       }

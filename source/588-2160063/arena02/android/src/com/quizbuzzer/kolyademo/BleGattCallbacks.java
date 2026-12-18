@@ -106,8 +106,8 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         if (state == BluetoothProfile.STATE_CONNECTED && !host.physicalConnected)
           try {
             host.syncStartedAt=0;host.physicalConnected = true;
-            try{host.record("HANDSHAKE PRIORITY HIGH requested="+source.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH));}
-            catch(RuntimeException ignored){host.record("HANDSHAKE priority unavailable; continue");}
+            // Do not race Pixel's encryption/service setup with an interval update.
+            if (!host.pixelHandshake()) requestFastLink(source);
             host.h.removeCallbacks(host.connectTimeout);
             host.h.postDelayed(host.connectTimeout, host.compatibilityMode ? 60000 : 30000);
             host.servicesRequested = true;
@@ -116,7 +116,12 @@ final class BleGattCallbacks extends BluetoothGattCallback {
             host.status("Лампу знайдено · готуємо зв’язок…");
             host.discoveryStarted = false;
             host.h.removeCallbacks(host.discoveryLater);
-            host.h.postDelayed(host.discoveryLater, 120);
+            int bond = source.getDevice().getBondState();
+            host.waitingForBond = bond == BluetoothDevice.BOND_BONDING;
+            int settle = host.pixelHandshake() && bond != BluetoothDevice.BOND_NONE
+                ? (host.connectRetries == 0 ? 600 : 950) : 120;
+            host.record("SETUP discovery delay=" + settle + "ms bond=" + bond);
+            host.h.postDelayed(host.discoveryLater, settle);
           } catch (SecurityException e) {
             host.disconnect();
           }
@@ -132,6 +137,8 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         if (source != host.gatt || !host.servicesRequested || !host.discoveryStarted)
           return;
         host.discoveryStarted = false;
+        host.record("SETUP services status=" + code + " elapsed=" +
+            (android.os.SystemClock.elapsedRealtime() - host.operationAt) + "ms");
         if (code != 0) {
           host.servicesRequested = false;
           host.gattFailure(code);
@@ -198,7 +205,9 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           host.status(source.getDevice().getBondState()==BluetoothDevice.BOND_BONDED
               ? "Перевіряємо доступ до лампи…"
               : "Введіть 6 цифр PIN лампи у вікні Bluetooth");
+          host.accessPending = true;
           if(!source.readCharacteristic(gate)) {
+            host.accessPending = false;
             host.readGate.cancel();
             host.connectionFailure(257);
           }
@@ -207,6 +216,14 @@ final class BleGattCallbacks extends BluetoothGattCallback {
         }
       }
     });
+  }
+
+  private void requestFastLink(BluetoothGatt source) {
+    try {
+      host.record("SETUP priority high=" + source.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH));
+    } catch (RuntimeException unavailable) {
+      host.record("SETUP priority unavailable; continue");
+    }
   }
 
   private void subscribe(BluetoothGatt source,BluetoothGattCharacteristic tx) {
@@ -251,7 +268,14 @@ final class BleGattCallbacks extends BluetoothGattCallback {
       public void run() {
         if(ACCESS.equals(id)) {
           if (source != host.gatt || !host.readGate.complete(ACCESS)) return;
+          host.accessPending = false;
+          host.record("SETUP access status=" + code);
           if (host.retireFailedAtt(code)) return;
+          if (host.parkedAccess && !host.foregroundAllowed) {
+            // Do not cache the access decision. Recheck services and PIN on resume.
+            host.serviceRefresh = true;
+            return;
+          }
           if (host.serviceRefresh || !host.foregroundAllowed) {
             host.rediscoverServices(source);
             return;
@@ -486,7 +510,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           long end=android.os.SystemClock.elapsedRealtime();boolean resync=host.syncStartedAt!=0;long elapsed=end-(resync?host.syncStartedAt:host.attemptAt);host.syncStartedAt=0;host.diag(DiagnosticJournal.SYNC,0,resync?3:2,(int)elapsed,0);host.record((resync?"RESYNC":"HANDSHAKE")+" total="+elapsed+"ms");
           // Stay on the fast interval while the app is on screen: BALANCED made Android pick
           // interval 39 / latency 5 (field log), so every command waited 300-400 ms.
-          // pauseDiscovery() lowers it when the app leaves the screen.
+          if (host.pixelHandshake() && !resync && source == host.gatt) requestFastLink(source);
           host.h.removeCallbacks(host.connectTimeout);
           host.status(host.metadataUnavailable ? "Підключено · дані пристрою тимчасово недоступні" : "Лампу підключено");
         }

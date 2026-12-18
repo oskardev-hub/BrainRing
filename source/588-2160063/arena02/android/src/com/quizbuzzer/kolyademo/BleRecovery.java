@@ -103,8 +103,10 @@ final class BleRecovery {
       }, retireDelay + 100);
       return;
     }
+    final int bond;
     try {
-      host.record("DEVICE " + d.getAddress() + " type=" + d.getType() + " bond=" + d.getBondState());
+      bond = d.getBondState();
+      host.record("DEVICE " + d.getAddress() + " type=" + d.getType() + " bond=" + bond);
     } catch (SecurityException e) {
       host.disconnect();
       host.status("Надайте дозвіл Bluetooth");
@@ -115,10 +117,15 @@ final class BleRecovery {
     try {
       host.attemptAt = android.os.SystemClock.elapsedRealtime();
       host.nativeDisconnected = false;
-      // Pixel: begin with a bounded public-API37 automatic connection after a fresh ADV.
-      // A second attempt uses the independent documented LE1M/Handler entry point.
+      // For a paired Pixel with a live advertisement use direct, LE1M, then
+      // bounded automatic. Keep the existing unpaired and legacy profiles.
+      boolean adaptive = host.adaptiveConnection;
+      boolean modern = host.compatibilityMode && (!adaptive || host.connectRetries != 1);
+      boolean automatic = modern && (adaptive
+          ? host.connectRetries == 2 || bond == BluetoothDevice.BOND_NONE
+          : host.connectRetries > 0);
       long deadline = host.compatibilityMode ? 32000 : (host.connectRetries == 0 ? 20000 : 12000);
-      host.gatt = BleConnector.connect(d, host.context, host.callbacks, host.h, host.compatibilityMode || host.connectRetries == 2, host.compatibilityMode && (!host.adaptiveConnection || host.connectRetries != 1), host.compatibilityMode && (host.adaptiveConnection ? host.connectRetries != 1 : host.connectRetries > 0), new BleConnector.Trace() {
+      host.gatt = BleConnector.connect(d, host.context, host.callbacks, host.h, host.compatibilityMode || host.connectRetries == 2, modern, automatic, new BleConnector.Trace() {
 
         public void add(String s) {
           host.record(s);
@@ -207,6 +214,15 @@ final class BleRecovery {
     // Stay on the fast link in the background too: a relaxed interval with slave latency made the
     // lamp lose the phone (supervision timeout 0x208) while its radio was busy with Wi-Fi and buttons.
     host.h.removeCallbacks(host.retryConnect);
+    // The PIN dialog can pause MainActivity during the first access read.
+    // Leave both original deadlines armed. Never start another ATT operation here.
+    if (host.physicalConnected && host.gatt != null && !host.userDetached &&
+        !host.hadReadySession && (host.accessPending || host.parkedAccess || host.waitingForBond)) {
+      host.parkedAccess = true;
+      host.h.removeCallbacks(host.discoveryLater);
+      host.record("SETUP paused during pairing/access");
+      return;
+    }
     // Retire an in-flight connection/handshake before a delayed Android callback
     // can subscribe and switch the lamp into quiz mode while the app is hidden.
     if (!host.keepGatt() && (host.retryDevice != null || host.gatt != null)) {
@@ -232,6 +248,13 @@ final class BleRecovery {
       host.foregroundAllowed = true;
       if(host.userDetached)return;
       try { if (host.gatt != null && host.ready) host.gatt.requestConnectionPriority(android.bluetooth.BluetoothGatt.CONNECTION_PRIORITY_HIGH); } catch (RuntimeException ignored) {}
+      if (host.parkedAccess) {
+        host.parkedAccess = false;
+        host.record("SETUP foreground after pairing/access");
+        if (host.waitingForBond) host.h.post(host.discoveryLater);
+        else if (!host.accessPending && host.gatt != null) host.rediscoverServices(host.gatt);
+        return;
+      }
       if (host.keepGatt()) {
         long now = android.os.SystemClock.elapsedRealtime();
         host.ackTime = now;
@@ -287,6 +310,7 @@ final class BleRecovery {
     host.lampNetwork.reset();host.hotspot.reset();
     host.resetQuizReturn();
     host.listener.sessionReset();
+    host.accessPending = host.parkedAccess = host.waitingForBond = false;
     host.readGate.cancel();
     host.reconnectScan = false;
     host.seekFreshAdvertisement = false;

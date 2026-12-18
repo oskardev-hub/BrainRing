@@ -57,7 +57,7 @@ std::vector<uint8_t> Preferences::bytes;bool Preferences::fail=false;std::map<st
 namespace BrainRingRuntime{
 struct AudioRequest{uint8_t packet[20];uint32_t epoch;};
 uint16_t operatorPairingCode(){return 1234;}
-ControllerCore core;BlePeer blePeer;bool connected=true,pendingAck=false,pendingReject=false;
+ControllerCore core;BlePeer blePeer;bool connected=true,statusSubscribed=true,pendingAck=false,pendingReject=false;
 uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;
 struct TX{std::vector<uint8_t>last;void notify(const uint8_t*p,size_t n){last.assign(p,p+n);}}mockTX,*tx=&mockTX;
 bool originalWorkBusy(){return false;}bool workerAvailable=true,scheduleOkay=true;bool settingsWorkBusy(){return false;}bool audioReadBusy(){return false;}bool settingsWorkerAvailable(){return workerAvailable;}bool scheduleWifiSettingsWork(){return scheduleOkay;}
@@ -92,7 +92,8 @@ int main(){blePeer.connect(1);initializeWifi();updateWifi(now);assert(WiFi.modeV
  WiFi.statusValue=0;updateWifi(++now);int joins=WiFi.joins;
  assert(run(request(0)));assert((tx->last[18]&15)==WifiReason::SignalLost);
  now+=998;updateWifi(now);assert(WiFi.joins==joins);
- updateWifi(++now);assert(WiFi.joins==joins+1);
+ statusSubscribed=false;updateWifi(++now);assert(WiFi.joins==joins);
+ statusSubscribed=true;updateWifi(++now);assert(WiFi.joins==joins+1);
  credentials("Changed","newpass1");Preferences::fail=true;assert(!run(request(3)));assert(WiFi.savedName=="QuizWiFi");Preferences::fail=false;
  // Active question rejects scan and credential mutation, including forget.
  core.lamp.mode=false;core.live.phase=2;assert(!run(request(4)));assert(!run(request(5)));core.live.phase=0;

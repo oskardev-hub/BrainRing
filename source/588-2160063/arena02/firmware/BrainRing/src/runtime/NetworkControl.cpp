@@ -176,6 +176,9 @@ void updateWifi(uint32_t now){
  if(upload.active){xSemaphoreTake(lock,portMAX_DELAY);bool valid=blePeer.current(upload.epoch);xSemaphoreGive(lock);if(!valid||uint32_t(now-upload.at)>15000)upload.abort();}
  xSemaphoreTake(lock,portMAX_DELAY);
  const bool idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;
+ // Avoid new Wi-Fi association/channel work while the central is finding
+ // services, authenticating and enabling notifications. Keep existing links.
+ const bool openingBle=connected&&!statusSubscribed;
  xSemaphoreGive(lock);
  // Do not start an infrastructure association or a channel scan while an
  // active question is being answered. Preserve an already established link.
@@ -184,7 +187,7 @@ void updateWifi(uint32_t now){
   WiFi.scanDelete();scanning=false;scanLaunching=false;scanError=4;
   nextJoin=now;
  }
- if(idle&&restart){
+ if(idle&&!openingBle&&restart){
   restart=false;if(scanning)esp_wifi_scan_stop();scanning=false;scanLaunching=false;
   joining=false;failures=0;nextJoin=now;WiFi.disconnect(false,false);
   // New router settings (or recovery after OTA): give the router a fresh chance.
@@ -194,7 +197,7 @@ void updateWifi(uint32_t now){
  }
  // Another owner (local OTA offer) may have closed the hotspot.
  if(apUp&&!apMode())apUp=false;
- if(apPolicy.wanted(configured(),currentRouterIp.load()!=0,now)&&!apUp&&idle&&!scanning&&int32_t(now-apRetryAt)>=0){
+ if(apPolicy.wanted(configured(),currentRouterIp.load()!=0,now)&&!apUp&&idle&&!openingBle&&!scanning&&int32_t(now-apRetryAt)>=0){
   if(!apSsid[0])loadApCredentials();
   // Stay on the current channel: the ESP-NOW buttons listen there.
   uint8_t channel=0;wifi_second_chan_t second;if(esp_wifi_get_channel(&channel,&second)!=ESP_OK||!channel)channel=LampAccessPoint::Channel;
@@ -206,10 +209,10 @@ void updateWifi(uint32_t now){
 #endif
   }else{station();apRetryAt=now+5000;}
  }
- if(idle&&scanning&&!scanPrepared){
+ if(idle&&!openingBle&&scanning&&!scanPrepared){
   station();if(WiFi.status()!=WL_CONNECTED)WiFi.disconnect(false,false);WiFi.scanDelete();scanPrepared=true;
  }
- if(idle&&scanning&&scanLaunching&&int32_t(now-scanLaunchAt)>=0){
+ if(idle&&!openingBle&&scanning&&scanLaunching&&int32_t(now-scanLaunchAt)>=0){
    int result=WiFi.scanNetworks(true,false,scanRetries!=0,350);
    if(result==WIFI_SCAN_RUNNING||result>=0)scanLaunching=false;
    else if(uint32_t(now-scanAt)<3000){WiFi.scanDelete();scanLaunchAt=now+400;}
@@ -267,7 +270,7 @@ void updateWifi(uint32_t now){
 #endif
   }
   if(joining&&associated)awaitingDhcp=true;
-  if(idle&&!joining&&apPolicy.routerJoinAllowed()&&int32_t(now-nextJoin)>=0)join(now,true);
+  if(idle&&!openingBle&&!joining&&apPolicy.routerJoinAllowed()&&int32_t(now-nextJoin)>=0)join(now,true);
  }
  bool send=false;xSemaphoreTake(lock,portMAX_DELAY);if(replyPending&&connected&&blePeer.current(replyEpoch)&&!pendingAck&&!pendingReject){send=true;replyPending=false;}if(!connected||!blePeer.current(replyEpoch))replyPending=false;xSemaphoreGive(lock);
  if(send){uint8_t b[20]={0x67,4,replyKind};

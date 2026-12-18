@@ -76,9 +76,21 @@ final class BleHandshake {
       host.rediscoverServices(source);
       return;
     }
-    host.step("пошук сервісів");
-    host.operationAt = android.os.SystemClock.elapsedRealtime();
     try {
+      // Never queue ATT discovery while the system is still exchanging keys.
+      // connectTimeout bounds the wait even if a phone never finishes bonding.
+      if (source.getDevice().getBondState() == BluetoothDevice.BOND_BONDING) {
+        if (!host.waitingForBond) host.record("SETUP waiting for bond");
+        host.waitingForBond = true;
+        host.step("створення пари");
+        host.operationAt = android.os.SystemClock.elapsedRealtime();
+        host.h.removeCallbacks(host.discoveryLater);
+        host.h.postDelayed(host.discoveryLater, 300);
+        return;
+      }
+      host.waitingForBond = false;
+      host.step("пошук сервісів");
+      host.operationAt = android.os.SystemClock.elapsedRealtime();
       // Only invalidations received after this point need another discovery.
       host.serviceRefresh = false;
       host.discoveryStarted = true;
