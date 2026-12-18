@@ -4,10 +4,34 @@ import org.robolectric.*;import org.robolectric.annotation.*;import org.robolect
 import android.view.*;import android.widget.*;import android.os.*;
 import android.bluetooth.*;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import org.robolectric.shadow.api.Shadow;
 import java.util.UUID;
 import org.robolectric.util.ReflectionHelpers;
-@RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35},qualifiers="w360dp-h800dp-mdpi",shadows=ReadableGattShadow.class) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
+@RunWith(RobolectricTestRunner.class) @Config(sdk={23,32,35},qualifiers="w360dp-h800dp-mdpi",shadows=ReworkSessionTest.SubscribeShadow.class) @LooperMode(LooperMode.Mode.PAUSED) @GraphicsMode(GraphicsMode.Mode.LEGACY) @ConscryptMode(ConscryptMode.Mode.OFF) @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class ReworkSessionTest {
+ @Implements(BluetoothGatt.class)
+ public static class SubscribeShadow extends ReadableGattShadow {
+  BluetoothGattCharacteristic registered;
+  BluetoothGattDescriptor descriptor;
+  // Robolectric implements service discovery only from API 26; the platform API is older.
+  @Implementation protected boolean discoverServices(){return super.discoverServices();}
+  @Implementation protected boolean setCharacteristicNotification(BluetoothGattCharacteristic c,boolean enabled){
+   boolean accepted=super.setCharacteristicNotification(c,enabled);
+   if(accepted&&enabled)registered=c;
+   return accepted;
+  }
+  private boolean startDescriptor(BluetoothGattDescriptor d,byte[] value){
+   if(registered==null||registered.getDescriptor(MiniBle.CCCD)!=d||
+       !Arrays.equals(value,BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE))return false;
+   descriptor=d;return true;
+  }
+  @Implementation(maxSdk=32) protected boolean writeDescriptor(BluetoothGattDescriptor d){return startDescriptor(d,d.getValue());}
+  @Implementation(minSdk=33) protected int writeDescriptor(BluetoothGattDescriptor d,byte[] value){
+   return startDescriptor(d,value)?BluetoothStatusCodes.SUCCESS:BluetoothStatusCodes.ERROR_UNKNOWN;
+  }
+ }
  ActivityController<MainActivity> c;MainActivity a;
  @Before public void start(){c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=c.get();a.otaNotice.stop();}
  @After public void stop(){a.mini.detachByUser();c.pause().stop().destroy();}
@@ -20,22 +44,65 @@ public class ReworkSessionTest {
   final BluetoothDevice device;
   final BluetoothGatt gatt;
   final BluetoothGattService service;
-  final BluetoothGattCharacteristic name, scoped, legacy;
-  Peer(String address) {
+  final BluetoothGattCharacteristic name, scoped, legacy, access;
+  final SubscribeShadow shadow;
+  Peer(String address) {this(address,false);}
+  Peer(String address,boolean handshake) {
    device=BluetoothAdapter.getDefaultAdapter().getRemoteDevice(address);
-   gatt=device.connectGatt(a.getApplicationContext(),false,new BluetoothGattCallback(){});
+   gatt=device.connectGatt(a.getApplicationContext(),false,handshake?a.mini.callbacks:new BluetoothGattCallback(){});
    service=new BluetoothGattService(MiniBle.SERVICE,BluetoothGattService.SERVICE_TYPE_PRIMARY);
-   name=add(a.mini.readIds[6],BluetoothGattCharacteristic.PROPERTY_READ);
-   scoped=add(MiniBle.SCOPED_TX,BluetoothGattCharacteristic.PROPERTY_NOTIFY);
+   name=handshake?null:add(a.mini.readIds[6],BluetoothGattCharacteristic.PROPERTY_READ);
+   scoped=add(MiniBle.SCOPED_TX,BluetoothGattCharacteristic.PROPERTY_READ|BluetoothGattCharacteristic.PROPERTY_NOTIFY);
    legacy=add(MiniBle.TX,BluetoothGattCharacteristic.PROPERTY_NOTIFY);
-   Shadows.shadowOf(gatt).addDiscoverableService(service);
-   gatt.discoverServices();
+   access=handshake?add(UUID.fromString("91510024-19aa-4410-b503-74da6065c010"),BluetoothGattCharacteristic.PROPERTY_READ):null;
+   if(handshake){
+    scoped.addDescriptor(new BluetoothGattDescriptor(MiniBle.CCCD,BluetoothGattDescriptor.PERMISSION_WRITE));
+    add(MiniBle.RX,BluetoothGattCharacteristic.PROPERTY_WRITE);
+    for(int i=1;i<=5;i++)add(a.mini.readIds[i],BluetoothGattCharacteristic.PROPERTY_READ);
+   }
+   shadow=Shadow.extract(gatt);
+   shadow.addDiscoverableService(service);
+   if(!handshake)gatt.discoverServices();
    // The API 23 shadow's discovery does not populate the Android service list.
    if (Build.VERSION.SDK_INT==23) {
     ReflectionHelpers.setField(service,"mDevice",device);
     ReflectionHelpers.setField(gatt,"mServices",new java.util.ArrayList<>(java.util.Collections.singletonList(service)));
    }
+   if(!handshake)assertSame(service,gatt.getService(MiniBle.SERVICE));
+  }
+  void subscribeThroughHandshake() {
+   MiniBle ble=a.mini;
+   // The API 23 framework shadow does not retain connectGatt's callback.
+   if(shadow.getGattCallback()==null)shadow.setGattCallback(ble.callbacks);
+   shadow.allowCharacteristicNotification(scoped);
+   ble.gatt=gatt;ble.retryDevice=device;
+   ble.callbacks.onConnectionStateChange(gatt,BluetoothGatt.GATT_SUCCESS,BluetoothProfile.STATE_CONNECTED);
+   Shadows.shadowOf(Looper.getMainLooper()).idleFor(750,TimeUnit.MILLISECONDS);
    assertSame(service,gatt.getService(MiniBle.SERVICE));
+   assertTrue(ble.diagnostics(),ble.accessPending&&ble.readGate.pending());
+   reply(access,new byte[]{1});
+   if(ble.handshakeMtuPending){ble.callbacks.onMtuChanged(gatt,247,BluetoothGatt.GATT_SUCCESS);idle();}
+   assertSame(scoped,shadow.registered);
+   assertSame(scoped.getDescriptor(MiniBle.CCCD),shadow.descriptor);
+   assertTrue(ble.subscribing&&ble.subscriptionWritePending);
+   ble.callbacks.onDescriptorWrite(gatt,shadow.descriptor,BluetoothGatt.GATT_SUCCESS);idle();
+   byte[] snapshot={0x58,4,Game.READING,64,15,0,0,100,1,0,45,-1,-1,-1,1,0,1,0,0,0};
+   byte[] score=MiniPacket.packet(0x53,0);score[10]=1;MiniPacket.checksum(score);
+   Game rules=new Game();
+   byte[][] initials={snapshot,MiniPacket.colors(rules),MiniPacket.effects(rules,new LedSettings()),
+       MiniPacket.rules(rules,new LedSettings()),score,new LightSettings().packet()};
+   for(int i=0;i<initials.length;i++){
+    assertEquals(i,ble.readStage);
+    assertTrue(ble.readGate.pending());
+    reply(service.getCharacteristic(ble.readIds[i]),initials[i]);
+   }
+   assertTrue(ble.diagnostics(),ble.connected());
+   a.game.externalControl=a.remoteMode=true;
+  }
+  void reply(BluetoothGattCharacteristic chr,byte[] bytes){
+   if(Build.VERSION.SDK_INT>=33)a.mini.callbacks.onCharacteristicRead(gatt,chr,bytes,BluetoothGatt.GATT_SUCCESS);
+   else {chr.setValue(bytes);a.mini.callbacks.onCharacteristicRead(gatt,chr,BluetoothGatt.GATT_SUCCESS);}
+   idle();
   }
   BluetoothGattCharacteristic add(UUID id,int properties) {
    BluetoothGattCharacteristic c=new BluetoothGattCharacteristic(id,properties,BluetoothGattCharacteristic.PERMISSION_READ);
@@ -88,7 +155,7 @@ public class ReworkSessionTest {
  }
 
  @Test public void incomingExtendedNameUpdatesTeamInPlace(){
-  Peer old=new Peer(OTHER),current=new Peer(KIT);current.current();
+  Peer old=new Peer(OTHER),current=new Peer(KIT,true);current.subscribeThroughHandshake();
   byte[] roster=new byte[20];roster[0]=0x70;roster[1]=4;roster[2]=31;roster[3]=32;roster[4]=3;roster[6]=(byte)255;MiniPacket.checksum(roster);
   current.notify(current.scoped,roster);idle();assertEquals(32,a.game.teamCount);
   a.page=1;a.build();
