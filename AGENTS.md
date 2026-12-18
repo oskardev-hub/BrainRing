@@ -1,5 +1,7 @@
 # BrainRing development policy
 
+Start with [the shared project handoff](docs/development/START-HERE.md): live sources, builds, release/OTA boundaries, and the handoff template for Claude and ChatGPT.
+
 - Use main only. Preserve controller ownership, protocol compatibility, signed-update verification and the existing source paths.
 - Record evidence and limitations in docs/development/DEV-JOURNAL.md (short entries, newest first) and update docs/development/COVERAGE.md. V2-MIGRATION.md is historical. Do not equate a successful build with physical testing.
 - Keep source in source/, documentation in docs/, checks in scripts/, tests in tests/, release tooling in tools/.
