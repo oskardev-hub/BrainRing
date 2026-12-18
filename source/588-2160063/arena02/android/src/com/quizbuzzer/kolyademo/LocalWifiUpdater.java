@@ -518,7 +518,8 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
     MainActivity host=ui();if(host!=null&&(error==26||error==23)){host.otaNotice.nextPrepare=Long.MAX_VALUE;host.otaNotice.nextButtonCacheCheck=Long.MAX_VALUE;}
     String message=ManagedUpdateScreen.errorText(error);
     if(error==23)message+="\nЛампа підтвердила "+acknowledgedBytes+" байт із "+image().length+".";
-    if(error==26)message+="\nПерезапустіть лампу. Якщо помилка повториться, потрібна USB-діагностика.";
+    if((error==26||error==39)&&acknowledgedBytes>=image().length)message+="\nФайл передано повністю, але лампа не змогла зберегти оновлення. Найпростіше: оновіть лампу через USB (файл APP, адреса 0x10000), налаштування збережуться.";
+    else if(error==26)message+="\nПерезапустіть лампу. Якщо помилка повториться, потрібна USB-діагностика.";
     finish(message);return;
    }
    if((state==3||role==2&&state==6)&&(role==2?(s[6]&64)!=0||state==3&&(s[13]&255)==2:(s[13]&255)==1)){int seq=SignedFirmwareFile.word(file.envelope,12);handingOffFirmware=role==1;if(role==2)buttonCacheSatisfied=true;finish(null);return;}

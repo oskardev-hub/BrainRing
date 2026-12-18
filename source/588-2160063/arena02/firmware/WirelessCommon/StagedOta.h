@@ -17,7 +17,7 @@ class StagedOta {
   Writer writer;
   Preferences prefs;
   StageRecord record;
-  bool storage=false,transferring=false;
+  bool storage=false,transferring=false,storageFault=false;
   uint32_t runningRelease=0;
   uint8_t runningRole=0;
   int slot=-1;
@@ -27,12 +27,12 @@ class StagedOta {
       !r.reserved[0]&&!r.reserved[1]&&r.crc==checksum(&r,offsetof(StageRecord,crc))&&approvedRelease(r.approval);
   }
   bool persist(StageRecord next){
-    if(!storage)return false;
+    if(!storage){storageFault=true;return false;}
     next.generation=record.generation+1;
     next.crc=checksum(&next,offsetof(StageRecord,crc));
     const char*key=slot==0?"b":"a";StageRecord check;
-    if(prefs.putBytes(key,&next,sizeof(next))!=sizeof(next)||prefs.getBytes(key,&check,sizeof(check))!=sizeof(check)||memcmp(&next,&check,sizeof(next)))return false;
-    record=next;slot=slot==0?1:0;return true;
+    if(prefs.putBytes(key,&next,sizeof(next))!=sizeof(next)||prefs.getBytes(key,&check,sizeof(check))!=sizeof(check)||memcmp(&next,&check,sizeof(next))){storageFault=true;return false;}
+    record=next;slot=slot==0?1:0;storageFault=false;return true;
   }
   const uint8_t*digest()const{return record.role==1?record.approval.manifest.lampHash:record.approval.manifest.buttonHash;}
   bool releaseAllowed(uint32_t release,uint8_t role){
@@ -68,6 +68,7 @@ public:
   }
   bool write(uint32_t offset,const void*data,size_t n){return transferring&&writer.write(offset,data,n);}
   bool finish(){
+    storageFault=false;
     if(!transferring||!writer.finish())return false;
     StageRecord next=record;next.state=1;next.address=writer.part->address;next.size=writer.total;
     // No commit here: old firmware and its boot selection remain in place.
@@ -75,6 +76,9 @@ public:
     transferring=false;return true;
   }
   const StageRecord&status()const{return record;}
+  // True when the last record write failed (settings storage full or broken),
+  // as opposed to a flash/image verification failure.
+  bool storageFailed()const{return storageFault;}
   uint32_t offset()const{return transferring?writer.at:record.size;}
   const esp_partition_t*partition()const{
     if(!record.state)return nullptr;

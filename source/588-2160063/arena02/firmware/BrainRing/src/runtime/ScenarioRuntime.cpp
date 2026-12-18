@@ -51,7 +51,10 @@ public:
     const size_t packed=SessionNvs<SettingsNvs>::pack(static_cast<const uint8_t*>(data),n,reinterpret_cast<uint8_t*>(buffer.get()));
     // Large scenario journals remain in the verified FS slots. A bounded NVS
     // replica must never starve Bluetooth/flash's internal allocation budget.
-    if(packed>6500)return false;auto internal=TaskMemory::internalBuffer(packed);if(!internal)return false;
+    if(packed>6500)return false;
+    // The replica is optional; never let it fill NVS needed by OTA/settings.
+    if(!settingsStorageHeadroom(packed))return false;
+    auto internal=TaskMemory::internalBuffer(packed);if(!internal)return false;
     memcpy(internal.get(),buffer.get(),packed);buffer.reset();SettingsNvs backend("brsession2");
     return backend.write(slot,reinterpret_cast<uint8_t*>(internal.get()),packed);
   }

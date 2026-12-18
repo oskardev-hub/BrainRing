@@ -136,7 +136,7 @@ int main(int argc,char**argv){
  else if(test=="cancel"){ {StagedOta s;stage(s);assert(s.discard());}StagedOta reboot;assert(reboot.open("stage")&&reboot.status().state==0);assert(selected==running);}
  else if(test=="cancel_activation"){ {StagedOta s;stage(s);assert(s.activate(2));assert(s.discard());}StagedOta reboot;assert(reboot.open("stage")&&reboot.status().state==0&&selected==running);}
  else if(test=="cancel_power_cut"){StagedOta s;stage(s);writesLeft=0;assert(!s.discard());writesLeft=-1;StagedOta reboot;assert(reboot.open("stage")&&reboot.verify()&&reboot.status().state==1&&selected==running);}
- else if(test=="torn_stage_record"){StagedOta s;assert(s.open("stage")&&s.begin(approval,2));assert(s.write(0,image.data(),image.size()));writesLeft=0;assert(!s.finish());writesLeft=-1;StagedOta reboot;assert(reboot.open("stage")&&reboot.status().state==0&&selected==running);}
+ else if(test=="torn_stage_record"){StagedOta s;assert(s.open("stage")&&s.begin(approval,2));assert(s.write(0,image.data(),image.size()));writesLeft=0;assert(!s.finish()&&s.storageFailed());writesLeft=-1;StagedOta reboot;assert(reboot.open("stage")&&reboot.status().state==0&&selected==running);}
  else if(test=="bad_readback"){StagedOta s;assert(s.open("stage")&&s.begin(approval,2));assert(s.write(0,image.data(),image.size()));readbackBad=true;assert(!s.finish());assert(selected==running);}
  else if(test=="bad_signature"){approval.signature[5]^=1;StagedOta s;assert(s.open("stage")&&!s.begin(approval,2)&&selected==running);}
  else if(test=="post_stage_corruption"){StagedOta s;stage(s);parts[1-running].bytes[100]^=1;assert(!s.verify()&&!s.activate(2)&&selected==running);}

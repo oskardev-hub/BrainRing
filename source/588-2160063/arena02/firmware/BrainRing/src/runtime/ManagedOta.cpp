@@ -10,6 +10,9 @@
 #include "ScenarioRuntime.h"
 #include "OriginalRuntime.h"
 #include "ManagedDeployment.h"
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+#include "SettingsNvs.h"
+#endif
 #include "SettingsWork.h"
 #include "FactoryReset.h"
 #include "RadioCoordinator.h"
@@ -144,7 +147,7 @@ bool matchingButtonCache(){
 // Never weaken TLS/signature verification to recover a failed download.
 enum DownloadError:uint8_t {DE_CONNECT=20,DE_HTTP=21,DE_LENGTH=22,DE_READ=23,
   DE_SIGNATURE=24,DE_SEQUENCE=25,DE_STAGE=26,DE_WRITE=27,DE_VERIFY=28,
-  DE_ABI=29,DE_CANCEL=30,DE_TIMEOUT=31,DE_NODE_RELEASE=32};
+  DE_ABI=29,DE_CANCEL=30,DE_TIMEOUT=31,DE_NODE_RELEASE=32,DE_STORAGE=39};
 // Local transfer carries the already signed envelope over BLE; only the
 // exact signed image may reach the inactive slot. No internet/TLS downgrade.
 #ifndef BR_NATIVE_LOCAL_FIXTURE
@@ -157,6 +160,21 @@ bool localIdle(){
 // reply to op 38/40 so the phone can name the cause instead of waiting.
 // 60 game open, 61 PC operator controls the lamp, 62 lamp Wi-Fi busy
 // (scan/join/settings), 63 radio owned by another transfer, 64 install.
+// The signed stage record needs a few hundred bytes of NVS. Scenario session
+// replicas (up to 2 x 6.5 KB in "brsession2") are only a backup of the
+// LittleFS checkpoint and no game is open during a phone update, so drop them
+// when NVS is nearly full instead of failing at the very end of a transfer.
+void reclaimSettingsStorage(){
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+  nvs_stats_t stats{};
+  if(nvs_get_stats(nullptr,&stats)!=ESP_OK||stats.free_entries>=SettingsStorageReserveEntries)return;
+  nvs_handle_t h;
+  if(nvs_open("brsession2",NVS_READWRITE,&h)!=ESP_OK)return;
+  const esp_err_t erased=nvs_erase_all(h);if(erased==ESP_OK)nvs_commit(h);nvs_close(h);
+  nvs_stats_t after{};nvs_get_stats(nullptr,&after);
+  quizLog("DBG OTA NVS reclaim free=%u->%u erase=%d",unsigned(stats.free_entries),unsigned(after.free_entries),int(erased));
+#endif
+}
 uint8_t localRefusalReason(){
   xSemaphoreTake(lock,portMAX_DELAY);
   const bool game=scenarioActiveLocked()||originalActiveLocked()||!(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);
@@ -170,7 +188,7 @@ uint8_t localRefusalReason(){
 }
 // A single OTA worker owns these counters. Do not log data, credentials or tokens.
 #if defined(ARDUINO)
-const char* downloadName(uint8_t e){switch(e){case 0:return "OK";case DE_CONNECT:return "CONNECT";case DE_HTTP:return "HTTP";case DE_LENGTH:return "LENGTH";case DE_READ:return "TCP_READ";case DE_SIGNATURE:return "SIGNATURE";case DE_SEQUENCE:return "SEQUENCE";case DE_STAGE:return "STAGE";case DE_WRITE:return "FLASH_WRITE";case DE_VERIFY:return "VERIFY";case DE_ABI:return "ABI";case DE_CANCEL:return "CANCEL";case DE_TIMEOUT:return "TIMEOUT";case 35:return "WIFI_JOIN";case 36:return "AUTH_OR_ACCEPT_TIMEOUT";default:return "OTHER";}}
+const char* downloadName(uint8_t e){switch(e){case 0:return "OK";case DE_CONNECT:return "CONNECT";case DE_HTTP:return "HTTP";case DE_LENGTH:return "LENGTH";case DE_READ:return "TCP_READ";case DE_SIGNATURE:return "SIGNATURE";case DE_SEQUENCE:return "SEQUENCE";case DE_STAGE:return "STAGE";case DE_WRITE:return "FLASH_WRITE";case DE_VERIFY:return "VERIFY";case DE_ABI:return "ABI";case DE_CANCEL:return "CANCEL";case DE_TIMEOUT:return "TIMEOUT";case DE_STORAGE:return "SETTINGS_STORAGE";case 35:return "WIFI_JOIN";case 36:return "AUTH_OR_ACCEPT_TIMEOUT";default:return "OTHER";}}
 uint32_t localReadCalls=0,localEmptyReads=0,localLastByteAt=0;
 const char* localReadReason="none";
 void localReadDiagnostic(const char*reason,size_t partial,size_t requested,int lastRead,int savedErrno,int fd){
@@ -272,7 +290,7 @@ void fetchLocalOnce(){
   }
   if(!error&&cache.status().state){verifiedCache=false;if(!cache.discard())error=DE_STAGE;}
   bool staged=false;
-  if(!error){fastDiagnostic("phone_flash_begin");staged=cache.begin(candidate,role);if(!staged)error=DE_STAGE;}
+  if(!error){reclaimSettingsStorage();fastDiagnostic("phone_flash_begin");staged=cache.begin(candidate,role);if(!staged)error=DE_STAGE;}
   if(!error){
     verifiedCache=false;state=MU_DOWNLOADING;progress=0;
     const uint8_t ready[2]={LocalOtaWire::Ready,0};const size_t readyWritten=client.write(ready,sizeof(ready));
@@ -309,14 +327,20 @@ void fetchLocalOnce(){
 #endif
       vTaskDelay(1);
     }
-    if(!error&&!cache.finish())error=DE_VERIFY;
+    if(!error&&!cache.finish())error=cache.storageFailed()?DE_STORAGE:DE_VERIFY;
     if(!error&&role==1&&!ManagedCheckpoint::compatibleImage(cache.partition(),size))error=DE_ABI;
   }
 #if defined(ARDUINO)
   quizDiag(BrDiag::Ota,candidate.manifest.release,role,error,int32_t(progress.load()),int(WiFi.status()));
   quizLog("DBG OTA RESULT code=%u name=%s cause=%s bytes=%lu wifi=%d rssi=%d auth=%u stage=%u cancel=%u",unsigned(error),downloadName(error),localReadReason,(unsigned long)progress.load(),int(WiFi.status()),int(WiFi.RSSI()),unsigned(authenticated),unsigned(staged),unsigned(cancelDownload.load()));
 #endif
-  if(error&&staged){if(!cache.discard())error=DE_STAGE;}
+  // Keep the first cause: a failed cleanup must not hide why the transfer failed.
+  if(error&&staged&&!cache.discard()){
+#if defined(ARDUINO)
+    quizLog("DBG OTA discard failed after code=%u storage=%u",unsigned(error),unsigned(cache.storageFailed()));
+#endif
+    if(cache.storageFailed())error=DE_STORAGE;
+  }
   if(!error){release=candidate;verifiedCache=true;}
 #if defined(ARDUINO)
   Serial.printf("BR PHONE OTA role=%u result=%u bytes=%lu heap=%u largest=%u minheap=%u stack_free=%u wifi=%d\n",
