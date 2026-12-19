@@ -55,10 +55,11 @@ std::atomic<uint8_t> bleStartupState{2};
 BlePeer blePeer;
 bool connected=true,statusSubscribed=true,held=false;
 int uploads=0,resets=0;
-uint8_t sample=0;
+uint8_t sample=0,stagedRole=0;
+uint32_t managedLampStageRelease(){return 2160070;}
 bool wirelessHealthy(){return true;}
 bool managedBootPrerequisites(){return true;}
-void managedStatus(uint8_t*b){b[5]=16;b[9]=++sample;}
+void managedStatus(uint8_t*b){b[5]=stagedRole?19:16;b[13]=stagedRole;b[9]=++sample;}
 void managedLoop(uint32_t){}
 bool managedHeld(){return held;}
 bool managedButtonBusy(){return false;}
@@ -69,7 +70,7 @@ uint8_t managedCommit(uint32_t){return 0;}
 uint8_t managedSelectButtons(const uint8_t*,uint32_t){return 0;}
 uint8_t managedUpload(uint8_t op,const uint8_t*,unsigned,uint32_t){if(op==40)return 11;++uploads;return 0;}
 uint8_t managedLocalRefusal(){return 60;}
-uint8_t managedCommand(uint8_t){return 6;}
+uint8_t managedCommand(uint8_t op){return op==17?0:6;}
 uint8_t requestFactoryReset(){++resets;held=true;return 0;}
 }
 '''
@@ -87,6 +88,17 @@ int main(){
  suiteLoop(5100);
  const auto boot=readReply();
  assert(boot[0]==0xb9&&boot[1]==1&&boot[2]==42);
+ stagedRole=1;
+ const uint8_t stageHello[]={0xb7,16,1,0,4,3,2,1};
+ const uint8_t stageQuery[]={0xb7,17,2,0};
+ assert(writeFrame(stageHello));suiteLoop(5110);assert(readReply()[19]==0xe1);
+ assert(writeFrame(stageQuery));suiteLoop(5120);
+ auto report=readReply();uint32_t version=0;memcpy(&version,report.data()+9,4);
+ assert(report[19]==0xa3&&version==2160070&&report[13]==1);
+ stagedRole=2;
+ const uint8_t buttonQuery[]={0xb7,17,3,0};
+ assert(writeFrame(buttonQuery));suiteLoop(5130);assert(readReply()[19]!=0xa3);
+ stagedRole=0;
  const uint8_t hello[]={0xb7,16,0xfe,0xff,1,2,3,4};
  assert(writeFrame(hello));
  const auto waiting=readReply();
