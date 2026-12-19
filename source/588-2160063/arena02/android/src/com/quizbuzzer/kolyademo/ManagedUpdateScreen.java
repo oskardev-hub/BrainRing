@@ -227,7 +227,7 @@ final class ManagedUpdateScreen {
   if(hasApp){
    dialog.dismiss();host.handler.post(new Runnable(){public void run(){if(host!=null&&host.foreground&&!host.destroyed&&host.otaNotice.readyApp!=null)host.otaNotice.show(true);}});return;
   }
-  label.setGravity(android.view.Gravity.CENTER);label.setText("Готово! Лампа перезапускається.\nПідключіться до неї вручну, коли буде зручно.");
+  label.setGravity(android.view.Gravity.CENTER);label.setText("Перезапуск прийнято.\nПісля підключення перевірте версію лампи.");
   dialog.getButton(-2).setText("Зрозуміло");buttons(false,true);
  }
  void commitUnknown(){

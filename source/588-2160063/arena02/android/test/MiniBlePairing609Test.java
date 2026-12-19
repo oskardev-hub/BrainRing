@@ -74,7 +74,7 @@ public final class MiniBlePairing609Test {
     t=new MiniBlePairing609Test(BluetoothDevice.BOND_BONDED);
     t.g.cb.onConnectionStateChange(t.g,147,0); Handler.advance(3500);
     MiniBlePixel4Test.adv(t.env,t.peer);
-    check(t.g.closed && t.peer.clients.size()==2 && t.peer.lastForcedPhy,"147 uses fresh LE fallback");
+    check(t.g.closed && t.peer.clients.size()==2 && !t.peer.lastForcedPhy && t.peer.lastAutomatic && "modern".equals(t.peer.lastApi),"paired 147 retries with scheduled API37 after fresh scan");
     t.env.ble.close();
     Build.VERSION.SDK_INT=35;
     System.out.println("PASS Pixel paired setup, PIN activity, bounded expiry, 147 fallback");

@@ -68,7 +68,25 @@ public final class FirmwareBleLinkTest {
       "distinguish signed updates from USB-only binaries");
   e.h.close();
  }
+ static void cancelPending(){
+  for(boolean reading:new boolean[]{false,true}){
+   Env e=new Env();e.acquire();e.h.foregroundAllowed=false;e.link.exchange(17,new byte[0],b->e.received++);if(reading)e.wrote(0);
+   e.link.release();e.link.release();
+   check(e.h.busy&&e.h.ota==e.link,"cancel holds ATT until callback");
+   Handler.advance(5000);
+   if(reading)e.read(e.status());else e.wrote(0);
+   Handler.advance(9000);
+   check(e.h.ota==null&&e.h.gatt==e.g&&!e.h.busy&&e.h.ready,"drain keeps live GATT");
+   check(e.received==0&&e.failed==0&&e.g.reads==(reading?1:0),"no continuation after cancellation");
+  }
+  Env lost=new Env();lost.acquire();lost.link.exchange(17,new byte[0],b->lost.received++);lost.link.release();
+  Handler.advance(8001);
+  check(lost.h.gatt!=lost.g&&lost.h.ota==null,"lost callback retires only expired session");
+  Env mtu=new Env();mtu.acquire();mtu.link.mtu(()->mtu.mtuReady++);mtu.link.release();
+  check(mtu.h.ota==null&&mtu.g.disconnected&&mtu.mtuReady==0,"ambiguous MTU cancellation retires GATT");
+ }
  public static void main(String[]args)throws Exception{
+  cancelPending();
   legacyRefusal();
   for(int code:new int[]{147,257})for(String step:new String[]{"mtu","write","read"})transportFailure(code,step);
   metadataChange();incompleteMetadata();

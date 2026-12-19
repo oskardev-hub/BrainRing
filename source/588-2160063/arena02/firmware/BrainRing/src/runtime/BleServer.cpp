@@ -1,3 +1,6 @@
+#include "../../../WirelessCommon/ReleaseVersion.h"
+#define BR_VERSION_TEXT_INNER(n) #n
+#define BR_VERSION_TEXT(n) BR_VERSION_TEXT_INNER(n)
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "../../../WirelessCommon/DiagnosticPage.h"
 #include "RuntimeContext.h"
@@ -254,7 +257,7 @@ class MetadataRead : public NimBLECharacteristicCallbacks {
     const bool sta=uint32_t(routerIp)!=0;
     String ip=routerIp.toString();
     String value = "{\"product\":\"BrainRing\",\"lightingBackend\":\"wled\",\"wledUi\":false,\"wled\":true,\"wifiBle\":true,\"ip\":\"" + ip +
-      "\",\"quizVersion\":\"" + String("BrainRing_Arena_0.5.9_OTA2_LOCAL_2160067") + "\",\"wifiSta\":" + (sta ? "true" : "false") +
+      "\",\"quizVersion\":\"" + String("BrainRing_Arena_0.5.9_OTA2_LOCAL_" BR_VERSION_TEXT(BRAINRING_RELEASE_SEQUENCE)) + "\",\"wifiSta\":" + (sta ? "true" : "false") +
       ",\"wifiConfigured\":" + (wifiConfigured() ? "true" : "false") +
       ",\"buttonEffectProfiles\":1,\"buttonContactWake\":true,\"suiteUpdate\":true,\"teamCapacity\":32,\"buttonCapacity\":128,\"scoreBits\":32,\"scoreHistoryVersion\":2,\"classicRetry\":1,\"teamNameCodepoints\":40,\"wiredIndicatorSettings\":" + String(indicatorSettingsAvailable ? 1 : 0) + ",\"settingsState\":" + String(unsigned(settingsState.load())) + "}";
     // Only the subscribed current BLE owner receives a diagnostic session map.

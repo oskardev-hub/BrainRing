@@ -157,6 +157,12 @@ final class FirmwareBleLink {
   if(draining)return;
   restorePriority();
   if(outstanding()&&host.gatt==session&&host.ota==this){
+   int op=sent==null?-1:sent[1]&255;
+   // A cancelled mutation or MTU negotiation leaves unknown peer state.
+   // Only the read-only hello/status/cache probes can be drained in place.
+   if(mtuReady!=null||bootProbe!=null||(op!=16&&op!=17&&op!=25)){
+    clearLane(false);host.stage="OTA · скасування команди "+op;host.connectionFailure(257);return;
+   }
    draining=true;reply=null;bootProbe=null;
    host.h.removeCallbacks(commandTimeout);host.h.removeCallbacks(bootTimeout);
    host.h.removeCallbacks(retryRead);host.h.removeCallbacks(retryWrite);
