@@ -48,6 +48,7 @@ input:hover,select:hover,textarea:hover{border-color:var(--line2)}
 textarea{width:100%;min-height:76px;resize:vertical;line-height:1.45}
 input[type=color]{padding:3px;width:44px;min-width:44px;cursor:pointer}
 input[type=checkbox]{min-height:auto;width:18px;height:18px;accent-color:var(--accent);flex:none}
+input[data-draft][aria-invalid=true]{border-color:var(--bad);outline:2px solid var(--bad);outline-offset:1px}
 input.dirty{border-color:#d3ad5d}input.conflict{box-shadow:0 0 0 2px #d88c3d}
 label{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:.9em}
 label.inline{flex-direction:row;align-items:center;gap:8px}

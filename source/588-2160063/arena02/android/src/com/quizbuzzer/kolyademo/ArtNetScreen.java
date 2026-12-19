@@ -25,7 +25,7 @@ final class ArtNetScreen {
   private boolean eventConfirmed;
   private long saveDeadline;
   private int editorGeneration;
-  private int displayedEvent=-1;
+  private int displayedEvent=-1, missingCursor, lastReadback=-1;
   private final String[][] eventDrafts=new String[16][];
   private final TextWatcher globalWatcher=new TextWatcher(){
     public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -42,12 +42,7 @@ final class ArtNetScreen {
     if(editorGeneration!=host.mini.connectionGeneration){status.setText("Підключення змінилося. Відкрийте Art-Net знову");updateActions();return;}
     confirmPending();
     if((pendingGlobal!=null||pendingEvent!=null)&&android.os.SystemClock.elapsedRealtime()>=saveDeadline){pendingGlobal=pendingEvent=null;globalConfirmed=rgbConfirmed=eventConfirmed=false;saveError="Лампа не підтвердила збереження. Введені параметри залишено";status.setText(saveError);updateActions();}
-    if (host.foreground && host.mini.connected()) {
-      if (settings.globalRead && settings.rgbRead)
-        host.mini.readArtNetStatus();
-      else if (!host.mini.pendingChanges())
-        host.mini.readArtNet();
-    }
+    if (host.foreground && host.mini.connected()) readBack();
     host.handler.postDelayed(this,2500);
   }};
   ArtNetScreen(MainActivity host){this.host=host;}
@@ -61,9 +56,12 @@ final class ArtNetScreen {
     try{return Integer.parseInt(v.getText().toString().trim());}
     catch(NumberFormatException e){throw new IllegalArgumentException("Заповніть числові поля цілими числами");}
   }
+  private boolean currentEditor(){
+    if(editorGeneration==host.mini.connectionGeneration)return true;
+    host.toast("Підключення змінилося. Відкрийте Art-Net знову");return false;
+  }
   private boolean send(byte[] p){
-    if(editorGeneration!=host.mini.connectionGeneration){host.toast("Підключення змінилося. Відкрийте Art-Net знову");return false;}
-    if(!host.requireEsp())return false;
+    if(!currentEditor()||!host.requireEsp())return false;
     if(!host.mini.artNetCommand(p)){host.toast("Передача ще триває. Зачекайте й повторіть");return false;}
     status.setText("Очікуємо підтвердження від лампи…");return true;
   }
@@ -76,10 +74,34 @@ final class ArtNetScreen {
     saveEvent.setEnabled(loaded);test.setEnabled(loaded);
     for(EditText field:new EditText[]{channel,value,label})field.setEnabled(loaded);mode.setEnabled(loaded);
   }
+  // Acknowledging an ATT command does not prove that its separate status
+  // notification arrived. Repeat only the outstanding read, never a write.
+  private void readBack(){
+    if (editorGeneration!=host.mini.connectionGeneration || !host.mini.foregroundAllowed ||
+        host.mini.busy || host.mini.pendingChanges()) return;
+    int index=255;
+    if(pendingEvent!=null&&!eventConfirmed)index=pendingEvent[3]&255;
+    else if(pendingGlobal!=null&&(!globalConfirmed||!rgbConfirmed)){
+      if(globalConfirmed)index=254;
+      else if(rgbConfirmed)index=255;
+      else index=lastReadback==255?254:255;
+    }else if(!settings.globalRead||!settings.rgbRead||settings.loaded!=0xffff){
+      // Round robin: an unavailable row cannot starve a different missing one.
+      for(int step=0;step<18;step++){
+        int slot=(missingCursor+step)%18;
+        boolean missing=slot==0 ? !settings.globalRead : slot==1 ? !settings.rgbRead : (settings.loaded&(1<<(slot-2)))==0;
+        if(missing){
+          index=slot==0?255:slot==1?254:slot-2; missingCursor=(slot+1)%18;break;
+        }
+      }
+    }
+    if(host.mini.readArtNetField(index))lastReadback=index;
+  }
   private void refresh(){
-    if(!host.requireEsp())return;
+    if(!currentEditor()||!host.requireEsp())return;
+    if(pendingGlobal!=null||pendingEvent!=null){readBack();return;}
     if(!host.mini.readArtNet()){host.toast("Зачекайте завершення передачі");return;}
-    displayedEvent=-1;java.util.Arrays.fill(eventDrafts,null);settings=new ArtNetSettings();saveError="";rgbConfirmed=false;draftDirty=eventDirty=false;initialEvent=false;pendingGlobal=pendingEvent=null;globalConfirmed=eventConfirmed=false;
+    missingCursor=0;lastReadback=-1;displayedEvent=-1;java.util.Arrays.fill(eventDrafts,null);settings=new ArtNetSettings();saveError="";rgbConfirmed=false;draftDirty=eventDirty=false;initialEvent=false;pendingGlobal=pendingEvent=null;globalConfirmed=eventConfirmed=false;
     updateActions();status.setText("Читаємо налаштування з лампи…");
   }
   void transportStatus(String message){
@@ -166,8 +188,16 @@ final class ArtNetScreen {
     
     save=host.button("Зберегти налаштування",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){
       try{
+        if(!currentEditor())return;
         if(!settings.globalRead||!settings.rgbRead){host.toast("Дочекайтеся читання. Потрібна прошивка RGB165");return;}
-        byte[] command=ArtNetSettings.global(enabled.isChecked(),ip.getText().toString(),number(universe),number(pulse),number(fixtures),deliveryMode.getSelectedItemPosition()==1);
+        int count=number(fixtures);
+        byte[] command=ArtNetSettings.global(enabled.isChecked(),ip.getText().toString(),number(universe),number(pulse),count,deliveryMode.getSelectedItemPosition()==1);
+        int conflict=settings.newRgbConflict(count);
+        if(conflict>=0){
+          fixtures.setError("Канал "+settings.channel[conflict]+" уже призначено події «"+SoundSettings.EVENTS[conflict]+"». Оберіть для неї канал поза RGB 17–"+(16+3*count)+".");
+          fixtures.requestFocus();host.mini.readArtNetField(conflict);return;
+        }
+        fixtures.setError(null);
         if(send(command)){pendingGlobal=command.clone();globalConfirmed=rgbConfirmed=false;saveError="";saveDeadline=android.os.SystemClock.elapsedRealtime()+20000;updateActions();}
       }catch(IllegalArgumentException e){host.toast(e.getMessage());}
     }});

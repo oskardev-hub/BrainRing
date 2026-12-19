@@ -17,6 +17,28 @@ import java.util.ArrayList;
 final class TeamScreen {
 
   private final MainActivity host;
+  // Keep the same focusable Views when another host changes a team. The
+  // accessibility label and swatch must follow the same evidence as its score.
+  private static final class Row {
+    final View panel; final TextView swatch, score;
+    String name; int points, color; boolean active;
+    Row(View panel, TextView swatch, TextView score) { this.panel=panel; this.swatch=swatch; this.score=score; }
+  }
+  private final Row[] visibleRows=new Row[Game.MAX_TEAMS];
+  void detachRows(){java.util.Arrays.fill(visibleRows,null);}
+  private void bindRow(int i){
+    Row row=visibleRows[i];if(row==null)return;
+    Game game=host.game;String name=game.names[i];boolean renamed=!name.equals(row.name);
+    if(renamed||game.scores[i]!=row.points||game.active[i]!=row.active){
+      row.points=game.scores[i];row.active=game.active[i];
+      row.panel.setContentDescription("Команда "+name+", рахунок "+row.points+(row.active?"":", не бере участі"));
+    }
+    if(renamed){row.name=name;row.swatch.setContentDescription("Колір команди "+name);
+      if(host.localMode)row.score.setContentDescription("Змінити рахунок "+name);}
+    if(row.color!=game.colors[i]){row.color=game.colors[i];row.swatch.setTextColor(row.color);
+      row.swatch.setBackground(host.shape((row.color&0xffffff)|0x26000000,14,row.color));}
+  }
+  void refreshRows(){for(int i=0;i<host.game.teamCount;i++)bindRow(i);}
   private LinearLayout trash;
   private DraggedTeam dragging;
   private AlertDialog editDialog;
@@ -244,15 +266,15 @@ final class TeamScreen {
     for(int i=0;i<host.game.teamCount;i++){
       final int n=i;LinearLayout panel=host.row();panel.setMinimumHeight(host.dp(68));panel.setPadding(host.dp(14),host.dp(8),host.dp(14),host.dp(8));
       panel.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1880e3c4),host.shape(host.WHITE,18,host.LINE),null));
-      TextView color=host.text(String.format(java.util.Locale.ROOT,"%02d",i+1),14,host.game.colors[i]);host.bold(color);color.setGravity(Gravity.CENTER);color.setBackground(host.shape((host.game.colors[i]&0xffffff)|0x26000000,14,host.game.colors[i]));color.setContentDescription("Колір команди "+host.game.names[i]);color.setFocusable(true);color.setOnClickListener(new View.OnClickListener(){public void onClick(View v){host.colorPicker(n);}});
+      TextView color=host.text(String.format(java.util.Locale.ROOT,"%02d",i+1),14,host.game.colors[i]);host.bold(color);color.setGravity(Gravity.CENTER);color.setFocusable(true);color.setOnClickListener(new View.OnClickListener(){public void onClick(View v){host.colorPicker(n);}});
       LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(host.dp(48),host.dp(48));cp.rightMargin=host.dp(12);panel.addView(color,cp);
       LinearLayout copy=host.col();TextView name=host.liveTeamNames[i]=host.text(host.game.names[i],17,host.INK);host.bold(name);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);copy.addView(name);
       host.liveTeamStates[i]=host.text(!host.mini.connected()&&!host.localMode?"Збережена команда":!host.game.active[i]?"Не бере участі":"У грі",12,host.MUTED);host.liveTeamStates[i].setPadding(0,host.dp(3),0,0);copy.addView(host.liveTeamStates[i]);panel.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
       LinearLayout result=host.col();result.setGravity(Gravity.CENTER);final TextView score=host.liveScores[i]=host.text(String.valueOf(host.game.scores[i]),28,host.INK);host.bold(score);score.setGravity(Gravity.CENTER);score.setMinWidth(host.dp(48));score.setMinHeight(host.dp(48));result.addView(score);panel.addView(result);
-      if(host.localMode){score.setFocusable(true);score.setContentDescription("Змінити рахунок "+host.game.names[i]);score.setOnClickListener(new View.OnClickListener(){public void onClick(View anchor){new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Рахунок · "+host.game.names[n]).setItems(new String[]{"+1 бал","−1 бал"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int choice){host.game.adjustScore(n,choice==0?1:-1,host.now());host.save(false);host.build();}}).show();}});}
+      if(host.localMode){score.setFocusable(true);score.setOnClickListener(new View.OnClickListener(){public void onClick(View anchor){new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Рахунок · "+host.game.names[n]).setItems(new String[]{"+1 бал","−1 бал"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int choice){host.game.adjustScore(n,choice==0?1:-1,host.now());host.save(false);host.build();}}).show();}});}
       TextView arrow=host.text("›",24,host.MUTED);LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-2,-2);ap.leftMargin=host.dp(8);panel.addView(arrow,ap);
       panel.setFocusable(true);
-      panel.setContentDescription("Команда " + host.game.names[i] + ", рахунок " + host.game.scores[i]);
+      visibleRows[i]=new Row(panel,color,score);bindRow(i);
       panel.setOnClickListener(new View.OnClickListener() {
         public void onClick(View view) {
           host.teamOptions(n);
@@ -346,7 +368,8 @@ final class TeamScreen {
       return;
     }
     final TeamSelection selected = new TeamSelection(host, team);
-    final ColorPad pad = new ColorPad(host, host.game.colors[team]);
+    final int openedColor = host.game.colors[team];
+    final ColorPad pad = new ColorPad(host, openedColor);
     LinearLayout box = pad.view;
     ScrollView scroll = new ProductScrollView(host);
     scroll.addView(box);
@@ -357,8 +380,9 @@ final class TeamScreen {
         return;
       }
       if(!host.requireEsp())return;
+      final int color=pad.color();
+      if(color==openedColor||color==host.game.colors[team]){editor.dismiss();return;}
       if(host.mini.suiteSupported()){
-        final int color=pad.color();
         if(!host.sendTeamCommand(1,team,color,host.game.active[team]?1:0)){host.toast("Передача зайнята. Колір залишився у вікні");return;}
         waitForEdit(editor,()->host.game.colors[team]==color);return;
       }
@@ -465,6 +489,8 @@ final class TeamScreen {
       return;
     }
     final TeamSelection selected = new TeamSelection(host, i);
+    final boolean openedActive=host.game.active[i],openedExcluded=host.game.excluded[i],openedLock=host.game.manual[i];
+    final int openedRound=host.game.round;
     LinearLayout box = host.col();
     box.setPadding(host.dp(20), host.dp(8), host.dp(20), host.dp(8));
     final EditText name = new EditText(host);
@@ -536,12 +562,20 @@ final class TeamScreen {
               return;
             try{TeamNames.encode(value);}catch(IllegalArgumentException error){name.setError("Введіть назву до "+nameLimit+" символів і 96 байтів UTF-8");return;}
             if(rename&&value.codePointCount(0,value.length())>nameLimit){name.setError("Ця лампа підтримує до "+nameLimit+" символів");return;}
-            if (host.mini.connected() && !host.teamEditable() && active.isChecked() != host.game.active[i]) {
+            // An unchanged switch is not an instruction to undo another host's edit.
+            final boolean participates=active.isChecked()==openedActive ? host.game.active[i] : active.isChecked();
+            final boolean changeActive=participates!=host.game.active[i];
+            boolean editSkip=host.localMode && excluded.isChecked()!=openedExcluded;
+            if(editSkip&&host.game.round!=openedRound){host.toast("Питання змінилося. Відкрийте команду знову");return;}
+            boolean skip=editSkip?excluded.isChecked():host.game.excluded[i];
+            boolean lock=host.localMode && manual.isChecked()!=openedLock ? manual.isChecked() : host.game.manual[i];
+            if(!rename&&!changeActive&&skip==host.game.excluded[i]&&lock==host.game.manual[i]){dialog.dismiss();return;}
+            if (host.mini.connected() && !host.teamEditable() && changeActive) {
               host.toast("Склад змінюється під час читання питання");
               return;
             }
             int enabled = 0;
-            for (int n = 0; n < host.game.teamCount; n++) if (n == i ? active.isChecked() : host.game.active[n])
+            for (int n = 0; n < host.game.teamCount; n++) if (n == i ? participates : host.game.active[n])
               enabled++;
             if (enabled == 0) {
               host.toast("Залиште хоча б одну команду");
@@ -551,14 +585,13 @@ final class TeamScreen {
               host.toast("Передача зайнята. Зачекайте завершення запису");
               return;
             }
-            if(host.mini.suiteSupported()&&host.mini.commands.size()+(rename?TeamNames.packets(i,value).size():0)+1>32){host.toast("Передача зайнята. Зміни залишилися у вікні");return;}
+            if(host.mini.suiteSupported()&&host.mini.commands.size()+(rename?TeamNames.packets(i,value).size():0)+(changeActive?1:0)>32){host.toast("Передача зайнята. Зміни залишилися у вікні");return;}
             if(host.mini.suiteSupported()){
-              final boolean participates=active.isChecked();
               if(rename&&!host.sendTeamName(i,value)){host.toast("Передача зайнята. Назву не змінено");return;}
-              if(!host.sendTeamCommand(1,i,host.game.colors[i],participates?1:0)){host.toast("Склад не надіслано. Перевірте підключення");return;}
-              waitForEdit(dialog,()->value.equals(host.game.names[i])&&host.game.active[i]==participates);return;
+              if(changeActive&&!host.sendTeamCommand(1,i,host.game.colors[i],participates?1:0)){host.toast("Склад не надіслано. Перевірте підключення");return;}
+              waitForEdit(dialog,()->(!rename||value.equals(host.game.names[i]))&&(!changeActive||host.game.active[i]==participates));return;
             }
-            if (!host.game.configureTeam(i, value, active.isChecked(), host.localMode && excluded.isChecked(), host.localMode && manual.isChecked(), host.now())) {
+            if (!host.game.configureTeam(i, value, participates, skip, lock, host.now())) {
               host.toast("Стан питання змінився. Перевірте параметри");
               return;
             }
@@ -566,9 +599,8 @@ final class TeamScreen {
               host.toast("Передача зайнята. Спробуйте ще раз");
               return;
             }
-            if(host.mini.suiteSupported())host.sendTeamCommand(1,i,host.game.colors[i],host.game.active[i]?1:0);
             host.save(false);
-            if(!host.mini.suiteSupported())host.sendControllerSettings();
+            if(changeActive)host.sendControllerSettings();
             dialog.dismiss();
             host.build();
           }

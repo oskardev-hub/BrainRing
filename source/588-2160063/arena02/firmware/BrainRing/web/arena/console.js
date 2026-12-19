@@ -13,6 +13,17 @@ const EFFECT_UA = { block: 'блокування суперників', multipli
 const App = { state: null, rev: -1, tab: 'game', questionCache: {}, questionErrors: {}, questionPending: new Set(), drafts: new Map(), selections: new Map(), disclosures: new Map(), media: new Map(), library: null, lastOk: 0, pollTimer: null, polling: null, pollAgain: false, epoch: 0, hello: null, primary: null, keys: {}, busy: false };
 function scopeOf(s) { return { boot: s && s.boot, session: s && s.arena ? s.arena.session : 0, expectedRev: s && s.rev }; }
 function scopeKey(s) { const x = scopeOf(s); return `${x.boot}:${x.session}`; }
+function newPlay(old, next, offline) {
+  const a=old?.arena, b=next?.arena;
+  if (!a || !b || a.q !== b.q) return true;
+  if (a.play || b.play) return a.play !== b.play;
+  // Old lamps cannot identify a replay directly. A reconnect with a different
+  // revision, or game progression past a finished question, is not proof
+  // that an unsubmitted value still belongs to this round.
+  return offline && old.rev !== next.rev || a.phase === 'resolved' && b.phase !== 'resolved' ||
+    a.q >= 0 && a.status?.[a.q] !== b.status?.[a.q] ||
+    next.rev > old.rev + 1 && a.journalTotal !== b.journalTotal;
+}
 function actionFor(s) { const context = scopeOf(s); return (op, args, okText) => act(op, args, okText, context); }
 
 async function boot() {
@@ -178,10 +189,14 @@ async function poll(now) {
           if (scopeKey(r) !== scopeKey(App.state)) {
             for (const note of document.querySelectorAll('#toasts .library-added')) note.remove();
             App.questionCache = {}; App.questionErrors = {}; App.questionPending.clear(); App.drafts.clear(); App.selections.clear(); App.disclosures.clear(); clearHostMedia();
-          } else if (r.arena && App.state && App.state.arena && r.arena.q !== App.state.arena.q) {
+          } else if (r.arena && App.state?.arena && newPlay(App.state, r, document.getElementById('conn').dataset.connection !== 'online')) {
             let discarded = false;
-            for (const key of App.drafts.keys()) if (!key.startsWith('team.')) { App.drafts.delete(key); discarded = true; }
-            if (discarded) toast('На лампі вже інше питання. Незбережені числа попереднього питання не надсилались.', 5000);
+            for (const map of [App.drafts, App.selections]) for (const key of map.keys()) {
+              if (/^\d+\./.test(key)) { map.delete(key); discarded = true; }
+            }
+            const previous = scopeKey(App.state) + ':' + App.state.arena.q;
+            App.disclosures.delete(previous + ':answer'); App.disclosures.delete(previous + ':fix');
+            if (discarded) toast('Розіграш змінився. Незбережені значення попереднього розіграшу не надсилались.', 5000);
           }
           App.receipt = observedAward(App.state, r);
           App.state = r; App.rev = r.rev; App.fetchedAt = performance.now();
@@ -636,7 +651,7 @@ function renderGame(s) {
   const active = document.activeElement;
   const focus = active && root.contains(active) && active.dataset.draft;
   const focusKey = active && (root.contains(active) || active.closest('#dock')) && active.dataset.focus;
-  const selection = focus && active.selectionStart;
+  const selection = focus && active.selectionStart !== null ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
   const keep = root.querySelector('.journal'); const scroll = keep ? keep.scrollTop : 0;
   const mediaKey = s.arena ? `${scopeKey(s)}:${s.arena.q}` : '';
   if (mediaKey !== App.mediaKey) { clearHostMedia(); App.disclosures.delete(App.mediaKey + ':answer'); App.disclosures.delete(App.mediaKey + ':fix'); App.mediaKey = mediaKey; }
@@ -660,7 +675,7 @@ function renderGame(s) {
   const j = root.querySelector('.journal'); if (j) j.scrollTop = scroll;
   if (focus) {
     const input = [...root.querySelectorAll('[data-draft]')].find(e => e.dataset.draft === focus);
-    if (input) { input.focus({ preventScroll: true }); try { if (selection !== null) input.setSelectionRange(selection, selection); } catch (e) { /* number/color inputs */ } }
+    if (input) { input.focus({ preventScroll: true }); try { if (selection) input.setSelectionRange(...selection); } catch (e) { /* number/color inputs */ } }
   } else if (focusKey) {
     const control = [...document.querySelectorAll('#tab-game [data-focus], #dock [data-focus]')].find(e => e.dataset.focus === focusKey);
     if (control && !control.disabled) control.focus({ preventScroll: true });
@@ -671,9 +686,10 @@ function draftInput(key, attrs) {
   const input = el('input', Object.assign({}, attrs, { value: old ? old.value : value, 'data-draft': key }));
   if (old && old.base !== value) { input.classList.add('conflict'); input.title = `На лампі зараз: ${value || 'не вказано'}. Ваше незбережене значення залишено.`; }
   input.addEventListener('input', () => {
-    // Reverting a number to its displayed value (including blank) cancels
-    // only that edit. Browsers also return '' for an unfinished '-' or 'e'.
-    if (input.type === 'number' && input.value === value && !input.validity.badInput) {
+    // Leave a partial sign/decimal/exponent as text until the host commits.
+    // Returning to the confirmed spelling cancels only this row's edit.
+    input.removeAttribute('aria-invalid');
+    if (attrs.inputmode && input.value === value) {
       App.drafts.delete(key); input.classList.remove('dirty', 'conflict'); input.removeAttribute('title'); return;
     }
     App.drafts.set(key, { value: input.value, base: old ? old.base : value });
@@ -692,8 +708,10 @@ function rememberSelect(input, key) {
   return input;
 }
 async function saveEntry(action, op, args, key, input) {
-  if (input && (!input.checkValidity() || input.value !== '' && !Number.isFinite(Number(input.value)))) {
-    toast('Введіть допустиме число.', 3000, 'bad'); return;
+  if (input) {
+    const value = entryNumber(op === 'mark' ? 'points' : op, input.value);
+    if (value === undefined) { invalidEntry(input); return; }
+    args[op === 'mark' ? 'points' : 'value'] = value;
   }
   // A direct verdict supersedes this team's pending points, not a later
   // edit (even to the same value) made while the lamp was acknowledging it.
@@ -707,25 +725,49 @@ async function saveEntry(action, op, args, key, input) {
 // takes a fresh scope, but only while the same game is on the same question.
 // Returns the action for the final command, or null when a save failed.
 async function flushDrafts(action, s, q, kind) {
-  const session = s.arena.session;
+  const pending = [];
+  // Validate every row before sending the first one. An invalid final row
+  // must not cause earlier edits to be written behind the host's back.
   for (const [i, t] of s.teams.entries()) {
     if (!t.active || t.blocked) continue;
     const key = `${q}.${kind}.${i}`, draft = App.drafts.get(key);
     if (!draft) continue;
-    const text = String(draft.value).trim(), number = Number(text);
-    if (text !== '' && !Number.isFinite(number) || kind === 'points' && text === '') {
-      toast(`Введіть допустиме число для команди ${t.name}.`, 4000, 'bad'); return null;
+    const value = entryNumber(kind, draft.value);
+    if (value === undefined) {
+      invalidEntry(document.querySelector(`[data-draft="${key}"]`), t.name); return null;
     }
-    const value = text === '' ? null : number;
+    pending.push({i,key,draft,value});
+  }
+  for (const {i,key,draft,value} of pending) {
+    if (App.drafts.get(key) !== draft) { toast(ERR.stale, 3500, 'bad'); return null; }
     const r = kind === 'points' ? await action('mark', { q, team: i, mark: 'points', points: value }) :
       await action(kind, { q, team: i, value });
     if (!r.ok) return null;
-    clearDraft(key, draft);
+    if (!clearDraft(key, draft) && App.drafts.has(key)) { toast('Значення змінилося. Перевірте його й підтвердьте ще раз.', 3500, 'bad'); return null; }
     const now = App.state;
-    if (!now || now.arena?.session !== session || now.arena?.q !== q) { toast(ERR.stale, 3500, 'bad'); return null; }
+    if (!now || r.rev !== undefined && now.rev !== r.rev || now.boot !== s.boot || now.arena?.session !== s.arena.session || now.arena?.q !== q || now.arena.play !== s.arena.play) { toast(ERR.stale, 3500, 'bad'); return null; }
     action = actionFor(now);
   }
+  if (s.teams.some((t, i) => t.active && !t.blocked && App.drafts.has(`${q}.${kind}.${i}`))) {
+    toast('Є нові зміни. Перевірте їх і підтвердьте ще раз.', 3500, 'bad'); return null;
+  }
   return action;
+}
+// Native number inputs expose an empty value while a sign or exponent is
+// incomplete. A text draft survives polling; parse exactly once on submission.
+function entryNumber(kind, raw) {
+  const text = String(raw).trim().replace(',', '.');
+  if (!text) return kind === 'points' ? undefined : null;
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return undefined;
+  const n = Number(text);
+  if (!Number.isFinite(n)) return undefined;
+  if (kind === 'bid' && (!Number.isInteger(n) || n < 0 || n > 9999)) return undefined;
+  if (kind === 'points' && (!Number.isInteger(n) || Math.abs(n)>2147483647)) return undefined;
+  return n;
+}
+function invalidEntry(input, name) {
+  if (input) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
+  toast(name ? `Введіть допустиме число для команди ${name}.` : 'Введіть допустиме число.', 4000, 'bad');
 }
 function clearHostMedia() {
   for (const entry of App.media.values()) {
@@ -2140,15 +2182,15 @@ function entriesPanel(s) {
         el('button', { class: 'small ' + (e.mark === 'wrong' ? 'bad' : ''), onclick: () => act('mark', { q, team: i, mark: 'wrong' }) }, 'Невірно'),
         el('button', { class: 'small ghost', onclick: () => act('mark', { q, team: i, mark: 'none' }) }, 'Без оцінки'));
     } else if (numeric) {
-      const key = `${q}.value.${i}`, inp = draftInput(key, { type: 'number', step: 'any', value: e.value !== undefined ? e.value : '', style: { width: '140px' }, 'aria-label': `Число команди ${t.name}` });
-      cell = el('div', { class: 'row' }, inp, el('button', { class: 'small', onclick: () => saveEntry(act, 'value', { q, team: i, value: inp.value === '' ? null : Number(inp.value) }, key, inp) }, 'Зберегти'));
+      const key = `${q}.value.${i}`, inp = draftInput(key, { type: 'text', inputmode: 'decimal', spellcheck: 'false', value: e.value !== undefined ? e.value : '', style: { width: '140px' }, 'aria-label': `Число команди ${t.name}` });
+      cell = el('div', { class: 'row' }, inp, el('button', { class: 'small', onclick: () => saveEntry(act, 'value', { q, team: i }, key, inp) }, 'Зберегти'));
     } else {
-      const key = `${q}.points.${i}`, pts = draftInput(key, { type: 'number', value: e.mark === 'points' ? e.points : '', placeholder: 'або бали', style: { width: '100px' }, 'aria-label': `Бали команди ${t.name}` });
+      const key = `${q}.points.${i}`, pts = draftInput(key, { type: 'text', inputmode: 'decimal', spellcheck: 'false', value: e.mark === 'points' ? e.points : '', placeholder: 'або бали', style: { width: '100px' }, 'aria-label': `Бали команди ${t.name}` });
       const verdict = mark => saveEntry(act, 'mark', { q, team: i, mark }, key);
       cell = el('div', { class: 'row' },
         el('button', { class: 'small ' + (e.mark === 'correct' ? 'ok' : ''), onclick: () => verdict('correct') }, 'Вірно'),
         el('button', { class: 'small ' + (e.mark === 'wrong' ? 'bad' : ''), onclick: () => verdict('wrong') }, 'Невірно'),
-        pts, el('button', { class: 'small', onclick: () => saveEntry(act, 'mark', { q, team: i, mark: 'points', points: Number(pts.value || 0) }, key, pts) }, 'Внести'),
+        pts, el('button', { class: 'small', onclick: () => saveEntry(act, 'mark', { q, team: i, mark: 'points' }, key, pts) }, 'Внести'),
         el('button', { class: 'small ghost', title: 'Прибрати оцінку', onclick: () => verdict('none') }, '×'));
     }
     table.append(el('tr', {}, el('td', {}, t.name), el('td', {}, cell)));
@@ -2186,8 +2228,8 @@ function bidsPanel(s, each = false) {
   s.teams.forEach((t, i) => {
     if (!t.active || t.blocked) return;
     const e = a.entries.find(x => x.team === i) || {};
-    const key = `${q}.bid.${i}`, inp = draftInput(key, { type: 'number', min: 0, max: 9999, value: e.bid !== undefined ? e.bid : '', style: { width: '110px' }, 'aria-label': `Ставка команди ${t.name}` });
-    table.append(el('tr', {}, el('td', {}, t.name), el('td', {}, el('div', { class: 'row' }, inp, el('button', { class: 'small', onclick: () => saveEntry(act, 'bid', { q, team: i, value: inp.value === '' ? null : Number(inp.value) }, key, inp) }, 'Зберегти')))));
+    const key = `${q}.bid.${i}`, inp = draftInput(key, { type: 'text', inputmode: 'numeric', spellcheck: 'false', value: e.bid !== undefined ? e.bid : '', style: { width: '110px' }, 'aria-label': `Ставка команди ${t.name}` });
+    table.append(el('tr', {}, el('td', {}, t.name), el('td', {}, el('div', { class: 'row' }, inp, el('button', { class: 'small', onclick: () => saveEntry(act, 'bid', { q, team: i }, key, inp) }, 'Зберегти')))));
   });
   const choose = each ? null : rememberSelect(el('select', { 'aria-label': 'При нічиї грає' }, el('option', { value: -1 }, 'найвища ставка'), s.teams.map((t, i) => t.active && !t.blocked ? el('option', { value: i }, t.name) : null)), `${q}.bidTie`);
   return el('div', { style: { marginTop: '16px' } }, el('h3', {}, 'Ставки — глядачі не бачать їх до закриття'), table, el('p'),
@@ -2423,11 +2465,16 @@ async function saveGameFile(source) {
   }
   pinGameMedia(pkg, m => resolved.get(m)?.hash);
   for (const [m, { hash, blob }] of resolved) {
-    const name = Media.filename(m.src) || hash.slice(0, 16);
-    const key = m.sha256 || 'name:' + name;
+    // A near-full package cannot afford a hash in its manifest. Write those
+    // files at the same safe relative path the receiving projector will read.
+    const relative = mediaPath(m);
+    if (!m.sha256 && (!relative || relative.split('/').some(part => !part || part === '.' || part === '..' || /[:\x00-\x1f]/.test(part))))
+      throw Error('Не вдалося зберегти відносний шлях медіа. Перевиберіть файл у редакторі.');
+    const name = m.sha256 ? hash.slice(0, 12) + '-' + (Media.filename(m.src) || hash.slice(0, 16)) : relative;
+    const key = m.sha256 || 'name:' + relative;
     if (seen.has(key)) continue;
     seen.add(key);
-    files.push({ name: 'media/' + (m.sha256 ? hash.slice(0, 12) + '-' : '') + name, data: blob });
+    files.push({ name: 'media/' + name, data: blob });
   }
   files.unshift({ name: 'game.json', data: new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }) });
   if (missing.length && !await ask('Не всі медіа є на цьому пристрої', `Без них файл буде неповним: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}. Зберегти все одно?`, 'Зберегти')) return false;

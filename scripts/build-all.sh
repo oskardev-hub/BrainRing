@@ -56,6 +56,7 @@ if ! mkdir -- "$DIST" 2>/dev/null; then
   printf 'BR_DIST must be a new output directory (no existing files or link): %s\n' "$DIST" >&2
   exit 2
 fi
+DIST="$(cd -- "$DIST" && pwd -P)"
 has(){ [[ $PARTS == *" $1 "* ]]; }
 
 if has web; then
@@ -71,7 +72,13 @@ fi
 # Flash header settings are kept exactly as PlatformIO built them.
 full_image(){
   local build="$1" out="$2" boot0
-  boot0="$(ls "$HOME"/.platformio/packages/framework-arduinoespressif32*/tools/partitions/boot_app0.bin | head -1)"
+  local core_dir="${PLATFORMIO_CORE_DIR:-$HOME/.platformio}"
+  local -a bootloaders=("$core_dir"/packages/framework-arduinoespressif32*/tools/partitions/boot_app0.bin)
+  boot0="${bootloaders[0]}"
+  if [[ ! -f "$boot0" ]]; then
+    printf 'Cannot find Arduino ESP32 boot_app0.bin under %s\n' "$core_dir" >&2
+    return 2
+  fi
   python3 -m esptool --chip esp32s3 merge_bin -o "$out" --flash_mode keep --flash_freq keep --flash_size keep \
     0x0 "$build/bootloader.bin" 0x8000 "$build/partitions.bin" 0xe000 "$boot0" 0x10000 "$build/firmware.bin"
 }
@@ -103,13 +110,20 @@ if has android; then
       -validity 30 -dname "CN=BrainRing test build, O=NOT FOR RELEASE" \
       -storepass:file "$BR_SIGNING_STOREPASS_FILE" -keypass:file "$BR_SIGNING_STOREPASS_FILE" >/dev/null 2>&1
   fi
-  ( cd "$TREE/android" && rm -f build/BrainRing_Android_*.apk && bash build-arena-apk.sh )
-  for apk in "$TREE"/android/build/BrainRing_Android_*.apk; do
-    base="$(basename "$apk" .apk)"; cp "$apk" "$DIST/${base}_${REV}.apk"
-  done
-  # Same bytes before signing: the owner signs this one with the official key on the
-  # machine that holds it (tools/release/sign-apk.sh). The key never comes to CI.
-  cp "$TREE/android/build/arena/aligned.apk" "$DIST/$(basename "$apk" .apk | sed 's/_\(LOCAL\|RELEASE\)_KEY$//')_UNSIGNED_${REV}.apk"
+  ( cd "$TREE/android" && BR_APK_EXPORT_DIR="$DIST" bash build-arena-apk.sh )
+  # The leaf writes the named APK into this fresh output. Never clear or glob
+  # previous (possibly official) builds in the Android working directory.
+  shopt -s nullglob
+  apks=("$DIST"/BrainRing_Android_*_LOCAL_KEY.apk "$DIST"/BrainRing_Android_*_RELEASE_KEY.apk)
+  if (( ${#apks[@]} != 1 )) || ! cmp -s -- "${apks[0]}" "$TREE/android/build/arena/signed.apk"; then
+    echo "Expected exactly one named APK matching this build; no checksum list written." >&2
+    exit 2
+  fi
+  base="$(basename -- "${apks[0]}" .apk)"
+  mv -- "${apks[0]}" "$DIST/${base}_${REV}.apk"
+  # Same bytes before signing: only the holder of the official key signs for release.
+  stem="${base%_LOCAL_KEY}"; stem="${stem%_RELEASE_KEY}"
+  cp -- "$TREE/android/build/arena/aligned.apk" "$DIST/${stem}_UNSIGNED_${REV}.apk"
 fi
 
 {

@@ -414,17 +414,20 @@ async function prepareArchive(file, publicOnly) {
   const pkg = BRPack.parse(await (await main.blob()).text());
   if (BROriginal.isOriginal(pkg)) return { files: BROriginal.archiveMedia(pkg, entries, main) };
   if (pkg.format !== BRPack.FORMAT || BRPack.validate(pkg).errors.length) throw Error('Перевірте файл гри на пульті.');
-  requireUniqueMedia(pkg);
   const base = main.name.slice(0, main.name.lastIndexOf('/') + 1);
   const refs = gameMediaRefs(pkg).filter(m => !publicOnly || !m.show || m.show === 'question' || m.show === 'answer');
   const needed = new Set(refs.map(m => m.sha256 || 'name:' + mediaPath(m)));
-  const files = [];
+  const files = [], names = mediaNames(pkg), paths = new Set();
   for (const entry of entries) {
     if (entry.dir || !entry.name.startsWith(base)) continue;
     const path = entry.name.slice(base.length);
     if (!/^media\//i.test(path)) continue;
-    const key = 'name:' + path.slice(6);
-    files.push({ entry, key, alias: needed.has(key) });
+    const relative = path.slice(6), key = 'name:' + relative, requested = needed.has(key);
+    // Distinct folders are unambiguous: the host pins their bytes by digest.
+    // Only a unique basename can also become a local loose-file alias.
+    if (requested && paths.has(key)) throw Error('В архіві двічі записано той самий шлях медіа.');
+    if (requested) paths.add(key);
+    files.push({ entry, key, alias: requested && names.get(Media.filename(relative)) === relative });
   }
   return { files, needed };
 }

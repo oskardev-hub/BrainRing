@@ -107,7 +107,9 @@ struct Game {
     // Distinct from the open ceremony's checkpointCover bytes. Persist only
     // with this exact revision so a 603 writer cannot carry a stale hold.
     uint8_t closedHall=0,checkpointClosedHallRev[4]={};
-    uint8_t reserved[11]={};
+    // Revision at the last successful select. Keep the extension byte-aligned:
+    // the 588 prefix and the size of BRS2 records must not change.
+    uint8_t selectedAt[4]={},reserved[7]={};
   } show;
 };
 static_assert(sizeof(Game::Show)==80,"show persistence layout changed");
@@ -120,6 +122,11 @@ static_assert(sizeof(Game)<=12*1024,"scenario state exceeds bounded checkpoint b
 constexpr size_t LegacyGameSize=10960;
 static_assert(offsetof(Game,show)==LegacyGameSize,"588 scenario checkpoint prefix changed");
 
+static_assert(offsetof(Game::Show,selectedAt)==offsetof(Game::Show,checkpointClosedHallRev)+4,
+              "the play identity must stay inside reserved checkpoint bytes");
+inline uint32_t selectedAt(const Game &g) {
+  uint32_t value;memcpy(&value,g.show.selectedAt,sizeof value);return value;
+}
 inline bool active(const Game &g) { return g.magic==GameMagic&&g.state!=Off; }
 // Legacy checkpoints can still identify a final that was on screen or had
 // already opened a place. A real staged final no longer depends on View.
@@ -219,6 +226,30 @@ inline void score(Game &g,ControllerCore &c,JournalKind kind,unsigned t,int q,in
 inline void consumeEffect(Game &g,const Package &p,unsigned t,Effect effect) {
   for(unsigned i=g.journalCount;i;--i){auto &e=g.journal[i-1];if(e.kind==AbilityUse&&e.team==int(t)&&e.q==g.q&&
       e.ability<p.abilityCount&&p.abilities[e.ability].effect==effect&&!(e.flags&(Consumed|Undone))){e.flags|=Consumed;break;}}
+}
+// attempts counts wrong verdicts within this circle. The persisted extra
+// count includes both this circle's spent allowances and still-unused cards.
+inline unsigned spentExtraAttempts(const Game &g,unsigned t) {
+  return g.rules.attempts&&g.attempts[t]>g.rules.attempts?unsigned(g.attempts[t]-g.rules.attempts):0;
+}
+inline bool answeringOnExtra(const Game &g,unsigned t) {
+  return g.phase==Answer&&g.player==int(t)&&g.rules.attempts&&g.attempts[t]>=g.rules.attempts;
+}
+inline void resetAttemptWindow(Game &g) {
+  for(unsigned t=0;t<g.teams;++t){
+    auto &extra=g.effects[t].extraAttempts;const auto spent=spentExtraAttempts(g,t);
+    extra=spent>=extra?0:uint8_t(extra-spent);
+  }
+  memset(g.attempts,0,sizeof g.attempts);
+}
+// Advancing a clue or closing a live answer is not a wrong verdict. Still,
+// the team already took the microphone: don't let it reuse or refund that card.
+inline void retireInterruptedAttempt(Game &g,const Package &p) {
+  if(g.player<0||!isBuzzer(currentType(g,p)))return;
+  const unsigned t=unsigned(g.player);
+  if(answeringOnExtra(g,t)&&g.effects[t].extraAttempts>spentExtraAttempts(g,t)){
+    consumeEffect(g,p,t,ExtraAttempt);--g.effects[t].extraAttempts;
+  }
 }
 inline int64_t awardDelta(const Game &g,unsigned t,int32_t base,bool correct) {
   if(correct)return int64_t(base)*g.effects[t].multiplier;
@@ -329,7 +360,9 @@ inline Result select(Game &g,ControllerCore &c,const Package &p,int q,bool repla
   g.timer=Timer();g.consult=Timer();g.captureRemaining=g.captureTotal=0;
   memset(g.attempts,0,sizeof g.attempts);memset(g.usedAbilities,0,sizeof g.usedAbilities);
   for(unsigned i=0;i<MaxTeams;++i){g.entries[i]=TeamEntry();g.effects[i]=EffectState();g.questionNet[i]=net[i];}
-  c.cueActive=false;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
+  c.cueActive=false;boundary(c,now);touch(g,c);
+  memcpy(g.show.selectedAt,&g.rev,sizeof g.rev); // unchanged by a pause, clue or an ordinary entry
+  project(g,c,now);return Accepted;
 }
 
 // The adapter calls this on its checkpoint COPY before serializing. Persisted
@@ -362,6 +395,18 @@ inline bool valid(const Game &g,const Package &p,const ControllerCore &c) {
 inline bool recover(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   if(!valid(g,p,c))return false;
   if(questionSealed(g,p))g.textShown=g.answerShown=false; // 604 could persist early disclosure
+  // Older writers reset the circle's attempts without retiring spent cards.
+  // Only a complete journal can prove an allowance has no remaining receipt.
+  // Don't infer missing cards from an evicted journal prefix.
+  if(g.state==Running&&g.q>=0&&(g.circle>1||g.clue)&&g.rules.attempts&&g.nextSeq-1==g.journalCount){
+    uint8_t unused[MaxTeams]={}; // at most JournalCapacity=192 receipts
+    for(unsigned i=0;i<g.journalCount;++i){const auto &e=g.journal[i];
+      if(e.kind==AbilityUse&&e.q==g.q&&e.team>=0&&e.ability<p.abilityCount&&
+         p.abilities[e.ability].effect==ExtraAttempt&&!(e.flags&(Consumed|Undone)))++unused[e.team];
+    }
+    for(unsigned t=0;t<g.teams;++t){const unsigned bound=spentExtraAttempts(g,t)+unused[t];
+      if(g.effects[t].extraAttempts>bound)g.effects[t].extraAttempts=uint8_t(bound);}
+  }
   if(g.state==Running){if(!g.paused){g.timerWasRunning=g.timer.running;g.consultWasRunning=g.consult.running;}g.paused=g.technical=true;g.timer.running=g.consult.running=false;g.timer.anchor=g.consult.anchor=now;}
   boundary(c,now);touch(g,c);project(g,c,now);return true;
 }
@@ -390,7 +435,7 @@ inline void answer(Game &g,ControllerCore &c,const Package &p,int t,uint32_t now
 inline void captureEnded(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   stopTimers(g,now);g.player=-1;g.queueCount=0;
   if(g.circle<g.rules.circles&&eligibleMask(g,c)){
-    ++g.circle;memset(g.attempts,0,sizeof g.attempts);g.phase=Ready;boundary(c,now);
+    ++g.circle;resetAttemptWindow(g);g.phase=Ready;boundary(c,now);
   }else if(currentType(g,p)==Cascade&&g.clue+1<g.clues){g.phase=Ready;boundary(c,now);}
   else resolve(g,c,-1,9,now);
 }
@@ -505,11 +550,11 @@ inline Result judge(Game &g,ControllerCore &c,const Package &p,int q,int t,bool 
   const int64_t delta=awardDelta(g,unsigned(t),base,ok);
   if(delta<ControllerCore::ScoreMin||delta>ControllerCore::ScoreMax||!canScore(c,unsigned(t),delta)||!journalRoom(g,1))return Limit;
   score(g,c,ok?Award:Penalty,unsigned(t),g.q,int32_t(delta));useAwardEffects(g,p,unsigned(t),base,ok);
+  if(isBuzzer(k)&&g.rules.attempts&&g.attempts[t]>=g.rules.attempts)consumeEffect(g,p,unsigned(t),ExtraAttempt);
   g.touched=true;
   if(ok){resolve(g,c,t,3,now);}
   else {
     if(g.attempts[t]<255)++g.attempts[t];
-    if(g.rules.attempts&&g.attempts[t]>g.rules.attempts)consumeEffect(g,p,unsigned(t),ExtraAttempt);
     cue(c,4,t,now);stopTimers(g,now);g.player=-1;g.answerExpired=false;
     if(k==Auction||g.rules.wrongEndsQuestion)resolve(g,c,-1,4,now);
     else {
@@ -517,7 +562,7 @@ inline Result judge(Game &g,ControllerCore &c,const Package &p,int q,int t,bool 
       while(g.queueCount){const int candidate=g.queue[0];memmove(g.queue,g.queue+1,--g.queueCount);if(eligible(g,c,candidate)){queued=candidate;break;}}
       if(queued>=0)answer(g,c,p,queued,now);
       else if(eligibleMask(g,c)){g.phase=Open;replaceClock(g,p,uint32_t(g.rules.captureSeconds)*1000u,now);boundary(c,now);}
-      else if(g.circle<g.rules.circles){++g.circle;memset(g.attempts,0,sizeof g.attempts);g.phase=Ready;boundary(c,now);}
+      else if(g.circle<g.rules.circles){++g.circle;resetAttemptWindow(g);g.phase=Ready;boundary(c,now);}
       else captureEnded(g,c,p,now);
     }
   }
@@ -529,7 +574,8 @@ inline Result clueNext(Game &g,ControllerCore &c,const Package &p,uint32_t now) 
   const bool wasOpen=g.phase!=Ready,wasAnswer=g.phase==Answer;
   ++g.clue;const auto nextClue=p.question(g.q)["clues"][g.clue].as<JsonObjectConst>();
   g.price=nextClue.containsKey("price")?nextClue["price"].as<int32_t>():p.questions[g.q].price;
-  if(g.rules.cascadeResetAttempts){memset(g.attempts,0,sizeof g.attempts);g.circle=1;}
+  retireInterruptedAttempt(g,p);
+  if(g.rules.cascadeResetAttempts){resetAttemptWindow(g);g.circle=1;}
   // A clue is a new capture boundary. Late verdicts/queued contacts from the
   // preceding clue cannot answer it, even when attempt counters are retained.
   stopTimers(g,now);g.queueCount=0;g.player=-1;g.answerExpired=false;
@@ -771,8 +817,7 @@ inline Result undo(Game &g,ControllerCore &c,const Package &p,uint32_t sequence,
       switch(def->effect){
         case Multiplier:if(g.effects[t].multiplier!=def->value)return Locked;break;
         case Shield:if(!g.effects[t].shield)return Locked;break;
-        case ExtraAttempt:if(g.effects[t].extraAttempts!=unsigned(old.aux)+1||
-          (g.rules.attempts&&g.attempts[t]>unsigned(g.rules.attempts)+unsigned(old.aux)))return Locked;break;
+        case ExtraAttempt:if(g.effects[t].extraAttempts<=spentExtraAttempts(g,t)+unsigned(answeringOnExtra(g,t)))return Locked;break;
         case ExtraTime:addedTimer=old.aux?&g.consult:&g.timer;
           if(!addedTimer->running||timerLeft(*addedTimer,now)<uint32_t(def->value)*1000u||addedTimer->total<uint32_t(def->value)*1000u||
             (old.aux&&g.consultTeam!=int(t)))return Locked;break;
@@ -790,7 +835,7 @@ inline Result undo(Game &g,ControllerCore &c,const Package &p,uint32_t sequence,
       switch(def->effect){
         case Multiplier:g.effects[t].multiplier=uint8_t(old.aux);break;
         case Shield:g.effects[t].shield=uint8_t(old.aux);break;
-        case ExtraAttempt:g.effects[t].extraAttempts=uint8_t(old.aux);break;
+        case ExtraAttempt:--g.effects[t].extraAttempts;break;
         case ExtraTime:{const uint32_t sub=uint32_t(def->value)*1000u;addedTimer->remaining=timerLeft(*addedTimer,now)-sub;addedTimer->total-=sub;addedTimer->anchor=now;break;}
         case Consult:timerFreeze(g.consult,now);g.consultTeam=-1;
           if(g.consultSuspends){g.consultSuspends=false;timerResume(g.timer,now);}break;
@@ -957,7 +1002,7 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
   if(!strcmp(op,"question.close")||!strcmp(op,"question.void")||!strcmp(op,"question.reset")){
     if(!argumentInt(args,"q",q))return BadArg;if(q!=g.q||q<0)return Stale;
     if(strcmp(op,"question.close"))return compensateQuestion(g,c,int(q),!strcmp(op,"question.reset"),now);
-    if(g.phase==Resolved||g.phase==Idle)return BadPhase;resolve(g,c,-1,9,now);touch(g,c);project(g,c,now);return Accepted;
+    if(g.phase==Resolved||g.phase==Idle)return BadPhase;retireInterruptedAttempt(g,p);resolve(g,c,-1,9,now);touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"entries.commit")){if(!argumentInt(args,"q",q))return BadArg;return entriesCommit(g,c,p,int(q),now);}
   if(!strcmp(op,"bid")){

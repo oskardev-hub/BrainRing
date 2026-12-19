@@ -9,6 +9,12 @@ public final class Game {
   public Game(){names[0]="Сині";names[1]="Бірюзові";names[2]="Малинові";names[3]="Бурштинові";int[] initial={0xff008cff,0xff00e5ff,0xffff21c9,0xffffb000};System.arraycopy(initial,0,colors,0,4);for(int i=0;i<MAX_TEAMS;i++){if(names[i]==null)names[i]="Команда "+(i+1);if(i>=4)colors[i]=new int[]{0xff008cff,0xff00e5ff,0xffff21c9,0xffffb000,0xff55ff55,0xffa855ff,0xffffffff,0xffff5555}[i%8];active[i]=i<4;pressTimes[i]=-1;}}
   public void resize(int count){
     count=Math.max(1,Math.min(MAX_TEAMS,count));
+    // Match the lamp's resizeTeams: labels and colours are slot presets, but
+    // removed competitors cannot recover points or penalties by rejoining.
+    for(int i=count;i<teamCount;i++){
+      scores[i]=attempts[i]=falseStarts[i]=penaltyThrough[i]=0;
+      manual[i]=excluded[i]=rejected[i]=false;
+    }
     for(int i=teamCount;i<count;i++)active[i]=true;
     for(int i=count;i<MAX_TEAMS;i++){active[i]=held[i]=false;pressTimes[i]=-1;}
     teamCount=count;

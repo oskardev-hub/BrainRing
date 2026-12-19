@@ -535,7 +535,7 @@ public class MainActivity extends Activity {
     connectionProgress = null;
     miniStatus = null;
     gameActions=null;teamGrid=null;
-    teamCountSummary=null;
+    teamCountSummary=null;teamScreen.detachRows();
     rulesSave = null;
     saveHint = null;
     decisionRow = null;
@@ -992,6 +992,7 @@ public class MainActivity extends Activity {
   void render() {
     if(mini!=null&&(diagPhase!=game.phase||diagRound!=game.round)){diagPhase=game.phase;diagRound=game.round;mini.diag(DiagnosticJournal.GAME,diagRound,diagPhase,remoteMode?1:0,0);}
     if(connectionProgress!=null)connectionProgress.busy(mini!=null&&mini.active()&&!mini.connected());
+    if(page==1)teamScreen.refreshRows();
     quizGameScreen.render();
   }
 

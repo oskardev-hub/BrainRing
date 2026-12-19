@@ -183,7 +183,12 @@ def served_release(repository, publickey, release=None):
     if type(seq) is not int or not 1 <= seq <= 0xffffffff:
         raise ValueError('Invalid channel pointer')
     folder = root / str(seq)
-    if not folder.exists(): return None
+    if not folder.exists():
+        if release is None:
+            # A channel exists but its published directory vanished. Returning None
+            # here lets phones mistake an outage (503) for no updates (204).
+            raise ValueError('Current release directory is missing')
+        return None
     envelope = (folder/'manifest.bin').read_bytes()
     if pointer and digest(envelope).hex() != pointer['manifest_sha256']:
         raise ValueError('Channel pointer digest mismatch')

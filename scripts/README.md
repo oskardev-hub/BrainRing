@@ -28,7 +28,14 @@ python3 scripts/check.py all --list      # список всех проверо�
 | `browser` | Сценарии в Chromium против симулятора лампы. Перед запуском: `npm ci --prefix scripts/browser && npx --prefix scripts/browser playwright install chromium`, `NODE_PATH=scripts/browser/node_modules` |
 | `android` | JVM-модели Bluetooth, протокола и хранения (`android/run-jvm-model-tests.sh`) |
 
-Журналы каждой проверки и `results.json` пишутся в `reports/checks/`.
+Журналы каждой проверки и `results.json` пишутся в `reports/checks/`. При двух одновременных браузерных прогонах задайте второму другой диапазон: `python3 scripts/check.py browser --port-base 20400 --output reports/browser-second`.
+
+Для диагностики GATT после сборки APK можно запустить только тесты настоящего транспорта с подменой Bluetooth Android:
+```bash
+export BR_COMPILE_API=/путь/к/android.jar BR_TEST_DEPS=/путь/к/test-deps
+python3 "$(cat source/CURRENT)/android/run-focused-ble-check.py"
+```
+В папке зависимостей нужны `android-all-15-robolectric-12650502.jar` и `json.jar`. Проверки не используют физическое радио.
 
 **Известные отказы** записаны в [`known-failing.txt`](known-failing.txt) (и для Android в `android/test/KNOWN-FAILING.txt`) с владельцем и причиной. Они всё равно запускаются: падение не ломает CI, а если такая проверка начала проходить, CI падает, чтобы строку убрали. Новую поломку туда не прячут.
 

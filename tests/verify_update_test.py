@@ -7,12 +7,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import call, patch
 import warnings
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'scripts/verify_update.py'
 FIXTURE = os.environ.get('BR_TEST_RELEASE_602')
+COMPACT_FIXTURE = os.environ.get('BR_TEST_RELEASE_618')
+HASH618 = 'b8604affe8433235d459944ab4d5ae60a7857f45cac076a106f79e5488898b74'
 HASH602 = '0c0ab9303d8a6e27e3009ddd01abe5631f8340c96f7458d9448181912b8acdf7'
 OLD = ROOT / 'server/brainring-ota/repository/2160037'
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -69,6 +72,58 @@ class UpdateTest(unittest.TestCase):
             with self.subTest(names=names), zipfile.ZipFile(out) as z:
                 with self.assertRaises(verify.Blocked):
                     verify.safe_names(z, source=True)
+
+    def test_compact_inventory_has_separate_trust_and_checks_both_pairs(self):
+        # Fixture bytes only: exercise the format dispatcher and ensure it calls
+        # all the existing validators. The real-file test below runs the actual SDK.
+        files = {'BrainRing.apk': b'apk', 'INSTALL.txt': b'BrainRing 0.7.19 (619)\n',
+                 **{f'{role}-{form}.bin': f'{role}-{form}'.encode()
+                    for role in verify.SLOTS for form in ('app', 'full')}}
+        def bundle(assets):
+            return zip_bytes({**assets, 'checksums.txt': verify.checksum_list(assets)})
+        raw = bundle(files)
+        with patch.object(verify, 'inspect_apk', return_value=(619, '0.7.19')) as apk, \
+             patch.object(verify, 'check_app') as app, patch.object(verify, 'check_full') as full:
+            selected, summary = verify.verify_release(raw, 618, True)
+            self.assertEqual(selected['android/BrainRing-619.apk'], b'apk')
+            self.assertIn('отчёта CI в этом ZIP нет', summary)
+            apk.assert_called_once_with(files['BrainRing.apk'], 618)
+            self.assertEqual(app.call_args_list, [call(files[r + '-app.bin'], r) for r in verify.SLOTS])
+            self.assertEqual(full.call_args_list, [call(files[r + '-full.bin'], files[r + '-app.bin'], r)
+                                                   for r in verify.SLOTS])
+            with self.assertRaisesRegex(verify.Blocked, 'INSTALL'):
+                verify.verify_release(bundle(dict(files, **{'INSTALL.txt': b'BrainRing 0.7.18 (618)'})), 618, False)
+        for name in ('INSTALL.txt', 'lamp-full.bin', 'button-app.bin'):
+            with self.subTest(missing=name), self.assertRaisesRegex(verify.Blocked, 'компактный'):
+                verify.release_files(bundle({k: v for k, v in files.items() if k != name}))
+        with self.assertRaisesRegex(verify.Blocked, 'SHA-256'):
+            verify.release_files(zip_bytes({**files, 'checksums.txt': b'no sums'}))
+        for code, message in ((602, 'старым'), (618, 'Неизменяемый')):
+            with self.subTest(code=code), patch.object(verify, 'inspect_apk', return_value=(code, '0.7.2')), \
+                 self.assertRaisesRegex(verify.Blocked, message):
+                verify.verify_release(raw, 588, False)
+
+    @unittest.skipUnless(COMPACT_FIXTURE, 'set BR_TEST_RELEASE_618 for the real compact APK/USB kit')
+    def test_real_compact_618_is_verified_and_only_app_images_prepared(self):
+        args = (COMPACT_FIXTURE, '--installed-code', 611, '--sha256', HASH618)
+        output = self.temp / 'prepared.zip'
+        run = invoke(*args, '--prepare', output)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('0.7.18 (618)', run.stdout)
+        self.assertIn('отчёта CI в этом ZIP нет', run.stdout)
+        with zipfile.ZipFile(output) as prepared, zipfile.ZipFile(COMPACT_FIXTURE) as release:
+            expected = {'android/BrainRing-618.apk': release.read('BrainRing.apk'),
+                        'README.txt': (ROOT / 'scripts/dist-README.txt').read_bytes()}
+            for role in verify.SLOTS:
+                expected[f'usb-only/{role}/BrainRing_{role}_USB_ONLY_APP_0x10000.bin'] = release.read(role + '-app.bin')
+            self.assertEqual(set(prepared.namelist()), {*expected, verify.SUMS})
+            for name, contents in expected.items():
+                self.assertEqual(prepared.read(name), contents)
+            self.assertEqual(prepared.read(verify.SUMS), verify.checksum_list(expected))
+        run = invoke(*args, '--check-prepared', output)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.blocked('versionCode', COMPACT_FIXTURE, '--installed-code', 618, '--sha256', HASH618)
+        self.blocked('внешней SHA-256', COMPACT_FIXTURE, '--installed-code', 611)
 
     def test_unpinned_zip_or_corruption_is_not_recommended(self):
         data = zip_bytes({'BrainRing-602.apk': b'fixture'})

@@ -63,12 +63,12 @@ void processArtNetRequest(const AudioRequest &request,uint32_t now) {
       // Art-Net destination changes do not mutate quiz state; apply validated settings live.
       bool sameRoute=next.enabled==artConfig.enabled && next.discovery==artConfig.discovery && next.broadcast==artConfig.broadcast && next.universe==artConfig.universe && !memcmp(next.target,artConfig.target,4);
       if(p[14]==0xa5) next.fixtures=p[13];
-      ok=p[3]<=1 && p[12]<=1 && next.valid() && saveArt(next);
+      ok=p[3]<=1 && p[12]<=1 && next.valid() && ArtNetRgb::allowsChange(artConfig,next) && saveArt(next);
       if(ok) { if(!sameRoute && artConfig.enabled && routerTrafficAllowed()) { artOutput.clear(); memset(artRgb.data,0,sizeof(artRgb.data)); sendArt(); } artConfig=next; if(!sameRoute) { artOutput.clear();  } artNetEnabled=next.enabled; artUrgent=true; }
       break; }
     case 2:
       index=p[3]; ok=idle && index<16;
-      if(ok) { next.channel[index]=p[4]|uint16_t(p[5])<<8; next.value[index]=p[6]; next.hold[index]=p[7]; ok=next.valid() && saveArt(next); if(ok) { artConfig=next; artOutput.clear(); } }
+      if(ok) { next.channel[index]=p[4]|uint16_t(p[5])<<8; next.value[index]=p[6]; next.hold[index]=p[7]; ok=next.valid() && ArtNetRgb::allowsChange(artConfig,next) && saveArt(next); if(ok) { artConfig=next; artOutput.clear(); } }
       break;
     case 3: // Test uses the saved mapping and never changes scores or game phase.
       ok=idle && p[3]<16 && artConfig.enabled && artConfig.channel[p[3]] && routerTrafficAllowed() && artOutput.push(p[3],now); if(ok)artUrgent=true; break;

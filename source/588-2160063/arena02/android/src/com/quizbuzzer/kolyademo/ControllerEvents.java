@@ -67,11 +67,12 @@ final class ControllerEvents {
           return;
         }
         if(kind==0x53||kind==0x73){
-          for(int i=0;i<4;i++)if(host.page==1&&host.liveScores[i]!=null)host.put(host.liveScores[i],String.valueOf(host.game.scores[i]));
+          if(host.page==1&&host.root!=null)host.render();
           if(result.changed)host.save(false);
           host.gameHub.scoresReceived(kind==0x53);
           return;
         }
+        if((kind==0x43||kind==0x47)&&host.page==1&&host.root!=null)host.render();
         host.getSharedPreferences("demo", 0).edit().putString("ledSettings", host.led.encode()).apply();
         if (kind == 0x46)
           host.ruleFieldsSeen |= 1;

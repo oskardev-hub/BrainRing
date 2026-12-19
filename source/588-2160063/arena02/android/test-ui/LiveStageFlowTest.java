@@ -651,6 +651,26 @@ public class LiveStageFlowTest {
     assertFalse(d.isShowing()); assertTrue(sent.isEmpty());
   }
 
+  @Test public void defaultAuctionFromEditorAcceptsBidsOnThePhone() throws Exception {
+    form("auction","bidding",null);
+    JSONObject q=getField(app.remote,"question");
+    q.put("type","auction"); // The editor writes no settings object for a default lot.
+    assertFalse(q.has("auction"));
+    render();
+    assertFalse(shown("Закрити ставки").isEnabled());
+    shown("Сині · додати ставку").performClick();
+    AlertDialog d=confirm();
+    android.widget.EditText field=input(d.getWindow().getDecorView());
+    field.setText("301"); // Default stake is points: the team has 300.
+    d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+    assertTrue(d.isShowing()); assertTrue(sent.isEmpty());
+    field.setText("75");
+    d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+    JSONObject bid=posted();
+    assertEquals("bid",bid.getString("op")); assertEquals(0,bid.getInt("team"));
+    assertEquals(0,bid.getInt("q")); assertEquals(75,bid.getInt("value"));
+  }
+
   @Test public void numericCommaDoesNotBecomeTwoDigitsAndZeroIsAnEntry() throws Exception {
     JSONArray data=form("numeric","entry",null);
     assertFalse(shown("Зафіксувати результати").isEnabled());
@@ -664,6 +684,22 @@ public class LiveStageFlowTest {
     JSONObject value=posted();
     assertEquals("value",value.getString("op"));
     assertEquals(-12.5,value.getDouble("value"),0.0);
+  }
+
+  @Test public void savedSmallNumberCanBeReopenedAndConfirmedWithoutBecomingZero() throws Exception {
+    JSONArray data=form("numeric","entry",null);
+    data.getJSONObject(0).put("value",1e-7); render();
+    shown("Сині · 1").performClick();
+    AlertDialog d=confirm();
+    android.widget.EditText field=input(d.getWindow().getDecorView());
+    String original=field.getText().toString();
+    assertEquals(1e-7,Double.parseDouble(original),0);
+    for(String invalid:new String[]{"1e-999","1e999","1e-"}) {
+      field.setText(invalid); d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+      assertTrue(d.isShowing()); assertTrue(sent.isEmpty());
+    }
+    field.setText(original); d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+    assertEquals(1e-7,posted().getDouble("value"),0);
   }
 
   @Test public void writtenMarkIsNotAPointAwardAndUsesOriginalTeamIds() throws Exception {

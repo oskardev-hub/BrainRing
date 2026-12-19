@@ -48,6 +48,13 @@ int main(){
  runFor(2000);assert(!joined&&binding.valid);
  // No lamp is pairing: a long hold changes nothing.
  hold(6000);assert(binding.valid&&!joined&&!memcmp(binding.mac,deadLamp,6));
+ // Already squeezed while no lamp is pairing: a newly opened window
+ // must not instantly erase the old binding without the five-second hold.
+ levels[10]=0;runFor(6000);assert(binding.valid);
+ assert(receiverOpenPairing(0,0,tick));runFor(6800);
+ assert(binding.valid&&!memcmp(binding.mac,deadLamp,6)&&!rebindFlashAt);
+ levels[10]=1;runFor(400);
+ puts("PASS a fresh pairing window does not consume an earlier hold");
  // New lamp starts "add button". Short taps do not move the button.
  assert(receiverOpenPairing(0,0,tick));runFor(1500);
  for(int i=0;i<4;i++)tap();assert(binding.valid&&!memcmp(binding.mac,deadLamp,6)&&receiverRole(senderMac)<0);

@@ -26,6 +26,22 @@ async function main() {
   parsed.abilities = []; parsed.teams = [{ name: 'Я'.repeat(40) }]; assert.deepEqual(pack.validate(parsed).errors, []);
   parsed.teams[0].name = '😀'.repeat(25); assert.ok(pack.validate(parsed).errors.some(e => e.includes('96')));
 
+  const ruleGame = pack.newPackage('rules', 'Турнір'), block = ruleGame.blocks[0];
+  block.questions = Array.from({ length: 49 }, (_, i) => ({ id: 'q' + i, price: 100, text: 'Питання', rules: { answerSeconds: i } }));
+  assert.ok(pack.validate(ruleGame).errors.some(e => e.includes('48')), 'a 49th effective ruleset must block upload');
+  const last = block.questions.pop();
+  assert.deepEqual(pack.validate(ruleGame).errors, [], '48 distinct rulesets fit');
+  ruleGame.rules.wrong = 'none';
+  block.rules = { answerSeconds: 7 };
+  // Different types, extension keys and field order do not create native rules.
+  for (let i = 0; i < 80; i++) block.questions.push({ id: 'extra'+i, text: 'Питання', price: 100,
+    type: i % 2 ? 'buzzer' : 'written', rules: i % 2 ? { queue: false, wrong: 0, ['extra'+i]: true } : { wrong: 'none', queue: false } });
+  const equivalent = pack.validate(ruleGame);
+  assert.deepEqual(equivalent.errors, []);
+  assert.ok(!equivalent.warnings.some(w => /до 48/.test(w)), 'overrides equal to inherited values are not another set');
+  block.questions.push(last);
+  assert.ok(pack.validate(ruleGame).errors.some(e => e.includes('48')));
+
   const sandbox = { window: { crypto: crypto.webcrypto }, crypto: crypto.webcrypto, Uint8Array, Uint32Array, DataView, ArrayBuffer, Blob, TextEncoder, TextDecoder, AbortController, Response, setTimeout, clearTimeout, console };
   vm.createContext(sandbox); vm.runInContext(fs.readFileSync(path.join(web, 'api.js'), 'utf8'), sandbox);
   const { hashBlob, sha256js, IncrementalSha256, BR } = vm.runInContext('({hashBlob,sha256js,IncrementalSha256,BR})', sandbox);

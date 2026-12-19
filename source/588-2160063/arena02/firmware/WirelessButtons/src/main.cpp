@@ -522,7 +522,22 @@ void process(const Rx &r,uint32_t now){
     }
     if(r.p.flags!=0)return;
     uint8_t b[13];memcpy(b,&r.p.sequence,4);memcpy(b+4,&r.p.token,4);memcpy(b+8,&r.p.color,4);b[12]=r.p.phase;
-    if(ButtonOptions::valid(b)&&memcmp(b,options.p,13)){uint8_t check[13];bool saved=storageOpen&&bindingPrefs.putBytes("options",b,13)==13&&bindingPrefs.getBytes("options",check,13)==13&&!memcmp(b,check,13);if(saved){memcpy(options.p,b,13);if(!buttonEffects.enabled)buttonEffects.inherit(options);ledDirty=true;}else Serial.println("OPTIONS SAVE FAILED");}
+    if(!ButtonOptions::valid(b))return;
+    if(memcmp(b,options.p,13)){
+      uint8_t check[13];
+      const bool saved=storageOpen&&bindingPrefs.putBytes("options",b,13)==13&&
+                       bindingPrefs.getBytes("options",check,13)==13&&!memcmp(b,check,13);
+      if(!saved){Serial.println("OPTIONS SAVE FAILED");return;}
+      memcpy(options.p,b,13);if(!buttonEffects.enabled)buttonEffects.inherit(options);ledDirty=true;
+    }
+    if(ButtonEffects::inheritsFromBase(r.p)&&buttonEffects.enabled){
+      // Do not claim the new slot is in sync if the next boot could still
+      // restore the old team's effect. The lamp periodically retries this frame.
+      const bool cleared=storageOpen&&(!bindingPrefs.getBytesLength("effects")||
+          (bindingPrefs.remove("effects")&&!bindingPrefs.getBytesLength("effects")));
+      if(!cleared){Serial.println("EFFECTS RESET FAILED");return;}
+      buttonEffects=ButtonEffects();buttonEffects.inherit(options);ledDirty=true;
+    }
     return;
   }
   if(r.p.type==LIGHT_CONFIG){

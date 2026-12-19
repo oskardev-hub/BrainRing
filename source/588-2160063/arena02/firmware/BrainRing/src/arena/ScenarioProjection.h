@@ -278,6 +278,7 @@ inline bool privateState(Document &doc,const Game &g,const Package *package,cons
   projectionText(a,"title",package?package->title():g.scenario,240);
   a["state"]=g.state==Finished?"finished":"running";a["rehearsal"]=g.rehearsal;
   a["phase"]=phaseName(Phase(g.phase));a["paused"]=g.paused;a["technical"]=g.technical||!package;
+  if(g.q>=0&&selectedAt(g))a["play"]=selectedAt(g); // private: distinguish replays after a missed snapshot
   a["packageMissing"]=!package;a["block"]=g.block;a["q"]=g.q;a["player"]=g.player;a["chooser"]=g.chooser;
   a["type"]=package&&g.q>=0&&g.q<package->count?kindName(package->questions[g.q].type):"info";
   a["price"]=g.price;a["circle"]=g.circle?g.circle-1:0;a["circles"]=g.rules.circles;

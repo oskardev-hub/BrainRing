@@ -9,9 +9,22 @@ struct ArtNetRgb {
   uint32_t key = UINT32_MAX, started = 0;
   int scene = -1;
 
+  static bool overlaps(const ArtNetConfig &config, uint16_t channel) {
+    return channel >= FIRST && channel < FIRST + config.fixtures * 3;
+  }
+
+  // Existing settings can predate the RGB overlay. Load them unchanged and
+  // allow one mapping at a time to be repaired without introducing a new clash.
+  static bool allowsChange(const ArtNetConfig &current, const ArtNetConfig &next) {
+    for (unsigned i=0;i<ArtNetConfig::EVENTS;++i)
+      if (overlaps(next,next.channel[i]) &&
+          (next.channel[i]!=current.channel[i] || !overlaps(current,current.channel[i]))) return false;
+    return true;
+  }
+
   static bool compatible(const ArtNetConfig &config) {
     for (unsigned i = 0; i < ArtNetConfig::EVENTS; ++i)
-      if (config.channel[i] >= FIRST && config.channel[i] < FIRST + config.fixtures * 3)
+      if (overlaps(config,config.channel[i]))
         return false;
     return true;
   }

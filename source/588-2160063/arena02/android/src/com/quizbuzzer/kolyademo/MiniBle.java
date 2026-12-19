@@ -724,9 +724,11 @@ public final class MiniBle {
     if(!ready || !foregroundAllowed || busy || pendingChanges()) return false;
     return wifiCommands(new byte[][]{WifiSettings.packet(0,0,0)});
   }
-  public boolean readArtNetStatus() {
-    if(!ready || !foregroundAllowed || busy || pendingChanges()) return false;
-    return artNetCommand(ArtNetSettings.packet(0,255));
+  public boolean readArtNetStatus() { return readArtNetField(255); }
+  boolean readArtNetField(int index) {
+    if(!ready || !foregroundAllowed || busy || pendingChanges() ||
+        (index!=254 && index!=255 && (index<0||index>=16))) return false;
+    return artNetCommand(ArtNetSettings.packet(0,index));
   }
   public boolean readArtNet() {
     if (!ready || !foregroundAllowed || ota != null || soundTransfer != null || commands.size() > 14) return false;

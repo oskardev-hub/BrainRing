@@ -31,6 +31,15 @@ public final class ArtNetSettings {
     if(event<0 || event>=16 || channel<0 || channel>512 || value<0 || value>255 || hold<0 || hold>1) throw new IllegalArgumentException("Канал: 0–512; значення: 0–255");
     byte[] p=packet(2,event); p[4]=(byte)channel; p[5]=(byte)(channel>>8); p[6]=(byte)value; p[7]=(byte)hold; MiniPacket.checksum(p); return p;
   }
+  /** Only a newly covered, confirmed mapping is a local conflict. The lamp
+   * checks its own complete map, including rows this phone has not received. */
+  int newRgbConflict(int nextCount) {
+    if(!rgbRead || nextCount<=fixtures) return -1;
+    int oldEnd=16+3*fixtures, nextEnd=16+3*nextCount;
+    for(int i=0;i<channel.length;i++)
+      if((loaded&(1<<i))!=0 && channel[i]>oldEnd && channel[i]<=nextEnd) return i;
+    return -1;
+  }
   private static String address(byte[] p,int start) { return (p[start]&255)+"."+(p[start+1]&255)+"."+(p[start+2]&255)+"."+(p[start+3]&255); }
   public static boolean response(byte[] p) { if(p==null || p.length!=20 || p[0]!=0x65 || p[1]!=4) return false; int sum=0; for(byte b:p) sum^=b&255; return sum==0 && ((p[2]&255)==255 || (p[2]&255)==254 || (p[2]&255)<16); }
   public boolean read(byte[] p) {

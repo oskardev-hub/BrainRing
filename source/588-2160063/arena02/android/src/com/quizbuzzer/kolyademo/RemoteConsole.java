@@ -1286,6 +1286,7 @@ final class RemoteConsole {
     boolean fresh = state != null && now - lastOk < STATE_FRESH_MS;
     link.setText(
         fresh && viewer() ? "Лише перегляд" :
+        fresh && busy ? "Надсилаємо…" :
         fresh ? (LampHotspot.ADDRESS.equals(lamp.address) ? "Мережа лампи" : host.compact() ? "На зв’язку" : "Лампа на зв’язку") :
         lastOk == 0 ? "Підключення…" : "Відновлюємо зв’язок…");
     link.setTextColor(fresh ? UiPalette.SUCCESS : lastOk == 0 ? host.MUTED : host.ACC);

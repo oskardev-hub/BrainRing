@@ -34,6 +34,27 @@
   const intIn = (v, lo, hi) => isInt(v) && v >= lo && v <= hi;
   const mediaWord = { image: 'картинка', audio: 'звук', video: 'відео', text: 'текст' };
 
+  // Match ScenarioPackage.h Rules/applyRules/equalRules. Count actual settings,
+  // not JSON key order, question kind or extensions the lamp ignores.
+  const DEFAULT_RULESET = { buzzer: true, falseStart: 'ignore', falseStartPenalty: 0, captureSeconds: 0,
+    answerSeconds: 0, writeSeconds: 60, attempts: 1, circles: 1, queue: false, wrong: 0, wrongPrice: false,
+    correct: 0, correctPrice: true, cascadeResetAttempts: true, cascadeRestartTimer: true, numericTie: 'all',
+    chooser: 'host', reveal: 'onSelect', wrongEndsQuestion: false };
+  function effectiveRules(base, changes) {
+    if (!isObj(changes)) return base;
+    const rules = { ...base };
+    for (const [key, value] of Object.entries(changes)) {
+      if (!Object.prototype.hasOwnProperty.call(RULES, key)) continue;
+      if (key === 'wrong' || key === 'correct') {
+        // The native representation retains the inherited fixed amount when
+        // a nearer override selects the question price instead.
+        rules[key + 'Price'] = value === 'price';
+        if (value !== 'price') rules[key] = value === 'none' ? 0 : value;
+      } else rules[key] = value;
+    }
+    return rules;
+  }
+
   function checkRules(obj, where, errors, warnings) {
     if (obj === undefined || obj === null) return;
     if (!isObj(obj)) { errors.push(`${where}: правила записані неправильно`); return; }
@@ -147,6 +168,7 @@
     if (!Array.isArray(blocks) || !blocks.length) { errors.push('У грі немає жодного раунду'); return { errors, warnings }; }
     if (blocks.length > LIMITS.blocks) errors.push('Забагато раундів (не більше 24)');
     const ids = new Set(), bids = new Set(), rulesets = new Set();
+    const gameRules = effectiveRules(DEFAULT_RULESET, pkg.rules);
     let total = 0, aux = 0;
     blocks.forEach((b, bi) => {
       const w = `Раунд ${bi + 1}${isObj(b) && typeof b.title === 'string' && b.title ? ` «${b.title}»` : ''}`;
@@ -160,6 +182,7 @@
       if (b.requires !== undefined && !intIn(b.requires, 0, LIMITS.questions)) errors.push(`${w}: «відкривається після» — від 0 до 300 питань`);
       if (b.hidden !== undefined && typeof b.hidden !== 'boolean') errors.push(`${w}: hidden має бути true або false`);
       checkRules(b.rules, w, errors, warnings);
+      const blockRules = effectiveRules(gameRules, b.rules);
       const qs = b.questions === undefined ? [] : b.questions;
       if (!Array.isArray(qs)) { errors.push(`${w}: questions має бути списком`); return; }
       if (kind === 'info' && qs.length) errors.push(`${w}: заставка не може містити питань`);
@@ -191,7 +214,7 @@
         if (q.label !== undefined && !bytesOk(q.label, 8)) errors.push(`${qw}: підпис клітинки до 8 байт`);
         if (q.hidePrice !== undefined && typeof q.hidePrice !== 'boolean') errors.push(`${qw}: hidePrice має бути true або false`);
         checkRules(q.rules, qw, errors, warnings);
-        rulesets.add(JSON.stringify([b.rules || null, q.rules || null, t]));
+        rulesets.add(JSON.stringify(effectiveRules(blockRules, q.rules)));
         for (const f of ['text', 'answer', 'notes', 'title', 'props', 'category']) if (q[f] !== undefined && typeof q[f] !== 'string') errors.push(`${qw}: ${f} має бути текстом`);
         if (q.media !== undefined && (!Array.isArray(q.media) || q.media.length > 16)) errors.push(`${qw}: не більше 16 медіафайлів`);
         (Array.isArray(q.media) ? q.media.slice(0, 16) : []).forEach((m, mi) => checkMedia(m, `${qw}, медіа ${mi + 1}`, errors, warnings, true));
@@ -225,7 +248,7 @@
     });
     if (total > LIMITS.questions) errors.push(`Забагато питань: ${total} (не більше 300)`);
     if (aux > LIMITS.aux) errors.push(`Забагато питань з підказками, числами й аукціонів: ${aux} (не більше 96)`);
-    if (rulesets.size > LIMITS.rulesets) warnings.push('Багато різних комбінацій правил; лампа тримає до 48');
+    if (rulesets.size > LIMITS.rulesets) errors.push(`У грі ${rulesets.size} різних наборів правил для питань. Лампа підтримує до ${LIMITS.rulesets}. Використайте однакові правила для частини питань.`);
     if (!errors.length) {
       const text = toJsonl(pkg), lines = text.split('\n');
       if (utf8(lines[0]) > LIMITS.header) errors.push('Опис гри без питань більший за 12 КБ');

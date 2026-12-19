@@ -63,7 +63,8 @@ fi
 "$BT/aapt2" dump badging "$OUT/signed.apk" > "$OUT/badging.txt"
 grep -q "package: name='$PKG' versionCode='$CODE' versionName='$NAME'" "$OUT/badging.txt"
 if grep -Fq "SHA-256 digest: $PRODUCTION_CERT" "$OUT/cert.txt"; then LABEL=RELEASE_KEY; else LABEL=LOCAL_KEY; echo "NOTE: signed with a non-production certificate; in-place update of a production-signed install is impossible." >&2; fi
-FINAL="build/BrainRing_Android_${NAME}_${CODE}_${LABEL}.apk"
+# Wrappers export only this invocation into a fresh dist, leaving older local copies intact.
+FINAL="${BR_APK_EXPORT_DIR:-build}/BrainRing_Android_${NAME}_${CODE}_${LABEL}.apk"
 cp "$OUT/signed.apk" "$FINAL"
 echo "package=$PKG versionCode=$CODE versionName=$NAME signing=$LABEL"
 sha256sum "$FINAL"

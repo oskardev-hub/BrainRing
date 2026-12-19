@@ -226,6 +226,22 @@ int main(){blePeer.connect(1);initializeWifi();updateWifi(now);assert(WiFi.modeV
  assert(setAp(LampAccessPoint::Off)&&WiFi.modeValue==WIFI_STA);now+=60000;updateWifi(now);assert(WiFi.apStarts==3);
  // No router at all + auto: immediately.
  assert(run(request(4)));updateWifi(++now);assert(setAp(LampAccessPoint::Auto));updateWifi(++now);assert(WiFi.apStarts==4&&WiFi.modeValue==WIFI_AP_STA);
+ // DHCP arrives on the same tick as the fallback threshold. Don't throw
+ // away the live router link based on the previous loop's (empty) IP.
+ assert(setAp(LampAccessPoint::Off));
+ credentials("VenueEdge","venuepass");assert(run(request(3)));
+ assert(setAp(LampAccessPoint::Auto));const int edgeStarts=WiFi.apStarts,edgeDrops=WiFi.disconnects;
+ now+=LampAccessPoint::RouterGraceMs;WiFi.statusValue=WL_CONNECTED;WiFi.ip=0x1401a8c0;updateWifi(now);
+ assert(WiFi.apStarts==edgeStarts&&WiFi.disconnects==edgeDrops&&routerTrafficAllowed());
+ // A lamp can stay powered for weeks. First access after 2^31 ms, and an
+ // actual five-second retry across millis rollover, still behave normally.
+ assert(setAp(LampAccessPoint::Off));assert(run(request(4)));now=0x90000000u;
+ assert(setAp(LampAccessPoint::On)&&WiFi.apStarts==edgeStarts+1);
+ assert(setAp(LampAccessPoint::Off));now=UINT32_MAX-3000;WiFi.apFail=true;
+ assert(setAp(LampAccessPoint::On));WiFi.apFail=false;const unsigned failedAt=now;
+ updateWifi(now=failedAt+4999);assert(WiFi.apStarts==edgeStarts+1);
+ updateWifi(now=failedAt+5000);assert(WiFi.apStarts==edgeStarts+2);
+ puts("PASS venue router wins at fallback threshold; hotspot after long uptime and wrap-safe retry");
  puts("PASS own hotspot: default off, auto after router grace without channel-hopping joins, BLE name/password read, persistent password, router-first, mode on/off, repair");
  puts("PASS production STA-only runtime: boot STA for ESP-NOW, staged save/readback, duplicate commit, DHCP IP status, reconnect, failed NVS, active-game guards, stale peer, async scan/sort, forget, scan timeout, deferred NVS ACK and radio maintenance during active question");}
 '''

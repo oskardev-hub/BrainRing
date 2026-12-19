@@ -19,7 +19,12 @@ public class PassiveLampWatchAndroid17Test {
 
  @Test public void deniedScanNeverRegistersOrPromptsOnAdoption(){
   Shadows.shadowOf(a.getApplication()).denyPermissions(android.Manifest.permission.BLUETOOTH_SCAN);
-  remember(A);assertEquals(0,ct(A));assertNull(Shadows.shadowOf(a).getLastRequestedPermission());
+  // At entry BrainRing separately requests notifications. Passive association
+  // must not replace that request with a Bluetooth permission prompt.
+  org.robolectric.shadows.ShadowActivity.PermissionsRequest startup=Shadows.shadowOf(a).getLastRequestedPermission();
+  assertNotNull(startup);assertEquals(84,startup.requestCode);
+  assertArrayEquals(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},startup.requestedPermissions);
+  remember(A);assertEquals(0,ct(A));assertSame("No extra permission request on adoption",startup,Shadows.shadowOf(a).getLastRequestedPermission());
  }
  @Test public void clearingKitRemovesTheRegisteredWatch(){
   a.getSharedPreferences("demo",0).edit().putBoolean("rememberController",true).putString("controllerAddress",A).commit();

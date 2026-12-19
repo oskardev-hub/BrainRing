@@ -77,8 +77,12 @@ public class BleVisitLifecycle610Test {
     assertTrue(a.mini.active());
   }
   @Test public void initialTimeoutDoesNotSpendSearchBudgetWhileActivityIsHidden() {
-    tap("Відновити зв’язок");a.recoverKnownController();advance(2);
-    assertTrue(a.mini.active());assertFalse(a.mini.userDetached);
+    // The 30-second limit belongs to automatic initial lookup of a saved kit,
+    // not the explicit foreground-service search introduced in build 614.
+    // setUp records the identity after launching the first Activity. The saved
+    // identity must exist before launch, as it would on an actual return visit.
+    c.pause().stop().destroy();recreateFrom(null);advance(2);
+    assertTrue("Startup automatically recovers the remembered lamp",a.mini.active());assertFalse(a.mini.manualLookup);assertFalse(a.mini.userDetached);
     c.pause().stop();advance(40);assertFalse("No scans should run in the background",a.mini.active());
     c.restart().start().resume().visible();a.otaNotice.stop();advance(1);
     assertTrue("Returning host still has foreground search time left; no cancel immediately after unlocking",a.mini.active());
@@ -87,4 +91,15 @@ public class BleVisitLifecycle610Test {
     advance(26);assertTrue(a.mini.active());
     advance(5);assertFalse(a.mini.active());
   }
+  @Test public void manualSavedKitSearchContinuesInServiceUntilHostCancels() {
+    tap("Відновити зв’язок");a.recoverKnownController();advance(2);
+    assertTrue(a.mini.manualLookup);assertTrue(a.mini.active());
+    c.pause().stop();advance(40);
+    assertTrue("Explicit discovery has its foreground-service lease",a.mini.serviceBackground);
+    assertTrue("The automatic 30-second budget does not cancel the manual search",a.mini.active());
+    c.restart().start().resume().visible();a.otaNotice.stop();advance(1);
+    tap("Скасувати пошук");assertFalse(a.mini.active());assertTrue(a.mini.userDetached);
+    assertEquals(KIT,SessionRepository.savedController(a));
+  }
+
 }

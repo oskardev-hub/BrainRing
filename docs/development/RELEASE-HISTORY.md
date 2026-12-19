@@ -2,18 +2,24 @@
 
 [← На главную](../../README.md) · [Последний выпуск](https://github.com/oskardev-hub/BrainRing/releases/latest) · [Все GitHub Releases](https://github.com/oskardev-hub/BrainRing/releases)
 
-Скачивание требует входа в GitHub с доступом к BrainRing. Перед обновлением [сохраните игры и медиа](../../README.md#установка). При ошибке подписи не удаляйте рабочее приложение.
+Перед обновлением [сохраните игры и медиа](../../README.md#установка). При ошибке подписи не удаляйте рабочее приложение.
 
 ## Текущий выпуск
 
-**[610 · Android 0.7.10](https://github.com/oskardev-hub/BrainRing/releases/tag/build-610-121ed6ad)** · [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.apk) · [Полный ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.zip) · [Что изменилось](releases/610.md) · [Прошивки](#прошивки-и-исходники)
-
-Официальные файлы — в разделе Assets. Не переустанавливайте приложение при ошибке подписи: сначала проверьте, что взяли именно APK из выпуска.
+**[Открыть GitHub Latest](https://github.com/oskardev-hub/BrainRing/releases/latest).** Номер версии и установочные файлы находятся на странице выпуска, в разделе **Assets**. Ссылка всегда ведёт на последний выпуск.
 
 ## Предыдущие опубликованные выпуски
 
 | Выпуск | Android | Другие файлы |
 | --- | --- | --- |
+| [618](https://github.com/oskardev-hub/BrainRing/releases/tag/build-618-c87dad9a) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-618-c87dad9a/BrainRing.apk) | [Комплект ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-618-c87dad9a/BrainRing.zip) |
+| [615](https://github.com/oskardev-hub/BrainRing/releases/tag/build-615-e230a47e) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-615-e230a47e/BrainRing-615.apk) | [Образы лампы](https://github.com/oskardev-hub/BrainRing/releases/tag/build-615-e230a47e) |
+| [614](https://github.com/oskardev-hub/BrainRing/releases/tag/build-614-cd74f713) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-614-cd74f713/BrainRing-614.apk) | Только APK |
+| [613](https://github.com/oskardev-hub/BrainRing/releases/tag/build-613-39d79f53) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-613-39d79f53/BrainRing-613.apk) | Только APK |
+| [612](https://github.com/oskardev-hub/BrainRing/releases/tag/build-612-2f5a8318) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-612-2f5a8318/BrainRing-612.apk) | Только APK |
+| [611](https://github.com/oskardev-hub/BrainRing/releases/tag/build-611-8ff96eed) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-611-8ff96eed/BrainRing-611.apk) | [Комплект ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-611-8ff96eed/BrainRing-611.zip) |
+| [618](https://github.com/oskardev-hub/BrainRing/releases/tag/build-618-c87dad9a) | [APP](https://github.com/oskardev-hub/BrainRing/releases/download/build-618-c87dad9a/lamp-app.bin) · [FULL](https://github.com/oskardev-hub/BrainRing/releases/download/build-618-c87dad9a/lamp-full.bin) | [APP](https://github.com/oskardev-hub/BrainRing/releases/download/build-618-c87dad9a/button-app.bin) · [FULL](https://github.com/oskardev-hub/BrainRing/releases/download/build-618-c87dad9a/button-full.bin) | [Коммит](https://github.com/oskardev-hub/BrainRing/tree/c87dad9a) | [Установка](https://github.com/oskardev-hub/BrainRing/releases/download/build-618-c87dad9a/INSTALL.txt) · [SHA-256](https://github.com/oskardev-hub/BrainRing/releases/download/build-618-c87dad9a/checksums.txt) |
+| [610](https://github.com/oskardev-hub/BrainRing/releases/tag/build-610-121ed6ad) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.apk) | [Комплект ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-610-121ed6ad/BrainRing-610.zip) |
 | [608 · Android 0.7.8](https://github.com/oskardev-hub/BrainRing/releases/tag/build-608-0f3258ce) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-608-0f3258ce/BrainRing-608.apk) | [Комплект ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-608-0f3258ce/BrainRing-608.zip) · [Прошивки](#прошивки-и-исходники) |
 | [607 · Android 0.7.7](https://github.com/oskardev-hub/BrainRing/releases/tag/build-607-b196c6b5) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-607-b196c6b5/BrainRing-607.apk) | [Комплект ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-607-b196c6b5/BrainRing-607.zip) · [Прошивки](#прошивки-и-исходники) |
 | [602 · Android 0.7.2](https://github.com/oskardev-hub/BrainRing/releases/tag/build-602-6db7c3fa) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/BrainRing-602.apk) | [Комплект ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-602-6db7c3fa/BrainRing-602.zip) · [Прошивки](#прошивки-и-исходники) |

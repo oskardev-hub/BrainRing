@@ -23,7 +23,11 @@ PACKAGE = 'com.quizbuzzer.kolyademo.brainring'
 OFFICIAL_CERT = '85b8d0700bac8d823403d4060d61a70f754279c4e423d0db92af60f988d498df'
 # Only this exact older distribution is eligible for the README repair.
 LEGACY_602 = '0c0ab9303d8a6e27e3009ddd01abe5631f8340c96f7458d9448181912b8acdf7'
+# First published end-user bundle with simplified names; an immutable release.
+COMPACT_618 = 'b8604affe8433235d459944ab4d5ae60a7857f45cac076a106f79e5488898b74'
 SLOTS = {'lamp': 0x1b0000, 'button': 0x140000}
+COMPACT_NAMES = {'BrainRing.apk', 'INSTALL.txt', 'checksums.txt',
+                 *(f'{role}-{form}.bin' for role in SLOTS for form in ('app', 'full'))}
 APP_DESC = b'\x32\x54\xcd\xab'
 SUMS = 'SHA256SUMS.txt'
 MIB = 1 << 20
@@ -227,14 +231,19 @@ def release_files(data):
         names = safe_names(archive)
         require(not any(n.lower().endswith('.brota') for n in names),
                 'OTA проверяется отдельно, не смешивайте .brota и USB.')
-        apks = [n for n in names if n.lower().endswith('.apk')]
-        require(len(apks) == 1 and re.fullmatch(r'BrainRing-[1-9]\d{2,9}\.apk', apks[0]),
-                'Нет единственного релизного APK. LOCAL_KEY и UNSIGNED не подходят для обновления.')
-        require(SUMS in names, 'ZIP: нет списка SHA-256.')
-        files = {n: archive.read(n) for n in names - {SUMS}}
-        require(sorted(archive.read(SUMS).splitlines()) == sorted(checksum_list(files).splitlines()),
+        if names == COMPACT_NAMES:
+            apk, sums = 'BrainRing.apk', 'checksums.txt'
+        else:
+            require('BrainRing.apk' not in names, 'ZIP: неполный или смешанный компактный комплект.')
+            apks = [n for n in names if n.lower().endswith('.apk')]
+            require(len(apks) == 1 and re.fullmatch(r'BrainRing-[1-9]\d{2,9}\.apk', apks[0]),
+                    'Нет единственного релизного APK. LOCAL_KEY и UNSIGNED не подходят для обновления.')
+            apk, sums = apks[0], SUMS
+        require(sums in names, 'ZIP: нет списка SHA-256.')
+        files = {n: archive.read(n) for n in names - {sums}}
+        require(sorted(archive.read(sums).splitlines()) == sorted(checksum_list(files).splitlines()),
                 'ZIP: SHA-256 отсутствует, повторяется или не совпадает.')
-    return files, apks[0]
+    return files, apk
 
 
 def check_source(data, commit, tree, code, version, files):
@@ -259,8 +268,33 @@ def check_source(data, commit, tree, code, version, files):
         require(src.testzip() is None, 'ZIP исходников повреждён.')
 
 
+def verify_compact_release(data, files, floor):
+    # main() has already checked the caller's independent, trusted digest of the
+    # original ZIP. The compact kit binds its six files but contains no source or
+    # CI report: never claim the stronger provenance of the older developer kits.
+    code, version = inspect_apk(files['BrainRing.apk'], floor)
+    require(code >= 618, 'Компактный формат не применяется к старым выпускам.')
+    if code == 618:
+        require(sha(data) == COMPACT_618, 'Неизменяемый выпуск 618: SHA-256 ZIP не совпадает.')
+    header = files['INSTALL.txt'].decode('utf-8-sig').splitlines()
+    require(header and header[0].strip() == f'BrainRing {version} ({code})',
+            'ZIP: версия INSTALL.txt не совпадает с подписанным APK.')
+    selected = {f'android/BrainRing-{code}.apk': files['BrainRing.apk']}
+    for role in SLOTS:
+        app, full = files[f'{role}-app.bin'], files[f'{role}-full.bin']
+        check_app(app, role)
+        check_full(full, app, role)
+        selected[f'usb-only/{role}/BrainRing_{role}_USB_ONLY_APP_0x10000.bin'] = app
+    # Display only trusted local instructions in the separately prepared kit.
+    selected['README.txt'] = read_file(ROOT / 'scripts/dist-README.txt')
+    return selected, (f'Android {version} ({code}), официальный APK. Компактный комплект: '
+                      'исходников и отчёта CI в этом ZIP нет; сборка из исходников не проверялась.')
+
+
 def verify_release(data, floor, derived):
     files, apk = release_files(data)
+    if apk == 'BrainRing.apk':
+        return verify_compact_release(data, files, floor)
     require({'BUILD-INFO.txt', 'CHECKS.txt'} <= files.keys(), 'ZIP: нет BUILD-INFO или CHECKS.')
     info = files['BUILD-INFO.txt'].decode().splitlines()
     checks = files['CHECKS.txt'].decode().splitlines()

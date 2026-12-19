@@ -13,9 +13,20 @@ int main(){
  assert(g.progress(16000,4)==0);g.poll(16100,false,true,false);
  // Stale foreign beacon (3 s) stops eligibility.
  g.foreignPairingSeen(20000);g.poll(20000,true,true,false);assert(!g.poll(25000,true,true,false));g.poll(25100,false,true,false);
- // Saved lamp heard recently blocks it; after 3 s of silence it is allowed.
+ // Saved lamp heard recently blocks it; start the full hold only after it is silent.
  g=RebindGesture();g.ownLampSeen(30000);g.foreignPairingSeen(30000);g.poll(30000,true,true,false);
- g.foreignPairingSeen(32900);assert(!g.eligible(32900));g.foreignPairingSeen(34000);assert(g.eligible(34000));assert(g.poll(35000,true,true,false));
+ g.foreignPairingSeen(32900);assert(!g.eligible(32900));g.foreignPairingSeen(34000);assert(g.eligible(34000));assert(!g.poll(34000,true,true,false));
+ g.foreignPairingSeen(36000);assert(!g.poll(36000,true,true,false));g.foreignPairingSeen(38000);
+ assert(!g.poll(38999,true,true,false));assert(g.poll(39000,true,true,false));
+ // No earlier hold is credited when a lamp starts pairing later. A key
+ // already held for five seconds needs a fresh press even if pairing persists.
+ g=RebindGesture();g.poll(40000,true,true,false);g.foreignPairingSeen(46000);
+ for(uint32_t now=46000;now<=54000;now+=2000){g.foreignPairingSeen(now);assert(!g.poll(now,true,true,false));assert(!g.progress(now,4));}
+ g.poll(54100,false,true,false);g.foreignPairingSeen(55000);g.poll(55000,true,true,false);
+ // Losing all pairing beacons mid-count also interrupts the warning.
+ g.foreignPairingSeen(58500);assert(!g.poll(58500,true,true,false));assert(!g.progress(58500,4));
+ g.foreignPairingSeen(60500);assert(!g.poll(60500,true,true,false));
+ g.foreignPairingSeen(62500);assert(!g.poll(63499,true,true,false));assert(g.poll(63500,true,true,false));
  // Unbound or connected buttons never fire.
  g=RebindGesture();g.foreignPairingSeen(0);g.poll(0,true,false,false);assert(!g.poll(6000,true,false,false));
  g=RebindGesture();g.foreignPairingSeen(0);g.poll(0,true,true,true);assert(!g.poll(6000,true,true,true));

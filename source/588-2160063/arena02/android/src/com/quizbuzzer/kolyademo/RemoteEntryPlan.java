@@ -62,7 +62,12 @@ final class RemoteEntryPlan {
     switch (arena.optString("type")) {
       case "auction":
         auction=question.optJSONObject("auction");
-        if (auction==null) return null;
+        if (auction==null) {
+          // An authored auction can omit the settings object entirely. Match
+          // the lamp's best/points defaults, but not on missing or invalid data.
+          if (question.has("auction") || !"auction".equals(question.optString("type"))) return null;
+          auction=new JSONObject();
+        }
         String judge=auction.optString("judge","best");
         if (!"each".equals(judge) && !("best".equals(judge) && bidding)) return null;
         mode=bidding ? Mode.BID : Mode.AUCTION;
@@ -154,9 +159,12 @@ final class RemoteEntryPlan {
     String value=raw.trim().replace(',','.');
     if (value.length()>32) throw new IllegalArgumentException("Число задовге.");
     if (mode==Mode.NUMERIC) {
-      if (!value.matches("[-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)")) throw new IllegalArgumentException("Введіть число, наприклад 12,5.");
+      // The lamp returns a JSON number; the phone may format it as 1.0E-7.
+      if (!value.matches("[-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?")) throw new IllegalArgumentException("Введіть число, наприклад 12,5.");
       double parsed=Double.parseDouble(value);
-      if (Double.isInfinite(parsed) || Double.isNaN(parsed)) throw new IllegalArgumentException("Перевірте число.");
+      if (Double.isInfinite(parsed) || Double.isNaN(parsed) ||
+          (parsed==0 && value.split("[eE]",2)[0].matches(".*[1-9].*")))
+        throw new IllegalArgumentException("Перевірте число.");
       return parsed;
     }
     int number;

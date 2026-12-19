@@ -46,4 +46,63 @@ public class ArtNetScreenTest {
   a.artNetScreen.transportStatus("Контролер не прийняв зміну");assertEquals("123",value.getText().toString());assertTrue(find(root,"Зберегти подію").isEnabled());
  }
  @Test public void reconnectCannotApplyOldArtNetDraftToAnotherSession(){hydrate();EditText ip=(EditText)find(root,"192.168.1.50");ip.setText("192.168.1.61");a.mini.connectionGeneration++;find(root,"Зберегти налаштування").performClick();assertTrue(a.mini.commands.isEmpty());assertEquals("192.168.1.61",ip.getText().toString());}
+ private void pollNow(){
+  Runnable poll=org.robolectric.util.ReflectionHelpers.getField(a.artNetScreen,"poll");
+  a.handler.removeCallbacks(poll);poll.run();
+ }
+ private void expectOnlyRead(int index){
+  assertEquals("one idempotent read, never a repeated write",1,a.mini.commands.size());byte[] p=a.mini.commands.getFirst();
+  assertEquals(0x64,p[0]&255);assertEquals(0,p[2]);assertEquals(index,p[3]&255);
+ }
+ private byte[] event(int index,int channel,int value){
+  byte[] p=MiniPacket.packet(0x65,0);p[2]=(byte)index;p[3]=(byte)channel;p[4]=(byte)(channel>>>8);p[5]=(byte)value;MiniPacket.checksum(p);return p;
+ }
+ @Test public void lostEventDetailIsReadOnceWithoutResettingGlobalDraft(){
+  a.artNetScreen.receive(global());a.artNetScreen.receive(rgb());
+  for(int i=0;i<16;i++)if(i!=7)a.artNetScreen.receive(event(i,i+1,255));
+  a.mini.commands.clear();EditText address=(EditText)find(root,"192.168.1.50");address.setText("192.168.1.91");
+  pollNow();expectOnlyRead(7);pollNow();expectOnlyRead(7);
+  a.mini.commands.clear();a.artNetScreen.receive(event(7,8,255));pollNow();expectOnlyRead(255);
+  assertEquals("192.168.1.91",address.getText().toString());
+ }
+ @Test public void lostRgbConfirmationRetriesReadNotSave(){
+  hydrate();((EditText)find(root,"12")).setText("13");find(root,"Зберегти налаштування").performClick();
+  assertEquals(1,a.mini.commands.getFirst()[2]);a.mini.commands.clear();
+  a.artNetScreen.receive(global());pollNow();expectOnlyRead(254);
+  a.mini.commands.clear();byte[] confirmed=rgb();confirmed[3]=13;MiniPacket.checksum(confirmed);a.artNetScreen.receive(confirmed);
+  assertTrue(find(root,"Зберегти налаштування").isEnabled());
+ }
+ @Test public void lostEventConfirmationRetriesOnlyTheEventBeforeSavingItsNote(){
+  hydrate();find(root,"Показати налаштування подій").performClick();
+  EditText amount=(EditText)find(root,"255");amount.setText("99");EditText label=org.robolectric.util.ReflectionHelpers.getField(a.artNetScreen,"label");label.setText("Фінал");
+  find(root,"Зберегти подію").performClick();assertEquals(2,a.mini.commands.getFirst()[2]);a.mini.commands.clear();
+  pollNow();expectOnlyRead(0);
+  a.mini.commands.clear();find(root,"Перечитати з лампи").performClick();expectOnlyRead(0);
+  assertFalse(a.getSharedPreferences("demo",0).contains("artnetLabel0"));
+  a.mini.commands.clear();a.artNetScreen.receive(event(0,1,99));
+  assertEquals("Фінал",a.getSharedPreferences("demo",0).getString("artnetLabel0",""));
+ }
+ @Test public void newlyCoveredEventGetsAnActionableErrorAndCanBeReread(){
+  hydrate();a.artNetScreen.receive(event(4,53,255));EditText count=(EditText)find(root,"12");count.setText("13");
+  find(root,"Зберегти налаштування").performClick();expectOnlyRead(4);
+  assertNotNull(count.getError());String error=count.getError().toString();assertTrue(error.contains("53"));assertTrue(error.contains(SoundSettings.EVENTS[4]));
+  a.mini.commands.clear();a.artNetScreen.receive(event(4,56,255));find(root,"Зберегти налаштування").performClick();
+  assertEquals(1,a.mini.commands.getFirst()[2]);assertEquals(13,a.mini.commands.getFirst()[13]);
+ }
+ @Test public void unknownRowDoesNotPreventFirmwareValidationAnd512IsOutside165Fixtures(){
+  a.artNetScreen.receive(global());a.artNetScreen.receive(rgb());a.artNetScreen.receive(event(15,512,255));
+  a.mini.commands.clear();((EditText)find(root,"12")).setText("165");find(root,"Зберегти налаштування").performClick();
+  assertEquals(1,a.mini.commands.getFirst()[2]);assertEquals(165,a.mini.commands.getFirst()[13]&255);
+ }
+ @Test public void preexistingOverlapDoesNotBlockUnrelatedSettingsOrReducedFixtureCount(){
+  hydrate();a.artNetScreen.receive(event(4,52,255));EditText count=(EditText)find(root,"12");count.setText("11");
+  find(root,"Зберегти налаштування").performClick();assertEquals(1,a.mini.commands.getFirst()[2]);assertEquals(11,a.mini.commands.getFirst()[13]);
+ }
+
+ @Test public void staleEditorCannotIssuePreflightOrRefreshReadsAgainstAnotherKit(){
+  hydrate();a.artNetScreen.receive(event(4,53,255));((EditText)find(root,"12")).setText("13");
+  a.mini.connectionGeneration++;find(root,"Зберегти налаштування").performClick();find(root,"Перечитати з лампи").performClick();
+  assertTrue(a.mini.commands.isEmpty());
+ }
+
 }

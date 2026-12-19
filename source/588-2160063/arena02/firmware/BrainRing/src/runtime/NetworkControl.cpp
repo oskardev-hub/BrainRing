@@ -20,7 +20,7 @@ static SettingsWork wifiWork;
 static bool abortUploadAfterSave=false;
 // Own hotspot (LampAccessPoint.h). The loop owns these; BLE reads copies.
 static LampAccessPoint::Policy apPolicy;
-static bool apUp=false;static uint32_t apRetryAt=0;
+static bool apUp=false,apRetryPending=false;static uint32_t apFailedAt=0;
 static char apSsid[LampAccessPoint::SsidCapacity]={},apPassword[LampAccessPoint::PasswordLength+1]={};
 static bool apMode(){return (WiFi.getMode()&WIFI_MODE_AP)!=0;}
 static void loadApMode(){Preferences nvs;if(nvs.begin("brap",true)){const uint8_t m=nvs.getUChar("mode",LampAccessPoint::Off);apPolicy.mode=m<=LampAccessPoint::On?m:LampAccessPoint::Off;nvs.end();}}
@@ -197,17 +197,21 @@ void updateWifi(uint32_t now){
  }
  // Another owner (local OTA offer) may have closed the hotspot.
  if(apUp&&!apMode())apUp=false;
- if(apPolicy.wanted(configured(),currentRouterIp.load()!=0,now)&&!apUp&&idle&&!openingBle&&!scanning&&int32_t(now-apRetryAt)>=0){
+ // DHCP may have succeeded since the last loop, including on the exact
+ // fallback deadline. Never disconnect a live venue LAN based on its old IP.
+ const bool hasRouter=routerAddress()!=0;
+ if(apRetryPending&&uint32_t(now-apFailedAt)>=5000)apRetryPending=false;
+ if(apPolicy.wanted(configured(),hasRouter,now)&&!apUp&&idle&&!openingBle&&!scanning&&!apRetryPending){
   if(!apSsid[0])loadApCredentials();
   // Stay on the current channel: the ESP-NOW buttons listen there.
   uint8_t channel=0;wifi_second_chan_t second;if(esp_wifi_get_channel(&channel,&second)!=ESP_OK||!channel)channel=LampAccessPoint::Channel;
-  if(currentRouterIp.load()==0&&configured()){WiFi.disconnect(false,false);joining=false;awaitingDhcp=false;}
+  if(!hasRouter&&configured()){WiFi.disconnect(false,false);joining=false;awaitingDhcp=false;}
   WiFi.mode(WIFI_AP_STA);
   if(WiFi.softAP(apSsid,apPassword,channel,0,LampAccessPoint::MaxClients)){apUp=true;apPolicy.started=true;
 #ifdef ARDUINO
    quizLog("WIFI AP %s ch=%u ip=%s",apSsid,channel,WiFi.softAPIP().toString().c_str());
 #endif
-  }else{station();apRetryAt=now+5000;}
+  }else{station();apFailedAt=now;apRetryPending=true;}
  }
  if(idle&&!openingBle&&scanning&&!scanPrepared){
   station();if(WiFi.status()!=WL_CONNECTED)WiFi.disconnect(false,false);WiFi.scanDelete();scanPrepared=true;

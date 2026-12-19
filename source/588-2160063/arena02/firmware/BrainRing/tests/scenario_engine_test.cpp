@@ -227,6 +227,57 @@ static void historyReplayRosterAndManualCapture() {
   printf("PASS replay aggregate, bounded journal drain contract, 32-team-safe roster, manual capture, rehearsal; Game=%zu bytes\n",sizeof(Game));
 }
 
+static void oneShotExtraAttempts() {
+  constexpr auto use=R"({"op":"ability.use","team":0,"ability":"again"})";
+  auto wrong=[](World &w){assert(w.hit(0)==1);w.judge(0,false);};
+  // A spent card doesn't refresh with the ordinary attempt budget, whether
+  // the circle ends via timeout or after all teams exhaust their attempts.
+  for(bool timeout:{false,true}){
+    World w;w.pick(0);w.g.rules.circles=2;w.go();wrong(w);w.ok(use);
+    const auto spent=w.g.nextSeq-1;wrong(w);
+    if(timeout)w.step(2000);
+    else for(int t=1;t<4;t++){assert(w.hit(t)==1);w.judge(t,false);}
+    assert(w.g.circle==2&&w.g.phase==Ready);
+    // Reboot and resume must preserve this same budget.
+    Game snapshot=w.g;prepareCheckpoint(snapshot,w.now);w.g=snapshot;w.now=15;
+    assert(recover(w.g,w.c,w.p,w.now));w.ok(R"({"op":"session.resume"})");
+    w.go();wrong(w);assert(w.hit(0)==-1);
+    assert(undo(w.g,w.c,w.p,spent,w.now)==Locked);
+  }
+  // A later, still-unused card survives the reset and remains refundable.
+  World stack;stack.pick(0);stack.g.rules.circles=2;stack.go();wrong(stack);stack.ok(use);wrong(stack);
+  stack.ok(R"({"op":"ability.grant","team":0,"ability":"again","count":1})");
+  stack.ok(use);const auto unused=stack.g.nextSeq-1;
+  stack.ok(R"({"op":"capture.close"})");stack.go();wrong(stack);assert(eligible(stack.g,stack.c,0));
+  assert(undo(stack.g,stack.c,stack.p,unused,stack.now)==Accepted&&!eligible(stack.g,stack.c,0));
+  // The same rule applies when a clue, rather than the clock, starts the
+  // next capture, including a clue that interrupts a bonus answer.
+  for(bool interrupted:{false,true})for(bool reset:{false,true}){
+    World w;w.pick(1);w.g.rules.attempts=1;w.g.rules.cascadeResetAttempts=reset;
+    w.go();wrong(w);w.ok(use);const auto spent=w.g.nextSeq-1;assert(w.hit(0)==1);
+    if(!interrupted)w.judge(0,false);
+    w.ok(R"({"op":"clue.next"})");
+    if(reset)wrong(w);
+    assert(w.hit(0)==-1&&undo(w.g,w.c,w.p,spent,w.now)==Locked);
+  }
+  // Older firmware saved *all* grants after resetting a circle's attempts.
+  // Its complete receipt list distinguishes a spent grant from another
+  // team's unused grant; a truncated history cannot and is left unchanged.
+  World old;old.pick(0);old.g.rules.circles=2;old.go();wrong(old);old.ok(use);wrong(old);
+  old.ok(R"({"op":"ability.use","team":1,"ability":"again"})");
+  old.ok(R"({"op":"capture.close"})");old.g.effects[0].extraAttempts=1; // exact old-writer value
+  Game truncated=old.g;
+  memmove(truncated.journal,truncated.journal+1,--truncated.journalCount*sizeof(JournalEntry));
+  ControllerCore copy=old.c;
+  assert(recover(truncated,copy,old.p,15)&&truncated.effects[0].extraAttempts==1);
+  assert(recover(old.g,old.c,old.p,15)&&!old.g.effects[0].extraAttempts&&old.g.effects[1].extraAttempts==1);
+  // A winning response on a second chance used the card, too.
+  World win;win.open(0);wrong(win);win.ok(use);const auto spent=win.g.nextSeq-1;
+  assert(win.hit(0)==1&&undo(win.g,win.c,win.p,spent,win.now)==Locked);
+  win.judge(0,true);assert(undo(win.g,win.c,win.p,spent,win.now)==Locked);
+  puts("PASS one-shot extra attempts across circle, clue, queue-independent verdict and reboot");
+}
+
 static void questionScopedAdjustments() {
   World w;w.pick(0);
   w.ok(R"({"op":"score.adjust","team":0,"delta":25,"q":-1})");
@@ -294,7 +345,7 @@ static void decimalNumericTies() {
 }
 
 int main() {
-  decimalNumericTies();
+  oneShotExtraAttempts();decimalNumericTies();
   questionScopedAdjustments();recoveredEntriesAndTimers();
   physicalAndCompensation();timersCirclesAndCascade();entriesNumericAndAtomicity();
   auctionAndAllTypes();cardsAndRecovery();historyReplayRosterAndManualCapture();

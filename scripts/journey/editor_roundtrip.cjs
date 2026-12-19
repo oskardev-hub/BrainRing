@@ -1,0 +1,74 @@
+'use strict';
+// Data survival in the real editor and on a freshly opened projector. Synthetic
+// games only; run with node scripts/journey/editor_roundtrip.cjs <sim> <fw>.
+const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
+const {createHash}=require('node:crypto'), {chromium}=require('playwright');
+const [bin,fw,out]=process.argv.slice(2);
+const {startSim,login,watch,shots}=require(path.resolve(fw,'tools/lamp-sim/web_sim.cjs'));
+const zip=require(path.resolve(fw,'web/arena/zip.js')), pack=require(path.resolve(fw,'web/arena/pack.js'));
+const shot=shots(out), btn=(p,name)=>p.getByRole('button',{name,exact:true});
+const arch=async files=>({name:'media.brainring',mimeType:'application/zip',buffer:Buffer.from(await(await zip.write(files)).arrayBuffer())});
+const multi=(name,data)=>({name,data}), text=src=>({type:'text',src});
+async function run(browser) {
+  const sim=await startSim(bin,fw,'teams=2','browser'),errors=[];
+  const pp=await browser.newContext({viewport:{width:1366,height:820},reducedMotion:'reduce'}), hp=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  try {
+    const p=await pp.newPage(),h=await hp.newPage();watch(p,errors,'editor');watch(h,errors,'hall');
+    await login(p,sim);await h.goto(sim.base+'/arena/scenarios/public');
+    const lib=async()=>{await p.locator('#tabs [data-tab=library]').click();await p.locator('#tab-library .list').waitFor();};
+    const row=title=>p.locator('#tab-library .game-row',{hasText:title});
+    const upload=file=>p.locator('#tab-library input[type=file]').first().setInputFiles(file);
+    const game={format:'brainring.arena',version:1,id:'edit-check',title:'Жива форма',blocks:[{id:'b',title:'Раунд',questions:[{id:'q',text:'Старе питання',price:40}]}]};
+    await lib();await upload({name:'game.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(game))});
+    await btn(row(game.title),'Змінити').click();
+    const form=p.locator('#edForm'), adv=form.locator('details.advanced');
+    const title=p.locator('.ed-title'), raw=()=>adv.locator('textarea');
+    await title.fill('Оновлена гра');await adv.locator('summary').click();
+    assert.equal(JSON.parse(await raw().inputValue()).title,'Оновлена гра','opening raw JSON must reflect the form');
+    await form.getByLabel('Службова назва на лампі').fill('updated-id');
+    const edit=JSON.parse(await raw().inputValue()); assert.equal(edit.id,'updated-id','open JSON follows plain fields');
+    edit.subtitle='Свій підзаголовок';await raw().fill(JSON.stringify(edit,null,2));
+    await title.fill('Остаточна назва');await btn(adv,'Застосувати').click();
+    await btn(p.getByRole('dialog'),'Скасувати').click();
+    assert.equal(await p.evaluate(()=>Editor.pkg.title),'Остаточна назва');
+    assert.equal(JSON.parse(await raw().inputValue()).subtitle,'Свій підзаголовок','cancel keeps the JSON too');
+    await btn(adv,'Застосувати').click();await p.locator('.modal button.bad').click();
+    assert.equal(await title.inputValue(),edit.title);assert.equal(await p.evaluate(()=>Editor.pkg.subtitle),edit.subtitle);
+    assert.equal(await p.evaluate(()=>Editor.pkg.blocks[0].questions[0].text),'Старе питання');
+    await p.locator('#edSave').click();await p.locator('#edStatus',{hasText:/^Збережено$/}).waitFor();
+    const disk=await p.evaluate(async()=>BRPack.parse(await BR.download('scenario?id=updated-id')));
+    assert.equal(disk.subtitle,edit.subtitle);assert.deepEqual(disk.blocks,game.blocks);
+    console.log('PASS editor: title/id and advanced JSON stay in sync; conflicts await consent; save + reload preserves round');
+    await lib();
+    const deep='Раунд 1/схеми/Картка.txt', label='Картка для залу';
+    const narrow=structuredClone(game);narrow.id='limit-archive';narrow.title='Повний рядок';const q=narrow.blocks[0].questions[0];
+    q.media=[text('media/'+deep)];q.notes='';q.notes='x'.repeat(8168-Buffer.byteLength(JSON.stringify(q)));
+    assert.equal(Buffer.byteLength(JSON.stringify(q)),8168);assert.deepEqual(pack.validate(narrow).errors,[]);
+    await upload(await arch([multi('game.json',JSON.stringify(narrow)),multi('media/'+deep,label)]));
+    const saved=await Promise.all([p.waitForEvent('download'),btn(row(narrow.title),'Файл гри').click()]);
+    const result=fs.readFileSync(await saved[0].path());const entries=await zip.read(new Blob([result]));
+    const manifest=JSON.parse(await(await zip.gameEntry(entries).blob()).text());
+    assert.equal(manifest.blocks[0].questions[0].media[0].sha256,undefined,'pinning the digest would exceed the lamp line limit');
+    assert.ok(entries.find(x=>x.name==='media/'+deep),'ZIP export dropped the nested path still referenced by game.json: '+entries.map(x=>x.name));
+    const prep=async(file)=>{await h.locator('#prepareMedia').setInputFiles(file);await h.waitForFunction(()=>!document.querySelector('#prepareMedia').disabled);return h.locator('#mediaStatus').textContent();};
+    assert.equal(await prep({name:'back.brainring',mimeType:'application/zip',buffer:result}),'Підготовлено: 1');
+    assert.equal(await h.evaluate(() => Media.text({src:'media/Раунд 1/схеми/Картка.txt'})),label);
+    console.log('PASS unpinned 8168/8192-byte question: archive preserves nested Ukrainian path; fresh projector restores the file');
+    const dup=structuredClone(game);dup.id='folder-clips';dup.title='Однакові назви';
+    const paths=['перший/note.txt','другий/note.txt'];const payloads=['Перша картка','Друга картка'];
+    dup.blocks[0].questions[0].media=paths.map(v=>text('media/'+v));
+    const files=[multi('game.json',JSON.stringify(dup)),...paths.map((v,i)=>multi('media/'+v,payloads[i]))];
+    await upload(await arch(files));await row(dup.title).waitFor();
+    const stored=await p.evaluate(async()=>BRPack.parse(await BR.download('scenario?id=folder-clips')));
+    assert.deepEqual(stored.blocks[0].questions[0].media.map(m=>m.sha256),payloads.map(s=>createHash('sha256').update(s).digest('hex')));
+    assert.equal(await prep(await arch(files.slice(0,-1))),'Підготовлено: 1; помилок: 1');
+    assert.equal(await prep(await arch(files)),'Підготовлено: 2');
+    assert.deepEqual(await h.evaluate(async refs=>Promise.all(refs.map(m=>Media.text(m))),stored.blocks[0].questions[0].media),payloads);
+    assert.equal(await h.evaluate(()=>Media.text({src:'note.txt'})),null,'an ambiguous basename is not a valid alias');
+    await btn(row(dup.title),'Грати').click();await p.locator('#dock button.primary').click();
+    await Promise.all(payloads.map(s=>h.getByText(s,{exact:true}).waitFor()));
+    await shot(h,'hall-files');assert.deepEqual(errors,[]);
+    console.log('PASS independent projector: two same-named cards in separate folders really displayed; incomplete ZIP warns with one usable file');
+  } finally {await pp.close();await hp.close();sim.stop();}
+}
+(async()=>{const b=await chromium.launch({executablePath:process.env.BR_CHROMIUM});try{await run(b);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

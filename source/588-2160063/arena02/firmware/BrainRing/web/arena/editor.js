@@ -77,6 +77,7 @@ const Editor = {
   },
   changed(tree) {
     this.dirty = true; this.revision++;
+    this.refreshAdvanced?.();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => { this.revalidate(); this.persistDraft(); this.renderStatus(); if (tree !== false) this.renderTree(); }, 300);
   },
@@ -183,7 +184,7 @@ const Editor = {
   },
   renderForm() {
     const f = document.getElementById('edForm'); if (!f) return;
-    this.clearPreviews(f);
+    this.clearPreviews(f); this.refreshAdvanced = null;
     const s = this.sel, b = s.b !== undefined ? this.pkg.blocks[s.b] : null;
     if (s.kind === 'pkg') f.replaceChildren(this.pkgForm());
     else if (s.kind === 'rules') f.replaceChildren(el('h2', {}, 'Правила гри'), el('p', { class: 'muted' }, 'Діють для всієї гри. Окремий раунд чи питання може мати свої — у їхніх налаштуваннях.'), this.rulesForm(this.pkg, true));
@@ -249,13 +250,26 @@ const Editor = {
     }
     return box;
   },
-  advanced(obj, apply, extra) {
-    const area = el('textarea', { rows: 10, spellcheck: 'false', class: 'mono' });
-    area.value = JSON.stringify(obj, null, 2);
+  advanced(read, apply, extra) {
+    const area = el('textarea', { rows: 10, spellcheck: 'false', class: 'mono', 'aria-label': 'Параметри JSON' });
+    const current = () => JSON.stringify(read(), null, 2);
+    let base = current(); area.value = base;
+    // Follow the normal form until the host starts a separate raw edit.
+    // Then keep both versions rather than overwriting either implicitly.
+    this.refreshAdvanced = () => { if (area.value === base) { base = current(); area.value = base; } };
     return el('details', { class: 'advanced' }, el('summary', {}, 'Для досвідчених'), extra || null, area,
-      el('button', { class: 'small', onclick: () => { try {
-        const value = JSON.parse(area.value);
-        this.checkFormShape(value); apply(value); this.changed(); this.renderForm();
+      el('small', { class: 'muted' }, 'Зміни в JSON потраплять у форму після «Застосувати».'),
+      el('button', { class: 'small', onclick: async () => { try {
+        const raw = area.value, shown = current();
+        if (raw === base || raw === shown) { base = shown; area.value = base; return; }
+        const value = JSON.parse(raw);
+        this.checkFormShape(value);
+        if (shown !== base && !await ask('Замінити також зміни у формі?',
+          'Після початку редагування JSON змінилися й поля форми. Застосування замінить їх версією з JSON. Скасування залишить обидва варіанти.',
+          'Застосувати JSON', {danger:true})) return;
+        if (!area.isConnected || current() !== shown || area.value !== raw) return;
+        apply(value); this.changed(); this.renderForm();
+        const title = document.querySelector('.ed-title'); if (title) title.value = this.pkg.title || '';
       } catch (e) { notify('Помилка в тексті JSON', e.message); } } }, 'Застосувати'));
   },
   replaceFields(obj, value) {
@@ -407,7 +421,7 @@ const Editor = {
       this.text(p, 'description', 'Опис для ведучого', { area: true, rows: 2 }),
       this.picture(p, 'logo', 'Логотип на заставці'),
       this.teamsForm(),
-      this.advanced(Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'blocks')), v => { const blocks = p.blocks; this.replaceFields(p, v); p.blocks = blocks; },
+      this.advanced(() => Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'blocks')), v => { const blocks = p.blocks; this.replaceFields(p, v); p.blocks = blocks; },
         this.text(p, 'id', 'Службова назва на лампі', { hint: 'Латиниця, до 15 символів. Інша назва — інша гра на лампі.' })));
   },
   teamsForm() {
@@ -542,7 +556,7 @@ const Editor = {
     box.append(el('details', { class: 'advanced' }, el('summary', {}, 'Налаштування раунду'),
       el('div', { class: 'grid2' }, this.text(b, 'requires', 'Відкривається після зіграних питань', { type: 'number', placeholder: 'одразу' }), this.toggle(b, 'hidden', 'Назву видно лише після відкриття')),
       el('h3', {}, 'Свої правила раунду'), this.rulesForm(b, false),
-      this.advanced(Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'questions')), v => { const qs = b.questions; this.replaceFields(b, v); if (qs) b.questions = qs; })),
+      this.advanced(() => Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'questions')), v => { const qs = b.questions; this.replaceFields(b, v); if (qs) b.questions = qs; })),
       el('button', { class: 'warn small', onclick: async () => { if (await ask('Видалити раунд?', `Раунд «${b.title || bi + 1}» буде видалено разом з питаннями (${(b.questions || []).length}).`, 'Видалити', { danger: true })) { this.pkg.blocks.splice(bi, 1); if (!this.pkg.blocks.length) this.pkg.blocks.push({ id: 'b1', title: 'Раунд 1', kind: 'sequence', questions: [] }); this.changed(); this.go({ kind: 'pkg' }); } } }, 'Видалити раунд'));
     return box;
   },
@@ -733,7 +747,7 @@ const Editor = {
       this.text(q, 'notes', 'Нотатка для ведучого', { area: true, rows: 2, hint: 'Бачите лише ви, на екран залу не потрапляє.' }),
       el('details', { class: 'advanced' }, el('summary', {}, 'Ще налаштування'),
         el('div', { class: 'grid2' }, this.text(q, 'title', 'Заголовок над питанням'), board ? this.text(q, 'label', 'Підпис клітинки замість ціни', { placeholder: 'напр. ?' }) : null, board ? this.toggle(q, 'hidePrice', 'Не показувати ціну залу') : null),
-        el('h3', {}, 'Свої правила питання'), this.rulesForm(q, false), this.advanced(q, v => this.replaceFields(q, v))),
+        el('h3', {}, 'Свої правила питання'), this.rulesForm(q, false), this.advanced(() => q, v => this.replaceFields(q, v))),
       el('div', { class: 'row' },
         board ? null : el('button', { class: 'small ghost', disabled: qi === 0, onclick: () => this.moveQuestion(bi, qi, -1) }, 'Вище'),
         board ? null : el('button', { class: 'small ghost', disabled: qi === b.questions.length - 1, onclick: () => this.moveQuestion(bi, qi, 1) }, 'Нижче'),

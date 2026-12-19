@@ -38,6 +38,8 @@ DEFAULT = ('lamp', 'web', 'radio', 'shared')
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('groups', nargs='*', help='groups to run (default: %s; "all" = every group)' % ' '.join(DEFAULT))
 parser.add_argument('--jobs', type=int, default=os.cpu_count() or 2)
+parser.add_argument('--port-base', type=int, default=18900,
+                    help='simulator port base; use a different range for another concurrent run')
 parser.add_argument('--output', type=Path, default=ROOT / 'reports/checks')
 parser.add_argument('--list', action='store_true', help='print the checks and exit')
 args = parser.parse_args()
@@ -139,7 +141,7 @@ if 'browser' in groups:
                                                                FW, out / 'screens/host_hall_recovery'), True))
     # Synthetic only. The private original_live.cjs replay is always opt-in.
     for name in ('board_handoff', 'show_media', 'projector_intro', 'projector_cue', 'projector_frames',
-                 'approval_storage', 'numeric_scoring', 'written_verdict'):
+                 'approval_storage', 'numeric_scoring', 'written_verdict', 'entry_drafts', 'editor_roundtrip'):
         checks.append(('browser', name, 'cmd', node(ROOT / ('scripts/journey/' + name + '.cjs'),
                                                     simulator, FW, out / 'screens' / name), True))
     for name in ('web_quick_e2e.cjs', 'web_bible_e2e.cjs'):
@@ -171,7 +173,10 @@ def prepare_browser():
                     str(FW / 'tools/lamp-sim/lamp_sim.cpp'), '-lcrypto', '-o', str(bins / 'lamp-sim')], check=True)
 
 
-port = [18900]
+# A browser test may consume a second port for its retry.
+if 'browser' in groups and not 1024 <= args.port_base <= 65535 - 2 * sum(c[4] for c in checks):
+    parser.error('--port-base leaves no room for all browser scenarios and retries')
+port = [args.port_base]
 
 
 def junit_results(group, log, start, process_ok):

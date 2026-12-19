@@ -76,10 +76,16 @@ BatteryDisplay batteryShown[BrainRadio::BUTTON_CAPACITY];
 uint32_t buttonReleases[BrainRadio::BUTTON_CAPACITY]={};
 uint32_t buttonVersionAt[BrainRadio::BUTTON_CAPACITY]={};
 void clearBattery(unsigned slot){linkShown[slot]=LinkPresence();batteryShown[slot]=BatteryDisplay();buttonReleases[slot]=0;buttonVersionAt[slot]=0;releaseRequired[slot]=false;batteryMv[slot]=0;batteryAt[slot]=0;powerFlags[slot]=0;configConfirmed[slot]=false;effectCapable[slot]=false;}
+// Stage effects belong to a team's logical slot. Keep its saved profile when
+// it is temporarily assigned to HOST, but do not send or expect it on HOST.
+bool slotHasTeamEffects(unsigned slot){
+ const uint8_t storedRole=roster.entries[slot][6];
+ return storedRole&&storedRole<=HOST_ROLE&&buttonEffects[slot].enabled;
+}
 void recordBattery(unsigned slot,const Packet&p,uint32_t now){
   if(wakeState(p)||roundState(p))return; // these two words carry wake context, not telemetry
  const uint32_t reported=BrainRadio::buttonVersion(p);if(reported){buttonReleases[slot]=reported;buttonVersionAt[slot]=now;}
- powerFlags[slot]=uint8_t((p.flags&128?1:0)|(p.flags&32?2:0)|(p.flags&16?4:0));powerFlags[slot]|=(p.flags&FIXED_LED_TELEMETRY)?8:0;effectCapable[slot]=p.flags&8;configConfirmed[slot]=p.color==buttonEffects[slot].digest(options[slot]);
+ powerFlags[slot]=uint8_t((p.flags&128?1:0)|(p.flags&32?2:0)|(p.flags&16?4:0));powerFlags[slot]|=(p.flags&FIXED_LED_TELEMETRY)?8:0;effectCapable[slot]=p.flags&8;configConfirmed[slot]=p.color==(slotHasTeamEffects(slot)?buttonEffects[slot].digest(options[slot]):options[slot].digest());
  if(!(p.flags&64))return;
  const uint16_t mv=p.token&65535;
  // Invalid fresh ADC data must not leave an earlier reading looking current.
@@ -275,11 +281,11 @@ void sendIndicatorState(unsigned i,uint32_t now){
  }
  xSemaphoreGive(lock);send(roster.entries[i],p);
 }
-void sendOptions(unsigned i,bool ota=false,uint32_t code=0){if(i>=BrainRadio::BUTTON_CAPACITY||!roster.entries[i][6])return;Packet p=make(BUTTON_CONFIG,bootId,0,roster.entries[i][6]-1,false,channel());if(ota){p.flags=1;p.token=code;}else{ButtonOptions wire=options[i];if(!buttonReleases[i]&&wire.pull()!=ButtonOptions::PullUp)return;if(buttonReleases[i]<ButtonOptions::pullRelease)wire.p[7]=1;memcpy(&p.sequence,wire.p,4);memcpy(&p.token,wire.p+4,4);memcpy(&p.color,wire.p+8,4);p.phase=wire.p[12];}send(roster.entries[i],p);
+void sendOptions(unsigned i,bool ota=false,uint32_t code=0){if(i>=BrainRadio::BUTTON_CAPACITY||!roster.entries[i][6])return;Packet p=make(BUTTON_CONFIG,bootId,0,roster.entries[i][6]-1,false,channel());if(ota){p.flags=1;p.token=code;}else{ButtonOptions wire=options[i];if(!buttonReleases[i]&&wire.pull()!=ButtonOptions::PullUp)return;if(buttonReleases[i]<ButtonOptions::pullRelease)wire.p[7]=1;memcpy(&p.sequence,wire.p,4);memcpy(&p.token,wire.p+4,4);memcpy(&p.color,wire.p+8,4);p.phase=wire.p[12];if(!slotHasTeamEffects(i))ButtonEffects::markInherited(p);}send(roster.entries[i],p);
  if(!ota&&buttonReleases[i]>=indicatorRelease){
   sendIndicatorStyle(i,GameStage(indicatorCursor[i]++%StageCount));
  }
- if(!ota&&effectCapable[i]&&buttonEffects[i].enabled){Packet e=make(BUTTON_CONFIG,bootId,0,roster.entries[i][6]-1,false,channel());buttonEffects[i].encodePacket(e);send(roster.entries[i],e);}
+ if(!ota&&effectCapable[i]&&slotHasTeamEffects(i)){Packet e=make(BUTTON_CONFIG,bootId,0,roster.entries[i][6]-1,false,channel());buttonEffects[i].encodePacket(e);send(roster.entries[i],e);}
 }
 void indicatorReply(uint8_t i,uint8_t stage,uint32_t epoch){
  uint8_t p[20]={0x6e,4,i,stage};

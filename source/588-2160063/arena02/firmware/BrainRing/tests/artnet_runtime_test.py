@@ -223,6 +223,31 @@ int main(){
  updateArtNet(frame,true,35000,true);
  assert(WiFiUDP::frames.back()[18]==0);
  puts("PASS maintenance clears held Art-Net cue and preserves RGB output");
+ // 12 RGB fixtures occupy 17..52. Increasing to 13 would cover a saved
+ // event on 53 and previously blanked *all* RGB despite a successful ACK.
+ auto global=[&](int count){auto a=request(1,1,5000);memcpy(a.packet+4,artConfig.target,4);
+   a.packet[8]=64;a.packet[10]=100;a.packet[13]=count;a.packet[14]=0xa5;
+   core.sequenceValid=false;run(a);};
+ auto map=[&](int row,int channel){auto a=request(2,row,5000);a.packet[4]=channel;a.packet[5]=channel>>8;
+   a.packet[6]=255;core.sequenceValid=false;run(a);};
+ core.lamp.mode=false;core.live.phase=0;artConfig=ArtNetConfig();artConfig.enabled=true;
+ map(0,53);assert(pendingAck&&!pendingReject);
+ const auto good=Preferences::saved;
+ global(13);assert(pendingReject&&!pendingAck&&Preferences::saved==good&&artConfig.fixtures==12);
+ updateArtNet(frame,false,35500);assert(lastError==0&&WiFiUDP::frames.back()[34]!=0);
+ map(1,52);assert(pendingReject&&Preferences::saved==good); // inclusive last RGB slot
+ map(0,512);assert(pendingAck);global(165);assert(pendingAck&&artConfig.fixtures==165);
+ // An existing collision still loads and can be repaired a row at a time.
+ // Unrelated routing changes work; moving a clash to a new RGB channel does not.
+ ArtNetConfig oldMap=artConfig;oldMap.channel[0]=17;oldMap.channel[1]=18;
+ uint8_t legacyMap[ArtNetConfig::SIZE];oldMap.encode(legacyMap);
+ Preferences::saved.assign(legacyMap,legacyMap+sizeof legacyMap);initializeArtNet();
+ assert(artConfig.channel[0]==17&&artConfig.channel[1]==18);
+ global(165);assert(pendingAck);
+ map(1,19);assert(pendingReject&&artConfig.channel[1]==18);
+ map(0,512);assert(pendingAck);map(1,0);assert(pendingAck);
+ initializeArtNet();assert(artConfig.channel[0]==512&&artConfig.channel[1]==0&&ArtNetRgb::compatible(artConfig));
+ puts("PASS incompatible fixture expansion rejected before flash, live RGB retained, legacy conflicts repairable");
  // Every supported team has the same four cyclic cues as the Android sound
  // and Art-Net event selectors. Assert the production UDP output, not just IDs.
  core=ControllerCore();assert(core.resizeTeams(32));core.live.pin=10;core.live.count=40;

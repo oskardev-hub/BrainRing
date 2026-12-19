@@ -52,6 +52,14 @@ struct ButtonEffects {
     uint32_t h=o.digest();if(enabled)for(unsigned i=0;i<13;i++)h=(h^p[i])*16777619u;
     return h;
   }
+  // Base BUTTON_CONFIG originally left both brightness bytes at zero. Only an
+  // explicit marker means "this slot inherits its effects"; an old lamp may
+  // send its ordinary base frame just before a custom effect frame.
+  static void markInherited(Packet& packet) { packet.brightness=0xe0;packet.pressBrightness=0x1f; }
+  static bool inheritsFromBase(const Packet& packet) {
+    return packet.type==BUTTON_CONFIG && !packet.flags &&
+           packet.brightness==0xe0 && packet.pressBrightness==0x1f;
+  }
   void encodePacket(Packet& packet) const {
     uint8_t b[SIZE];encode(b);packet.flags=2;
     memcpy(&packet.sequence,b,4);memcpy(&packet.token,b+4,4);
