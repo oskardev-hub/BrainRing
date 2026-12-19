@@ -131,9 +131,10 @@ final class BleRecovery {
       boolean resumeFallback = fallbackFirst && host.connectRetries == 0;
       if (resumeFallback) host.record("PROFILE resume LE1M after pairing timeout");
       int explicitAttempt = fallbackFirst ? 0 : 1;
-      boolean modern = host.compatibilityMode && (!adaptive || host.connectRetries != explicitAttempt);
+      boolean pixelRetry = host.pixelHandshake() && host.connectRetries > 0;
+      boolean modern = host.compatibilityMode && (pixelRetry || !adaptive || host.connectRetries != explicitAttempt);
       boolean automatic = modern && (adaptive
-          ? host.connectRetries == 2 || bond == BluetoothDevice.BOND_NONE
+          ? pixelRetry || host.connectRetries == 2 || bond == BluetoothDevice.BOND_NONE
           : host.connectRetries > 0);
       long deadline = host.compatibilityMode ? 32000 : (host.connectRetries == 0 ? 20000 : 12000);
       host.gatt = BleConnector.connect(d, host.context, host.callbacks, host.h, host.compatibilityMode || host.connectRetries == 2, modern, automatic, new BleConnector.Trace() {

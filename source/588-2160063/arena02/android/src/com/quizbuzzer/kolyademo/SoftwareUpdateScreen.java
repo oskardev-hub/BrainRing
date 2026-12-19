@@ -16,6 +16,8 @@ final class SoftwareUpdateScreen {
  FrameLayout mark;
  int markStyle=-1;
  String layoutKey="";
+ boolean stagedLamp;int stagedRelease,stagedGeneration=-1;
+ boolean stagedHere(){return stagedLamp&&host.mini.connected()&&stagedGeneration==host.mini.connectionGeneration;}
  long nextActivity;boolean activityReading;
  int buttonPending=-1,buttonState=-1,buttonPhase=0,buttonLatest=0,cachedButtonRelease=-1,nextLampButton=0;
  boolean retryRequested=false,buttonCachePresent=false;
@@ -183,6 +185,7 @@ final class SoftwareUpdateScreen {
    heading=suite?"Доступні оновлення":"Доступне оновлення застосунку";
    action=suite?"Оновити все":"Оновити застосунок";
   }
+  else if(stagedHere()){heading="Прошивка на лампі готова"+(stagedRelease>0?" · "+stagedRelease:"");action="Перевірити й встановити";}
   else if(host.otaNotice.prepared(host.otaNotice.preparedRelease)){heading="Прошивка готова до встановлення";action=host.otaNotice.firmwareAllowed()?"Встановити та перезапустити":"Перевірити застосунок";}
   else if(mode==AVAILABLE){
    heading=suiteButtons>0?"Оновлення лампи й кнопок":"Доступне оновлення лампи";
@@ -299,6 +302,7 @@ final class SoftwareUpdateScreen {
  }
  void readActivity(){
   nextActivity=host.now()+4000;
+  if(stagedHere()||buttonState==4||buttonState==0)nextActivity=host.now()+15000;
   if(host.otaNotice.manual.phase==ManualUpdatePlan.BUTTON_WAIT||
       host.otaNotice.manual.startingButtons()||host.otaNotice.manual.phase==ManualUpdatePlan.LAMP_WAIT)return;
   if(closed||retryRequested||activityReading||appNew()||appChecking||appInstalling||!host.foreground||
@@ -323,6 +327,9 @@ final class SoftwareUpdateScreen {
   if(closed||!statusKey.equals(key())||b==null||b.length!=20||(b[4]&255)!=0)return;
   OtaCommandJournal.observe(host,b);buttonPending=b[8]&255;buttonCachePresent=(b[6]&64)!=0;
   buttonState=(b[5]&255)-16;buttonPhase=b[19]&255;
+  stagedLamp=buttonState==3&&(b[13]&255)==1;
+  stagedRelease=stagedLamp&&(b[19]&255)==0xa3?FirmwareFile.word(b,9):0;
+  stagedGeneration=host.mini.connectionGeneration;
   if(buttonState==6&&(installMessage.equals("Оновлення кнопок запущено")||installMessage.equals(ManualUpdatePlan.startReply(0))))installMessage="";
   if(buttonState==8||buttonState==10)mode=RECOVER;
   else if(mode==RECOVER){mode=UNCHECKED;nextActivity=0;check();}
@@ -512,6 +519,10 @@ final class SoftwareUpdateScreen {
   if(mode==RECOVER&&host.mini.connected()&&!UpdateCoordinator.busy(host)){close();ManagedUpdateScreen.show(host);return;}
   if(!canOpenPanel()||appChecking||mode==CHECKING)return;
   installMessage="";
+  if(!appNew()&&stagedHere()){
+   if(!host.otaNotice.firmwareAllowed()){checkApp();return;}
+   int release=stagedRelease;close();ManagedUpdateScreen.reviewStage(host,release);return;
+  }
   if(!appNew()&&host.otaNotice.prepared(host.otaNotice.preparedRelease)){
    if(host.otaNotice.firmwareAllowed()){int release=host.otaNotice.preparedRelease;close();ManagedUpdateScreen.showAndInstall(host,release);}
    else checkApp();

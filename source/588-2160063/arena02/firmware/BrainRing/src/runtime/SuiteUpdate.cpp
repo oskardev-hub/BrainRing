@@ -4,6 +4,7 @@
 #include "../../../WirelessCommon/OtaProtocol.h"
 #include "../../../WirelessCommon/OtaBootHealth.h"
 namespace BrainRingRuntime {
+uint32_t managedLampStageRelease();
 uint8_t requestFactoryReset();
 namespace {
 struct BleFrame {uint32_t epoch;uint16_t size;uint8_t bytes[244];};
@@ -40,6 +41,12 @@ void snapshot(uint32_t epoch,uint32_t replyNonce,uint16_t seq,uint8_t error,uint
  if(op==16&&!error)b[19]=0xe1; // capability marker on HELLO only
  if(op==LampReset::Operation&&!error)b[19]=0xfa;
  if((op==38||op==40)&&error==11&&!managedHeld())b[19]=managedLocalRefusal();
+ // Only status for a prepared lamp can carry a release. Preserve offsets
+ // for progress, game checkpoints, button telemetry and HELLO.
+ if(op==17&&!error&&b[5]==19&&b[13]==1){
+  uint32_t staged=managedLampStageRelease();
+  if(staged){memcpy(b+9,&staged,4);b[19]=0xa3;}
+ }
  if(op==25&&!error){uint32_t cached=managedButtonCacheRelease();memcpy(b+9,&cached,4);}
  if(op==ButtonOtaEvidence::OP&&!error){
   if(length==1&&data[0]==ButtonOtaEvidence::HEADER){

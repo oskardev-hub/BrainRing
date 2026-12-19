@@ -9,6 +9,20 @@ final class FirmwareBleLink {
  interface Failure{void failed(String why);}
  final MiniBle host;final BluetoothGatt session;final BluetoothGattCharacteristic c;final Failure failure;
  final int nonce=new java.security.SecureRandom().nextInt();
+ boolean draining;
+ final Runnable drainTimeout=()->finishDrain(257);
+ // Cancel only the consumer. Keep exclusive ownership until Android returns
+ // the one outstanding ATT callback, or retire the uncertain session.
+ boolean finishDrain(int status){
+  if(!draining)return false;
+  draining=false;
+  boolean same=host.gatt==session&&host.ota==this;
+  boolean reset=same&&status!=0;
+  host.record("OTA drain seq="+seq+" status="+status);
+  clearLane(same&&!reset&&host.ready);
+  if(reset){host.stage="OTA · завершення запиту";host.connectionFailure(257);}
+  return true;
+ }
  boolean priorityRequested=false;
  boolean active=true,awaitWrite=false,awaitRead=false;int mtu=23,seq=0,writeRetries=0,readRetries=0,writeStarts=0,readStarts=0;long deadline;long exchangeTimeoutMs=45000;
  byte[] sent;Reply reply,bootProbe;Runnable mtuReady;
@@ -40,7 +54,7 @@ final class FirmwareBleLink {
   if(!ok){mtuReady=null;done.run();return;}
   host.h.postDelayed(new Runnable(){public void run(){if(active&&mtuReady!=null)fail("Bluetooth не відповів на узгодження пакета. Підключіться знову");}},10000);
  }
- void mtuDone(int value,int code){if(!active)return;if(code==0)mtu=Math.max(23,Math.min(247,value));host.record("OTA MTU="+mtu+" maxPayload="+chunk()+" maxFrame="+(chunk()+4));if(mtuReady!=null){Runnable r=mtuReady;mtuReady=null;r.run();}}
+ void mtuDone(int value,int code){if(mtuReady!=null&&finishDrain(code))return;if(!active)return;if(code==0)mtu=Math.max(23,Math.min(247,value));host.record("OTA MTU="+mtu+" maxPayload="+chunk()+" maxFrame="+(chunk()+4));if(mtuReady!=null){Runnable r=mtuReady;mtuReady=null;r.run();}}
  // Pixel trace: 164-byte metadata write succeeded; first 244-byte image
  // write returned17 then133. Keep every test-build frame <=132 bytes.
  // This is a transport-size workaround, not proof of which BLE stack failed.
@@ -67,7 +81,7 @@ final class FirmwareBleLink {
   }catch(Exception e){awaitWrite=false;fail("Помилка Bluetooth: "+e.getClass().getSimpleName());}
  }
  void wrote(int code){
-  if(!active||!awaitWrite)return;awaitWrite=false;
+  if(!active||!awaitWrite)return;if(finishDrain(code))return;awaitWrite=false;
   host.record("OTA WRITE seq="+seq+" status="+code);
   if(host.retireFailedAtt(code))return;
   if(code==17&&writeRetries<2){
@@ -101,7 +115,7 @@ final class FirmwareBleLink {
   fail("Лампа не відповіла на перевірку запущеного образу");
  }};
  void readDone(byte[]b,int code){
-  if(!active||!awaitRead)return;awaitRead=false;
+  if(!active||!awaitRead)return;if(finishDrain(code))return;awaitRead=false;
   host.record("OTA READ seq="+seq+" status="+code+" bytes="+(b==null?-1:b.length));
   if(host.retireFailedAtt(code))return;
   if(code==17&&readRetries<2){
@@ -131,6 +145,7 @@ final class FirmwareBleLink {
  // Do not hand a session with a still-outstanding Android callback to a new lane.
  boolean outstanding(){return awaitWrite||awaitRead||mtuReady!=null;}
  void clearLane(boolean flush){
+  draining=false;host.h.removeCallbacks(drainTimeout);
   active=false;host.h.removeCallbacks(commandTimeout);host.h.removeCallbacks(bootTimeout);host.h.removeCallbacks(retryWrite);host.h.removeCallbacks(retryRead);
   awaitWrite=awaitRead=false;bootProbe=null;reply=null;mtuReady=null;
   if(host.ota==this){host.ota=null;host.busy=false;host.ackTime=android.os.SystemClock.elapsedRealtime();if(flush&&host.gatt==session)host.flush();}
@@ -139,9 +154,17 @@ final class FirmwareBleLink {
  void releaseAfterReset(){if(active){restorePriority();clearLane(false);}}
  void release(){
   if(!active)return;
-  boolean retire=outstanding()&&host.gatt==session;
-  restorePriority();clearLane(!retire);
-  if(retire){host.record("OTA cancel: retire pending ATT callback");host.connectionFailure(257);}
+  if(draining)return;
+  restorePriority();
+  if(outstanding()&&host.gatt==session&&host.ota==this){
+   draining=true;reply=null;bootProbe=null;
+   host.h.removeCallbacks(commandTimeout);host.h.removeCallbacks(bootTimeout);
+   host.h.removeCallbacks(retryRead);host.h.removeCallbacks(retryWrite);
+   host.record("OTA drain pending seq="+seq);
+   host.h.postDelayed(drainTimeout,8000L);
+   return;
+  }
+  clearLane(true);
  }
  // A refusal that carries our nonce and sequence came over a working ATT lane:
  // release the lane, keep the GATT session (no reconnect, no 257 reset).
@@ -151,10 +174,11 @@ final class FirmwareBleLink {
   failure.failed(why);
  }
  void fail(String why){
+  if(finishDrain(257))return;
   if(!active)return;host.record("OTA FAIL "+why);
   restorePriority();clearLane(false);
   if(host.gatt==session){host.stage="OTA · "+why;host.connectionFailure(257);}
   failure.failed(why);
  }
- void disconnected(){if(!active)return;priorityRequested=false;clearLane(false);failure.failed("Зв’язок перервано. Якщо лампа перезапустилася, підключіться знову");}
+ void disconnected(){if(!active)return;if(draining){clearLane(false);return;}priorityRequested=false;clearLane(false);failure.failed("Зв’язок перервано. Якщо лампа перезапустилася, підключіться знову");}
 }

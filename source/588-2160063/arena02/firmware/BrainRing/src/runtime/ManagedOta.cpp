@@ -571,6 +571,10 @@ bool managedHeld(){return resetDrain||ManagedCheckpoint::held;}
 bool managedLocalWifi(){return localActive.load();}
 bool managedButtonWifi(){return fastRunning.load();}
 bool managedButtonBusy(){return waiting||fastRunning.load();}
+uint32_t managedLampStageRelease(){
+  if(worker||uploading||state!=MU_READY||cache.status().state!=1||cache.status().role!=1)return 0;
+  return cache.status().approval.manifest.release;
+}
 uint32_t managedButtonCacheRelease(){return matchingButtonCache()?cache.status().approval.manifest.release:0;}
 uint32_t managedSnapshotTime(uint32_t now){return ManagedCheckpoint::held?ManagedCheckpoint::header.captured:now;}
 uint8_t managedSelectButtons(const uint8_t* selectedMac,uint32_t seq){
@@ -657,7 +661,7 @@ uint8_t managedCommand(uint8_t op){
   if(sharedWorkBusy())return 11;
   if(op==18)return 5;
   if(op==19){
-    if(worker||waiting||cache.status().role!=1||state!=MU_READY||!desktopMaintenanceAllowed()||desktopActive()&&!desktopCaller||ManagedCheckpoint::held)return 12;
+    if(activationPending||rebootAt||worker||waiting||cache.status().role!=1||state!=MU_READY||!desktopMaintenanceAllowed()||desktopActive()&&!desktopCaller||ManagedCheckpoint::held)return 12;
     // Authorize a barrier at the end of the current loop, after accepted inputs
     // and scoring have been applied. Never snapshot before pending input drain.
     activationPending=true;lastError=0;requestedAt=millis();return 0;

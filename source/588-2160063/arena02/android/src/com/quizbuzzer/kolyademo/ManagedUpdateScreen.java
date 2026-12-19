@@ -85,6 +85,11 @@ final class ManagedUpdateScreen {
   if(!CheckpointRecovery.held(b)||h.destroyed||!h.foreground||get(h)!=null)return;
   ManagedUpdateScreen s=new ManagedUpdateScreen(h);s.recoveryOnly=true;s.initialRecoveryStatus=b.clone();s.open();
  }
+ static void reviewStage(MainActivity h,int expected){
+  if(!h.foreground||h.destroyed||get(h)!=null)return;
+  ManagedUpdateScreen s=new ManagedUpdateScreen(h);s.expectedRelease=expected;s.reviewing=true;s.open();
+ }
+ boolean reviewing;
  static void showAndInstall(MainActivity h){showAndInstall(h,0);}
  static void showAndInstall(MainActivity h,int expected){if(!h.foreground||h.destroyed||get(h)!=null)return;ManagedUpdateScreen s=new ManagedUpdateScreen(h);s.autoInstall=true;s.expectedRelease=expected;s.open();}
  static void cancelForDetach(MainActivity h){ManagedUpdateScreen s=get(h);if(s!=null){s.closeOperation();if(s.dialog!=null)s.dialog.dismiss();}}
@@ -200,6 +205,15 @@ final class ManagedUpdateScreen {
      }
     }
     if(installing&&((status[5]&255)-16)==7){restartAccepted();return;}
+    if(op==17&&(status[5]&255)==19&&(status[13]&255)==1){
+     boolean tagged=(status[19]&255)==0xa3;
+     int staged=tagged?FirmwareFile.word(status,9):0;
+     if((tagged&&staged<=0)||(expectedRelease>0&&(tagged||reviewing)&&staged!=expectedRelease)){
+      autoInstall=false;installing=false;state=-1;buttons(false,true);
+      label.setText("Підготовлена прошивка змінилася. Закрийте вікно та перевірте оновлення.");return;
+     }
+     if(tagged)expectedRelease=staged;
+    }
     display(status);schedule();
     if(rejectedResume<3&&(installing||recoveryOnly)&&state==8&&(status[6]&2)!=0&&(expectedRelease==0||PhoneOtaCatalog.installed(host.mini.firmwareVersion)==expectedRelease)){command(20);return;}
     if(autoInstall&&state==3&&role==1){autoInstall=false;if(LocalWifiUpdater.idle(host))action();}
@@ -237,7 +251,7 @@ final class ManagedUpdateScreen {
    case 0:text="Сервер перевірених оновлень ще не налаштовано. Автоматична видача вимкнена.";break;
    case 1:text="Перевіряємо оновлення…";break;
    case 2:text="Завантажуємо оновлення. Отримано: "+(FirmwareFile.word(s,9)&0xffffffffL)+" байт.";break;
-   case 3:text=role==1?"Оновлення готове. Натисніть «Встановити», щоб перезапустити лампу.":"Перевірена прошивка кнопок готова для нових прив’язаних пристроїв.";break;
+   case 3:text=role==1?(expectedRelease>0?"Прошивка "+expectedRelease+" готова.":"Номер підготовленої прошивки невідомий.")+" Натисніть «Встановити», щоб перезапустити лампу.":"Перевірена прошивка кнопок готова для нових прив’язаних пристроїв.";break;
    case 4:text=(s[6]&32)!=0?"Доступна нова підписана прошивка. Підготуйте її без перезапуску.":"Можна перевірити та підготувати схвалене оновлення.";break;
    case 5:text=errorText(detail)+"\nПоточну прошивку не замінено.";break;
    case 6:text=SoftwareUpdateScreen.activityText(s);break;
@@ -317,6 +331,7 @@ final class ManagedUpdateScreen {
    if(host.mini.receivingSettings()||!host.save(true)){label.setText("Не вдалося надійно зберегти стан. Перезапуск скасовано.");return;}
    command(19);return;
   }
+  if(reviewing){refresh();return;}
   if(LocalWifiUpdater.supported(host)){dialog.dismiss();LocalWifiUpdater.start(host);return;}
   label.setText("Для оновлення цієї версії потрібне підключення через USB.");
  }
