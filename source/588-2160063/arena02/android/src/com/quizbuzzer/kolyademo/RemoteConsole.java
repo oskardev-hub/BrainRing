@@ -1550,7 +1550,7 @@ final class RemoteConsole {
       questionPanel.setVisibility(block==null || block.optString("text").isEmpty() ? View.GONE : View.VISIBLE);
     }
     else if (board && q < 0) phasePanel.setVisibility(View.GONE);
-    else setPhase("Готово", "", "", host.SOFT, host.INK);
+    else setPhase("Готові до питання", "", "", host.SOFT, host.INK);
     boolean hasScene=q>=0 && !finished && !RemoteStage.view(a).isEmpty();
     boolean inHand=hasScene && host.compact() && running && !reconnect &&
         ("open".equals(phase) || "answer".equals(phase));

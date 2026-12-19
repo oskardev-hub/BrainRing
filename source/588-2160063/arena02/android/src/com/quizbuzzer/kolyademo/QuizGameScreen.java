@@ -301,7 +301,7 @@ final class QuizGameScreen {
         if (host.game.phase == Game.GAME_OVER)
           return;
         ClassicDecision decision = new ClassicDecision();
-        new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Завершити гру?").setMessage("Рахунок збережеться. Нові відповіді не прийматимуться.").setNegativeButton("Продовжити", null).setPositiveButton("Підсумки", new DialogInterface.OnClickListener() {
+        new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Завершити гру?").setMessage("Рахунок збережеться. Нові відповіді не прийматимуться.").setNegativeButton("Продовжити", null).setPositiveButton("Завершити", new DialogInterface.OnClickListener() {
 
           public void onClick(DialogInterface d, int which) {
             if (!decision.current() || host.game.phase == Game.GAME_OVER) {
