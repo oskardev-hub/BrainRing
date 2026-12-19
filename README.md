@@ -15,6 +15,7 @@
   &nbsp;·&nbsp; <a href="docs/development/RELEASE-HISTORY.md">Все&nbsp;версии</a>
 </p>
 <p align="center"><sub>Android 0.7.10 · <a href="https://github.com/oskardev-hub/BrainRing/releases/latest">Страница последнего выпуска</a> · Для скачивания войдите в GitHub с доступом к репозиторию</sub></p>
+<p align="center"><a href="#установка">Установка</a> · <a href="#первый-раунд">Первый раунд</a> · <a href="#документация">Документация</a></p>
 
 <p align="center">
   <a href="docs/images/brainring-hall-608.png"><img src="docs/images/brainring-hall-608.png" width="780" alt="Экран зала BrainRing 608: вопрос, центральный таймер и выделенная команда «Варта»"></a>
