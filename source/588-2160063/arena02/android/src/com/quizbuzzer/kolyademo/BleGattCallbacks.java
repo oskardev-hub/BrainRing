@@ -420,6 +420,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           if(host.metadataUnavailable && host.ready) host.status("Лампу підключено");
           host.metadataUnavailable=false;host.metadataRetryAt=0;
           host.record("ESP metadata · " + metadataText);
+          host.observeLampBoot(metadata.optLong("diagBoot",-1),LampBoot.read(metadata.optJSONArray("rst")));
           host.bindDiagnosticPeer(metadata.optLong("diagBoot",-1),metadata.optLong("diagEpoch",-1));
           host.observeLampWifi(metadata);
           host.indicatorCapability=metadata.optInt("wiredIndicatorSettings",0)==1;
@@ -537,7 +538,7 @@ final class BleGattCallbacks extends BluetoothGattCallback {
           // interval 39 / latency 5 (field log), so every command waited 300-400 ms.
           if (host.pixelHandshake() && !resync && source == host.gatt) requestFastLink(source);
           host.h.removeCallbacks(host.connectTimeout);
-          host.status(host.metadataUnavailable ? "Підключено · дані пристрою тимчасово недоступні" : "Лампу підключено");
+          host.status(host.metadataUnavailable ? "Підключено · дані пристрою тимчасово недоступні" : host.connectedText());
         }
         host.flush();
   }
