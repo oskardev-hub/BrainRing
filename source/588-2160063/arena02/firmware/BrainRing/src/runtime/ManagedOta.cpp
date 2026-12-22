@@ -38,6 +38,7 @@ std::atomic<bool> worker{false},cancelDownload{false},verifiedCache{false},manif
 std::atomic<uint32_t> progress{0},expectedSession{0};
 bool initialized=false,desktopCaller=false;std::atomic<bool> stageStorageHealthy{false};uint32_t requestedAt=0;
 std::atomic<bool> activationPending{false};
+bool interruptedInstall=false; // the lamp restarted before the final install command
 std::atomic<uint32_t> rebootAt{0};uint32_t nextCheck=0,nextDiscovery=0,nextActivationCheck=0;bool wasOnline=false,emptyCatalogue=false;
 std::atomic<uint8_t> lastError{0};
 std::atomic<bool> uploading{false};bool uploadStarted=false,localRequested=false;
@@ -727,7 +728,7 @@ void managedCheckpointBarrier(uint32_t now){
   if(stillDurable)ManagedCheckpoint::held=true;
   xSemaphoreGive(lock);
   if(!stillDurable)return;
-  activationPending=false;
+  activationPending=false;interruptedInstall=false;
   if(!ManagedCheckpoint::capture(now)){ManagedCheckpoint::held=false;state=MU_ERROR;lastError=5;return;}
   state=MU_CHECKPOINTED;
 }
@@ -799,6 +800,12 @@ uint8_t managedUpload(uint8_t op,const uint8_t*data,unsigned n,uint32_t epoch){
  return 5;
 }
 
+// Offer an already verified stage again. This never activates it.
+static void adoptStage(){
+  release=cache.status().approval;
+  verifiedCache=cache.status().role==1||(release.manifest.release>=BRAINRING_RELEASE_SEQUENCE&&release.manifest.release>=rosterRelease&&hashPartition(esp_ota_get_running_partition(),release.manifest.lampSize,release.manifest.lampHash));
+  state=verifiedCache?MU_READY:MU_AVAILABLE;
+}
 void managedLoop(uint32_t now){
   if(resetDrain){
     if(rebootAt&&int32_t(now-rebootAt)>=0)ESP.restart();
@@ -821,8 +828,11 @@ void managedLoop(uint32_t now){
     initialized=true;
     ManagedCheckpoint::recover();
     fastDiagnostic(ManagedCheckpoint::held?(ManagedCheckpoint::restored?"checkpoint_restored":"checkpoint_invalid"):"checkpoint_none");
-    if(ManagedCheckpoint::held)state=cache.status().state==1&&cache.status().role==1?MU_CHECKPOINTED:MU_PAUSED;
-    else if(cache.status().state&&cache.verify()){release=cache.status().approval;verifiedCache=cache.status().role==1|| (release.manifest.release>=BRAINRING_RELEASE_SEQUENCE&&release.manifest.release>=rosterRelease&&hashPartition(esp_ota_get_running_partition(),release.manifest.lampSize,release.manifest.lampHash));state=verifiedCache?MU_READY:MU_AVAILABLE;}
+    if(ManagedCheckpoint::held){
+      interruptedInstall=cache.status().state==1&&cache.status().role==1;
+      state=interruptedInstall?MU_CHECKPOINTED:MU_PAUSED;
+    }
+    else if(cache.status().state&&cache.verify())adoptStage();
     else state=strlen(BRAINRING_UPDATE_ORIGIN)?MU_AVAILABLE:MU_DISABLED;
     if(!nodeStorageHealthy||!stageStorageHealthy){state=MU_ERROR;lastError=10;}
     else if(ManagedCheckpoint::held&&!ManagedCheckpoint::restored){state=MU_PAUSED;lastError=5;}
@@ -854,13 +864,30 @@ void managedLoop(uint32_t now){
   // A healthy reboot must not keep the game and LEDs dependent on a phone
   // reconnecting. Never auto-commit an image or discard unreadable state.
   // Local game restoration is not a radio-health or heap-budget test.
-  // A pending OTA must first be accepted; an interrupted pre-commit stage
-  // remains checkpointed and cannot accidentally activate itself.
+  // A pending OTA must first be accepted.
   if(state==MU_PAUSED&&ManagedCheckpoint::held&&ManagedCheckpoint::restored&&!desktopActive()
       &&!worker&&!rebootAt&&stageStorageHealthy&&cache.status().state==0){
     if(ManagedCheckpoint::resume(now)){state=MU_AVAILABLE;lastError=0;fastDiagnostic("checkpoint_resumed");}
     else lastError=5;
   }
+  // The game was paused for an installation that never got its final command:
+  // the lamp restarted or the phone vanished. Without this the lamp stays frozen
+  // and refuses every command. After a restart nobody can be finishing it; a
+  // vanished phone gets 20 s to return. Then return to the game and keep the
+  // prepared image for a later, explicit install.
+  static uint32_t abandonedAt=0;
+  if(state==MU_CHECKPOINTED&&ManagedCheckpoint::held&&ManagedCheckpoint::restored&&!desktopActive()
+      &&!worker&&!rebootAt&&stageStorageHealthy&&cache.status().state==1){
+    xSemaphoreTake(lock,portMAX_DELAY);const bool attended=connected;xSemaphoreGive(lock);
+    if(!interruptedInstall&&(attended||!abandonedAt))abandonedAt=now?now:1;
+    else if(interruptedInstall||uint32_t(now-abandonedAt)>=20000){
+      abandonedAt=0;interruptedInstall=false;
+      if(ManagedCheckpoint::resume(now)){
+        lastError=0;if(cache.verify())adoptStage();else state=MU_AVAILABLE;
+        fastDiagnostic("checkpoint_abandoned_resumed");
+      }else {state=MU_PAUSED;lastError=5;}
+    }
+  }else abandonedAt=0;
   if(ManagedCheckpoint::held||worker||activationPending||rebootAt||!nodeStorageHealthy||!stageStorageHealthy)return;
   xSemaphoreTake(lock,portMAX_DELAY);const bool admit=!scenarioActiveLocked()&&!originalActiveLocked()&&(core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7);xSemaphoreGive(lock);
   if(admit)for(auto&n:pendingNodes)if(n.pending==2){n.pending=0;if(!storeNodes())n.pending=2;}

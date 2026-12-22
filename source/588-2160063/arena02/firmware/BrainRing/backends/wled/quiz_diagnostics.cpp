@@ -8,6 +8,8 @@
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "../../../WirelessCommon/DiagnosticPage.h"
 #include "../../../WirelessCommon/DiagnosticRetention.h"
+#include "../../../WirelessCommon/BootTrace.h"
+#include <rom/rtc.h>
 #include <esp_attr.h>
 #include <esp_partition.h>
 #include <esp_littlefs.h>
@@ -23,7 +25,16 @@ uint32_t written = 0, serialNext = 0, lost = 0;
 size_t serialOffset = 0;
 uint32_t diagBoot=0;std::atomic<uint32_t> contention{0};
 BrDiag::Cursor exportCursor;RTC_NOINIT_ATTR BrDiag::Retained retained;
+RTC_NOINIT_ATTR BrDiag::BootTrace bootTrace;
+BrDiag::BootReport bootReport={};
+// esp_reset_reason() does not always report a brownout; the ROM code does.
+int resetReason(){
+  if(rtc_get_reset_reason(0)==RTCWDT_BROWN_OUT_RESET||rtc_get_reset_reason(1)==RTCWDT_BROWN_OUT_RESET)return ESP_RST_BROWNOUT;
+  return int(esp_reset_reason());
 }
+}
+BrDiag::BootReport quizBootReport(){return bootReport;}
+void quizBootAlive(uint32_t now){bootTrace.alive(now);}
 bool quizFsReady = false;
 bool quizFilesystemReady() { return quizFsReady; }
 void quizLogInit() {
@@ -31,12 +42,15 @@ void quizLogInit() {
   if (historyStorage) memset(historyStorage,0,sizeof(History));
   logLock = xSemaphoreCreateMutex();
   diagBoot=esp_random()|1;
-  if(esp_reset_reason()==ESP_RST_POWERON)retained.clear();
+  const int reason=resetReason();
+  if(reason==ESP_RST_POWERON)retained.clear();
+  const auto seen=bootTrace.boot(reason==ESP_RST_POWERON,reason==ESP_RST_SW);
+  bootReport={uint8_t(reason),seen.previousSeconds,seen.unplanned};
   retained.replay([](char role,uint32_t boot,const BrDiag::Event&e){char line[112];BrDiag::format(line,sizeof(line),role,boot,e);quizLog("%s",line);});
-  quizDiag(BrDiag::Boot,0,0,int(esp_reset_reason()),0,0);
+  quizDiag(BrDiag::Boot,0,0,reason,int32_t(seen.previousSeconds),seen.unplanned);
   Serial0.begin(115200);
   Serial.setDebugOutput(true);
-  quizLog("BOOT %s sdk=%s reset=%d flash=%u", WLED_RELEASE_NAME, ESP.getSdkVersion(), int(esp_reset_reason()), unsigned(ESP.getFlashChipSize()));
+  quizLog("BOOT %s sdk=%s reset=%d prevUptime=%lus unplanned=%u flash=%u", WLED_RELEASE_NAME, ESP.getSdkVersion(), reason, (unsigned long)seen.previousSeconds, unsigned(seen.unplanned), unsigned(ESP.getFlashChipSize()));
   uint32_t id = 0, physical = 0; bool protectedChip = false;
   esp_err_t idErr = esp_flash_read_id(nullptr, &id);
   esp_err_t sizeErr = esp_flash_get_physical_size(nullptr, &physical);

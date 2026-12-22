@@ -300,7 +300,7 @@ public final class MiniBle {
     if(value.startsWith("OTA retry ")||value.startsWith("OTA FAIL ")||value.startsWith("TEST profile=")||value.startsWith("DEVICE ")||value.startsWith("PROFILE ")||
        value.startsWith("ADV ")||value.startsWith("GATT ")||value.startsWith("ANDROID GATT=")||
        value.startsWith("FAIL ")||value.startsWith("APP deadline")||value.startsWith("APP recovery")||
-       value.startsWith("SETUP ")||value.startsWith("ANDROID MTU=")||value.startsWith("MTU completed")||value.startsWith("RECOVERY ")||
+       value.startsWith("SETUP ")||value.startsWith("LAMP BOOT ")||value.startsWith("ANDROID MTU=")||value.startsWith("MTU completed")||value.startsWith("RECOVERY ")||
        value.startsWith("ATT insufficient")||value.startsWith("OPTIONAL metadata")||value.equals("готово")){
       if(connectionTrace.size()>=160)connectionTrace.removeFirst();
       connectionTrace.addLast(line);
@@ -677,6 +677,24 @@ public final class MiniBle {
     teamNameCodepoints = 24;
   }
   public boolean suiteSupported(){return ready&&suiteAvailable;}
+  // A changed boot id means that the lamp restarted between two sessions.
+  private long lampBootId = -1;
+  private String lampBootAdvice;
+  void observeLampBoot(long bootId, LampBoot boot) {
+    if (bootId <= 0 || bootId == lampBootId) return;
+    record("LAMP BOOT id=" + bootId + (lampBootId < 0 ? " first seen" : " restarted, previous id=" + lampBootId));
+    boolean restarted = lampBootId >= 0;
+    lampBootId = bootId;
+    if (boot == null) return;
+    record(boot.trace());
+    if (restarted) lampBootAdvice = boot.advice();
+  }
+  /** Status for a completed connection; a restart explanation is shown once. */
+  String connectedText() {
+    String advice = lampBootAdvice;
+    lampBootAdvice = null;
+    return advice == null ? "Лампу підключено" : advice;
+  }
   boolean classicRetryCapability;
   int teamNameCodepoints=24;
   public boolean classicRetrySupported(){return ready&&classicRetryCapability;}

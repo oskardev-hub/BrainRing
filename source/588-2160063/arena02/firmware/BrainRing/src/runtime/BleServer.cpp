@@ -263,6 +263,11 @@ class MetadataRead : public NimBLECharacteristicCallbacks {
     // Only the subscribed current BLE owner receives a diagnostic session map.
     xSemaphoreTake(lock,portMAX_DELAY);const bool diagOwner=connected&&statusSubscribed&&blePeer.owner==info.getConnHandle();const uint32_t diagEpoch=blePeer.epoch;xSemaphoreGive(lock);
     if(diagOwner&&value.endsWith("}")){value.remove(value.length()-1);value+=",\"diagBoot\":"+String(quizDiagBootId())+",\"diagEpoch\":"+String(diagEpoch)+"}";}
+    // Restart cause for the phone's log: [reset reason, previous uptime s, unplanned restarts].
+    // An attribute value holds at most 512 bytes; the capabilities above always go first.
+    const auto boot=quizBootReport();
+    const String restart=",\"rst\":["+String(unsigned(boot.reason))+","+String(boot.previousSeconds)+","+String(unsigned(boot.unplanned))+"]";
+    if(value.length()+restart.length()<=512&&value.endsWith("}")){value.remove(value.length()-1);value+=restart+"}";}
     c->setValue((uint8_t *)value.c_str(), value.length());
   }
 };

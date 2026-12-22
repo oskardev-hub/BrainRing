@@ -20,7 +20,7 @@ public final class MiniBlePairing609Test {
   MiniBlePairing609Test(int bond) {
     peer.bond = bond;
     g = MiniBlePixelCompatTest.first(env,peer);
-    check("modern".equals(peer.lastApi) && !peer.lastAutomatic,"direct after fresh advertisement");
+    check("modern".equals(peer.lastApi) && peer.lastAutomatic==(bond==BluetoothDevice.BOND_BONDED),"bonded lamp starts with the scheduled API37 connect");
     MiniBlePixelTest.database(g);
     g.service.add(access);
     g.cb.onConnectionStateChange(g,0,2);
@@ -76,6 +76,15 @@ public final class MiniBlePairing609Test {
     MiniBlePixel4Test.adv(t.env,t.peer);
     check(t.g.closed && t.peer.clients.size()==2 && !t.peer.lastForcedPhy && t.peer.lastAutomatic && "modern".equals(t.peer.lastApi),"paired 147 retries with scheduled API37 after fresh scan");
     t.env.ble.close();
+    // The lamp vanished after its advertisement: scan again after 12 s, not 32 s.
+    MiniBleTransportTest.Env gone=new MiniBleTransportTest.Env();Peer lamp=new Peer();
+    BluetoothGatt hung=MiniBlePixelCompatTest.first(gone,lamp);
+    int scans=gone.manager.adapter.scanner.starts;
+    Handler.advance(11000);
+    check(!hung.disconnected && gone.manager.adapter.scanner.starts==scans,"bounded connect still waits");
+    Handler.advance(4500);
+    check(hung.disconnected && gone.manager.adapter.scanner.starts==scans+1,"vanished lamp returns to scanning");
+    gone.ble.close();
     Build.VERSION.SDK_INT=35;
     System.out.println("PASS Pixel paired setup, PIN activity, bounded expiry, 147 fallback");
   }

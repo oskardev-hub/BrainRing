@@ -34,6 +34,7 @@ void loop() {
   };
   uint32_t now = millis();
   if(lastLoopAt){const auto gap=uint32_t(now-lastLoopAt);if(gap>maxLoopGap)maxLoopGap=gap;}lastLoopAt=now;
+  quizBootAlive(now);
   static uint32_t lastHealth = 0;
   if (uint32_t(now - lastHealth) >= 5000) {
     lastHealth = now;

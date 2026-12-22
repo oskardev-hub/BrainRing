@@ -123,20 +123,26 @@ final class BleRecovery {
     try {
       host.attemptAt = android.os.SystemClock.elapsedRealtime();
       host.nativeDisconnected = false;
-      // For a paired Pixel with a live advertisement use direct, LE1M, then
-      // bounded automatic. Keep the existing unpaired and legacy profiles.
       boolean adaptive = host.adaptiveConnection;
       if (host.connectRetries == 0)
         fallbackFirst = host.pixelHandshake() && host.pairingRecovery.matches(d.getAddress(), host.attemptAt);
       boolean resumeFallback = fallbackFirst && host.connectRetries == 0;
       if (resumeFallback) host.record("PROFILE resume LE1M after pairing timeout");
       int explicitAttempt = fallbackFirst ? 0 : 1;
-      boolean pixelRetry = host.pixelHandshake() && bond == BluetoothDevice.BOND_BONDED && host.connectRetries > 0;
-      boolean modern = host.compatibilityMode && (pixelRetry || !adaptive || host.connectRetries != explicitAttempt);
+      // Android 17 on Pixel answers a direct API37 connect to a bonded lamp with
+      // status 147 after ~0.2 s, and the lamp never sees it (field log 22.12.2026:
+      // all 7 completed direct attempts failed). The system-scheduled connect works, so use
+      // it at once. Only the pairing-timeout fallback keeps its LE1M first attempt.
+      boolean pixelBonded = host.pixelHandshake() && bond == BluetoothDevice.BOND_BONDED
+          && (host.connectRetries > 0 || !fallbackFirst);
+      boolean modern = host.compatibilityMode && (pixelBonded || !adaptive || host.connectRetries != explicitAttempt);
       boolean automatic = modern && (adaptive
-          ? pixelRetry || host.connectRetries == 2 || bond == BluetoothDevice.BOND_NONE
+          ? pixelBonded || host.connectRetries == 2 || bond == BluetoothDevice.BOND_NONE
           : host.connectRetries > 0);
-      long deadline = host.compatibilityMode ? 32000 : (host.connectRetries == 0 ? 20000 : 12000);
+      // The lamp has just been heard: a scheduled connect completes in about a
+      // second. When the lamp vanished meanwhile, return to scanning early.
+      long deadline = pixelBonded ? 12000
+          : host.compatibilityMode ? 32000 : (host.connectRetries == 0 ? 20000 : 12000);
       host.gatt = BleConnector.connect(d, host.context, host.callbacks, host.h, host.compatibilityMode || host.connectRetries == 2, modern, automatic, new BleConnector.Trace() {
 
         public void add(String s) {
