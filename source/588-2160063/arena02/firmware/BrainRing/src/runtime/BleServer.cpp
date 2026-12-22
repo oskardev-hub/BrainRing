@@ -268,6 +268,17 @@ class MetadataRead : public NimBLECharacteristicCallbacks {
     const auto boot=quizBootReport();
     const String restart=",\"rst\":["+String(unsigned(boot.reason))+","+String(boot.previousSeconds)+","+String(unsigned(boot.unplanned))+"]";
     if(value.length()+restart.length()<=512&&value.endsWith("}")){value.remove(value.length()-1);value+=restart+"}";}
+    // The calls of the last firmware crash, while a dump exists. No app version reads
+    // these four keys, so they make room for it inside the same 512 bytes.
+    char crash[128];
+    if(diagOwner&&quizCrashText(crash,sizeof(crash))){
+      for(const char*unused:{"\"lightingBackend\":\"wled\",","\"wledUi\":false,","\"wled\":true,","\"wifiBle\":true,"})value.replace(unused,"");
+      constexpr size_t Wrap=sizeof(",\"crash\":\"\"")-1;
+      const size_t room=value.length()+Wrap<512?512-value.length()-Wrap:0;
+      if(quizCrashText(crash,room+1<sizeof(crash)?room+1:sizeof(crash))&&value.endsWith("}")){
+        value.remove(value.length()-1);value+=String(",\"crash\":\"")+crash+"\"}";
+      }
+    }
     c->setValue((uint8_t *)value.c_str(), value.length());
   }
 };

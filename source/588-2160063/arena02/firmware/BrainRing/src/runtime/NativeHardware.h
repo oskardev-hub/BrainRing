@@ -14,6 +14,7 @@ void quizLog(const char *fmt,...);
 void quizDiag(uint8_t,uint32_t,uint32_t,int32_t,int32_t,int32_t);
 uint32_t quizDiagBootId();
 BrDiag::BootReport quizBootReport();
+size_t quizCrashText(char*out,size_t size); // last firmware crash kept in flash, 0 when none
 void quizBootAlive(uint32_t now);
 size_t quizDiagPage(uint8_t*out,uint32_t epoch,uint32_t now,bool idle);
 bool quizFilesystemReady();

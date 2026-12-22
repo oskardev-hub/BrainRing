@@ -9,6 +9,10 @@
 #include "../../../WirelessCommon/DiagnosticPage.h"
 #include "../../../WirelessCommon/DiagnosticRetention.h"
 #include "../../../WirelessCommon/BootTrace.h"
+#include "../../../WirelessCommon/CrashReport.h"
+#include <esp_core_dump.h>
+#include <memory>
+#include <new>
 #include <rom/rtc.h>
 #include <esp_attr.h>
 #include <esp_partition.h>
@@ -27,12 +31,28 @@ uint32_t diagBoot=0;std::atomic<uint32_t> contention{0};
 BrDiag::Cursor exportCursor;RTC_NOINIT_ATTR BrDiag::Retained retained;
 RTC_NOINIT_ATTR BrDiag::BootTrace bootTrace;
 BrDiag::BootReport bootReport={};
+BrDiag::CrashReport crashReport;
 // esp_reset_reason() does not always report a brownout; the ROM code does.
 int resetReason(){
   if(rtc_get_reset_reason(0)==RTCWDT_BROWN_OUT_RESET||rtc_get_reset_reason(1)==RTCWDT_BROWN_OUT_RESET)return ESP_RST_BROWNOUT;
   return int(esp_reset_reason());
 }
 }
+// A panic leaves its coredump in flash, and it survives power loss and updates.
+// Read once at boot, never erased here: the next crash replaces it.
+static void readCrashReport(){
+#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH && CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF
+  if(esp_core_dump_image_check()!=ESP_OK)return;
+  std::unique_ptr<esp_core_dump_summary_t> dump(new(std::nothrow) esp_core_dump_summary_t());
+  if(!dump||esp_core_dump_get_summary(dump.get())!=ESP_OK)return;
+  memcpy(crashReport.task,dump->exc_task,sizeof(crashReport.task)-1);
+  memcpy(crashReport.build,dump->app_elf_sha256,sizeof(crashReport.build)-1);
+  crashReport.cause=dump->ex_info.exc_cause;
+  crashReport.add(dump->exc_pc);
+  for(uint32_t i=0;i<dump->exc_bt_info.depth&&i<16;++i)crashReport.add(dump->exc_bt_info.bt[i]);
+#endif
+}
+size_t quizCrashText(char*out,size_t size){return crashReport.text(out,size);}
 BrDiag::BootReport quizBootReport(){return bootReport;}
 void quizBootAlive(uint32_t now){bootTrace.alive(now);}
 bool quizFsReady = false;
@@ -51,6 +71,9 @@ void quizLogInit() {
   Serial0.begin(115200);
   Serial.setDebugOutput(true);
   quizLog("BOOT %s sdk=%s reset=%d prevUptime=%lus unplanned=%u flash=%u", WLED_RELEASE_NAME, ESP.getSdkVersion(), reason, (unsigned long)seen.previousSeconds, unsigned(seen.unplanned), unsigned(ESP.getFlashChipSize()));
+  readCrashReport();
+  char crash[128];
+  if(quizCrashText(crash,sizeof(crash)))quizLog("LAST CRASH %s",crash);
   uint32_t id = 0, physical = 0; bool protectedChip = false;
   esp_err_t idErr = esp_flash_read_id(nullptr, &id);
   esp_err_t sizeErr = esp_flash_get_physical_size(nullptr, &physical);
