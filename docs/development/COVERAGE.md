@@ -1,4 +1,12 @@
 # Реестр покрытия проверками
+## 2160074 · 24.12.2026 · USB candidate
+
+Combined the save/roster and media work. Polling uses a request-local relay
+flag. Added guarded board return, public lamp cues, a selection flash and
+MP4 placeholder repair. The simulated shelf restored four images after
+a slot reset. The scenario recovery fixture passed with a missing slot.
+Board tests check focus through a save and automatic return. No device,
+HDMI, radio timing, production signing or OTA validation claimed.
 
 ## Android 0.7.29 (629), в работе · 24.12.2026
 

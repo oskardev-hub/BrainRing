@@ -1,4 +1,18 @@
 # Журнал разработки BrainRing
+## 2160074 · 24.12.2026 · USB candidate
+
+Combined the save/roster and media work. Polling uses a request-local relay
+flag. Added guarded board return, public lamp cues, a selection flash and
+MP4 placeholder repair. The simulated shelf restored four images after
+a slot reset. The scenario recovery fixture passed with a missing slot.
+Board tests check focus through a save and automatic return. No device,
+HDMI, radio timing, production signing or OTA validation claimed.
+
+## Картинки между компьютерами (ветка, не выпущено) · 24.12.2026
+
+- Лампа передаёт недостающие картинки с компьютера, где загружена игра, на остальные через PSRAM. Во флеш ничего не пишет. Пока открыт приём кнопок, предзагрузка стоит.
+- На симуляторе второй профиль Chromium получил 23 картинки (4,3 МБ) за 5 секунд. Это не скорость Wi-Fi. На лампе не проверялось, прошивка не собиралась.
+- Исследование памяти: `docs/architecture/STORAGE-STUDY.md`.
 
 ## Android 0.7.29 (629) · 24.12.2026
 

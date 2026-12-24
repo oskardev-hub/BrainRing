@@ -2,13 +2,14 @@
 #include "ScenarioHttp.h"
 #include "../arena/ArenaAssets.h"
 #include "../arena/ScenarioService.h"
+#include "../arena/MediaRelay.h"
 #include "../runtime/ScenarioRuntime.h"
 #include "../runtime/OriginalRuntime.h"
 namespace ScenarioHttp {
 namespace {
 struct Body {size_t received=0,total=0;bool valid=true;};
 void chunk(AsyncWebServerRequest *request,uint8_t *data,size_t length,size_t index,size_t total) {
-  const size_t max=request->url()=="/arena/og/api/game"?BrainRingRuntime::OriginalGameMax:request->url().startsWith("/arena/og/")?BrainRingRuntime::OriginalDocMax:Scenario::ChunkSize;
+  const size_t max=request->url()=="/arena/og/api/game"?BrainRingRuntime::OriginalGameMax:request->url().startsWith("/arena/og/")?BrainRingRuntime::OriginalDocMax:request->url().startsWith("/arena/scenarios/api/v1/media")?Scenario::MediaRelay::Chunk:Scenario::ChunkSize;
   if(!total||total>max||index>total||length>total-index)return;
   if(!index&&!request->_tempObject){
     void *memory=TaskMemory::allocate(sizeof(Body)+total+1);
@@ -32,7 +33,7 @@ void handle(AsyncWebServerRequest *request) {
   const char *prefix=original?"/arena/og/api/":"/arena/scenarios/api/v1/";
   if(!path.startsWith(prefix)){request->send(404,"application/json","{\"ok\":false,\"err\":\"not_found\"}");return;}
   const String route=path.substring(strlen(prefix));if(route.indexOf('/')>=0){request->send(404);return;}
-  const size_t limit=!original?Scenario::ChunkSize:route=="cmd"?BrainRingRuntime::OriginalCmdMax:route=="doc"?BrainRingRuntime::OriginalDocMax:route=="game"?BrainRingRuntime::OriginalGameMax:0;
+  const size_t limit=!original?(route.startsWith("media")?Scenario::MediaRelay::Chunk:Scenario::ChunkSize):route=="cmd"?BrainRingRuntime::OriginalCmdMax:route=="doc"?BrainRingRuntime::OriginalDocMax:route=="game"?BrainRingRuntime::OriginalGameMax:0;
   if(request->contentLength()>limit){request->send(413);return;}
   auto *body=static_cast<Body*>(request->_tempObject);
   const char *method=get?"GET":request->method()==HTTP_POST?"POST":request->method()==HTTP_PUT?"PUT":request->method()==HTTP_DELETE?"DELETE":"";
@@ -56,7 +57,13 @@ void handle(AsyncWebServerRequest *request) {
   OperatorWeb::Peer peer{false,uint32_t(request->client()->remoteIP()),cookies.c_str()};
   auto result=original?BrainRingRuntime::originalWeb(input,token.c_str(),marker,peer,origin.c_str(),host.c_str())
                       :BrainRingRuntime::scenarioWeb(input,token.c_str(),marker,peer,origin.c_str(),host.c_str());
-  auto *out=request->beginResponse(result.status,result.type,String(result.text(),result.length?result.length:strlen(result.text())));
+  AsyncWebServerResponse *out;
+  if(!strcmp(result.type,"application/octet-stream")&&result.body){
+    // A picture piece stays in external memory and is copied out as TCP drains.
+    const size_t length=result.length;std::shared_ptr<char> bytes(result.body.release(),TaskMemory::Free());
+    out=request->beginResponse(result.type,length,[bytes,length](uint8_t *to,size_t room,size_t at)->size_t{
+      if(at>=length)return 0;const size_t n=std::min(room,length-at);memcpy(to,bytes.get()+at,n);return n;});
+  } else out=request->beginResponse(result.status,result.type,String(result.text(),result.length?result.length:strlen(result.text())));
   if(result.total!=Scenario::Missing)out->addHeader("X-Total",String(static_cast<unsigned long>(result.total)));
   out->addHeader("Cache-Control","no-store");out->addHeader("X-Content-Type-Options","nosniff");request->send(out);
 }

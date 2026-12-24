@@ -2,6 +2,8 @@
 // Explicit DTOs for operator and audience. Never clone Package::root() into
 // an audience response: unknown extension fields can contain host secrets.
 #include "ScenarioEngine.h"
+#include "../runtime/ToneMelody.h"
+#include "../runtime/SoundCueRouting.h"
 #include <algorithm>
 #include <stdio.h>
 #include <string>
@@ -365,6 +367,21 @@ inline bool publicState(Document &doc,const Game &g,const Package *package,const
     // via this second, unauthenticated polling route.
     root.createNestedArray("teams");return !doc.overflowed();
   }
+  if(!strcmp(scene,"question")&&core.cueActive&&uint32_t(now-core.cueAt)<2000&&
+     (core.cueScene==3||core.cueScene==4||core.cueScene==6||core.cueScene==8||core.cueScene==9)){
+    root["signal"]=core.cueScene;root["signalAt"]=core.cueAt;
+  }
+  // Use the same built-in cue data as the lamp. No user audio or hidden scene.
+  if(!strcmp(scene,"question")&&!g.paused&&!g.technical){
+    const int event=SoundCueRouting::sceneEvent(root["signal"]|int(core.live.scene),g.player+1);
+    if(event>=0&&event<SOUND_EVENTS){
+      auto steps=root.createNestedArray("cueSteps");
+      for(const auto &step:SOUND_CUES[event]){
+        if(!step.duration)break;
+        steps.add(step.frequency);steps.add(step.duration);
+      }
+    }
+  }
   root["phase"]=phaseName(Phase(g.phase));root["block"]=g.block;root["team"]=g.player;
   root["technical"]=g.technical||!package;
   // A blackout or a presentation may interrupt a staged reveal. Do not
@@ -376,7 +393,8 @@ inline bool publicState(Document &doc,const Game &g,const Package *package,const
   auto teams=root.createNestedArray("teams");
   for(unsigned i=0;i<core.teamCount&&i<MaxTeams;++i){
     auto team=teams.createNestedObject();projectionTeam(team,core,i);
-    if(teamBlocked(g,i))team["blocked"]=true;
+    if(teamBlocked(g,i)||((g.phase==Ready||g.phase==Open||g.phase==Answer)&&
+       int(i)!=g.player&&(core.activeMask&(1u<<i))&&!eligible(g,core,int(i))))team["blocked"]=true;
     // During the final reveal the only disclosed scores are in stage.final.
     if(hideScores)team.remove("score");
   }

@@ -393,7 +393,8 @@ const Editor = {
     const type = file.type || { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska' }[ext] || '';
     if (!/^video\//.test(type)) { notify('Це не відео', 'Виберіть відеофайл MP4, WebM або MOV.'); return null; }
     if (file.type !== type) file = new File([file], file.name, { type });
-    if (!await playableVideo(file)) { notify('Відео не відтворюється', `Браузер не може відтворити «${file.name}». Збережіть відео у форматі MP4 (H.264 і AAC) або WebM і виберіть його знову.`); return null; }
+    if (type === 'video/mp4' && file.size <= 512 * 1024 * 1024) file = await repairMp4(file);
+    if (!await playableVideo(file)) { notify('Відео не відтворюється', `Браузер не прочитав відеокадр «${file.name}». Перевірте, чи файл завантажено повністю. Розширення MP4 не гарантує сумісності. Збережіть відео у форматі MP4 (H.264 і AAC) або WebM і виберіть його знову.`); return null; }
     return this.storeMedia(file);
   },
   mediaPicker(onFile, accept, label) {
@@ -880,6 +881,25 @@ window.addEventListener('beforeunload', e => { if (Editor.dirty || Editor.mediaB
 function clockText(sec) { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; }
 // A container may have valid metadata but only an audio stream. Require a
 // decodable first frame before replacing the team's existing clip.
+// Some exports leave a placeholder mdat length. Preserve sample offsets,
+// the original file and all bytes except the size. Require a trailing moov.
+async function repairMp4(file) {
+  const head = new DataView(await file.slice(0, 4096).arrayBuffer());
+  if (head.byteLength < 24 || head.getUint32(4) !== 0x66747970) return file;
+  const at = head.getUint32(0);
+  if (at < 16 || at + 16 > head.byteLength || head.getUint32(at) !== 16 ||
+      head.getUint32(at + 4) !== 0x6d646174 || head.getUint32(at + 8) || head.getUint32(at + 12)) return file;
+  const start = Math.max(at + 16, file.size - 4194304);
+  const tail = new DataView(await file.slice(start).arrayBuffer());
+  for (let i = tail.byteLength - 16; i >= 0; --i) {
+    if (tail.getUint32(i + 4) !== 0x6d6f6f76 || tail.getUint32(i) !== tail.byteLength - i ||
+        tail.getUint32(i + 12) !== 0x6d766864) continue;
+    const size = new DataView(new ArrayBuffer(4));
+    size.setUint32(0, start + i - at);
+    return new File([file.slice(0, at), size, file.slice(at + 4)], file.name, { type: file.type });
+  }
+  return file;
+}
 function playableVideo(file) {
   return new Promise(done => {
     const v = document.createElement('video'), u = URL.createObjectURL(file);

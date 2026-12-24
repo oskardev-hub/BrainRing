@@ -2,6 +2,8 @@
 #include "ScenarioRuntime.h"
 #include "OriginalRuntime.h"
 #include "../arena/ScenarioService.h"
+#include "../arena/MediaShelf.h"
+#include "../../../WirelessCommon/OtaFlash.h"
 #include "../arena/ScenarioHostGesture.h"
 #include "SessionNvs.h"
 #include "SettingsNvs.h"
@@ -53,19 +55,58 @@ public:
     // replica must never starve Bluetooth/flash's internal allocation budget.
     if(packed>6500)return false;
     // The replica is optional; never let it fill NVS needed by OTA/settings.
-    if(!settingsStorageHeadroom(packed))return false;
+    // Without room the older copy goes too: it is worth less than a pairing.
+    if(!settingsStorageHeadroom(packed)){
+      if(hasReplica(path))settingsStorageErase("brsession2",slot?"slot1":"slot0");
+      if(!settingsStorageHeadroom(packed))return false;
+    }
     auto internal=TaskMemory::internalBuffer(packed);if(!internal)return false;
     memcpy(internal.get(),buffer.get(),packed);buffer.reset();SettingsNvs backend("brsession2");
     return backend.write(slot,reinterpret_cast<uint8_t*>(internal.get()),packed);
   }
 } scenarioFiles;
 SemaphoreHandle_t scenarioFilesLock=nullptr;
+// Web requests take turns here. A save holds only the files lock, for as long
+// as the flash needs; screens and presses must not wait for it.
+SemaphoreHandle_t scenarioTurnLock=nullptr;
 } // namespace
 // Once per boot, before any game starts: keep the score of a game the retired
 // «Покоління» mode of 588 left unfinished (see arena/LegacyOriginal.h).
 uint8_t scenarioMigrateLegacyOriginal(){return Scenario::LegacyOriginal::migrate(scenarioFiles);}
 namespace {
 TaskMemory::Object<Scenario::Service> scenario;
+TaskMemory::Object<Scenario::MediaRelay> relay; // guarded by relayLock only: a copy never waits for flash
+SemaphoreHandle_t relayLock{};
+// Pictures can only use the slot that no firmware needs any more.
+class IdleSlot:public Scenario::ShelfFlash {
+  const esp_partition_t *part=nullptr;
+public:
+  size_t size()override{if(!part)part=esp_ota_get_next_update_partition(nullptr);return part?part->size:0;}
+  bool usable(){const auto *running=esp_ota_get_running_partition();return size()&&running&&running->address!=part->address;}
+  bool read(size_t at,void *out,size_t n)override{
+    // PSRAM keeps the large objects; flash I/O uses a small internal buffer.
+    uint8_t block[512];for(size_t done=0;done<n;){const size_t len=std::min(sizeof block,n-done);if(!usable()||esp_partition_read(part,at+done,block,len)!=ESP_OK)return false;memcpy(static_cast<uint8_t*>(out)+done,block,len);done+=len;}return true;
+  }
+  bool write(size_t at,const void *data,size_t n)override{
+    uint8_t block[512];for(size_t done=0;done<n;){const size_t len=std::min(sizeof block,n-done);memcpy(block,static_cast<const uint8_t*>(data)+done,len);if(!usable()||esp_partition_write(part,at+done,block,len)!=ESP_OK)return false;done+=len;}return true;
+  }
+  bool erase(size_t at,size_t n)override{const bool ok=usable()&&esp_partition_erase_range(part,at,n)==ESP_OK;vTaskDelay(1);return ok;}
+  bool digest(size_t at,size_t n,uint8_t *out)override{
+    if(!usable())return false;mbedtls_sha256_context ctx;mbedtls_sha256_init(&ctx);mbedtls_sha256_starts_ret(&ctx,0);uint8_t block[512];bool ok=true;
+    for(size_t done=0;done<n&&ok;){const size_t len=std::min(sizeof block,n-done);ok=esp_partition_read(part,at+done,block,len)==ESP_OK;if(ok)mbedtls_sha256_update_ret(&ctx,block,len);done+=len;}
+    mbedtls_sha256_finish_ret(&ctx,out);mbedtls_sha256_free(&ctx);return ok;
+  }
+} idleSlot;
+TaskMemory::Object<Scenario::MediaShelf> shelf; // guarded by relayLock
+const char *shelfBlocked(bool write){
+  // Until the running firmware is confirmed the slot holds the way back.
+  if(!managedBootHealthy()||!idleSlot.usable())return "unconfirmed";
+  if(managedReserved())return managedSlotForPictures()?"wait":"update";
+  if(!write)return nullptr;
+  if(!lock||xSemaphoreTake(lock,pdMS_TO_TICKS(20))!=pdTRUE)return "game";
+  const bool busy=(scenario&&scenario->active())||(core.live.phase!=0&&core.live.phase!=7)||originalActiveLocked()||desktopActive()||suiteActive();
+  xSemaphoreGive(lock);return busy?"game":nullptr;
+}
 bool takeGame(void *){return lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(30))==pdTRUE;}
 void releaseGame(void *){xSemaphoreGive(lock);}
 bool unavailable(void *){return suiteActive()||managedBusy()||desktopActive()||operatorFixedArenaActive()||originalActiveLocked();}
@@ -76,8 +117,9 @@ bool resizeAllowed(void *,unsigned count,bool starting){
 bool sha(const uint8_t *in,size_t n,uint8_t *out){return mbedtls_sha256_ret(in,n,out,0)==0;}
 uint32_t randomSession(){return esp_random();}
 struct FilesGuard {
-  bool held=false;explicit FilesGuard(TickType_t wait=0){held=scenarioFilesLock&&xSemaphoreTake(scenarioFilesLock,wait)==pdTRUE;}
-  ~FilesGuard(){if(held)xSemaphoreGive(scenarioFilesLock);}
+  bool held=false;decltype(scenarioFilesLock) gate;
+  explicit FilesGuard(TickType_t wait=0,decltype(scenarioFilesLock) use=scenarioFilesLock):gate(use){held=gate&&xSemaphoreTake(gate,wait)==pdTRUE;}
+  ~FilesGuard(){if(held)xSemaphoreGive(gate);}
 };
 Scenario::HostGesture scenarioHost;
 int cueFor(Scenario::Result result,uint8_t phase,bool hold) {
@@ -100,6 +142,10 @@ bool sameOrigin(const char *origin,const char *host,bool tls) {
 }
 void scenarioBegin() {
   if(!scenarioFilesLock)scenarioFilesLock=xSemaphoreCreateMutex();
+  if(!scenarioTurnLock)scenarioTurnLock=xSemaphoreCreateMutex();
+  if(!relayLock)relayLock=xSemaphoreCreateMutex();
+  if(!relay)relay=TaskMemory::make<Scenario::MediaRelay>();
+  if(!shelf)shelf=TaskMemory::make<Scenario::MediaShelf>(idleSlot,shelfBlocked);
   if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->bindClassicHall();scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->devices=[](void *,Scenario::HardwareStatus &out){out=hardwareNow;};scenario->hash=sha;scenario->random=randomSession;}}
 }
 // Radio sessions belong to the loop task; web tasks only see this copy.
@@ -181,16 +227,58 @@ bool scenarioLoad(uint8_t *record,bool &exists) {
   Scenario::CheckpointStore storage(scenarioFiles);exists=!quizFilesystemReady()||storage.exists();
   return storage.load(record); // NVS can still supply a good checkpoint.
 }
+bool scenarioReclaimStorage() {
+  if(settingsStorageAvailable()>=SettingsStorageReserveEntries)return false;
+  FilesGuard guard(pdMS_TO_TICKS(2000));if(!guard.held)return false;
+  Scenario::CheckpointStore storage(scenarioFiles);if(!storage.filesHoldLatest())return false;
+  const size_t before=settingsStorageAvailable();settingsStorageReclaim();const size_t after=settingsStorageAvailable();
+  quizLog("SETTINGS NVS reclaim available=%u->%u",unsigned(before),unsigned(after));
+  return after>before;
+}
 bool scenarioRestoreLocked(const Scenario::Game &g,const Scenario::CommandLedger &ledger,uint32_t now) {
   FilesGuard guard(pdMS_TO_TICKS(2000));return guard.held&&scenario&&scenario->restore(g,ledger,now);
+}
+// Buttons can be pressed right now: pictures must leave the air to them.
+struct Play {bool running,open;};
+static Play playState() {
+  static std::atomic<uint8_t> last{0};
+  if(lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(5))==pdTRUE){
+    const bool running=scenario&&scenario->game&&scenario->game->state==Scenario::Running&&!scenario->game->paused;
+    last=uint8_t(running?scenario->game->phase==Scenario::Open?3:1:0);
+    xSemaphoreGive(lock);
+  }
+  const uint8_t now=last;return {(now&1)!=0,(now&2)!=0};
 }
 Scenario::Response scenarioWeb(const Scenario::Request &original,const char *token,bool brHeader,OperatorWeb::Peer peer,const char *origin,const char *host) {
   Scenario::Request request=original;
   if(strcmp(request.method,"GET")&&(!brHeader||!sameOrigin(origin,host,peer.tls)))return Scenario::error("forbidden",403);
   const bool hall=!strcmp(request.route,"public")&&!strcmp(request.method,"GET"); // needs no login
-  if(!hall&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
-  FilesGuard files(pdMS_TO_TICKS(20));if(!files.held)return Scenario::error("busy",503);
+
+  const bool media=!strncmp(request.route,"media",5);
+  if(!hall&&!(media&&!strcmp(request.method,"GET")&&(!strcmp(request.route,"media")||!strcmp(request.route,"media-copy")))&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
+  if(media||!strcmp(request.route,"state")){
+    const Play play=playState();const bool hot=play.open;
+    if(!relay||!relayLock||xSemaphoreTake(relayLock,media?pdMS_TO_TICKS(50):0)!=pdTRUE){if(media)return Scenario::error("busy",503);}
+    else {
+      Scenario::Response reply;
+      if(media)reply=Scenario::MediaShelf::owns(request)?shelf?shelf->handle(request,play.running):Scenario::error("memory",503):relay->handle(request,hot,play.running);else request.relayWanted=request.device&&relay->pending(request.now,hot);
+      xSemaphoreGive(relayLock);if(media)return reply;
+    }
+  }
   if(!scenario)return Scenario::error("memory",503);
+  // The state of the game lives in memory under the game lock.
+  if(!strcmp(request.method,"GET")&&(hall||!strcmp(request.route,"state"))){
+    xSemaphoreTake(lock,portMAX_DELAY);request.recoveryBlocked=sessionRecoveryBlockedLocked();xSemaphoreGive(lock);
+    return scenario->handle(request);
+  }
+  FilesGuard turn(pdMS_TO_TICKS(20),scenarioTurnLock);if(!turn.held)return Scenario::error("busy",503);
+  if(!strcmp(request.route,"cmd")){
+    request.files=false;
+    xSemaphoreTake(lock,portMAX_DELAY);request.recoveryBlocked=sessionRecoveryBlockedLocked();xSemaphoreGive(lock);
+    auto quick=scenario->handle(request);if(quick.status!=Scenario::NeedsFiles)return quick;
+    request.files=true;
+  }
+  FilesGuard files(pdMS_TO_TICKS(20));if(!files.held)return Scenario::error("busy",503);
   xSemaphoreTake(lock,portMAX_DELAY);
   request.recoveryBlocked=sessionRecoveryBlockedLocked();
   const uint32_t oldSession=scenario->game?scenario->game->sessionId:0;

@@ -323,7 +323,8 @@ const WHY = {
 };
 function explain(r) { return (r && (r.message || WHY[r.why] || ERR[r.err])) || (r && r.err) || 'Помилка'; }
 
-// Media live only on computers (IndexedDB by SHA-256), never on the controller.
+// Media live only on computers (IndexedDB by SHA-256). The controller never
+// stores them; it only passes a missing file from one computer to another (Relay).
 const Media = {
   db: null,
   opening: null,
@@ -362,8 +363,22 @@ const Media = {
     const db = await this.open();
     return new Promise(ok => { const t = db.transaction('files').objectStore('files').get(hash); t.onsuccess = () => ok(t.result || null); t.onerror = () => ok(null); });
   },
+  // A small copy from the lamp stands in until the original arrives. It has
+  // its own key: only the original answers for the digest itself.
+  async best(m) {
+    const original = await this.resolve(m).catch(() => null);
+    if (original || !m.sha256) return original;
+    const copy = await this.get('copy:' + m.sha256).catch(() => null);
+    if (!(copy instanceof Blob) || !copy.size) return null;
+    Relay.get(m, true);
+    return copy;
+  },
+  async keep(key, blob) {
+    const db = await this.open();
+    await new Promise((ok, fail) => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').put(blob, key); t.oncomplete = ok; t.onerror = t.onabort = () => fail(t.error); });
+  },
   async url(m) {
-    const blob = await this.resolve(m).catch(() => null);
+    const blob = await this.best(m).catch(() => null);
     if (blob) return URL.createObjectURL(blob);
     return null;
   },
@@ -381,7 +396,7 @@ const Media = {
     return alias && typeof alias.sha256 === 'string' ? this.get(alias.sha256) : null;
   },
   async text(m) {
-    const blob = await this.resolve(m);
+    const blob = await this.best(m);
     if (!blob) return null;
     if (blob.size > 1024 * 1024) throw Error('Текстовий медіафайл більший за 1 МБ');
     return blob.text();
@@ -554,3 +569,190 @@ async function saveText(name, text, type) {
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   return true;
 }
+
+// The lamp keeps a small copy of each picture (MediaShelf.h). Originals travel
+// from the computer that has them to every other one through the lamp's memory
+// (MediaRelay.h). The game is loaded once, on one computer.
+// This file is both ends: get() copies a missing file into this browser's own
+// store, serve() answers other screens while a pult is open here.
+const Relay = {
+  CHUNK: 16384, MAX: 64 * 1024 * 1024, STALL: 5000,
+  jobs: new Map(), blobs: new Map(), quiet: new Map(), off: false, pumping: false, serving: false, restUntil: 0, seq: 0, done: 0,
+  screen: window.crypto?.getRandomValues ? crypto.getRandomValues(new Uint32Array(1))[0] : Math.floor(Math.random() * 0xffffffff),
+  onfile: null,
+  can(m) { return !this.off && !!m && /^[0-9a-f]{64}$/.test(m.sha256 || ''); },
+  // Resolves with the verified file once it is here. It may never arrive:
+  // callers keep their own fallback on screen. Videos never outrank buttons.
+  get(m, background = false) {
+    if (!this.can(m)) return Promise.resolve(null);
+    background = background || m.type === 'video';
+    const now = performance.now();
+    let job = this.jobs.get(m.sha256);
+    if (!job) {
+      job = { sha: m.sha256, kind: m.type, rank: { image: 0, text: 1, audio: 2 }[m.type] ?? 3, name: Media.filename(m.src), background,
+        parts: [], offset: 0, total: 0, copied: false, retryAt: 0, pause: 15000, since: 0, seq: ++this.seq, at: now };
+      job.promise = new Promise(ok => { job.ok = ok; });
+      this.jobs.set(job.sha, job);
+    }
+    if (!background) {
+      // Pictures of the previous question finish later, in the background.
+      for (const other of this.jobs.values()) if (other !== job && !other.background && now - other.at > 1000) other.background = true;
+      Object.assign(job, { background: false, at: now, seq: ++this.seq, retryAt: 0 });
+    }
+    this.pump();
+    return job.promise;
+  },
+  late(job) { return job.copied || job.kind === 'video' ? 1 : 0; }, // small copies of everything come first
+  pick(now) {
+    let best = null;
+    for (const job of this.jobs.values()) {
+      if (job.retryAt > now) continue;
+      if (!best || (best.background - job.background || this.late(best) - this.late(job) || best.rank - job.rank || (job.background ? best.seq - job.seq : job.seq - best.seq)) > 0) best = job;
+    }
+    return best;
+  },
+  async pump() {
+    if (this.pumping || this.off) return;
+    this.pumping = true;
+    let wait = 60;
+    try {
+      while (this.jobs.size) {
+        const job = this.pick(performance.now());
+        if (!job) { await sleep(500); continue; }
+        if (!job.since) {
+          // The file may have been added by hand or by another window meanwhile.
+          const local = await Media.get(job.sha).catch(() => null);
+          if (local instanceof Blob && local.size) { this.finish(job, local); continue; }
+          if (!job.copied && job.kind !== 'video') {
+            const copy = await this.copy(job).catch(() => null);
+            if (copy === 'hold') { await sleep(4000); continue; }
+            // Good enough for the screen; the original follows in the background.
+            if (copy) { Object.assign(job, { copied: true, background: true, offset: 0, total: 0, waiting: false }); job.ok(copy); this.onfile?.(job.sha); continue; }
+          }
+          job.since = performance.now(); wait = 60;
+        }
+        let r;
+        try { r = await BR.request('GET', `media?sha=${job.sha}&offset=${job.offset}&r=${this.screen}${job.background ? '&bg=1' : ''}`); }
+        catch (e) { job.since = 0; await sleep(1000); continue; }
+        if (r.status === 200 && /octet-stream/.test(r.headers.get('Content-Type') || '')) {
+          const data = new Uint8Array(await r.arrayBuffer()), total = Number(r.headers.get('X-Total'));
+          if (!data.length || !Number.isSafeInteger(total) || total > this.MAX || job.total && total !== job.total ||
+              data.length !== Math.min(this.CHUNK, total - job.offset)) { this.restart(job); continue; }
+          Object.assign(job, { total, waiting: false, since: performance.now(), pause: 15000 });
+          job.parts.push(data); job.offset += data.length; wait = 30;
+          if (job.offset === total) await this.verify(job); else this.paint(job);
+          continue;
+        }
+        if (r.status === 202) {
+          const reply = await r.json().catch(() => ({}));
+          if (reply.hold) { job.since = 0; await sleep(4000); continue; }
+          if (performance.now() - job.since > this.STALL) {
+            job.waiting = true; job.since = 0;
+            job.retryAt = performance.now() + (job.background ? job.pause : 2000);
+            if (job.background) job.pause = Math.min(60000, job.pause * 2);
+            this.paint(job); continue;
+          }
+          await sleep(wait); wait = Math.min(700, wait * 1.4);
+          continue;
+        }
+        if (r.status === 503) { await sleep(400); continue; }
+        // An older lamp or the Bluetooth link: files are added by hand there.
+        this.off = true;
+        for (const other of this.jobs.values()) { this.paint(other); other.ok(null); }
+        this.jobs.clear();
+      }
+    } finally { this.pumping = false; }
+  },
+  async copy(job) {
+    const kept = await Media.get('copy:' + job.sha).catch(() => null);
+    if (kept instanceof Blob && kept.size) return kept;
+    const bg = job.background ? '&bg=1' : '';
+    const info = await BR.patient(() => BR.json('GET', `media-copy?sha=${job.sha}${bg}`));
+    if (info.status === 202) return 'hold';
+    if (info.status !== 200 || !(info.size > 0) || info.size > 2 * 1024 * 1024) return null;
+    const parts = [];
+    for (let at = 0; at < info.size;) {
+      const r = await BR.patient(() => BR.request('GET', `media?copy=1&sha=${job.sha}&offset=${at}${bg}`));
+      if (r.status === 202) return 'hold';
+      if (r.status !== 200) return null;
+      const data = new Uint8Array(await r.arrayBuffer()); if (!data.length) return null;
+      parts.push(data); at += data.length; Object.assign(job, { offset: at, total: info.size, waiting: false }); this.paint(job);
+    }
+    const blob = new Blob(parts, { type: job.kind === 'text' ? 'text/plain' : job.kind === 'audio' && job.name ? mimeOf(job.name) : '' });
+    Object.assign(job, { offset: 0, total: 0 });
+    if ((await hashBlob(blob)).slice(0, 32) !== info.digest) return null;
+    await Media.keep('copy:' + job.sha, blob).catch(() => {});
+    if (BR.channel) BR.channel.postMessage({ media: Date.now() });
+    return blob;
+  },
+  // Swap the small copy on screen for the original without a blank moment.
+  upgrade(job, blob) {
+    if (!job.copied || job.kind !== 'image') return;
+    for (const node of document.querySelectorAll(`img[data-media="${job.sha}"]`)) {
+      const url = URL.createObjectURL(blob), next = new Image();
+      next.onload = () => { node.src = url; }; next.src = url;
+    }
+  },
+  restart(job) { Object.assign(job, { parts: [], offset: 0, total: 0, since: 0, retryAt: performance.now() + 8000 }); },
+  async verify(job) {
+    let type = job.name ? mimeOf(job.name) : ''; if (type === 'application/octet-stream') type = job.kind === 'text' ? 'text/plain' : '';
+    const blob = new Blob(job.parts, { type });
+    if (await hashBlob(blob) !== job.sha) { this.restart(job); return; }
+    // A full or blocked store still shows the picture until the page closes.
+    await Media.put(blob, false).catch(() => {});
+    this.finish(job, blob);
+    if (BR.channel) BR.channel.postMessage({ media: Date.now() });
+  },
+  finish(job, blob) {
+    this.jobs.delete(job.sha); job.parts = []; this.done++;
+    job.ok(blob); this.upgrade(job, blob); this.onfile?.(job.sha);
+  },
+  // Placeholders carry data-relay=<digest>; their text follows the copy.
+  label(sha) {
+    const job = this.jobs.get(sha);
+    if (!job || this.off || job.copied) return '';
+    if (job.waiting) return 'Чекаємо на файл. Відкрийте пульт на комп’ютері, де завантажено гру.';
+    return job.total ? `Завантажуємо: ${Math.floor(100 * job.offset / job.total)}%` : 'Завантажуємо…';
+  },
+  paint(job) {
+    for (const node of document.querySelectorAll(`[data-relay="${job.sha}"]`)) node.textContent = this.label(job.sha) || 'Медіафайл не підготовлено на цьому пристрої';
+  },
+  async local(sha) {
+    let blob = this.blobs.get(sha);
+    if (!blob) {
+      blob = await Media.get(sha).catch(() => null);
+      if (!(blob instanceof Blob) || !blob.size || blob.size > this.MAX) return null;
+      this.blobs.set(sha, blob); if (this.blobs.size > 6) this.blobs.delete(this.blobs.keys().next().value);
+    }
+    return blob;
+  },
+  // Called when the state poll says that some screen lacks a picture.
+  async serve() {
+    if (this.serving || this.off || performance.now() < this.restUntil) return;
+    this.serving = true;
+    let sentAt = 0;
+    try {
+      for (;;) {
+        const list = await BR.json('GET', 'media-wants');
+        if (list.status !== 200 || !Array.isArray(list.wants)) break;
+        let sent = 0;
+        for (const want of list.wants) {
+          if (this.jobs.has(want.sha) || this.quiet.get(want.sha) > performance.now()) continue;
+          const blob = await this.local(want.sha); if (!blob) continue;
+          for (let offset = want.offset; offset < Math.min(want.end, blob.size); offset += this.CHUNK) {
+            const part = await blob.slice(offset, offset + this.CHUNK).arrayBuffer();
+            const r = await BR.json('PUT', `media?sha=${want.sha}&offset=${offset}&total=${blob.size}`, part);
+            if (!r.ok) break;
+            // Another computer is already sending this file: leave it to that one.
+            if (!r.stored) { this.quiet.set(want.sha, performance.now() + 600 + Math.random() * 900); break; }
+            ++sent; if (list.slow) await sleep(80);
+          }
+        }
+        if (sent) { sentAt = performance.now(); continue; }
+        if (performance.now() - sentAt > 1200) break;
+        await sleep(50);
+      }
+    } catch (e) { /* the next state poll asks again */ }
+    finally { this.serving = false; if (!sentAt) this.restUntil = performance.now() + 1000; if (this.quiet.size > 64) this.quiet.clear(); }
+  }
+};

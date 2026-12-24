@@ -81,6 +81,10 @@ namespace BrainRingRuntime {struct ButtonHealth {uint8_t role;bool linked,sleepi
 bool managedGameplayAllowed(const uint8_t*){return true;}
 bool managedNewBinding(const uint8_t*){return true;}
 bool managedLocalWifi(){return false;}bool managedButtonWifi(){return false;}
+// Dropping spare game copies is what makes a refused write possible again.
+unsigned reclaimed=0;bool reclaimFrees=false;void (*afterReclaim)()=nullptr;
+bool scenarioReclaimStorage(){++reclaimed;if(reclaimFrees)afterReclaim();return reclaimFrees;}
+size_t settingsStorageAvailable(){return 0;}
 bool desktopAllowsButtonWake(){return true;}
 bool checkingButtons=false;
 bool operatorCheckActive(){return checkingButtons;}
@@ -115,7 +119,19 @@ int main(){
  core.lamp.mode=false;core.live.phase=2;pullRequest(13,0,2,18);assert(txObject.status[3]==4&&txObject.status[15]==1&&gpioModes[8]==GPIO_PULLUP_ONLY);
  pullRequest(14,0,3,19);assert(txObject.status[3]==1&&txObject.status[15]==1);
  core.live.phase=4;pullRequest(13,0,4,20);assert(txObject.status[3]==4&&txObject.status[15]==1&&gpioModes[8]==GPIO_PULLUP_ONLY);
- puts("PASS fixed pull-up: old setting dropped, off refused, correlated read");inputMode=2;core.lamp.mode=false;core.live.phase=2;
+ puts("PASS fixed pull-up: old setting dropped, off refused, correlated read");
+ { // Full settings storage, as on the lamp after a long game (24 Dec log):
+  // repeating the input choice needs no write, a new choice and the roster
+  // succeed once spare game copies are gone, and a true failure changes nothing.
+  uint16_t seq=100;auto ask=[&](uint8_t op,uint8_t value){AudioRequest r={};r.epoch=blePeer.epoch;r.packet[0]=0x6a;r.packet[1]=4;r.packet[2]=op;r.packet[3]=value;r.packet[17]=++seq&255;r.packet[18]=seq>>8;for(int i=0;i<19;++i)r.packet[19]^=r.packet[i];pendingReject=pendingAck=false;processWirelessRequest(r,clockMs);return pendingAck&&!pendingReject;};
+  radioPrefs.fail=true;inputMode=2;reclaimed=0;
+  assert(ask(7,2)&&inputMode==2&&!reclaimed);
+  assert(!ask(7,3)&&inputMode==2&&reclaimed==1);
+  afterReclaim=[]{radioPrefs.fail=false;};reclaimFrees=true;assert(ask(7,3)&&inputMode==3&&radioPrefs.getUChar("input",0)==3);
+  radioPrefs.fail=true;ButtonRoster next=roster;assert(next.bind(5,mac,1)&&save(next));radioPrefs.fail=false;
+  assert(save(roster)&&ask(7,2));reclaimFrees=false;
+  puts("PASS full storage: input choice and pairing survive, a refused write changes nothing");
+ }inputMode=2;core.lamp.mode=false;core.live.phase=2;
  assert(roster.bind(0,mac,0));feed(make(HELLO,9,0,0,false,6));
  ButtonContact contact;ButtonDelivery delivery;contact.reset(false,clockMs);
  assert(contact.sample(true,clockMs));clockMs+=2;assert(contact.commit(clockMs));

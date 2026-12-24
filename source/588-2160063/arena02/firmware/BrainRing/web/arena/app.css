@@ -888,3 +888,5 @@ body.has-dock #toasts{bottom:var(--dock-space,164px)}
 }
 .link-button{display:inline;min-height:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .link-button:hover{background:none;color:var(--text)}
+
+.board .cell:is(:active,.picked){background:#ffce67;color:#07152d;box-shadow:0 0 1em #ffbb5580;transform:scale(.96)}

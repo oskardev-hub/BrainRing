@@ -20,6 +20,18 @@ assert fakes.count('bool notifyFrame(')==1
 fakes = fakes.replace('bool notifyFrame(', 'bool notifyAck(')
 adapter = (runtime / "ScenarioRuntime.cpp").read_text()
 adapter = adapter[adapter.index("uint8_t scenarioMigrateLegacyOriginal()"):]
+# Hardware-only partition adapter: no inactive slot on this simulated device.
+adapter = adapter[:adapter.index("class IdleSlot:")] + """
+struct IdleSlot:Scenario::ShelfFlash {
+ size_t size()override{return 0;}
+ bool read(size_t,void*,size_t)override{return false;}
+ bool write(size_t,const void*,size_t)override{return false;}
+ bool erase(size_t,size_t)override{return false;}
+ bool digest(size_t,size_t,uint8_t*)override{return false;}
+} idleSlot;
+TaskMemory::Object<Scenario::MediaShelf> shelf;
+const char *shelfBlocked(bool){return "unconfirmed";}
+""" + adapter[adapter.index("bool takeGame("):]
 worker = "\n".join(line for line in (runtime / "SettingsRuntime.cpp").read_text().splitlines()
                    if not line.startswith("#include"))
 teams = (runtime / "TeamRuntime.cpp").read_text().replace('#include "RuntimeContext.h"', '')
@@ -31,14 +43,15 @@ platform = r'''
 #define BR_SCENARIO_INTEGRATION
 #include "ScenarioRuntime.h"
 #include "ScopedBle.h"
-#include "../arena/ScenarioService.h"
+#include "../arena/MediaShelf.h"
 #include "../arena/ScenarioHostGesture.h"
 #include <cassert>
 using TickType_t=unsigned;
 constexpr int lock=1, portMAX_DELAY=0, pdTRUE=1;
-bool held[3]={}, busyFlash=false;
+using SemaphoreHandle_t=int;
+bool held[5]={}, busyFlash=false;
 int pdMS_TO_TICKS(int v){return v;}
-int xSemaphoreCreateMutex(){return 2;}
+int xSemaphoreCreateMutex(){static int next=2;return next++;}
 int xSemaphoreTake(int m,unsigned){
   if(m==2&&busyFlash)return 0;
   assert(!held[m]&&!(m==2&&held[1]));held[m]=true;return pdTRUE;
@@ -55,7 +68,10 @@ stubs = r'''
 namespace BrainRingRuntime {
 bool notifyFrame(const uint8_t *,size_t,uint32_t epoch=UINT32_MAX);
 CompleteFiles &scenarioFiles=completeFiles;
-int scenarioFilesLock=0;
+int scenarioFilesLock=0,scenarioTurnLock=0;
+constexpr size_t SettingsStorageReserveEntries=128;size_t nvsAvailable=500;unsigned nvsReclaims=0;
+size_t settingsStorageAvailable(){return nvsAvailable;}
+void settingsStorageReclaim(){++nvsReclaims;nvsAvailable=500;}
 bool suiteActive(){return false;}
 bool managedBusy(){return false;}
 bool operatorFixedArenaActive(){return Arena::active(arena);}
@@ -179,6 +195,25 @@ int main(int argc,char **argv){
     accessBusy=true;assert(poll(sig).status==503);
     Scenario::Request hall;hall.now=++clockMs;hall.route="public";
     assert(scenarioWeb(hall,"",false,OperatorWeb::Peer(),nullptr,nullptr).status==200);accessBusy=false;
+  }
+  { // While a save holds the files, screens and presses go on; only work that
+    // needs the files itself waits. All of them got "busy" before 2160073.
+    auto call=[&](const char *method,const char *route,std::string body){
+      Scenario::Request r;r.now=++clockMs;r.method=method;r.route=route;r.body=&body[0];r.length=body.size();
+      return scenarioWeb(r,"",true,OperatorWeb::Peer(),nullptr,nullptr);
+    };
+    busyFlash=true;
+    assert(call("GET","state","").status==200&&call("GET","public","").status==200);
+    ok(R"({"op":"score.adjust","team":0,"delta":10,"q":-1})");ok(R"({"op":"score.adjust","team":0,"delta":-10,"q":-1})");
+    assert(call("GET","library","").status==503);
+    assert(request(R"({"op":"session.close"})")["err"]=="busy");
+    busyFlash=false;assert(request()["mode"]!="classic");
+  }
+  { // Spare copies go only when the files hold the newest checkpoint.
+    commit();nvsAvailable=20;assert(scenarioReclaimStorage()&&nvsReclaims==1);
+    assert(!scenarioReclaimStorage()&&nvsReclaims==1); // enough room: nothing to do
+    nvsAvailable=20;busyFlash=true;assert(!scenarioReclaimStorage()&&nvsReclaims==1);busyFlash=false;
+    nvsAvailable=500;
   }
   if(argc==3){
     ok(R"({"op":"score.adjust","team":0,"delta":600,"q":-1})");

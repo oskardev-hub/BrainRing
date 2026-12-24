@@ -158,6 +158,7 @@
           rememberIntro(state);
           if (state.view === 'team') tvRemember(true);
         }
+        if (!stale && !same) lampChange(state, next);
         state = classic ? { ...next, classic, teams: classic.teams } : next;
         fetchedAt = performance.now(); stale = false;
         // Do not acknowledge an unrendered snapshot: retry it on the next poll.
@@ -384,6 +385,19 @@
     v.src = url;
     start();
   }
+  // The file is on another computer: it comes through the lamp, and the
+  // scene is drawn again once it is here.
+  const copying = new Set();
+  function copyFile(m, node) {
+    if (!Relay.can(m)) return false;
+    const file = Relay.get(m);
+    if (node) { node.dataset.relay = m.sha256; node.textContent = Relay.label(m.sha256); }
+    if (!copying.has(m.sha256)) {
+      copying.add(m.sha256);
+      file.then(blob => { copying.delete(m.sha256); if (blob) { mediaChanged(); poll(); } });
+    }
+    return true;
+  }
   function media(list) {
     const key = JSON.stringify([state.boot, state.session, state.question && state.question.index, list]);
     if (mediaEntry && mediaEntry.key === key) return mediaEntry.node;
@@ -393,15 +407,16 @@
     for (const m of list || []) {
       const placeholder = h('span', { class: 'sub' }, 'Завантаження медіа…'); entry.node.append(placeholder);
       if (m.type === 'text') {
-        Media.text(m).then(text => { if (entry.active) placeholder.replaceWith(text !== null ? h('pre', { class: 'media-text' }, text) : h('span', { class: 'sub' }, 'Текстовий медіафайл не підготовлено')); }).catch(e => { if (entry.active) placeholder.textContent = e.message; }).finally(fitQuestion);
+        Media.text(m).then(text => { if (entry.active && !(text === null && copyFile(m, placeholder))) placeholder.replaceWith(text !== null ? h('pre', { class: 'media-text' }, text) : h('span', { class: 'sub' }, 'Текстовий медіафайл не підготовлено')); }).catch(e => { if (entry.active) placeholder.textContent = e.message; }).finally(fitQuestion);
         continue;
       }
       Media.url(m).then(u => {
         if (!entry.active) { if (u && u.startsWith('blob:')) URL.revokeObjectURL(u); return; }
+        if (!u && copyFile(m, placeholder)) return;
         if (!u || !['image', 'video', 'audio'].includes(m.type)) { placeholder.textContent = 'Медіафайл не підготовлено на цьому пристрої'; return; }
         if (u.startsWith('blob:')) entry.urls.push(u);
         if (m.type === 'video') { questionVideo(entry, placeholder, u); return; }
-        const element = h(m.type === 'image' ? 'img' : m.type, { src: u, alt: m.alt || '', controls: m.type !== 'image', preload: 'metadata' });
+        const element = h(m.type === 'image' ? 'img' : m.type, { src: u, 'data-media': m.sha256, alt: m.alt || '', controls: m.type !== 'image', preload: 'metadata' });
         element.addEventListener('error', () => { if (entry.active) { placeholder.textContent = 'Не вдалося відкрити медіафайл'; element.replaceWith(placeholder); } });
         placeholder.replaceWith(element);
         if (m.type !== 'image') element.play().catch(() => {
@@ -500,6 +515,7 @@
     const floorTeam = (c ? c.phase === 'answer' && c.team : s.phase === 'answer' && s.team);
     const team = floorTeam !== false && floorTeam >= 0 ? s.teams[floorTeam] : null;
     document.body.style.setProperty('--live', team ? team.color : '#ffb224');
+    document.body.dataset.lamp = !track ? '' : live === 'open' && s.buzzer !== false ? 'rainbow' : team ? 'team' : '';
     document.body.classList.toggle('live', live === 'open' || live === 'answer');
     if (keptTeam) {
       // Updating the name, photos or color must not detach a running clip.
@@ -600,7 +616,7 @@
     for (let r = 0; r < rows.length; r++) for (let c = 0; c < cols.length; c++) {
       const cell = at[c + ',' + r];
       const label = cell && (typeof cell[5] === 'string' && cell[5] ? cell[5] : cell[6] === true ? '?' : String(cell[3]));
-      g.append(cell ? h('div', { class: 'cell' + (cell[4] ? ' done' : cell[0] === cur ? ' cur' : '') + (label === '?' ? ' mystery' : '') }, cell[4] ? '' : label) : h('div'));
+      g.append(cell ? h('div', { 'data-question': cell[0], class: 'cell' + (cell[4] ? ' done' : cell[0] === cur ? ' cur' : '') + (label === '?' ? ' mystery' : '') }, cell[4] ? '' : label) : h('div'));
     }
     return g;
   }
@@ -750,13 +766,13 @@
     const list = (Array.isArray(m) ? m : [m]).filter(Boolean);
     if (!list.length || stale) return box;
     const urls = sceneUrls;
-    (async () => { for (const x of list) { const u = await Media.url(x).catch(() => null); if (u) { m = x; return u; } } return null; })().then(u => {
+    (async () => { for (const x of list) { const u = await Media.url(x).catch(() => null); if (u) { m = x; return u; } if (urls === sceneUrls) copyFile(x); } return null; })().then(u => {
       if (!u) return;
       // IndexedDB can finish after the host has already left this scene.
       if (urls !== sceneUrls || !box.isConnected) { URL.revokeObjectURL(u); return; }
       urls.push(u);
       if (m.type !== 'video') {
-        const img = h('img', { src: u, alt: m.alt || '' });
+        const img = h('img', { src: u, alt: m.alt || '', 'data-media': m.sha256 });
         img.addEventListener('error', () => {
           if (urls !== sceneUrls) return;
           box.replaceChildren(...(fallback ? [fallback] : [])); box.classList.remove('ready');
@@ -911,7 +927,7 @@
     TV.key = key; TV.command = null; tvSet('loading');
     Media.url(m).then(u => {
       if (TV.wrap !== wrap) { if (u) URL.revokeObjectURL(u); return; }
-      if (!u) { tvSet('missing'); return; }
+      if (!u) { tvSet('missing'); copyFile(m); return; }
       TV.url = u;
       const v = TV.node = h('video', { playsinline: '', preload: 'auto' });
       v.muted = true; wrap.classList.add('frame-probe');
@@ -991,20 +1007,61 @@
     }
   }
   document.addEventListener('pointerdown', allowSound, true);
-  function soundCheck() {
+  let pulseTimer;
+  function lampChange(prev, next) {
+    if (!prev || prev.boot !== next.boot || prev.session !== next.session || next.mode !== 'arena') return;
+    if (next.view === 'question' && prev.view === 'board') {
+      const cell = screenEl.querySelector('[data-question="' + next.question?.index + '"]');
+      if (cell && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const rect = cell.getBoundingClientRect();
+        const flash = cell.cloneNode(true);
+        flash.className = 'chosen-cell';
+        Object.assign(flash.style, { left: rect.left+'px', top: rect.top+'px', width: rect.width+'px', height: rect.height+'px' });
+        document.body.append(flash);
+        setTimeout(() => flash.remove(), 380);
+      }
+    }
+    if (next.view !== 'question') { delete document.body.dataset.pulse; return; }
+    const cue = next.signal && next.signalAt !== prev.signalAt ? next.signal : 0;
+    const changed = prev.phase !== next.phase || prev.team !== next.team || prev.question?.index !== next.question?.index;
+    if (cue) {
+      clearTimeout(pulseTimer);
+      document.body.dataset.pulse = cue === 3 ? 'yes' : 'no';
+      pulseTimer = setTimeout(() => delete document.body.dataset.pulse, 650);
+    }
+    if (cue || changed && (next.phase === 'answer' || next.phase === 'open' && next.buzzer !== false)) soundCheck(next.cueSteps || true);
+  }
+  function soundCheck(automatic = false) {
     const allowed = !navigator.userActivation || navigator.userActivation.hasBeenActive;
     const C = window.AudioContext || window.webkitAudioContext;
-    if (!allowed || !C) { soundGate(true); if (channel) channel.postMessage({ sound: 'blocked' }); return; }
+    if (!allowed || !C) { soundGate(true); if (!automatic && channel) channel.postMessage({ sound: 'blocked' }); return; }
     try {
       audio = audio || new C();
       const go = () => {
+        if (Array.isArray(automatic)) {
+          let at = audio.currentTime;
+          for (let i = 0; i + 1 < automatic.length; i += 2) {
+            const end = at + automatic[i + 1] / 1000;
+            if (automatic[i]) {
+              const source = audio.createOscillator(), level = audio.createGain();
+              source.frequency.value = automatic[i];
+              level.gain.setValueAtTime(0, at);
+              level.gain.linearRampToValueAtTime(.12, at + .005);
+              level.gain.linearRampToValueAtTime(0, end);
+              source.connect(level).connect(audio.destination);
+              source.start(at); source.stop(end);
+            }
+            at = end;
+          }
+          return;
+        }
         const o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime;
         o.frequency.value = 660; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.3, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.8);
         o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + 0.85);
-        if (channel) channel.postMessage({ sound: 'ok' });
+        if (!automatic && channel) channel.postMessage({ sound: 'ok' });
       };
-      if (audio.state === 'running') go(); else audio.resume().then(go).catch(() => { soundGate(true); if (channel) channel.postMessage({ sound: 'blocked' }); });
-    } catch (e) { if (channel) channel.postMessage({ sound: 'blocked' }); }
+      if (audio.state === 'running') go(); else audio.resume().then(go).catch(() => { soundGate(true); if (!automatic && channel) channel.postMessage({ sound: 'blocked' }); });
+    } catch (e) { if (!automatic && channel) channel.postMessage({ sound: 'blocked' }); }
   }
   addEventListener('pagehide', () => { tvRemember(); });
   setInterval(() => { if (TV.scene && TV.scene.isConnected) tvReport(); }, 1500); // the pult knows the hall is there, also while paused

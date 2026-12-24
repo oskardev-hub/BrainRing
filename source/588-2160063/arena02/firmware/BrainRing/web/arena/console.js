@@ -179,12 +179,20 @@ async function poll(now) {
           App.lastOk = 0; App.otherMode = true; setConn(false); continue;
         }
         if (r.status !== 200 && r.status !== 204) throw Error(explain(r));
+        // Another screen lacks a picture: this computer may have it.
+        if (r.relay) { delete r.relay; Relay.serve(); }
         if (r.status === 200 && !r.same) {
           if (!Array.isArray(r.teams) || !Number.isInteger(r.rev) || r.rev < 0 ||
               App.state && r.boot === App.state.boot && r.rev < App.state.rev) throw Error('bad state');
           // Elapsed timer values change on every snapshot. Rebuilding controls
           // for those alone loses keyboard focus and closes open selectors.
-          const visualState = value => JSON.stringify(value, (key, item) => key === 'left' || key === 'hardware' ? undefined : item);
+          // Each accepted press is saved a moment later. While that goes well and
+          // nothing on screen waits for it, it is not a reason to rebuild either.
+          const quietSave = value => value?.persist && (value.persist.pending || value.persist.ok) &&
+            value.arena?.state === 'running' && !value.arena.paused;
+          const hideSave = quietSave(App.state) && quietSave(r);
+          const visualState = value => JSON.stringify(value, (key, item) =>
+            key === 'left' || key === 'hardware' || hideSave && key === 'persist' ? undefined : item);
           const unchanged = !App.renderFailed && App.state && !App.state.hardware === !r.hardware && visualState(App.state) === visualState(r);
           if (App.state && r.boot !== App.state.boot) invalidateLibrary();
           if (scopeKey(r) !== scopeKey(App.state)) {
@@ -276,6 +284,7 @@ async function act(op, args, okText, context) {
     if (!r.ok) toast(op === 'unselect' && r.err === 'locked' ? 'Питання вже розпочато. Завершіть його перед поверненням на поле.' : explain(r), 4500, 'bad'); else if (okText) toast(okText);
     App.epoch++;
     await confirmState();
+    if (op === 'judge' && args?.ok && r.ok) returnAfterAward(App.state, r.rev, args.q);
     return r;
   } finally {
     App.busy = false; document.body.classList.remove('command-pending');
@@ -580,8 +589,9 @@ function teamCards(s, opts) {
   return el('div', { class: 'teams' }, s.teams.map((t, i) => {
     const st = wireless ? buttonState(btn[i], i, s.hardware.input) : null;
     const cardRows = Array.isArray(t.cards) ? t.cards.map(c => [((s.arena.header.abilities || [])[c[0]] || {}).id || String(c[0]), { have: c[1], used: c[2] }]) : Object.entries(t.cards || {});
-    const blocked = t.blocked ? 'Пропускає це питання' + (t.blockedFor ? ` і ще ${plural(t.blockedFor, 'питання', 'питання', 'питань')}` : '') : t.blockedFor ? `Пропустить ${plural(t.blockedFor, 'наступне питання', 'наступні питання', 'наступних питань').replace(/^1 /, '')}` : '';
-    return el('div', { class: 'team' + (i === floor ? ' floor' : '') + (t.active ? '' : ' off') + (t.blocked ? ' blocked' : ''), style: { '--c': t.color } },
+    const unavailable = t.active && t.eligible === false && ['ready','open','answer'].includes(s.arena?.phase) && i !== floor;
+    const blocked = unavailable && !t.blocked ? 'Заблоковано до наступної спроби' : t.blocked ? 'Пропускає це питання' + (t.blockedFor ? ` і ще ${plural(t.blockedFor, 'питання', 'питання', 'питань')}` : '') : t.blockedFor ? `Пропустить ${plural(t.blockedFor, 'наступне питання', 'наступні питання', 'наступних питань').replace(/^1 /, '')}` : '';
+    return el('div', { class: 'team' + (i === floor ? ' floor' : '') + (t.active ? '' : ' off') + (t.blocked || unavailable ? ' blocked' : ''), style: { '--c': t.color } },
       el('div', {}, el('div', { class: 'name' }, el('span', {}, t.name)),
         blocked ? el('div', { class: 'blocked-note' }, '🔒 ' + blocked) : null,
         st ? el('div', { class: 'btn-state ' + st.cls, 'data-role': i }, st.text) : null,
@@ -798,14 +808,20 @@ function hostMedia(key, list) {
   App.media.set(key, entry);
   for (const md of list) {
     const placeholder = el('span', { class: 'pill' }, 'Завантаження медіа…'); entry.node.append(placeholder);
+    // Not on this computer: another one sends it through the lamp.
+    const copied = () => {
+      const file = Relay.get(md);
+      placeholder.dataset.relay = md.sha256; placeholder.textContent = Relay.label(md.sha256);
+      return file;
+    };
     if (md.type === 'text') {
-      Media.text(md).then(text => { if (entry.active) placeholder.replaceWith(text !== null ? el('pre', { class: 'media-text' }, text) : el('span', { class: 'pill warn' }, 'Текстовий медіафайл не підготовлено')); }).catch(e => { if (entry.active) placeholder.textContent = e.message; });
+      Media.text(md).then(text => text !== null || !Relay.can(md) ? text : copied().then(file => file && Media.text(md))).then(text => { if (entry.active) placeholder.replaceWith(typeof text === 'string' ? el('pre', { class: 'media-text' }, text) : el('span', { class: 'pill warn' }, 'Текстовий медіафайл не підготовлено')); }).catch(e => { if (entry.active) placeholder.textContent = e.message; });
       continue;
     }
-    Media.url(md).then(url => {
+    Media.url(md).then(url => url || !Relay.can(md) ? url : copied().then(file => file && URL.createObjectURL(file))).then(url => {
       if (!entry.active) { if (url && url.startsWith('blob:')) URL.revokeObjectURL(url); return; }
       if (url && url.startsWith('blob:')) entry.urls.push(url);
-      placeholder.replaceWith(url && ['image', 'video', 'audio'].includes(md.type) ? el(md.type === 'image' ? 'img' : md.type, { src: url, controls: md.type !== 'image', alt: md.alt || '', preload: 'metadata' }) : el('span', { class: 'pill warn' }, `Файлу ${md.src || (md.sha256 || '').slice(0, 8)} немає на цьому пристрої`));
+      placeholder.replaceWith(url && ['image', 'video', 'audio'].includes(md.type) ? el(md.type === 'image' ? 'img' : md.type, { src: url, 'data-media': md.sha256, controls: md.type !== 'image', alt: md.alt || '', preload: 'metadata' }) : el('span', { class: 'pill warn' }, `Файлу ${md.src || (md.sha256 || '').slice(0, 8)} немає на цьому пристрої`));
     }).catch(() => { if (entry.active) placeholder.textContent = 'Медіа недоступне на цьому пристрої'; });
   }
   return entry.node;
@@ -881,19 +897,22 @@ function selectedGame(games) {
 function programPreview(g) {
   const key = JSON.stringify([App.state.boot, g.id, g.meta?.rev]);
   if (App.program?.key === key) return App.program.data;
-  const request = App.program = { key };
+  const request = App.program = { key, id: g.id };
   BR.scenario(g.id, { rev: g.meta?.rev }).then(async text => {
     if (App.program !== request) return;
     const pkg = BRPack.parse(text);
     const refs = new Map(gameMediaRefs(pkg).map(m => [JSON.stringify([m.sha256, mediaPath(m)]), m]));
-    const missing = [];
+    request.refs = [...refs.values()];
+    const missing = [], digests = [];
     for (const ref of refs.values()) {
       if (App.program !== request) return;
-      const file = await Media.resolve(ref);
-      if (!(file instanceof Blob && file.size)) missing.push(Media.filename(ref.src) || 'Без назви');
+      const file = await Media.best(ref);
+      if (!(file instanceof Blob && file.size)) { missing.push(Media.filename(ref.src) || 'Без назви'); digests.push(ref.sha256); }
     }
+    fetchMissing([...refs.values()]);
+    Shelf.keep(g.id, [...refs.values()]);
     request.data = {
-      subtitle: pkg.subtitle, files: refs.size, missing, aliases: [...refs.values()].filter(m => !m.sha256).length,
+      subtitle: pkg.subtitle, files: refs.size, missing, digests, aliases: [...refs.values()].filter(m => !m.sha256).length,
       teams: (pkg.teams || []).map((t, i) => ({ name: t.name || 'Команда ' + (i + 1), color: t.color || TEAM_PALETTE[i % TEAM_PALETTE.length] })),
     };
   }).catch(() => { request.data = { failed: true }; }).finally(() => {
@@ -901,7 +920,124 @@ function programPreview(g) {
   });
   return null;
 }
+// Copy what this computer lacks from the one where the game was loaded.
+function fetchMissing(refs) {
+  const wanted = refs.filter(m => Relay.can(m));
+  (async () => {
+    for (const m of wanted) if (!await Media.get(m.sha256).catch(() => null)) Relay.get(m, true);
+  })();
+}
+Relay.onfile = sha => {
+  const info = App.program?.data; if (!info?.digests) return;
+  for (let i = info.digests.length; i--;) if (info.digests[i] === sha) { info.digests.splice(i, 1); info.missing.splice(i, 1); }
+  if (!Relay.jobs.size && App.program.refs) Shelf.keep(App.program.id, App.program.refs);
+  // Redraw at most twice a second while files keep coming.
+  App.relayTimer ||= setTimeout(() => {
+    App.relayTimer = null;
+    if (App.state && !App.state.arena && App.tab === 'game' && !App.pairing) render();
+  }, 500);
+};
+// Small copies of this game's pictures live on the lamp (MediaShelf.h), so any
+// computer shows them while this one is off. Saving happens only between
+// games: writing the lamp's flash must never meet a button press.
+const Shelf = {
+  running: false, wanted: '', text: '', offer: false, STEPS: [[960, .75], [720, .7], [560, .6]],
+  WHY: { update: 'Картинки збережемо на лампі, коли завершиться оновлення.', unconfirmed: 'Картинки збережемо на лампі, щойно вона перевірить нову прошивку.',
+    wait: 'Готуємо місце для картинок на лампі…', game: 'Картинки збережемо на лампі після гри.' },
+  setOf(id) { let h = 2166136261; for (const c of new TextEncoder().encode(id)) h = Math.imul(h ^ c, 16777619) >>> 0; return h || 1; },
+  note(text, offer = false) {
+    this.text = text; this.offer = offer;
+    const node = document.getElementById('shelfNote'); if (node) node.replaceWith(this.view());
+  },
+  view() {
+    const id = App.program?.id;
+    return el('div', { id: 'shelfNote', class: 'files-note', role: 'status' }, this.text,
+      this.offer ? el('button', { class: 'small', 'data-focus': 'shelf', onclick: () => { this.wanted = id; this.keep(id, App.program?.refs || []); } }, 'Зберегти картинки цієї гри') : null);
+  },
+  async small(blob, kind, [side, quality]) {
+    if (kind !== 'image' || blob.size <= 40000) return blob;
+    let bitmap; try { bitmap = await createImageBitmap(blob); } catch (e) { return blob; }
+    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height)), canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+    const encode = type => new Promise(ok => canvas.toBlob(ok, type, quality));
+    let out = await encode('image/webp'); if (out?.type !== 'image/webp') out = await encode('image/jpeg');
+    return out && out.size < blob.size ? out : blob;
+  },
+  async keep(id, refs) {
+    if (this.running || !id || App.state?.arena) return;
+    this.running = true; let again = 0;
+    try {
+      const status = await BR.patient(() => BR.json('GET', 'media-shelf'));
+      if (status.status !== 200 || !Array.isArray(status.files)) { this.note(''); return; }
+      if (App.program?.id !== id) return;
+      if (status.state !== 'ok') { this.note(this.WHY[status.state] || ''); again = status.state === 'game' ? 0 : 5000; return; }
+      const files = new Map(); for (const m of refs) if (m.sha256 && m.type !== 'video' && !files.has(m.sha256)) files.set(m.sha256, m.type || 'image');
+      if (!files.size) { this.note(''); return; }
+      const set = this.setOf(id), mine = status.set === set, there = new Set(mine ? status.files : []);
+      const lacking = [...files].filter(([sha]) => !there.has(sha));
+      if (!lacking.length) { this.done(files.size, files.size); return; }
+      const sources = new Map();
+      for (const [sha, kind] of lacking) {
+        const original = await Media.get(sha).catch(() => null), copy = original ? null : await Media.get('copy:' + sha).catch(() => null);
+        if ((original || copy) instanceof Blob) sources.set(sha, { blob: original || copy, kind, ready: !original });
+      }
+      const others = !mine && status.files.length > 0;
+      if (!sources.size) { this.done(files.size - lacking.length, files.size); return; }
+      if (others && this.wanted !== id) { this.note('На лампі зараз картинки іншої гри.', true); return; }
+      // Leftovers of an edited game: start over once they stand in the way.
+      const room = blobs => blobs.reduce((sum, b) => sum + Math.ceil(b.size / 4096) * 4096, 0);
+      let made, fits = false, reset = !mine;
+      for (const step of this.STEPS) {
+        made = [];
+        for (const [sha, { blob, kind, ready }] of sources) {
+          this.note(`Готуємо картинки для лампи: ${made.length + 1} із ${sources.size}`);
+          made.push([sha, ready ? blob : await this.small(blob, kind, step)]);
+        }
+        const need = room(made.map(x => x[1]));
+        if (!reset && need > status.free && status.files.some(sha => !files.has(sha))) { reset = true; again = 0; }
+        if (need <= (reset ? status.size : status.free)) { fits = true; break; }
+      }
+      if (reset) {
+        const r = await BR.json('POST', `media-shelf?set=${set}&from=${status.generation}`);
+        if (!r.ok) { if (r.err === 'conflict') again = 1500; else this.note(this.WHY[r.why] || 'Не вдалося зберегти картинки на лампі.'); return; }
+      }
+      let kept = reset ? 0 : files.size - lacking.length; const total = files.size;
+      for (const [sha, blob] of made) {
+        this.note(`Зберігаємо картинки на лампі: ${kept} із ${total}`);
+        const digest = await hashBlob(blob); let r;
+        for (let at = 0; at < blob.size; at += Relay.CHUNK) {
+          if (App.state?.arena) { this.note(this.WHY.game); return; }
+          const part = await blob.slice(at, at + Relay.CHUNK).arrayBuffer();
+          r = await BR.patient(() => BR.json('PUT', `media-shelf?sha=${sha}&copy=${digest}&offset=${at}&total=${blob.size}`, part));
+          if (!r.ok || r.stored) break;
+        }
+        if (r?.stored) { kept++; continue; }
+        if (r?.err === 'full') continue;
+        if (r?.err === 'blocked') { this.note(this.WHY[r.why] || ''); again = r.why === 'game' ? 0 : 5000; return; }
+        if (r?.err === 'busy' || r?.err === 'conflict') { again = 3000; return; } // another pult is saving
+        this.note('Не вдалося зберегти картинки на лампі. Повторимо, коли відкриєте гру знову.'); return;
+      }
+      if (reset && mine) again = 500; // the pictures that were there before go back too
+      this.wanted = '';
+      this.done(kept, total);
+    } catch (e) { this.note('Немає зв’язку з лампою: картинки збережено не всі.'); again = 5000; }
+    finally {
+      this.running = false; clearTimeout(this.timer);
+      if (again) this.timer = setTimeout(() => { if (App.program?.id === id) this.keep(id, refs); }, again);
+    }
+  },
+  done(kept, total) {
+    this.note(kept === total ? 'Картинки гри збережено на лампі. Їх побачать усі комп’ютери.' :
+      kept ? `На лампі ${kept} із ${total} картинок. Решту показує цей комп’ютер, поки відкрито пульт.` :
+        'На лампі немає картинок цієї гри. Відкрийте пульт на комп’ютері, де її завантажено.');
+  }
+};
 function localFiles(info) {
+  const files = mediaFiles(info);
+  return info?.files ? el('div', {}, files, Shelf.view()) : files;
+}
+function mediaFiles(info) {
   if (!info) return el('span', { class: 'files-note', role: 'status' }, el('span', { class: 'spinner' }), 'Перевіряємо склад і медіа…');
   if (info.failed) return el('div', { class: 'files-note missing' }, 'Склад і медіа не перевірено. ',
     el('button', { class: 'small', onclick: () => { App.program = null; render(); } }, 'Повторити'));
@@ -923,6 +1059,7 @@ function localFiles(info) {
   });
   return rememberedDetails('program:' + App.program.key, 'files-note missing',
     `Бракує медіафайлів: ${info.missing.length} із ${info.files}. Як додати?`, [
+      Relay.off ? null : el('p', {}, 'Файли надходять самі, поки на комп’ютері, де завантажено гру, відкрито пульт. Або додайте їх тут:'),
       el('p', {}, 'На пристрої, з якого показуєте гру в залі, виберіть оригінальні файли. Або відкрийте повний архів гри.'),
       el('p', {}, info.missing.slice(0, 6).join(', ') + (info.missing.length > 6 ? '…' : '')),
       el('label', { class: 'button' }, 'Додати медіа', input), status
@@ -1291,6 +1428,19 @@ function boardContinuation(source, result, question, phase) {
     return null;
   }
   return current;
+}
+// Advance only from this pult's acknowledged verdict. A newer action wins.
+function returnAfterAward(s, rev, q) {
+  const a = s?.arena;
+  if (!a || s.rev !== rev || a.q !== q || a.phase !== 'resolved' ||
+      a.state !== 'running' || a.paused || a.technical || a.view !== 'auto' ||
+      a.header.blocks[a.block]?.kind !== 'board') return;
+  const key = scopeKey(s);
+  setTimeout(() => {
+    if (!App.busy && !App.pairing && App.tab === 'game' && App.state?.rev === rev &&
+        scopeKey(App.state) === key && !document.querySelector('.modal:not(.hidden)'))
+      actionFor(s)('block', { block: a.block });
+  }, 1800);
 }
 async function goToBoard(s, targetBlock) {
   const a = s.arena;
@@ -1891,7 +2041,11 @@ function ceremonyPanel(s) {
     if (!finished && !staged && !await ask('Оголосити місця до завершення гри?',
       'Зал побачить поточне місце команди. Рахунок ще може змінитися. Щоб оголосити остаточні місця, спершу завершіть гру.',
       'Оголосити зараз',{danger:true})) return;
-    return act('final.next');
+    if (App.busy) return;
+    const button = document.querySelector('.final-tools button.primary');
+    if (button) button.disabled = true;
+    try { return await act('final.next'); }
+    finally { if (button?.isConnected) button.disabled = false; }
   };
   return el('div',{class:'row final-tools'},
     staged ? el('span',{class:'reveal-count',role:'status'},`Відкрито команд: ${shown} з ${total}`) : null,
@@ -2052,6 +2206,7 @@ function packageInfo(s) {
   BR.scenario(s.arena.scenario, { session: s.arena.session, boot: s.boot }).then(text => {
     const pkg = BRPack.parse(text);
     const questions = pkg.blocks.flatMap(b => b.questions || []);
+    fetchMissing(gameMediaRefs(pkg));
     const auctions = questions.filter(q => q.type === 'auction');
     const modes = new Set(auctions.map(q => q.auction?.judge === 'each' ? 'each' : 'highest'));
     request.info = { intro: !!pkg.intro, prizes: Array.isArray(pkg.final?.prizes) && pkg.final.prizes.some(p => p.image || p.title),
@@ -2093,9 +2248,12 @@ function boardPanel(s, block) {
     const presentation = questionPresentation(s, i);
     const label = presentation.label || (presentation.hidePoints ? '?' : String(a.questions[i][4]));
     const description = `${cols[c] || ''} · ${label} · питання ${r + 1}${st === 1 ? ' (зіграно)' : st === 2 ? ' (анульовано)' : ''}`;
-    grid.append(el('button', { class: `cell s${st}` + (label.length > 3 ? ' word' : ''), title: description, 'aria-label': description, 'data-focus': `${scopeKey(s)}:board-cell:${i}`, disabled: a.paused, onclick: async () => {
+    grid.append(el('button', { class: `cell s${st}` + (label.length > 3 ? ' word' : ''), title: description, 'aria-label': description, 'data-focus': `${scopeKey(s)}:board-cell:${i}`, disabled: a.paused, onclick: async e => {
+      const cell = e.currentTarget;
       if (st && !await ask('Зіграти питання повторно?', 'Бали попередньої гри цього питання залишаються в журналі.', 'Зіграти повторно')) return;
-      act('select', { q: i, replay: st > 0 });
+      cell.classList.add('picked');
+      try { await act('select', { q: i, replay: st > 0 }); }
+      finally { cell.classList.remove('picked'); }
     } }, label));
   }
   const chooser = el('label', { class: 'inline' }, 'Обирає', el('select', {
@@ -2662,7 +2820,7 @@ async function importGameFile(file) {
   }
   if (missing.length && !await ask('Не всі медіа доступні', `Гра імпортується без цих файлів: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}. Продовжити?`, 'Імпортувати без файлів')) return false;
   const saved = await saveGameToLamp(pkg);
-  if (saved) { App.program = null; toast(`Гру «${pkg.title || pkg.id}» додано на лампу`, 3500, 'library-added'); await loadLibrary(true); if (App.tab === 'library') renderLibrary(); else showTab('game'); }
+  if (saved) { App.program = null; Shelf.wanted = pkg.id; toast(`Гру «${pkg.title || pkg.id}» додано на лампу`, 3500, 'library-added'); await loadLibrary(true); if (App.tab === 'library') renderLibrary(); else showTab('game'); }
   return saved;
 }
 // Pictures and videos of an original game sit next to its game.json; keep them

@@ -578,3 +578,16 @@ body #fullscreen:focus-visible,body .media-setup:focus-within{opacity:1!importan
 /* An old Classic hall has no public score row; keep its player fallback
    steady when reconnecting instead of replaying an entrance animation. */
 .classic-buttons .floor-card{animation:none}
+
+@media(min-width:761px){
+body:is([data-view=board],[data-view=question]) #screen{padding:5vh 5vw}
+}
+body[data-view=question] #screen:after{content:"";pointer-events:none;position:fixed;inset:0;box-shadow:inset 0 0 5vw 0 var(--live);opacity:0;transition:opacity .2s}
+body:is([data-lamp=team],[data-lamp=rainbow],[data-pulse])[data-view=question] #screen:after{opacity:.73}
+body[data-lamp=rainbow]:not([data-pulse]) #screen:after{box-shadow:inset 0 0 5vw #fd557b,inset 3vw 0 5vw -2vw #15efae,inset -3vw 0 5vw -2vw #459cff,inset 0 -3vw 5vw -2vw #ffb627;animation:lampHue 3s linear infinite}
+body[data-pulse=yes] #screen:after{--live:#2ceba5}
+body[data-pulse=no] #screen:after{--live:#ff4054}
+.chosen-cell{position:fixed;z-index:8;pointer-events:none;display:grid;place-items:center;font:bold 5vh var(--display);background:#ffcf65;color:#061228;border-radius:1vh;animation:chosen .36s ease-out both}
+@keyframes chosen{to{opacity:0;transform:scale(1.22)}}
+@keyframes lampHue{to{filter:hue-rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){body[data-lamp=rainbow]:not([data-pulse]) #screen:after{animation:none}}

@@ -130,11 +130,13 @@ async function main() {
     await p.waitForFunction(() => App.state.arena.phase === 'open' && !App.busy);
     await fetch(base + '/sim/press', { method: 'POST', body: 'team=1' });
     await p.waitForFunction(() => App.state.arena.phase === 'answer' && !App.busy);
+    await hall.waitForFunction(() => document.body.dataset.lamp === 'team');
+    assert.ok((await projection()).cueSteps.length);
     await p.locator('#dock button.ok').click();
     await p.waitForFunction(() => App.state.arena.phase === 'resolved' && !App.busy);
     assert.equal(await p.evaluate(() => App.state.teams[0].score), 100);
     const beforeResolvedBack = commands.length;
-    await p.locator('#dock button.primary').click();
+    // A correct verdict advances on its own, after the result has been visible.
     await p.waitForFunction(() => App.state.arena.q === -1 && !App.busy);
     assert.deepEqual(commands.slice(beforeResolvedBack).map(c => c.op), ['block']);
     assert.equal(await p.evaluate(() => App.state.arena.block), 0);
@@ -163,6 +165,19 @@ async function main() {
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'expanded host notes must wrap on phone');
     await p.locator('.question-tools').getByRole('button', { name: 'Назад на поле', exact: true }).click();
     await p.waitForFunction(() => App.state.arena.q === -1 && !App.busy);
+    // A successful save alone must not replace controls or lose keyboard focus.
+    await p.evaluate(async () => {
+      const cell = document.querySelector('.board button.cell'), json = BR.json;
+      const before = App.state;
+      cell.focus();
+      try {
+        for (const pending of [true, false]) {
+          BR.json = async () => ({ ...before, status: 200, persist: { ...before.persist, pending, ok: !pending } });
+          await poll(true);
+          if (document.activeElement !== cell || !cell.isConnected) throw Error('save rebuilt board');
+        }
+      } finally { BR.json = json; }
+    });
     assert.deepEqual(errors, []);
     console.log('PASS board UI: two 5x4 fields, deliberate cell choice, ready unselect, guarded active close, stale confirmation protection, same-board result return, answer privacy, local disclosure retention, Pixel-sized wrapping');
   } finally {

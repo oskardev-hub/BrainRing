@@ -57,7 +57,7 @@ bool managedButtonBusy(){return transferring;}
 uint32_t nextCheck=0;
 '''
 source += managed[managed.index("struct Node{"):managed.index("QueueHandle_t replies")]
-source += managed[managed.index("bool storeNodes()"):managed.index("// A new verified button cache")]
+source += managed[managed.index("bool storeNodesOnce()"):managed.index("// A new verified button cache")]
 source += '}\n'
 source += managed[managed.index("bool managedNewBinding("):managed.index("bool managedReceive(")]
 source += '}\n'

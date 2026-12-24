@@ -2,6 +2,7 @@
 #include "../../../WirelessCommon/DiagnosticRadio.h"
 #include "../../../WirelessCommon/ButtonVersion.h"
 #include "RuntimeContext.h"
+#include "ScenarioRuntime.h"
 #include "TaskMemory.h"
 #include "SlotProfile.h"
 #include "RadioCoordinator.h"
@@ -130,7 +131,12 @@ void receive(const uint8_t*m,const uint8_t*b,int n){if(managedReceive(m,b,n)||su
  if(inbox&&xQueueSend(inbox,&r,0)!=pdTRUE)droppedRx.fetch_add(1,std::memory_order_relaxed);}
 void legacyFeedback(const Rx&r,uint8_t role){Packet p=make(ACK,r.p.boot,r.p.sequence,role==HOST_ROLE?4:role,r.p.down,channel(),false);p.version=2;p.token=r.p.token;p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;seal(p);if(peer(r.mac))esp_now_send(r.mac,(uint8_t*)&p,sizeof(p));}
 bool owner(uint32_t epoch){xSemaphoreTake(lock,portMAX_DELAY);bool v=connected&&blePeer.current(epoch);xSemaphoreGive(lock);return v;}
-bool save(const ButtonRoster&next){uint8_t check[ButtonRoster::BYTES];return storage&&radioPrefs.putBytes("roster",next.entries,sizeof(next.entries))==sizeof(next.entries)&&radioPrefs.getBytes("roster",check,sizeof(check))==sizeof(check)&&!memcmp(check,next.entries,sizeof(check));}
+bool saveOnce(const ButtonRoster&next){uint8_t check[ButtonRoster::BYTES];return storage&&radioPrefs.putBytes("roster",next.entries,sizeof(next.entries))==sizeof(next.entries)&&radioPrefs.getBytes("roster",check,sizeof(check))==sizeof(check)&&!memcmp(check,next.entries,sizeof(check));}
+// A full NVS refuses the roster. Drop spare copies of the game and try again.
+bool save(const ButtonRoster&next){return saveOnce(next)||(scenarioReclaimStorage()&&saveOnce(next));}
+// The app repeats the current input choice before every pairing. A choice that a
+// restart would read back anyway needs no write, so a full NVS cannot refuse it.
+bool saveInput(uint8_t mode){return storage&&(radioPrefs.getUChar("input",2)==mode||(radioPrefs.putUChar("input",mode)==1&&radioPrefs.getUChar("input",255)==mode));}
 // Slots keep their stored physical role, even for a smaller event. A
 // parked role is still linked for diagnostics but is not a game input.
 bool inRoster(uint8_t role,uint8_t count){return role==HOST_ROLE||role<count;}
@@ -524,7 +530,7 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
  case 5:{ok=idle&&p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6]&&batteryMv[p[3]]>=3600&&batteryMv[p[3]]<=4500&&uint32_t(now-batteryAt[p[3]])<30000;if(ok){otaCode[p[3]]=(uint32_t(p[4])<<16)|(uint32_t(p[5])<<8)|p[6];otaUntil[p[3]]=now+30000;otaEpoch[p[3]]=r.epoch;otaSent[p[3]]=now-200;}break;}
  case 8:{uint32_t code=(uint32_t(p[4])<<16)|(uint32_t(p[5])<<8)|p[6];ok=idle&&startSuiteUpdate(code);break;}
  case 6:ok=p[3]<BrainRadio::BUTTON_CAPACITY&&roster.entries[p[3]][6];break;
- case 7:{ok=idle&&(p[3]==1||p[3]==2||p[3]==3);if(ok){ok=storage&&radioPrefs.putUChar("input",p[3])==1&&radioPrefs.getUChar("input",255)==p[3];if(ok)inputMode=p[3];}break;}
+ case 7:{ok=idle&&(p[3]==1||p[3]==2||p[3]==3);if(ok){ok=saveInput(p[3])||(scenarioReclaimStorage()&&saveInput(p[3]));if(ok)inputMode=p[3];}break;}
  case 0:ok=p[3]<BrainRadio::BUTTON_CAPACITY;break;
  case 1:{ok=idle&&(p[4]<core.teamCount||p[4]==HOST_ROLE)&&(p[3]<BrainRadio::BUTTON_CAPACITY||p[3]==255);int slot=p[3]==255?roster.freeSlot():p[3];ok=ok&&slot>=0;if(ok){pairSlot=slot;pairRole=p[4];pairEpoch=r.epoch;pairAt=now;pairToken=esp_random()|1;pairState=1;}break;}
  case 2:pairToken=0;pairState=5;break;
@@ -532,6 +538,7 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
  }
  xSemaphoreTake(lock,portMAX_DELAY);if(blePeer.current(r.epoch)){if(ok){core.lastSequence=seq;core.sequenceValid=true;pendingSequence=seq;pendingAckEpoch=r.epoch;pendingAck=true;}else{rejectedSequence=seq;pendingRejectEpoch=r.epoch;pendingReject=true;}}xSemaphoreGive(lock);
  quizDiag(BrDiag::CommandResult,r.epoch,seq,p[0],ok?0:3,p[2]);
+ if(!ok)quizLog("RADIO refused op=%u idle=%u update=%u options=%u storage=%u free=%u",unsigned(p[2]),unsigned(idle),unsigned(suiteActive()),unsigned(optionsTransaction.busy()),unsigned(storage),unsigned(settingsStorageAvailable()));
  if(ok&&(p[2]==6||p[2]==4))configReply(p[3],r.epoch);
  if(ok&&(p[2]==9||p[2]==10))effectsReply(p[3],p[4],r.epoch);
  if(ok&&(p[2]==11||p[2]==12))indicatorReply(p[3],p[4],r.epoch);
