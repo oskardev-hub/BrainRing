@@ -1,0 +1,49 @@
+name: Publish signed BrainRing OTA 2160074
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ota-2160074.yml']
+permissions:
+  contents: write
+concurrency: official-brainring-release
+jobs:
+  ota:
+    if: github.repository == 'oskardev-hub/BrainRing' && github.event.before == '53a2bf3ffbdbe46342c74f6adc53d821f5278e24'
+    runs-on: ubuntu-24.04
+    env:
+      REV: 53a2bf3ffbdbe46342c74f6adc53d821f5278e24
+      TAG: build-629-53a2bf3f
+      OLD: build-629-fb3e3157
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 53a2bf3ffbdbe46342c74f6adc53d821f5278e24
+          persist-credentials: false
+      - name: Verify signed package and unchanged Android 629
+        run: |
+          set -euo pipefail
+          base=https://brainring-ota.oskarpp.pp.ua/v2
+          curl --retry 3 -fsSL "$base/current/package.brota" -o suite.brota
+          for role in lamp button; do curl --retry 3 -fsSL "$base/releases/2160074/$role.bin" -o "$role.bin"; done
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$OLD/BrainRing-629.apk" -o BrainRing-629.apk
+          sha256sum -c <<'SUM'
+          4eb889b5fb48ef10a8cf2867ac9cbe9dcf4c073992789585761166e04f99de33  suite.brota
+          47c235f281b689ad3950c091fd44a9dbe68cf6be50a5372b95cdb3466ecfaf31  lamp.bin
+          896501e7d581ca4465827502b771733ae892b01609c086b055c263b7b26c20ca  button.bin
+          e4df7742e433566bb8e47173fe9756a1e120e7b89eac36016c65e30d17db5f5c  BrainRing-629.apk
+          SUM
+          /usr/bin/python3 tools/release/latest_assets.py --package suite.brota --apk BrainRing-629.apk --lamp lamp.bin --button button.bin --version 0.7.29 --code 629 --output assets
+          cp BrainRing-629.apk assets/
+          cd assets
+          sha256sum -- * > SHA256SUMS.txt
+      - name: Publish firmware-only update after verifying the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh release view --json tagName -q .tagName)" == "$OLD" ]]
+          gh release create "$TAG" --draft --target "$REV" --title 'BrainRing OTA 2160074 · Android 629' --notes 'Підписане оновлення лампи й кнопок. Android 629 без змін. Додано синхронізацію залу, автоматичне повернення на поле, копії картинок і виправлення MP4. На пристроях не перевірено. Пройшли 124 основні перевірки та 42 з 44 браузерних сценаріїв. Два тайм-аути стосуються відсутнього медіафайла та повернення до завершеного питання після перезапуску.' assets/*
+          gh release download "$TAG" --dir verify
+          diff -qr assets verify
+          [[ "$(gh release view --json tagName -q .tagName)" == "$OLD" ]]
+          gh release edit "$TAG" --draft=false --latest
