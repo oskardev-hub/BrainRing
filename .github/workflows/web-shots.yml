@@ -1,0 +1,39 @@
+name: Web screenshots (temporary)
+# Runs a few browser scenarios and prints downscaled pictures into the log,
+# for sessions that cannot run Chromium. Publishes nothing.
+on:
+  push:
+    branches: ['claude/eager-albattani-hp4ih0']
+    paths: ['.github/workflows/web-shots.yml']
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq g++ libssl-dev ffmpeg
+      - run: bash scripts/setup.sh
+      - run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix scripts/browser
+          npx --prefix scripts/browser playwright install --with-deps chromium
+          echo "NODE_PATH=$GITHUB_WORKSPACE/scripts/browser/node_modules" >> "$GITHUB_ENV"
+      - name: Scenarios
+        run: |
+          FW="$PWD/$(cat source/CURRENT)/firmware/BrainRing"
+          g++ -std=c++17 -O1 -w -I"$FW/src/runtime" "$FW/tools/lamp-sim/lamp_sim.cpp" -lcrypto -o /tmp/sim
+          node "$FW/tools/lamp-sim/web_buttons_e2e.cjs" /tmp/sim "$FW" /tmp/shots/buttons || echo "FAILED buttons"
+          node "$FW/tools/lamp-sim/web_bible_e2e.cjs" /tmp/sim "$FW" /tmp/shots/bible > /tmp/bible.txt 2>&1 || { echo "FAILED bible"; tail -20 /tmp/bible.txt; }
+      - name: Pictures
+        if: always()
+        run: |
+          cd /tmp/shots && for f in $(find . -name '*.png' | sort); do
+            ffmpeg -loglevel error -y -i "$f" -vf "scale='min(1000,iw)':-2" -q:v 7 /tmp/p.jpg
+            n=$(echo "$f" | tr '/' '_' | sed 's/^\._//;s/\.png$//'); base64 -w 200 /tmp/p.jpg | sed "s/^/BRSHOT $n /"
+          done
