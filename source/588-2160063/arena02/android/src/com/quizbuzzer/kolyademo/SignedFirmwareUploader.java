@@ -94,8 +94,7 @@ final class SignedFirmwareUploader {
    for(int attempt=0;attempt<3&&!closed;attempt++){
     javax.net.ssl.HttpsURLConnection conn=null;
     try{
-     conn=(javax.net.ssl.HttpsURLConnection)new java.net.URL("https://brainring-ota.oskarpp.pp.ua/v2/current/package.brota").openConnection();
-     conn.setConnectTimeout(12000);conn.setReadTimeout(12000);conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);conn.setRequestProperty("Accept-Encoding","identity");
+     conn=ReleaseAssetSource.open("/v2/current/package.brota",12000,12000);
      int code=conn.getResponseCode();
      if(code==204)throw new IllegalStateException("Схвалених пакетів на сервері немає");
      if(code!=200)throw new IOException("HTTP "+code);

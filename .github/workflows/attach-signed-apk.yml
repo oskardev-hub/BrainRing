@@ -167,6 +167,21 @@ jobs:
             gh release download "$TAG" --repo "$repo" -p "BrainRing-$code.zip" --clobber
             cmp "BrainRing-$code.zip" "$package/BrainRing-$code.zip"
           fi
+          # Over-the-air files for the app, only when an already signed package is supplied.
+          suite="$GITHUB_WORKSPACE/release-upload/BrainRing-suite.brota"
+          if [[ -f "$suite" ]]; then
+            python3 -c 'import cryptography' 2>/dev/null || python3 -m pip install -q --user --break-system-packages cryptography
+            version=$("$inspector/aapt2" dump badging "$apk" | sed -n "1s/.* versionName='\([^']*\)'.*/\1/p")
+            ota=$(mktemp -d)/assets
+            python3 "$GITHUB_WORKSPACE/tools/release/latest_assets.py" --package "$suite" --apk "$apk" \
+              --version "$version" --code "$code" --output "$ota" \
+              --lamp ./BrainRing_lamp_*_APP_0x10000.bin --button ./BrainRing_button_*_APP_0x10000.bin
+            gh release upload "$TAG" "$ota"/* --clobber --repo "$repo"
+            for asset in "$ota"/*; do
+              gh release download "$TAG" --repo "$repo" -p "$(basename "$asset")" --clobber
+              cmp "$(basename "$asset")" "$asset"
+            done
+          fi
           rm SHA256SUMS.txt
           sha256sum -- * > SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$repo"

@@ -31,6 +31,7 @@ public class ReleaseAssetSourceTest {
   URL pinned=ReleaseAssetSource.redirect(start,"/example/BrainRing-Releases/releases/download/ota-2160038/BrainRing_OTA_current_manifest.bin");
   equal(ReleaseAssetSource.redirect(pinned,"https://release-assets.githubusercontent.com/some-object?sig=example").getHost(),"release-assets.githubusercontent.com");
   for(String bad:new String[]{"http://release-assets.githubusercontent.com/a","https://release-assets.githubusercontent.com.evil.invalid/a","https://evil.invalid/a","https://user@release-assets.githubusercontent.com/a","https://release-assets.githubusercontent.com:8443/a","https://github.com/other/repo/releases/download/x/BrainRing_OTA_current_manifest.bin","/example/BrainRing-Releases/releases/download/x/other.bin","/example/BrainRing-Releases/releases/download/../BrainRing_OTA_current_manifest.bin"})badRedirect(start,bad);
+  equal(ReleaseAssetSource.initial(ReleaseAssetSource.PUBLIC_REPOSITORY,"/v2/current/package.brota").toString(),"https://github.com/oskardev-hub/BrainRing/releases/latest/download/BrainRing_OTA_current_package.brota");
   equal(ReleaseAssetSource.initial("","/v2/current/manifest.bin").toString(),"https://brainring-ota.oskarpp.pp.ua/v2/current/manifest.bin");
   System.out.println("PASS release asset mapping, exact releases, candidate exclusion and constrained HTTPS redirects");
  }
