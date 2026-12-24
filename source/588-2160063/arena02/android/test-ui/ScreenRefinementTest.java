@@ -17,8 +17,9 @@ public class ScreenRefinementTest {
   assertTrue(a.applyRules());assertEquals(5,a.game.seconds);
  }
  @Test public void offlineRulesHaveAnActionAndCannotChangeDraft(){
-  a.localMode=false;a.mini.ready=false;a.page=2;a.build();assertFalse(a.ruleInputs[0].isEnabled());
-  assertFalse(ActivitySmokeTest.findText(a.root,"45 с").isEnabled());assertFalse(described(a.root,"Збільшити: Час на відповідь, с").isEnabled());
+  a.localMode=false;a.mini.ready=false;a.page=2;a.build();assertNull("offline rules are read-only text",a.ruleInputs[0]);
+  assertNull(ActivitySmokeTest.findText(a.root,"45 с"));assertNull(described(a.root,"Збільшити: Час на відповідь, с"));
+  assertNotNull(ActivitySmokeTest.findText(a.root,a.game.seconds+" с"));
   ActivitySmokeTest.findText(a.root,"Підключити лампу").performClick();assertEquals(0,a.page);
  }
  @Test public void teamSummaryUsesActualActiveCountAndDoesNotResetScores(){

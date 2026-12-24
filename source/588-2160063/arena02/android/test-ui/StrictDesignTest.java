@@ -33,5 +33,5 @@ public class StrictDesignTest {
   assertTrue(navigation.getChildAt(2).performClick());
   assertSame(root,a.body);assertSame(input,a.ruleInputs[0]);assertTrue(input.isFocused());
  }
- @Test public void backgroundingPreservesDisabledControlAppearance(){a.page=1;a.localMode=false;a.build();TextView add=ActivitySmokeTest.findText(a.root,"+ Додати команду");assertFalse(add.isEnabled());float alpha=add.getAlpha();c.pause();assertEquals(alpha,add.getAlpha(),.001f);c.resume();}
+ @Test public void backgroundingPreservesDisabledControlAppearance(){a.page=1;a.game.open(a.now());a.build();TextView add=ActivitySmokeTest.findText(a.root,"+ Додати команду");assertFalse(add.isEnabled());float alpha=add.getAlpha();c.pause();assertEquals(alpha,add.getAlpha(),.001f);c.resume();}
 }

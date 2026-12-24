@@ -5,6 +5,14 @@ import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 final class StartupUi {
  private StartupUi(){}
+ /**
+  * For tests that hold the clock still while they inject radio replies: Robolectric moves its
+  * clock along with every animation, which would let the one-second link timer start its own read.
+  */
+ static void stillClock(){
+  android.provider.Settings.Global.putFloat(org.robolectric.RuntimeEnvironment.getApplication().getContentResolver(),
+      android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,0f);
+ }
  static <T extends MainActivity> ActivityController<T> await(ActivityController<T> controller) {
   long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(8);
   while(controller.get().root==null&&System.nanoTime()<until) {

@@ -22,7 +22,8 @@ public class PixelBleTestUi {
   ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());MainActivity a=c.get();a.page=2;a.settingsSection=1;a.build();
   assertNull(ActivitySmokeTest.findText(a.root,"Світильник"));assertNull(ActivitySmokeTest.findText(a.root,"Підключення та оновлення"));
   assertNotNull(ActivitySmokeTest.findText(a.root,"Оновлення"));
-  assertNull(ActivitySmokeTest.findText(a.root,"Wi‑Fi лампи"));
+  View wifi=ActivitySmokeTest.findText(a.root,"Wi‑Fi лампи");
+  for(View at=wifi;at!=a.body;at=(View)at.getParent())assertFalse("named, but not a button without a lamp",at.isClickable());
   a.mini.ready=true;a.mini.physicalConnected=true;a.build();
   assertNotNull(ActivitySmokeTest.findText(a.root,"Wi‑Fi лампи"));a.mini.ready=false;c.pause().stop().destroy();
  }

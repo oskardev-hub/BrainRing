@@ -24,6 +24,7 @@ public class RestoredRoundJourneyTest {
   static final int[] SCORES={600,300,400,400};
 
   @Before public void setup() {
+    StartupUi.stillClock();
     controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
     a=controller.get(); a.otaNotice.stop();
     OtaCommandJournalTest.connect(a);

@@ -16,6 +16,7 @@ import org.robolectric.android.controller.ActivityController;
 public class ConnectedRules532Test {
   ActivityController<MainActivity> controller;MainActivity a;Game before;
   @Before public void setup(){
+    StartupUi.stillClock();
     controller=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());a=controller.get();a.otaNotice.stop();
     OtaCommandJournalTest.connect(a);
     BluetoothGattService service=a.mini.gatt.getService(MiniBle.SERVICE);

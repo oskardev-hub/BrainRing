@@ -549,12 +549,12 @@ public class StageJourneyTest {
     layout(360,800);
     assertTrue(top(app.primary) + app.primary.getHeight() <= top(find("Як підключити лампу")));
     assertNoClickThrough(app.root.getChildAt(app.root.getChildCount() - 1));
-    // During discovery the cancel action is docked at every phone size.
+    // Cancelling takes the place of the connect button instead of jumping to the dock.
+    int before=top(app.primary);
     app.mini.scanning=true;
     app.build();
     layout(360,800);
-    assertSame(app.root,app.primary.getParent());
-    assertNoClickThrough(app.primary);
+    assertEquals(before,top(app.primary));
     app.mini.scanning=false;
   }
 

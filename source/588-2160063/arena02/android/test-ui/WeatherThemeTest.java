@@ -71,6 +71,8 @@ public class WeatherThemeTest {
   first.dismiss();org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertEquals(0,a.sceneFocus.modalCount());assertEquals(0,a.sceneFocus.radii.getOrDefault(a.root,0f),0);
  }
  @Test public void fullHeightScrollKeepsStageTransparentAndControlsReachable()throws Exception{
+  // Linked pages: without a lamp the device list is short enough not to scroll.
+  a.mini.ready=true;a.mini.physicalConnected=true;
   for(int positionPage:new int[]{0,1}){
    a.page=2;a.settingsSection=positionPage;a.build();
    View decor=a.getWindow().getDecorView();

@@ -316,14 +316,11 @@ final class SettingsScreen {
     host.settingsTabs();
     if (host.settingsSection == 1) { deviceView(); return; }
 
+    if (!host.mini.connected() && !host.localMode) { savedRules(); return; }
+
     LinearLayout overview = host.card();
     overview.setBackground(new ArenaPanel(host,host.ACC,20,false,false));
-    host.heading(overview, "Правила класичної гри", can ? "" : host.mini.connected() || host.localMode ? "Зміни доступні між питаннями." : "Підключіть лампу для змін.");
-    if (!host.mini.connected() && !host.localMode) {
-      overview.addView(host.button("Підключити лампу", host.SOFT, host.ACC, new View.OnClickListener() {
-        public void onClick(View view) { host.selectPage(0); }
-      }));
-    }
+    host.heading(overview, "Правила класичної гри", can ? "" : "Зміни доступні між питаннями.");
     if(!can)settingsCard(overview);
     LinearLayout shortcuts=host.col();
     host.body.addView(shortcuts);
@@ -347,6 +344,7 @@ final class SettingsScreen {
     queue.setText("Черга відповідей");
     queue.setChecked(host.dQueue);
     queue.setEnabled(can);
+    queue.setAlpha(can ? 1 : .5f);
     queue.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
 
       public void onCheckedChanged(CompoundButton b, boolean on) {
@@ -367,6 +365,7 @@ final class SettingsScreen {
     fsBlock.setMinHeight(host.dp(48));
     fsBlock.setChecked(host.dFalseBlock);
     fsBlock.setEnabled(can);
+    fsBlock.setAlpha(can ? 1 : .5f);
     fsBlock.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
 
       public void onCheckedChanged(CompoundButton b, boolean on) {
@@ -382,6 +381,7 @@ final class SettingsScreen {
     fsPoint.setMinHeight(host.dp(48));
     fsPoint.setChecked(host.dFalsePoint);
     fsPoint.setEnabled(can);
+    fsPoint.setAlpha(can ? 1 : .5f);
     fsPoint.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
 
       public void onCheckedChanged(CompoundButton b, boolean on) {
@@ -413,7 +413,7 @@ final class SettingsScreen {
     host.numberField(completion,"Питань у грі","0 — без обмеження; максимум 500",host.dQuestions,4,can);
     host.numberField(completion,"Балів для перемоги","0 — без цілі; максимум 9999",host.dTarget,5,can);
     Switch automatic=new Switch(host); automatic.setText("Автоматично до наступного питання");
-    automatic.setChecked(host.dAuto); automatic.setEnabled(can); automatic.setTextColor(host.INK); automatic.setMinHeight(host.dp(48));
+    automatic.setChecked(host.dAuto); automatic.setEnabled(can); automatic.setAlpha(can?1:.5f); automatic.setTextColor(host.INK); automatic.setMinHeight(host.dp(48));
     automatic.setOnCheckedChangeListener((button,on)->{host.dAuto=on;host.draftStatus();}); completion.addView(automatic);
     completion.addView(host.text("Після завершення питання перейти до читання наступного. Прийом кнопок усе одно відкриває ведучий. Ліміт питань або цільовий рахунок завершує гру.",12,host.MUTED));
     settingsCard(completion);
@@ -451,6 +451,49 @@ final class SettingsScreen {
       });
       host.draftStatus();
     }
+  }
+
+  /** Without a lamp nothing can be saved, so the rules are shown to read, not as dead controls. */
+  private void savedRules(){
+    LinearLayout overview=host.card();
+    host.heading(overview,"Правила класичної гри",host.draftDirty()&&!ControllerRulesDraft.pending(host)
+        ? "Є незбережені зміни. Підключіть лампу, щоб зберегти їх."
+        : ControllerRulesDraft.pending(host)
+        ? "Чернетка на телефоні, лампа її ще не підтвердила. Щоб змінити правила, підключіть лампу."
+        : "Останні відомі правила. Щоб змінити їх, підключіть лампу.");
+    overview.addView(host.connectButton());
+    settingsCard(overview);
+    LinearLayout timing=ruleBlock("01","Час","");
+    ruleValue(timing,"Очікування кнопки",host.dWait==0?"Без обмеження":host.dWait+" с");
+    ruleValue(timing,"Час на відповідь",host.dSeconds+" с");
+    settingsCard(timing);
+    LinearLayout scoring=ruleBlock("02","Спроби та бали","");
+    ruleValue(scoring,"Спроб на питання",host.dAttempts==0?"Без обмежень":String.valueOf(host.dAttempts));
+    ruleValue(scoring,"Балів за відповідь",String.valueOf(host.dPoints));
+    ruleValue(scoring,"Штраф за неправильну",host.dWrong==0?"Немає":"−"+host.dWrong);
+    ruleValue(scoring,"Після неправильної",host.dWrongMode==0?"Наступна спроба":"Кінець питання");
+    ruleValue(scoring,"Черга відповідей",host.dQueue?"Так":"Ні");
+    settingsCard(scoring);
+    LinearLayout early=ruleBlock("03","Фальстарт","");
+    ruleValue(early,"Пропуск питання",host.dFalseBlock?"Так":"Ні");
+    ruleValue(early,"Штраф",host.dFalsePoint?"−"+host.dFalsePenalty:"Немає");
+    settingsCard(early);
+    LinearLayout completion=ruleBlock("04","Перехід і підсумки","");
+    ruleValue(completion,"Питань у грі",host.dQuestions==0?"Без обмеження":String.valueOf(host.dQuestions));
+    ruleValue(completion,"Балів для перемоги",host.dTarget==0?"Без цілі":String.valueOf(host.dTarget));
+    ruleValue(completion,"Автоматично далі",host.dAuto?"Так":"Ні");
+    settingsCard(completion);
+  }
+
+  private void ruleValue(LinearLayout card,String label,String value){
+    LinearLayout row=host.row();
+    row.setPadding(0,host.dp(6),0,host.dp(6));
+    row.addView(host.text(label,15,host.MUTED),new LinearLayout.LayoutParams(0,-2,1));
+    TextView result=host.text(value,15,host.INK);host.bold(result);result.setGravity(Gravity.END);
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=host.dp(12);
+    row.addView(result,lp);
+    if(Build.VERSION.SDK_INT>=28)row.setScreenReaderFocusable(true);
+    card.addView(row);
   }
 
   private void quickTools(Entry... entries){
@@ -506,7 +549,7 @@ final class SettingsScreen {
     if(linked)copy.addView(host.text("Версія ПЗ "+SoftwareUpdateScreen.installedVersion(host.mini.firmwareVersion),13,UiPalette.SUCCESS));
     LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.leftMargin=host.dp(12);summary.addView(copy,cp);
     TextView action=linked?host.button("Керувати підключенням",host.SOFT,host.INK,v->host.miniOptions())
-      : host.button("Підключити лампу",host.ACC,host.ON_ACC,v->{host.selectPage(0);host.startMiniScan();});
+      : host.connectButton();
     host.body.addView(summary);
     if(host.compact()||linked||host.getResources().getConfiguration().fontScale>1.1f){
       host.gap(host.body,6);host.body.addView(action);
@@ -515,6 +558,7 @@ final class SettingsScreen {
       summary.addView(action,new LinearLayout.LayoutParams(0,-2,1.12f));
     }
     host.gap(host.body,20);
+    if(!linked&&!host.localMode){offlineTools();return;}
     quickTools(
       new Entry(6,"Пульт ведучого на телефоні","Відкрити кнопки, оцінити відповідь, змінити бали",()->{if(host.remote.remembered())host.remote.show();else openTool(6,"Пульт ведучого на телефоні","Керуйте грою з телефона, коли лампа підключена.",host.remote::show);}),
       linked(22,"Гра на ноутбуці","Адреси пульта й екрана залу. Тему оберіть у налаштуваннях сайту.",host.arenaScreen::show),
@@ -528,13 +572,54 @@ final class SettingsScreen {
       new Entry(3,"Історія гри","Події та рахунок",()->host.selectPage(3)),
       new Entry(16,"PIN лампи через USB","Переглянути або змінити код доступу",null),
       new Entry(ProductIcon.TRASH,"Скинути лампу","Заводські налаштування · видалить усі дані лампи",()->FactoryResetScreen.show(host)));
+    technicalSection();
+  }
+
+  /** Only what works without a lamp is a button; the rest is named once, next to «Підключити лампу». */
+  private void offlineTools(){
+    LinearLayout later=host.card();
+    host.heading(later,"Після підключення лампи","");
+    String[] names={"Пульт ведучого на телефоні","Гра на ноутбуці","Кнопки команд і ведучого","Світло гри та звуки","Wi‑Fi лампи","Скидання лампи"};
+    int[] icons={6,22,7,10,20,ProductIcon.TRASH};
+    boolean remote=host.remote.remembered();
+    for(int i=remote?1:0;i<names.length;i++){
+      LinearLayout row=host.row();row.setPadding(0,host.dp(6),0,host.dp(6));
+      row.addView(new ProductIcon(host,icons[i],UiPalette.FAINT),new LinearLayout.LayoutParams(host.dp(20),host.dp(20)));
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=host.dp(12);
+      row.addView(host.text(names[i],14,host.MUTED),lp);later.addView(row);
+    }
+    java.util.ArrayList<Entry> ready=new java.util.ArrayList<>();
+    if(remote)ready.add(new Entry(6,"Пульт ведучого на телефоні","Відкрити через Wi‑Fi",host.remote::show));
+    ready.add(new Entry(14,"Оновлення","Версії застосунку, лампи й кнопок",()->SoftwareUpdateScreen.show(host)));
+    ready.add(new Entry(3,"Історія гри","Події та рахунок",()->host.selectPage(3)));
+    ready.add(new Entry(16,"PIN лампи через USB","Переглянути або змінити код доступу",null));
+    if(FactoryResetScreen.hasReceipt(host))ready.add(new Entry(ProductIcon.TRASH,"Скинути лампу","Стан незавершеного скидання",()->FactoryResetScreen.show(host)));
+    deviceGroup("Доступно без лампи",ready.toArray(new Entry[0]));
+    host.body.addView(later);host.gap(host.body,10);
+    technicalSection();
+  }
+
+  private void technicalSection(){
     // Rarely used, technical settings stay available but out of the everyday path.
-    technicalToggle=host.textAction("",v->{technicalOpen=!technicalOpen;renderTechnical();});
+    technicalToggle=host.textAction("",v->{
+      technicalOpen=!technicalOpen;
+      Motion.reshape(host.body);renderTechnical();
+      if(technicalOpen)revealTechnical();
+    });
     technicalToggle.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
     host.body.addView(technicalToggle);
     technicalRows=host.col();
     host.body.addView(technicalRows,new LinearLayout.LayoutParams(-1,-2));
     renderTechnical();
+  }
+
+  /** Opened rows appear below the fold: bring them into view instead of leaving the host to look. */
+  private void revealTechnical(){
+    final LinearLayout rows=technicalRows;final ScrollView scroll=host.mainScroll;
+    scroll.post(()->{
+      if(rows!=technicalRows||scroll!=host.mainScroll||!technicalOpen)return;
+      if(Motion.enabled(host))scroll.smoothScrollTo(0,host.body.getHeight());else scroll.scrollTo(0,host.body.getHeight());
+    });
   }
 
   void closeTechnicalSettings(){
@@ -547,10 +632,12 @@ final class SettingsScreen {
     if(Build.VERSION.SDK_INT>=30)technicalToggle.setStateDescription(technicalOpen?"Розгорнуто":"Згорнуто");
     technicalRows.removeAllViews();
     technicalRows.setVisibility(technicalOpen?View.VISIBLE:View.GONE);
-    if(technicalOpen)deviceGroup(technicalRows,null,
+    Entry log=new Entry(18,"Діагностика","Журнал для підтримки",this::showDebug);
+    if(technicalOpen&&!host.mini.connected()&&!host.localMode)deviceGroup(technicalRows,null,log);
+    else if(technicalOpen)deviceGroup(technicalRows,null,
       linked(11,"Індикатори команд","Світлодіоди біля команд",host::indicatorOptions),
       linked(13,"MagicQ / Art‑Net","Світлові пульти в залі",host.artNetScreen::show),
-      new Entry(18,"Діагностика","Журнал для підтримки",this::showDebug));
+      log);
   }
 
   /** Check the connection at tap time, including after a disconnect. */

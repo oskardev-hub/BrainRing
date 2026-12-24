@@ -72,6 +72,12 @@ public class MainActivity extends Activity {
     afterLink=null;restorePeer="";linkTarget="";
     if(linkTargetLabel!=null){linkTargetLabel.setVisibility(View.GONE);linkTargetLabel=null;}
   }
+  /** One tap from any tab: show the connection screen and start looking for the lamp. */
+  TextView connectButton(){
+    return button(mini.active()?"Показати пошук":"Підключити лампу",ACC,ON_ACC,v->{
+      leaveTo(0,()->{if(!mini.active()&&!mini.connected())startMiniScan();});
+    });
+  }
   void withLamp(Runnable action){withLamp("",action);}
   void withLamp(String destination,Runnable action){
     cancelDestination();
@@ -126,6 +132,7 @@ public class MainActivity extends Activity {
   final int[] pageScroll = new int[4];
   private enum GameSurface { CONNECT, SEARCH, CHOOSE, LAMP, BUTTONS, TRAINING }
   private GameSurface previousGameSurface;
+  private int shownTab;
 
   private GameSurface gameSurface() {
     if (localMode) return GameSurface.TRAINING;
@@ -540,12 +547,20 @@ public class MainActivity extends Activity {
       pageScroll[builtPage] = mainScroll.getScrollY();
     if(mainScroll!=null&&builtPage==2)settingsScroll[builtSection]=mainScroll.getScrollY();
     // Connection, the chooser and the current game share one tab, not a scroll position.
+    boolean surfaceChanged=false;
     if (page == 0) {
       GameSurface surface = gameSurface();
-      if (previousGameSurface != null && previousGameSurface != surface) pageScroll[0] = 0;
+      surfaceChanged = previousGameSurface != null && previousGameSurface != surface;
+      if (surfaceChanged) pageScroll[0] = 0;
       previousGameSurface = surface;
     }
     final int restoreY = page == 2 ? settingsScroll[settingsSection] : pageScroll[page];
+    // Only a different page or state is animated. A routine redraw of the same page stays still.
+    final boolean tabChanged=builtPage>=0&&(builtPage!=page||page==2&&builtSection!=settingsSection);
+    final PageTransition transition=root==null||!tabChanged&&!surfaceChanged?null:((FloatingPageLayout)root).transition;
+    if(transition!=null)transition.capture(((FloatingPageLayout)root).dock());
+    final int builtTab=shownTab;
+    shownTab=navIndex();
     builtPage = page;
     builtSection = settingsSection;
     dashboardReady = false;
@@ -619,7 +634,7 @@ public class MainActivity extends Activity {
       gameActions=iconButton(19,"Дії гри",null);
       header.addView(gameActions,new LinearLayout.LayoutParams(dp(48),dp(48)));
     }else{
-      if(page==0 && !mini.connected() && !localMode && !mini.active() && !compact()){
+      if(page==0 && !mini.connected() && !localMode && !compact()){
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(48));
         lp.rightMargin=dp(8);
         header.addView(iconButton(14,"Оновлення",v->SoftwareUpdateScreen.show(this)),lp);
@@ -752,21 +767,28 @@ public class MainActivity extends Activity {
       LinearLayout.LayoutParams saveLp=new LinearLayout.LayoutParams(-1,-2);saveLp.bottomMargin=dp(8);root.addView(saveBar,saveLp);
     }
     root.addView(nav,new LinearLayout.LayoutParams(-1,-2));
+    ((FloatingPageLayout)root).setDock(nav);
     body.setPadding(0,0,0,dp(8));
     ProductDialog.controls(root);
     ProductDialog.controls(saveBar);
     render();
     sceneFocus.refresh();
     animateNextPage = false;
+    if(transition!=null){
+      transition.play(tabChanged?Math.signum(shownTab-builtTab):0);
+      if(!tabChanged&&transition.running())((FloatingPageLayout)root).holdContent(300);
+    }
   }
 
   static final String[] NAV_LABELS = { "Гра", "Команди", "Правила", "Пристрої" };
   static final int[] NAV_ICONS = { 0, 1, 2, 20 };
   TextView brandTitle;
 
-  /** Bottom navigation slot of the visible page. History belongs to the game. */
+  /** Bottom navigation slot of the visible page. */
   int navIndex() {
-    return page == 0 || page == 3 ? 0 : page == 1 ? 1 : settingsSection == 1 ? 3 : 2;
+    // History opened from another tab keeps that tab selected: «back» returns there.
+    int owner = page == 3 ? historyOrigin : page;
+    return owner == 1 ? 1 : owner == 2 ? settingsSection == 1 ? 3 : 2 : 0;
   }
 
   String pageTitle() {
@@ -792,7 +814,11 @@ public class MainActivity extends Activity {
   void selectPage(final int target) {
     if (target == page)
       return;
-    leaveRules(new Runnable(){public void run(){goTo(target, settingsSection);}}, false);
+    leaveTo(target,null);
+  }
+  /** Runs the follow-up only if the page was really left, not when the host stays on unsaved rules. */
+  void leaveTo(final int target,final Runnable then) {
+    leaveRules(()->{goTo(target, settingsSection);if(then!=null)then.run();}, false);
   }
 
   /** Unsaved rules are confirmed before the rules tab is left; staying on it needs no prompt. */
@@ -813,7 +839,7 @@ public class MainActivity extends Activity {
     next.run();
   }
 
-  private int historyOrigin=0;
+  int historyOrigin=0;
   void goPage(int target) { goTo(target, settingsSection); }
 
   void goTo(int target, int section) {
@@ -1588,7 +1614,7 @@ public class MainActivity extends Activity {
     otaNotice.stop();
     LocalWifiUpdater.pause(this);
     if(navigationBackground!=null)navigationBackground.finish();
-    if(root!=null)Motion.stopTree(root);
+    if(root!=null){Motion.stopTree(root);((FloatingPageLayout)root).transition.finish();}
     handler.removeCallbacks(ticker);
     if (localMode)
       game.pause(now());

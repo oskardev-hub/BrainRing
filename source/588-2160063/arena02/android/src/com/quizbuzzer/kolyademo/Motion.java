@@ -24,6 +24,16 @@ final class Motion {
  }
  static void appear(View v){if(enabled(v.getContext())&&v.isAttachedToWindow())reveal(v);}
  static void changeLayout(ViewGroup parent){if(parent==null||!enabled(parent.getContext()))return;android.transition.TransitionManager.endTransitions(parent);android.transition.Fade t=new android.transition.Fade(android.transition.Fade.IN|android.transition.Fade.OUT);t.setDuration(140);t.setInterpolator(EASE);android.transition.TransitionManager.beginDelayedTransition(parent,t);}
+ /** A section opens or closes: neighbours slide to their new place instead of jumping there. */
+ static void reshape(ViewGroup parent){
+  if(parent==null||!parent.isLaidOut()||!enabled(parent.getContext()))return;
+  android.transition.TransitionManager.endTransitions(parent);
+  android.transition.TransitionSet t=new android.transition.TransitionSet();
+  t.addTransition(new android.transition.Fade(android.transition.Fade.OUT).setDuration(90));
+  t.addTransition(new android.transition.ChangeBounds().setDuration(220));
+  t.addTransition(new android.transition.Fade(android.transition.Fade.IN).setStartDelay(150).setDuration(120));
+  t.setInterpolator(EASE);android.transition.TransitionManager.beginDelayedTransition(parent,t);
+ }
  private static void reveal(View v){
   Entrance old=entrances.get(v);if(old!=null)old.finish();
   Entrance e=new Entrance(v);entrances.put(v,e);e.start();

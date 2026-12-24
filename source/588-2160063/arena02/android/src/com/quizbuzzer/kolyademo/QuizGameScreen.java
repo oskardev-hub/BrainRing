@@ -41,7 +41,7 @@ final class QuizGameScreen {
       String label = DeviceScreen.connectionLabel(host.mini.label(), true);
       return "● " + (label.isEmpty() ? "Підключаємося до лампи…" : label);
     }
-    return "● Підключити лампу";
+    return "● Лампу не підключено";
   }
   LinearLayout secondaryRow;
   /** The question title shrinks on narrow screens and large system fonts so it never truncates. */

@@ -303,7 +303,7 @@ final class TeamScreen {
     summary.setBackground(host.shape(UiPalette.VIOLET,22,0));
     host.teamCountSummary.setTextSize(24);host.teamCountSummary.setTextColor(UiPalette.IRIS);
     host.body.addView(summary);
-    if(!host.localMode) {
+    if(host.mini.connected()&&!host.localMode) {
       summary.addView(host.textAction("Кнопки команд · підключити або перевірити",v->host.settingsScreen.openTool(7,"Кнопки команд і ведучого","Додати кнопки, перевірити заряд і ролі",host.wirelessScreen::show)));
     }
     host.gap(host.body,12);
@@ -344,14 +344,19 @@ final class TeamScreen {
       if(host.mini.connected()){if(!host.mini.suiteSupported()){host.toast("Оновіть лампу до 3.81 або новішого");return;}if(!host.sendTeamCommand(2,host.game.teamCount+1,0,0))host.toast("Передача зайнята. Спробуйте ще раз");}
       else{host.game.resize(host.game.teamCount+1);host.save(false);host.build();}
     }});
-    boolean canAdd=host.game.teamCount<Game.MAX_TEAMS&&host.teamEditable()&&(host.localMode||host.mini.suiteSupported());add.setEnabled(canAdd);add.setAlpha(canAdd?1:.55f);host.body.addView(teamList);host.gap(host.body,8);host.body.addView(add);
-    if(!canAdd&&(host.mini.connected()||host.localMode)){
+    boolean canAdd=host.game.teamCount<Game.MAX_TEAMS&&host.teamEditable()&&(host.localMode||host.mini.suiteSupported());add.setEnabled(canAdd);add.setAlpha(canAdd?1:.55f);host.body.addView(teamList);host.gap(host.body,8);
+    // Without a lamp the roster is read-only, so the only action offered is connecting it.
+    boolean offline=!host.mini.connected()&&!host.localMode;
+    if(!offline)host.body.addView(add);
+    if(!canAdd&&!offline){
       String reason=host.game.teamCount>=Game.MAX_TEAMS?"Досягнуто межу команд.":!host.teamEditable()?"Склад можна змінити між питаннями.":"Потрібне оновлення або дані лампи.";
       host.body.addView(host.text(reason,12,host.MUTED));
     }
     host.gap(host.body,8);
-    if(!host.mini.connected()&&!host.localMode) {
-      host.body.addView(host.button("Підключити лампу для змін",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){host.selectPage(0);}}));
+    if(offline){
+      TextView note=host.text("Щоб змінити склад команд, підключіть лампу.",13,host.MUTED);
+      note.setGravity(Gravity.CENTER);host.body.addView(note);host.gap(host.body,10);
+      host.body.addView(host.connectButton());
     }
   }
 

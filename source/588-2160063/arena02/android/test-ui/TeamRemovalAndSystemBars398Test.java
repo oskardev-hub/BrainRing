@@ -116,7 +116,8 @@ public class TeamRemovalAndSystemBars398Test {
   java.util.List<String> labels=new java.util.ArrayList<>();collect(a.body,labels);
   assertTrue(labels.contains("Підключити лампу"));
   assertFalse(labels.contains("Індикатори команд"));
-  assertFalse(labels.contains("Wi‑Fi лампи"));
+  View wifi=ActivitySmokeTest.findText(a.body,"Wi‑Fi лампи");
+  for(View at=wifi;at!=a.body;at=(View)at.getParent())assertFalse("named, but not a button without a lamp",at.isClickable());
   a.mini.ready=true;a.build();
   ActivitySmokeTest.findText(a.body,"Технічні налаштування").performClick();
   labels.clear();collect(a.body,labels);

@@ -46,10 +46,14 @@ public class Interaction623Test {
     while(!v.isClickable())v=(View)v.getParent();
     assertTrue(v.performClick());
   }
+  /** The lamp drops while its tools are still on screen; without a lamp they are not offered at all. */
+  private void lampLostOnTools(){
+    a.mini.ready=true;a.selectTab(3);idle();a.mini.ready=false;
+  }
   @Test public void automaticToolIsOptional()throws Exception{
     org.robolectric.Shadows.shadowOf(a.getApplication()).grantPermissions("android.permission.BLUETOOTH_SCAN","android.permission.BLUETOOTH_CONNECT");
     org.robolectric.Shadows.shadowOf(android.bluetooth.BluetoothAdapter.getDefaultAdapter()).setEnabled(true);
-    a.selectTab(3);shot("tools");
+    lampLostOnTools();shot("tools");
     tap("Світло гри");
     android.app.AlertDialog first=last();
     tap("Світло гри");assertSame(first,last());
@@ -76,7 +80,7 @@ public class Interaction623Test {
   public void permissionRefusalClearsDestinationAndCaption()throws Exception{
     org.robolectric.Shadows.shadowOf(a.getApplication()).denyPermissions(
         "android.permission.BLUETOOTH_SCAN","android.permission.BLUETOOTH_CONNECT");
-    a.selectTab(3);tap("Світло гри");
+    lampLostOnTools();tap("Світло гри");
     ActivitySmokeTest.findText(last().getWindow().getDecorView(),"Підключити лампу").performClick();
     DeferredPermission prompt=org.robolectric.shadow.api.Shadow.extract(a);
     assertEquals(81,prompt.requested);

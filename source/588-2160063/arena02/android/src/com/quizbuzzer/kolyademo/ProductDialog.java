@@ -275,7 +275,11 @@ public final class ProductDialog {
       s.setMinHeight((int) (56 * d));
       s.setSwitchPadding((int) (14 * d));
       s.setSwitchMinWidth((int)(52*d));
-      GradientDrawable thumb=new GradientDrawable();thumb.setShape(GradientDrawable.OVAL);thumb.setColor(0xffffffff);thumb.setSize((int)(24*d),(int)(24*d));s.setThumbDrawable(thumb);
+      GradientDrawable thumb=new GradientDrawable();thumb.setShape(GradientDrawable.OVAL);thumb.setColor(0xffffffff);thumb.setSize((int)(24*d),(int)(24*d));
+      // Switch stretches the thumb over the whole track height: the inset keeps it a round knob.
+      // (InsetDrawable would report the gap as padding and shrink the track by the same amount.)
+      android.graphics.drawable.LayerDrawable knob=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{thumb});
+      int gap=(int)(4*d);knob.setLayerInset(0,gap,gap,gap,gap);s.setThumbDrawable(knob);
       GradientDrawable track=new GradientDrawable();track.setColor(0xff55555d);track.setCornerRadius(18*d);track.setSize((int)(52*d),(int)(32*d));s.setTrackDrawable(track);
       s.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{UiPalette.ON_ACC,UiPalette.INK}));
       s.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{UiPalette.ACC,0xff545461}));

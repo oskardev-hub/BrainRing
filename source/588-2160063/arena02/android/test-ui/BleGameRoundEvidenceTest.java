@@ -109,6 +109,7 @@ public class BleGameRoundEvidenceTest {
   void scoreReply(int q,int value){reply(service.getCharacteristic(m.readIds[4]),scores(q,value));}
  }
  static ActivityController<MainActivity> open(){
+  StartupUi.stillClock();
   ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   c.get().otaNotice.stop();return c;
  }

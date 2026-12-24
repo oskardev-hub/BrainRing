@@ -33,10 +33,11 @@ final class DeviceScreen {
     host.brandTitle.setGravity(Gravity.CENTER_VERTICAL);
     boolean connecting = host.mini.active();
     android.content.res.Configuration config = host.getResources().getConfiguration();
-    boolean split = !connecting && config.screenWidthDp >= 620 && config.fontScale <= 1.3f;
+    boolean split = config.screenWidthDp >= 620 && config.fontScale <= 1.3f;
     boolean shortScreen = host.compact() || config.screenHeightDp < 720;
     // Keep the connection action visible at large type without stealing a short landscape viewport.
-    boolean pinned = connecting || (shortScreen && !split && config.screenHeightDp>=500);
+    // Searching replaces the button where it stands; only a short phone docks it.
+    boolean pinned = shortScreen && !split && (connecting || config.screenHeightDp>=500);
     String peer = SessionRepository.savedController(host);
     boolean paired = peer != null;
     boolean restoring = paired && connecting && peer.equals(host.mini.reconnectAddress());
@@ -61,7 +62,7 @@ final class DeviceScreen {
     if(!host.linkTarget.isEmpty()){
       TextView destination=host.text("Після підключення · "+host.linkTarget,14,UiPalette.IRIS);
       host.linkTargetLabel=destination;
-      destination.setGravity(connecting?Gravity.CENTER_HORIZONTAL:Gravity.START);
+      destination.setGravity(connecting&&!split?Gravity.CENTER_HORIZONTAL:Gravity.START);
       destination.setPadding(0,0,0,host.dp(8));
       host.bold(destination);intro.addView(destination);
     }
@@ -69,7 +70,7 @@ final class DeviceScreen {
         : paired ? "Лампу збережено" : "Підключіть лампу";
     // Align the setup instructions to the left edge of the illustration.
     // The tablet's two-column layout and the numbered help steps stay left aligned.
-    int copyGravity = connecting ? Gravity.CENTER_HORIZONTAL : Gravity.START;
+    int copyGravity = connecting && !split ? Gravity.CENTER_HORIZONTAL : Gravity.START;
     TextView connectionTitle = title(heading,shortScreen ? 20 : config.screenWidthDp>=400 ? 27 : 23);
     connectionTitle.setGravity(copyGravity);
     intro.addView(connectionTitle,new LinearLayout.LayoutParams(-1,-2));
@@ -85,12 +86,16 @@ final class DeviceScreen {
     host.miniStatus.setGravity(copyGravity);
     host.miniStatus.setPadding(0,host.dp(10),0,0);
     host.miniStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    welcome.addView(host.miniStatus,new LinearLayout.LayoutParams(-1,-2));
     renderConnectionStatus(host.mini.label());
     host.connectionProgress = new ExpressiveProgress(host,"Підключення лампи");
-    welcome.addView(host.connectionProgress,new LinearLayout.LayoutParams(-1,host.dp(22)));
+    // One slot for the state line and the progress marks: the actions below never jump.
+    LinearLayout slot = host.col();
+    slot.setMinimumHeight(shortScreen ? 0 : host.dp(54));
+    slot.addView(host.miniStatus,new LinearLayout.LayoutParams(-1,-2));
+    slot.addView(host.connectionProgress,new LinearLayout.LayoutParams(-1,host.dp(22)));
+    welcome.addView(slot,new LinearLayout.LayoutParams(-1,-2));
     host.connectionProgress.busy(connecting && !host.mini.connected());
-    host.gap(welcome,shortScreen ? 8 : 24);
+    host.gap(welcome,8);
 
     host.primary = connecting
         ? host.button("Скасувати пошук",host.SOFT,host.INK,v -> cancelSearch())
@@ -107,7 +112,7 @@ final class DeviceScreen {
       host.primary.setPadding(host.dp(18),host.dp(12),host.dp(49),host.dp(12));
     }
     if (!pinned) welcome.addView(host.primary);
-    if (paired && (!connecting || restoring)) {
+    if (paired) {
       if (!pinned) host.gap(welcome,10);
       TextView change=host.button("Змінити лампу",host.WHITE,host.INK,v -> {
         if (v.isShown() && !host.mini.connected()) chooseAnother();
@@ -116,6 +121,8 @@ final class DeviceScreen {
       change.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.switch_lamp,0,0,0);
       change.setCompoundDrawablePadding(host.dp(8));
       change.setPadding(host.dp(18),host.dp(10),host.dp(46),host.dp(10));
+      // Already choosing another lamp: keep the place, not the button.
+      if (connecting && !restoring) change.setVisibility(View.INVISIBLE);
       welcome.addView(change,new LinearLayout.LayoutParams(-1,-2));
     }
     connectionHelp(welcome, intro, paired);
@@ -156,6 +163,7 @@ final class DeviceScreen {
     TextView help = host.textAction("Як підключити лампу",v -> {
       boolean open = steps.getVisibility() != View.VISIBLE;
       if(!open)host.closePin();
+      Motion.reshape(welcome);
       intro.setVisibility(open ? View.GONE : View.VISIBLE);
       host.mainScroll.scrollTo(0,0);
       steps.setVisibility(open ? View.VISIBLE : View.GONE);

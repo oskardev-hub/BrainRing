@@ -13,7 +13,7 @@ public class Rework465Test {
     assertTrue(ActivitySmokeTest.findText(a.root,"Знайти лампу").isEnabled());
    } else {
     assertEquals(View.VISIBLE,a.headerBadge.getVisibility());
-    assertTrue(a.headerBadge.getText().toString().contains("Підключити лампу"));
+    assertTrue(a.headerBadge.getText().toString().contains("Лампу не підключено"));
     assertTrue(a.headerBadge.hasOnClickListeners());
    }
   }

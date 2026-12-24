@@ -41,8 +41,9 @@ final class JournalScreen {
   }
   void journalView() {
     host.journalStamp = stamp(host);
-    TextView back = host.textAction(host.game.phase == Game.GAME_OVER ? "До підсумків" : "До гри",
-        v -> host.selectPage(0));
+    int origin = host.historyOrigin == 1 || host.historyOrigin == 2 ? host.historyOrigin : 0;
+    TextView back = host.textAction(origin == 1 ? "До команд" : origin == 2 ? host.settingsSection == 1 ? "До пристроїв" : "До правил"
+        : host.game.phase == Game.GAME_OVER ? "До підсумків" : "До гри", v -> host.selectPage(origin));
     back.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     host.body.addView(back);
     LinearLayout summary = host.card();

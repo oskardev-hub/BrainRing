@@ -27,6 +27,9 @@ final class FactoryResetScreen {
   return host.getSharedPreferences("lamp-reset",0);
  }
 
+ /** An unfinished reset still has something to show without a lamp. */
+ static boolean hasReceipt(MainActivity host){return journal(host).contains("id");}
+
  static boolean retained(MainActivity host){
   return UpdateCoordinator.processOwner(host,ResetOperation.class)!=null;
  }

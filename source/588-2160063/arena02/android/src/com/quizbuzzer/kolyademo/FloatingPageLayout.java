@@ -1,6 +1,9 @@
 package com.quizbuzzer.kolyademo;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -9,6 +12,31 @@ import android.widget.ScrollView;
 final class FloatingPageLayout extends LinearLayout {
  private View topNotice;
  void setTopNotice(View notice){topNotice=notice;requestLayout();}
+ final PageTransition transition=new PageTransition(this);
+ private View dock;
+ private long holdUntil;
+ private boolean held;
+ /** The tab bar stays put while the page above it changes. */
+ void setDock(View value){dock=value;}
+ View dock(){return dock;}
+ /** The second half of a double tap must not press the button that replaced the first one. */
+ void holdContent(int ms){holdUntil=SystemClock.uptimeMillis()+ms;}
+ @Override public boolean dispatchTouchEvent(MotionEvent event){
+  int action=event.getActionMasked();
+  if(action==MotionEvent.ACTION_DOWN)held=SystemClock.uptimeMillis()<holdUntil&&(dock==null||event.getY()<dock.getTop());
+  if(!held)return super.dispatchTouchEvent(event);
+  if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)held=false;
+  return true;
+ }
+ @Override protected void dispatchDraw(Canvas canvas){transition.drawLeaving(canvas);super.dispatchDraw(canvas);}
+ @Override protected boolean drawChild(Canvas canvas,View child,long time){
+  int save=child==dock?-1:transition.enter(canvas);
+  boolean more=super.drawChild(canvas,child,time);
+  if(save!=-1)canvas.restoreToCount(save);
+  return more;
+ }
+ @Override protected void onDetachedFromWindow(){transition.finish();super.onDetachedFromWindow();}
+ @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);if(visibility!=VISIBLE)transition.finish();}
  private int safeTop,safeBottom,safeLeft,safeRight,outer,topSpace,bottomSpace;
  FloatingPageLayout(Context c){super(c);setOrientation(VERTICAL);setClipToPadding(false);}
  void configure(int outer,int topSpace,int bottomSpace){
