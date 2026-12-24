@@ -195,7 +195,7 @@ static void send(int fd, int code, const char *type, const std::string &body,con
                      code == 404 ? "Not Found" : code == 429 ? "Too Many Requests" : code == 503 ? "Unavailable" : "Bad Request";
   std::string out = "HTTP/1.1 " + std::to_string(code) + " " + text + "\r\nContent-Type: " + type +
                     "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff" +
-                    (std::string(type).rfind("text/html", 0) == 0 ? (externalScripts?"\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'":"\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'") : "") + extra + "\r\nConnection: close\r\nContent-Length: " +
+                    (std::string(type).rfind("text/html", 0) == 0 ? (externalScripts?"\r\nContent-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; font-src blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'":"\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'") : "") + extra + "\r\nConnection: close\r\nContent-Length: " +
                     std::to_string(body.size()) + "\r\n\r\n" + body;
   size_t at = 0;
   while (at < out.size()) { ssize_t w = write(fd, out.data() + at, out.size() - at); if (w <= 0) break; at += size_t(w); }
@@ -267,7 +267,7 @@ static void handle(int fd, const Request &r) {
     std::string name=r.path.substr(strlen("/arena/scenarios"));
     if(name.empty()||name=="/")name="/index.html";
     if(name=="/public"||name=="/public/")name="/public.html";
-    static const char *allowed[]={"/index.html","/public.html","/api.js","/pack.js","/zip.js","/original.js","/console.js","/editor.js","/public.js","/app.css","/public.css","/theme.css","/theme.js","/scenery.js","/spec.md","/scenario.schema.json","/examples/quick-quiz.json","/examples/arena-template.json","/examples/bible-arena.json"};
+    static const char *allowed[]={"/index.html","/public.html","/api.js","/pack.js","/zip.js","/htmlgame.js","/aigame.js","/ai-kit.zip","/original.js","/console.js","/editor.js","/public.js","/app.css","/public.css","/theme.css","/theme.js","/scenery.js","/spec.md","/scenario.schema.json","/examples/quick-quiz.json","/examples/arena-template.json","/examples/bible-arena.json"};
     bool found=false;for(const char *candidate:allowed)if(name==candidate)found=true;
     if(!found)return send(fd,404,"text/plain","not found");
     std::ifstream in(scenarioWeb+name,std::ios::binary);if(!in)return send(fd,404,"text/plain","not found");

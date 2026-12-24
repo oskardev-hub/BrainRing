@@ -123,9 +123,10 @@ if 'browser' in groups:
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, operator), True))
     # The one web app (web/arena): laptop console, hall screen, editor.
     for name in ('web_shelf_e2e.cjs', 'web_relay_e2e.cjs', 'web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs', 'web_buttons_e2e.cjs',
-                 'web_each_auction_e2e.cjs', 'web_live_e2e.cjs', 'web_director_e2e.cjs', 'web_show_e2e.cjs', 'web_resume_e2e.cjs',
+                 'web_ai_game_e2e.cjs', 'web_each_auction_e2e.cjs', 'web_live_e2e.cjs', 'web_director_e2e.cjs', 'web_show_e2e.cjs', 'web_resume_e2e.cjs',
                  'web_handoff_focus_e2e.cjs', 'web_team_settings_e2e.cjs', 'scenario_board_e2e.cjs', 'scenario_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, FW, out / 'screens' / Path(name).stem), True))
+    checks.append(('browser', 'ai_kit_test', 'cmd', node(sim / 'ai_kit_test.cjs', FW, out / 'screens/ai_kit_test'), False))
     checks.append(('browser', 'web_final_interrupt_e2e', 'cmd', node(sim / 'web_final_interrupt_e2e.cjs', simulator, FW), True))
     checks.append(('browser', 'web_closed_final_e2e', 'cmd', node(sim / 'web_closed_final_e2e.cjs', simulator,
                                                                  FW, out / 'screens/web_closed_final_e2e'), True))

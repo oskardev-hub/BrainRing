@@ -211,6 +211,7 @@ async function poll(now) {
           if (App.state && r.rev !== App.state.rev) BR.channel?.postMessage({ hallRev: r.rev });
           App.state = r; App.rev = r.rev; App.fetchedAt = performance.now();
           App.lastOk = Date.now();
+          AiGame.sync(r);
           try {
             if (unchanged) { refreshClock(r); refreshButtons(r); } else render();
             App.renderFailed = false;
@@ -674,6 +675,7 @@ function renderGame(s) {
   const root = document.getElementById('tab-game');
   App.keys = {};
   if (s.persist && s.persist.recoveryFailed) { clearHostMedia(); root.replaceChildren(renderHome(s)); return; }
+  if (AiGame.owns(s)) { clearHostMedia(); AiGame.render(s, root); return; }
   const active = document.activeElement;
   const focus = active && root.contains(active) && active.dataset.draft;
   const focusKey = active && (root.contains(active) || active.closest('#dock')) && active.dataset.focus;
@@ -872,7 +874,7 @@ async function loadLibrary(force) {
   })();
   return App.libraryLoading;
 }
-function userGames() { return ((App.library && App.library.scenarios) || []).filter(g => g.id !== QUICK_ID || !g.builtin); }
+function userGames() { return ((App.library && App.library.scenarios) || []).filter(g => g.id !== AiGame.ID && (g.id !== QUICK_ID || !g.builtin)); }
 function homeTeams(s) {
   const lamp = s.teams.map(t => ({ name: t.name, color: t.color }));
   const key = JSON.stringify(lamp);
@@ -1126,7 +1128,7 @@ function renderHome(s) {
         el('div', { class: 'game-card add' },
           el('div', { class: 'game-card-body' }, el('b', {}, 'Додати сценарій'), el('small', {}, 'Файл .brainring, ZIP, JSON або JSONL.')),
           el('div', { class: 'game-card-actions' }, gameFileButton('Відкрити файл', 'primary'),
-            el('button', { class: 'ghost small', onclick: createGame }, 'Створити нову'))))),
+            el('button', { class: 'ghost small', onclick: createGame }, 'Створити нову')))), AiGame.list(), AiGame.kitPanel()),
       el('div', { class: 'side' }, teamsPanel(s, info), buttonCheckPanel(s, roster),
         el('div', { class: 'panel', id: 'home-hall-check', tabindex: '-1' }, el('h2', {}, 'Екран залу'), el('p', { class: 'muted small-text' }, 'Відкрийте «Екран залу ↗» у вікні проєктора. На іншому пристрої додайте медіа й перевірте звук окремо.'), hallSoundRow()),
         readinessPanel(s, roster),
@@ -2557,29 +2559,14 @@ async function renderLibrary() {
   }
   if (!userGames().length) list.append(el('div', { class: 'empty' }, 'На лампі ще немає ігор. Відкрийте файл гри або створіть нову.'));
   const free = (lib.storage || {}).free || 0;
-  root.replaceChildren(el('div', { class: 'layout' }, el('div', {},
+  root.replaceChildren(el('div', { class: 'layout' }, el('div', {}, AiGame.list(),
     el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Ігри на лампі'),
       gameFileButton('Відкрити файл гри', 'primary small'), el('button', { class: 'small', onclick: createGame }, 'Створити нову')), list,
       el('p', { class: 'muted small-text' }, `Вільне місце на лампі: ${Math.round(free / 1024)} КБ (≈ ${Math.max(0, Math.floor(free / 20000))} ігор середнього розміру).`))),
     el('div', { class: 'side' },
-      el('div', { class: 'panel' }, el('h2', {}, 'Гра від ШІ'),
-        el('p', { class: 'muted small-text' }, 'Скопіюйте завдання для ChatGPT чи іншого помічника, допишіть тему — він підготує файл гри, який можна відкрити тут.'),
-        el('button', { class: 'small', onclick: () => fileAction(() => saveText('BrainRing-zavdannia-dlia-SHI.txt', AI_PROMPT, 'text/plain')) }, 'Завантажити завдання')),
+      AiGame.kitPanel(),
       mediaPreparation())));
 }
-// A short brief for an AI assistant; the full format is docs/arena/SCENARIO_FORMAT.md.
-const AI_PROMPT = `Створи гру для BrainRing: один JSON-файл, лише JSON без пояснень.
-Тема: <опишіть тему, вік гравців, кількість питань>.
-Формат:
-{"format":"brainring.arena","version":1,"id":"<латиниця до 15 символів>","title":"Назва","language":"uk",
- "rules":{"captureSeconds":20,"answerSeconds":30,"falseStart":"block","wrong":"none"},
- "blocks":[
-  {"id":"r1","title":"Раунд 1","kind":"sequence","questions":[
-    {"id":"q1","type":"buzzer","price":100,"text":"Питання","answer":"Відповідь"}]},
-  {"id":"r2","title":"Поле","kind":"board","columns":["Тема 1","Тема 2"],"rows":[100,200,300],"questions":[
-    {"id":"q2","col":0,"row":0,"type":"buzzer","text":"Питання","answer":"Відповідь"}]}]}
-Види питань (type): buzzer — хто перший натисне; cascade — "clues":[{"text":"..."}] від 2 до 8 підказок; numeric — "target": число; written — письмова відповідь; manual — оцінює ведучий; auction — ставки; info — лише текст.
-На полі (board) кожне питання має "col" і "row" (номери з 0), ціна береться з "rows". Унікальні id, до 300 питань, текст українською.`;
 // Download the lamp's copy, add this device's media files, save one .brainring file.
 async function exportGame(id, rev) {
   const pkg = BRPack.parse(await BR.scenario(id, { rev }));
@@ -2743,7 +2730,7 @@ async function startScenario(id, rehearsal, scenarioRev) {
       return;
     }
     if (r.ok) {
-      if (id !== QUICK_ID) preferGame(id, scenarioRev);
+      if (id !== QUICK_ID && id !== AiGame.ID) preferGame(id, scenarioRev);
       App.homeTeamsEdited = false; showTab('game');
       // Button-only play has no question list to look at: go straight to question 1.
       if (id === QUICK_ID && App.state?.arena?.scenario === id && App.state.rev === r.rev && App.state.arena.q < 0)
@@ -2759,9 +2746,12 @@ async function importGameFile(file) {
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   if (head[0] === 0x50 && head[1] === 0x4b) {
     zip = await BRZip.read(file);
+    if (zip.some(e => /(^|\/)LAMPA\.md$/.test(e.name))) return AiGame.add(file); // explains that this is the kit
     main = BRZip.gameEntry(zip);
     if (!main) throw Error('У файлі гри немає game.json.');
     text = await (await main.blob()).text();
+    let html = false; try { html = HtmlGame.isGame(JSON.parse(text.replace(/^\ufeff/, ''))); } catch (e) { /* JSONL or broken: reported below */ }
+    if (html) return AiGame.add(file);
     const base = main.name.slice(0, main.name.lastIndexOf('/') + 1);
     media = zip.filter(e => !e.dir && e.name.startsWith(base) && /^media\//i.test(e.name.slice(base.length)));
   } else {
@@ -3059,6 +3049,7 @@ async function flushRules(source) {
 
 // ------------------------------------------------------------------ public screen & monitors
 async function openPublicScreen() {
+  if (AiGame.owns(App.state) && AiGame.run) return AiGame.openHall();
   // Opening an existing named window with a URL reloads it mid-video.
   // Only reuse a window still showing our own projector.
   const url = '/arena/scenarios/public';

@@ -1,5 +1,12 @@
 # Журнал разработки BrainRing
 
+## Гра від ШІ одним ZIP (гілка, не випущено) · 24.12.2026
+
+- Пульт віддає набір для ШІ й відкриває готову HTML-гру з одного ZIP. Лампа, як і раніше, визначає першого та веде рахунок; протокол не змінено. Опис: `docs/arena/AI-GAMES.md`.
+- Кнопку «Скачати опис формату та завдання» замінено набором. Ігри `brainring.arena` відкриваються без змін.
+- CSP сторінок лампи розширено (`'unsafe-eval'`, `blob:` для скриптів і Worker, `font-src`), бо рамка гри її успадковує.
+- Перевірено в Chromium із симулятором лампи. На справжній лампі, проєкторі та з грою, яку зробив сам чат, не перевірено.
+
 ## Android 630 · 2026-12-24
 Show the signed firmware catalogue while disconnected without enabling installation. Read mutable pointers from OTA with GitHub fallback. Acknowledge the release card on app entry and on opening Updates. Keep the ordinary Bluetooth foreground service for background use and retain transfer leases. SoftwareUpdateUiTest and AccessNotificationsIsolationTest cover offline display and selective cancellation. Physical device testing pending.
 

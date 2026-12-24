@@ -30,6 +30,7 @@
 - [Архивное руководство Arena (Android 517)](arena/README_RU.md)
 - [Изменения 0.4.0](arena/CHANGES_0.4.0.md)
 - [Формат сценариев](arena/SCENARIO_FORMAT.md)
+- [Гра від ШІ одним ZIP](arena/AI-GAMES.md)
 - [Примеры сценариев](arena/examples/)
 
 ## Разработчикам

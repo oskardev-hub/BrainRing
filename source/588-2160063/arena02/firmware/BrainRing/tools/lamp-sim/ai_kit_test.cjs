@@ -1,0 +1,84 @@
+'use strict';
+// The AI kit's own page (proba.html): sample games to the end, isolation, errors.
+//   node tools/lamp-sim/ai_kit_test.cjs FW_DIR [SCREENSHOT_DIR]
+const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { chromium } = require('playwright');
+const { shots } = require('./web_sim.cjs');
+(async () => {
+  const [fw, out] = process.argv.slice(2), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'br-kit-')), shot = shots(out);
+  const zip = require(path.resolve(fw, 'web/arena/zip.js')), page = path.join(dir, 'proba.html');
+  execFileSync('python3', [path.join(fw, 'tools/arena_web_build.py'), '--proba', page]);
+  // proba.html is the page people open from disk, so test it from disk.
+  const browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM });
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }), errors = [];
+    p.setDefaultTimeout(6000); p.on('pageerror', e => errors.push(e.message));
+    await p.goto('file://' + page);
+    const hall = p.frameLocator('#hall iframe'), act = name => p.locator('.ai-actions').getByRole('button', { name, exact: true }).click();
+    const buzz = n => p.locator('#buzz button').nth(n - 1).click(), score = async n => Number(await p.locator('#buzz b').nth(n - 1).textContent());
+    const clean = async () => assert.equal(await p.locator('.ai-errors pre').textContent(), '');
+    const game = name => p.locator('#list').getByRole('button', { name, exact: true }).click();
+
+    await act('Почати гру'); await act('Космос 200');
+    await hall.locator('img').waitFor();
+    assert.ok(await hall.locator('img').evaluate(async i => { await i.decode(); return i.naturalWidth > 0; }), 'picture from the archive');
+    await buzz(4); await hall.locator('.off', { hasText: 'Помаранчеві' }).waitFor();
+    await act('Відкрити кнопки'); await buzz(2); await buzz(1); // only the first counts
+    await hall.locator('.hot', { hasText: 'Блакитні' }).waitFor(); await shot(p, 'kit-base');
+    await act('Неправильно'); await buzz(1); await act('Правильно');
+    await hall.getByText('Сатурн').waitFor(); assert.equal(await score(1), 200);
+    await p.locator('#add').click(); await hall.locator('em', { hasText: '300' }).waitFor(); // the host's correction reaches the page
+    await p.reload(); await hall.getByText('Сатурн').waitFor(); assert.equal(await score(1), 300, 'resumed');
+    await act('Назад на поле'); await hall.locator('.board .done').waitFor(); await clean();
+
+    await game('Аукціон знань'); await act('Почати торги');
+    await p.locator('.ai-fields input').first().fill('1050'); await act('Зафіксувати ставки');
+    await p.getByText('Жовті: ставка від 50 до 1000').waitFor();
+    await p.locator('.ai-fields input').first().fill('300'); await act('Зафіксувати ставки'); await act('Продано'); await act('Почати 30 секунд');
+    await act('Закінчили раніше'); await act('Не виконали'); await hall.getByText('-300').waitFor();
+    assert.equal(await score(1), 700); assert.equal(await score(2), 1000); await clean();
+
+    await game('Колесо і крадіжка'); await act('Крутити колесо'); await act('Відкрити кнопки'); await buzz(1); await act('Неправильно');
+    await act('Дозволити крадіжку'); await buzz(1); await buzz(3); await act('Правильно'); await hall.getByText('Дніпро').waitFor(); await shot(p, 'kit-wheel');
+    const won = await score(3); assert.ok(won > 0); assert.equal(await score(1), -won, 'stolen'); await clean();
+
+    // Random hosts and players: every sample survives them.
+    for (const name of ['Поле запитань', 'Аукціон знань', 'Колесо і крадіжка']) {
+      await game(name); await p.locator('#again').click(); await p.locator('#probe').click();
+      await p.getByText(/^Автопроба: .*помилок: 0$/).waitFor({ timeout: 40000 }); console.log(name + ': ' + await p.locator('#status').textContent());
+    }
+
+    // A hostile and clumsy page: isolated, reported, and the pult stays usable.
+    const bad = await zip.write([{ name: 'x/game.json', data: '{"format":"brainring.html","version":1,"id":"bad","title":"Погана","teams":[{"name":"<b>A</b>","color":"red"}]}' },
+      { name: 'x/index.html', data: `<body><img src="nema.png"><script src="a.js"></script></body>` },
+      { name: 'x/a.js', data: `BR.ready(()=>{BR.host({title:'<i>T</i>',actions:[{id:'go',label:'Йти'},{id:'go',label:'Двічі'}]});BR.score(9,1);BR.score(1,'5');BR.lamp;
+        let r=[];try{r.push(String(parent.document.title))}catch(e){r.push('parent closed')}try{r.push(parent.localStorage.length)}catch(e){r.push('storage closed')}
+        document.body.append(r.join(', '));const i=new Image;i.src='https://example.com/leak.png';parent.postMessage({br:'fake',op:'score',data:{team:1,delta:500}},'*');setTimeout(()=>{throw Error('пізня помилка')},50)})` }]);
+    await p.setInputFiles('#open', { name: 'bad.zip', mimeType: 'application/zip', buffer: Buffer.from(await bad.arrayBuffer()) });
+    await hall.getByText('parent closed, storage closed').waitFor();
+    await p.locator('.ai-errors', { hasText: 'пізня помилка' }).waitFor();
+    const report = await p.locator('.ai-errors pre').textContent();
+    for (const text of ['nema.png', 'немає команди 9', 'цілим числом', 'немає «lamp»', 'власного текстового id', 'example.com']) assert.ok(report.includes(text), text + ' in ' + report);
+    assert.equal(await score(1), 0); assert.equal(await p.locator('.ai-host h2').textContent(), '<i>T</i>'); assert.equal(await p.locator('#buzz button').textContent(), '<b>A</b>0');
+    // Anything a browser game may need: modules in a cycle, a library through an import map, eval, storage, worker, WebGL.
+    const rich = await zip.write([{ name: 'game.json', data: JSON.stringify({ format: 'brainring.html', version: 1, id: 'rich', title: 'Багата', teams: Array.from({ length: 32 }, (_, i) => ({ name: 'К' + (i + 1), color: '#22aa66' })) }) },
+      { name: 'index.html', data: `<head><script type="importmap">{"imports":{"lib":"./vendor/lib.js","add/":"./vendor/"}}</script></head><body><h1></h1><script type="module" src="./src/main.js"></script></body>` },
+      { name: 'vendor/lib.js', data: `export const lib=()=>'lib'` }, { name: 'w.js', data: `onmessage=e=>postMessage(e.data*2)` },
+      { name: 'src/a.js', data: `import {b} from './b.js';export const a=()=>'a'+b();export const end='!'` }, { name: 'src/b.js', data: `import {end} from "./a.js";export const b=()=>'b'+end` },
+      { name: 'src/main.js', data: `import {lib} from 'lib';import * as again from 'add/lib.js';import {a} from './a.js';
+        BR.ready(async()=>{const late=await import('../vendor/lib.js');localStorage.n=Number(localStorage.getItem('n')||0)+1;const w=new Worker('w.js');const two=await new Promise(r=>{w.onmessage=e=>r(e.data);w.postMessage(21)});
+        const gl=!!document.createElement('canvas').getContext('webgl');document.querySelector('h1').textContent=[lib(),again.lib(),late.lib(),a(),new Function('return 6*7')(),two,localStorage.n,BR.teams.length,typeof WebAssembly.instantiate,gl].join(' ');
+        BR.host({fields:[{id:'c',label:'Так',type:'checkbox',value:true}],actions:[{id:'x',label:'Колір',color:'#8855ff'}]})})` }]);
+    const richFile = { name: 'rich.zip', mimeType: 'application/zip', buffer: Buffer.from(await rich.arrayBuffer()) };
+    await p.setInputFiles('#open', richFile); await hall.getByText(/^lib lib lib ab! 42 42 1 32 function/).waitFor(); await clean();
+    await p.setInputFiles('#open', richFile); await hall.getByText(/ 42 42 2 32 /).waitFor(); assert.equal(await p.locator('#buzz button').count(), 32); await clean();
+    const kit = fs.readFileSync(path.join(fw, 'web/arena/ai-kit.zip'));
+    await p.setInputFiles('#open', { name: 'kit.zip', mimeType: 'application/zip', buffer: kit }); await p.getByText('Це набір для ШІ').waitFor();
+    const names = (await zip.read(new Blob([kit]))).map(e => e.name);
+    for (const n of ['AGENTS.md', 'LAMPA.md', 'proba.html', 'zibraty.py', 'gra/game.json', 'pryklady/koleso/gra.js', 'ПОЧНИ-ТУТ.txt']) assert.ok(names.includes(n), n);
+    await p.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'phone width'); await shot(p, 'kit-phone');
+    assert.deepEqual(errors, ['пізня помилка']); console.log('ai kit: ok');
+  } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+})().catch(e => { console.error(e); process.exit(1); });

@@ -1,6 +1,8 @@
 #pragma once
 class AsyncWebServer;
 namespace ScenarioHttp {
-constexpr char Policy[]="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+// blob: and 'unsafe-eval' are for AI-made games: their sandboxed frame inherits
+// this policy, and 'unsafe-inline' already lets the pult's own pages run any script.
+constexpr char Policy[]="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; font-src blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 void install(AsyncWebServer &server);
 }

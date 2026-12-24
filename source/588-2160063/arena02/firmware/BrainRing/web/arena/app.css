@@ -890,3 +890,12 @@ body.has-dock #toasts{bottom:var(--dock-space,164px)}
 .link-button:hover{background:none;color:var(--text)}
 
 .board .cell:is(:active,.picked){background:#ffce67;color:#07152d;box-shadow:0 0 1em #ffbb5580;transform:scale(.96)}
+/* AI-made games: the page itself, its host actions and its error report */
+.ai-stage{aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden}.ai-stage[hidden],.ai-game [hidden]{display:none!important}
+.ai-stage iframe{display:block;width:100%;height:100%;border:0}.ai-game .live-main{display:grid;gap:14px;align-content:start}
+.ai-host,.ai-errors{display:grid;gap:12px;margin:0}.ai-host p,.ai-errors h2,.ai-host h2{margin:0}.ai-text,.ai-errors pre{white-space:pre-wrap;overflow-wrap:anywhere}.ai-errors{border-color:var(--red)}.ai-errors pre{margin:0;max-height:180px;overflow:auto;font-size:13px}.ai-errors textarea{width:100%;min-height:120px}
+.ai-answer{font-weight:700;color:var(--gold,var(--accent));font-size:1.15em}.ai-fields,.ai-fields label{display:grid;gap:6px}.ai-fields input,.ai-fields select{width:100%}
+.ai-fields input[type=checkbox]{width:28px;min-height:28px}.ai-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.ai-actions button{min-height:52px}
+.ai-scores{display:grid;gap:6px;margin-bottom:12px}.ai-scores div{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:10px;border:2px solid transparent;background:color-mix(in srgb,var(--c) 22%,transparent)}.ai-scores .on{border-color:var(--c)}.ai-game .side input[type=number]{width:100px}
+#home-start>.panel{margin-top:16px}
+.ai-game .live-side .panel{display:grid;gap:12px}.ai-game .live-side .panel>*{margin:0}

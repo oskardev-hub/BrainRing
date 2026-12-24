@@ -168,6 +168,7 @@ async function consoleTest() {
   env.sandbox.window = { isSecureContext: true,
     open(url) { trace.push('open'); return { location: { pathname: url }, closed: false, focus() { trace.push('focus'); }, moveTo() { trace.push('move'); }, resizeTo() { trace.push('resize'); } }; },
     getScreenDetails() { trace.push('permission'); return new Promise(r => { resolvePermission = r; }); } };
+  env.sandbox.AiGame = { owns: () => false }; // aigame.js is a separate page script
   const src = fs.readFileSync(path.join(root, 'console.js'), 'utf8') +
     '\n;globalThis.__test = { openPublicScreen, tickTimers, App };';
   const api = load('console.js', src, env);

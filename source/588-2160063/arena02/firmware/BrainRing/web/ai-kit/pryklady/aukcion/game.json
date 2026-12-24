@@ -1,0 +1,2 @@
+{ "format": "brainring.html", "version": 1, "id": "aukcion", "title": "Аукціон знань", "entry": "index.html",
+  "teams": [{ "name": "Жовті", "color": "#ffcf3f", "score": 1000 }, { "name": "Блакитні", "color": "#4fc3f7", "score": 1000 }, { "name": "Червоні", "color": "#ff6b6b", "score": 1000 }, { "name": "Помаранчеві", "color": "#ff9f43", "score": 1000 }] }

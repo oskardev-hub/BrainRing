@@ -1,0 +1,298 @@
+// Games made by an AI assistant: one ZIP with game.json ("brainring.html")
+// and an ordinary web page. The page is untrusted. It runs in a sandboxed
+// frame without network or access to the pult, and talks through a
+// short list of checked messages. Buttons and scores stay with the driver:
+// the lamp (aigame.js) or the simulator inside the AI kit (proba.html).
+'use strict';
+const HtmlGame = (() => {
+  const FORMAT = 'brainring.html', EVENTS = ['press', 'falseStart', 'closed', 'time', 'action', 'pause', 'resume', 'score'];
+  const LIMIT = { files: 5000, bytes: 512 * 1048576, save: 1048576, teams: 32, actions: 200, fields: 100, seconds: 86400 };
+  const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', txt: 'text/plain', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg',
+    jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', mp4: 'video/mp4',
+    webm: 'video/webm', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf' };
+  const COLORS = ['#ffcf3f', '#4fc3f7', '#ff6b6b', '#ff9f43', '#7ed957', '#c08bff', '#ff8ad1', '#9aa7ff'];
+
+  // Serialized into the frame with toString(): must not use outer names.
+  function sdk(EVENTS) {
+    const handlers = {}, files = new Map();
+    let teams = [], state = null, started = false, ready = null, begun = false, key = '';
+    const plain = v => JSON.parse(JSON.stringify(v === undefined ? null : v));
+    const send = (op, data) => parent.postMessage({ br: key, op, data: plain(data) }, '*');
+    const problem = (message, where) => send('error', { message: String(message).slice(0, 1500), where: String(where || '').slice(0, 600) });
+    const crash = e => problem(e && e.message || e, e && e.stack);
+    const emit = (name, data) => { for (const fn of handlers[name] || []) try { fn(data); } catch (e) { crash(e); } };
+    const clean = p => { p = String(p).split(/[?#]/)[0].replace(/^(\.?\/)+/, ''); try { return decodeURIComponent(p); } catch (e) { return p; } };
+    const find = p => files.get(clean(p));
+    const absent = (p, where) => problem('Немає файлу «' + p + '» в архіві гри', where);
+    const file = p => { const f = find(p); if (!f) absent(p, 'BR.file'); return f ? f.url : ''; };
+    const local = v => !!v && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(v);
+    const css = (text, base) => text.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (all, q, p) => {
+      if (!local(p)) return all;
+      const f = find(new URL(p, 'http://x/' + (base || '')).pathname) || find(p);
+      if (!f) absent(p, base || 'CSS');
+      return f ? 'url("' + f.url + '")' : all;
+    });
+    const BR = {
+      get teams() { return plain(teams); },
+      team: id => plain(teams.find(t => t.id === id)),
+      ready(fn) { ready = fn; if (started) begin(); },
+      on(name, fn) { if (!EVENTS.includes(name)) problem('Невідома подія «' + name + '». Є: ' + EVENTS.join(', '), 'BR.on'); (handlers[name] = handlers[name] || []).push(fn); },
+      buttons: { open: o => send('open', o || {}), close: () => send('close') },
+      timer: { start: seconds => send('timer', { seconds }), stop: () => send('timer', { seconds: 0 }) },
+      score: (team, delta, reason) => send('score', { team, delta, reason }),
+      active: (team, on) => send('active', { team, on: !!on }),
+      host: panel => send('host', panel), save: data => send('save', data), finish: () => send('finish'), file
+    };
+    window.BR = new Proxy(BR, { get(t, k) {
+      if (typeof k === 'string' && !(k in t)) problem('У BR немає «' + k + '». Дивись LAMPA.md', Error().stack);
+      return t[k];
+    } });
+    function begin() { if (begun || !ready) return; begun = true; try { ready(plain(state)); } catch (e) { crash(e); } }
+    // Relative paths work in the page, and in markup the game creates later.
+    function patch(n) {
+      if (n.nodeType !== 1 || n.tagName === 'SCRIPT') return;
+      for (const a of ['src', 'poster', 'href', 'xlink:href']) {
+        const v = n.getAttribute(a);
+        if (!local(v) || a === 'href' && n.tagName === 'A') continue;
+        const f = find(v); if (f) n.setAttribute(a, f.url); else { n.removeAttribute(a); absent(v, '<' + n.tagName.toLowerCase() + '>'); }
+      }
+      const s = n.getAttribute('style'); if (s && s.includes('url(')) { const next = css(s); if (next !== s) n.setAttribute('style', next); }
+    }
+    // Works like the browser's own storage and is saved together with the game.
+    const storage = initial => {
+      const m = new Map(Object.entries(initial || {})), changed = () => { if (initial) send('storage', Object.fromEntries(m)); };
+      const api = { getItem: k => m.has(String(k)) ? m.get(String(k)) : null, setItem(k, v) { m.set(String(k), String(v)); changed(); },
+        removeItem(k) { m.delete(String(k)); changed(); }, clear() { m.clear(); changed(); }, key: i => [...m.keys()][i] ?? null };
+      return new Proxy(api, { get: (t, k) => k === 'length' ? m.size : k in t ? t[k] : m.get(k), set(t, k, v) { t.setItem(k, v); return true; },
+        deleteProperty(t, k) { t.removeItem(k); return true; }, has: (t, k) => m.has(k) || k in t, ownKeys: () => [...m.keys()],
+        getOwnPropertyDescriptor: (t, k) => m.has(k) ? { value: m.get(k), enumerable: true, configurable: true, writable: true } : undefined });
+    };
+    const NativeWorker = window.Worker;
+    window.Worker = function (src, o) { return new NativeWorker(local(src) ? file(src) : src, o); };
+    const NativeAudio = window.Audio;
+    window.Audio = function (src) { return new NativeAudio(local(src) ? file(src) : src || ''); };
+    window.fetch = async p => { p = p && p.url || p; if (!local(p)) { const f = [...files.values()].find(x => x.url === String(p)); if (f) p = [...files.keys()].find(k => files.get(k) === f); } const f = find(p); if (!f) { absent(p, 'fetch'); throw Error('Немає файлу ' + p); } return new Response(new Blob([f.data], { type: f.type })); };
+    for (const C of [HTMLImageElement, HTMLMediaElement]) {
+      const d = Object.getOwnPropertyDescriptor(C.prototype, 'src');
+      Object.defineProperty(C.prototype, 'src', { configurable: true, enumerable: true, get: d.get, set(v) { d.set.call(this, local(v) ? file(v) : v); } });
+    }
+    function build(list, entry) {
+      // ES modules: relative imports become names in one import map, so
+      // modules may import each other in any order.
+      const map = { imports: {} }, js = /\.m?js$/i, decode = d => new TextDecoder().decode(d);
+      const modules = (code, base) => code.replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{0,2}\/[^"']+)\2/g, (all, lead, q, p) => {
+        const n = clean(new URL(p, 'http://x/' + base).pathname); if (!files.has(n)) { absent(p, base); return all; }
+        return lead + q + 'br-game/' + n + q;
+      });
+      for (const f of list) files.set(f.name, { data: f.data, type: f.type, url: URL.createObjectURL(new Blob([f.data], { type: f.type })) });
+      for (const f of list) if (js.test(f.name)) {
+        const code = decode(f.data); if (!/\b(import|export)\b/.test(code)) { map.imports['br-game/' + f.name] = files.get(f.name).url; continue; }
+        map.imports['br-game/' + f.name] = URL.createObjectURL(new Blob([modules(code, f.name) + '\n//# sourceURL=' + f.name], { type: 'text/javascript' }));
+      }
+      const text = n => decode(files.get(n).data);
+      const doc = new DOMParser().parseFromString(text(entry), 'text/html');
+      for (const l of [...doc.querySelectorAll('link[rel~=stylesheet][href]')]) {
+        const n = clean(l.getAttribute('href')), s = doc.createElement('style');
+        if (files.has(n)) { s.textContent = css(text(n), n); l.replaceWith(s); } else { l.remove(); absent(n, entry); }
+      }
+      for (const s of doc.querySelectorAll('style')) s.textContent = css(s.textContent);
+      for (const s of [...doc.querySelectorAll('script[type=importmap]')]) {
+        const own = JSON.parse(s.textContent).imports || {}; s.remove();
+        for (const k in own) {
+          const n = clean(own[k]); if (!local(own[k])) continue;
+          if (k.endsWith('/')) { for (const f of files.keys()) if (f.startsWith(n) && js.test(f)) map.imports[k + f.slice(n.length)] = map.imports['br-game/' + f]; }
+          else if (files.has(n)) map.imports[k] = map.imports['br-game/' + n]; else absent(own[k], 'importmap');
+        }
+      }
+      let module = false;
+      for (const s of doc.querySelectorAll('script[type=module]')) {
+        module = true; const src = s.getAttribute('src');
+        if (src) { s.removeAttribute('src'); if (files.has(clean(src))) s.textContent = 'import "br-game/' + clean(src) + '";'; else absent(src, entry); }
+        else s.textContent = modules(s.textContent, entry);
+      }
+      if (module) { const s = doc.createElement('script'); s.type = 'importmap'; s.textContent = JSON.stringify(map); doc.head.prepend(s); }
+      for (const s of [...doc.querySelectorAll('script[src]')]) {
+        const n = clean(s.getAttribute('src')), late = s.hasAttribute('defer') || s.hasAttribute('async');
+        for (const a of ['src', 'defer', 'async']) s.removeAttribute(a);
+        if (!files.has(n)) { s.remove(); absent(n, entry); continue; }
+        s.textContent = text(n).replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--') + '\n//# sourceURL=' + n;
+        if (late) doc.body.append(s);
+      }
+      doc.querySelectorAll('*').forEach(patch);
+      document.open(); listen(); // open() drops every listener of the old document
+      document.write('<!doctype html>' + doc.documentElement.outerHTML); document.close();
+      new MutationObserver(changes => { for (const c of changes) if (c.type === 'attributes') patch(c.target); else c.addedNodes.forEach(n => { patch(n); if (n.querySelectorAll) n.querySelectorAll('*').forEach(patch); }); })
+        .observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'poster', 'href', 'style'] });
+      started = true; begin();
+      setTimeout(() => { if (!ready) problem('Гра не викликала BR.ready(...)', entry); }, 3000);
+    }
+    function message(e) {
+      if (!e.data || !e.data.op) return;
+      const op = e.data.op, data = e.data.data;
+      if (op === 'boot' && !key) {
+        // The key, not e.source, proves the sender: in the hall window the pult is not the parent.
+        key = e.data.br; teams = data.teams; state = data.state;
+        for (const [name, value] of [['localStorage', storage(data.storage || {})], ['sessionStorage', storage()]]) Object.defineProperty(window, name, { configurable: true, value });
+        try { build(data.files, data.entry); } catch (x) { crash(x); }
+      } else if (key && e.data.br === key) {
+        if (op === 'teams') teams = data; else if (op === 'ping') send('pong'); else if (EVENTS.includes(op)) emit(op, data);
+      }
+    }
+    function listen() {
+      addEventListener('message', message);
+      addEventListener('error', e => { if (e.message) problem(e.message, (e.filename || '') + ':' + e.lineno + ' ' + (e.error && e.error.stack || '')); });
+      addEventListener('unhandledrejection', e => crash(e.reason));
+      addEventListener('securitypolicyviolation', e => problem('Заблоковано звернення поза архів: ' + e.blockedURI, e.violatedDirective));
+    }
+    const log = console.error; console.error = function (...a) { problem(a.map(x => x && x.message || String(x)).join(' '), 'console.error'); log.apply(console, a); };
+    listen(); parent.postMessage({ op: 'hello' }, '*');
+  }
+  const PAGE = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\' blob:; worker-src blob:; style-src \'unsafe-inline\'; img-src blob: data:; media-src blob: data:; font-src blob: data:"><script>(' +
+    String(sdk).replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--') + ')(' + JSON.stringify(EVENTS) + ')<\/script>';
+
+  const isGame = meta => !!meta && typeof meta === 'object' && meta.format === FORMAT;
+  const text = (v, n) => String(v === undefined || v === null ? '' : v).slice(0, n);
+  async function read(blob) {
+    const all = (await BRZip.read(blob)).filter(e => !e.dir && !/(^|\/)\./.test(e.name));
+    if (all.some(e => /(^|\/)LAMPA\.md$/.test(e.name))) throw Error('Це набір для ШІ, а не гра. Дайте його чату, а сюди відкрийте файл, який він поверне.');
+    const depth = e => e.name.split('/').length;
+    const metas = all.filter(e => /(^|\/)game\.json$/.test(e.name)).sort((a, b) => depth(a) - depth(b));
+    if (!metas.length) throw Error('В архіві немає game.json. Попросіть ШІ зібрати гру ще раз.');
+    if (metas[1] && depth(metas[0]) === depth(metas[1])) throw Error('В архіві кілька ігор. Попросіть ШІ зібрати одну.');
+    const base = metas[0].name.slice(0, -9), list = all.filter(e => e.name.startsWith(base));
+    if (list.length > LIMIT.files) throw Error('У грі понад ' + LIMIT.files + ' файлів.');
+    if (list.reduce((n, e) => n + e.size, 0) > LIMIT.bytes) throw Error('Гра більша за 512 МБ.');
+    let meta;
+    try { meta = JSON.parse((await (await metas[0].blob()).text()).replace(/^\ufeff/, '')); } catch (e) { throw Error('game.json пошкоджений. Попросіть ШІ виправити його.'); }
+    if (!isGame(meta) || meta.version !== 1) throw Error('Це не гра від ШІ: у game.json потрібні format «brainring.html» і version 1.');
+    const files = [];
+    for (const e of list) files.push({ name: e.name.slice(base.length), data: await (await e.blob()).arrayBuffer(), type: TYPES[e.name.split('.').pop().toLowerCase()] || 'application/octet-stream' });
+    const entry = text(meta.entry || 'index.html', 200);
+    if (!files.some(f => f.name === entry)) throw Error('В архіві немає сторінки «' + entry + '».');
+    const teams = Array.isArray(meta.teams) && meta.teams.length ? meta.teams : [1, 2, 3, 4].map(n => ({ name: 'Команда ' + n }));
+    if (teams.length > LIMIT.teams) throw Error('У грі понад ' + LIMIT.teams + ' команди.');
+    return { id: text(meta.id, 40) || 'gra', title: text(meta.title, 60).trim() || 'Гра від ШІ', entry, files,
+      teams: teams.map((t, i) => ({ id: i + 1, name: text(t && t.name, 40).replace(/[\u0000-\u001f\u007f]/g, ' ').trim() || 'Команда ' + (i + 1),
+        color: /^#[0-9a-f]{6}$/i.test(t && t.color) ? t.color : COLORS[i % COLORS.length], score: Number.isInteger(t && t.score) && Math.abs(t.score) <= 1e6 ? t.score : 0, active: true })) };
+  }
+  function dom(tag, props, ...children) {
+    const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(c => c !== null && c !== undefined)); return e;
+  }
+
+  // driver: { open(o), close(), score(team, delta, reason), active(team, on) }.
+  // It answers with run.input('press' | 'closed' | 'falseStart') and run.teams().
+  function start({ def, teams, state, storage, driver, save, finished }) {
+    let frame = null, host = null, key = '', booted = false, timer = 0, paused = false, pong = 0, win = null, last = performance.now(), dead = false;
+    const errors = [], run = { speed: 1, over: false, errors, state: state === undefined ? null : state, storage: storage || {} };
+    let list = structuredClone(teams);
+    const hostTitle = dom('h2'), hostText = dom('p', { className: 'ai-text' }), answer = dom('p', { className: 'ai-answer' });
+    const fields = dom('div', { className: 'ai-fields' }), actions = dom('div', { className: 'ai-actions' });
+    const panel = dom('div', { className: 'panel ai-host' }, hostTitle, hostText, answer, fields, actions);
+    const errorText = dom('pre'), manual = dom('textarea', { readOnly: true, hidden: true, ariaLabel: 'Звіт для ШІ' }), copied = dom('span', { role: 'status' });
+    const errorBox = dom('div', { className: 'panel ai-errors', hidden: true }, dom('h2', {}, 'Помилки гри'), errorText,
+      dom('div', { className: 'row' }, dom('button', { className: 'primary', type: 'button', onclick: copy }, 'Скопіювати для ШІ'), copied), manual);
+    run.panel = panel; run.errorBox = errorBox;
+    const post = (op, data) => { if (frame && booted && frame.contentWindow) frame.contentWindow.postMessage({ br: key, op, data }, '*'); };
+    function fail(message, where = '') {
+      if (dead) return;
+      const same = errors.find(e => e.message === message && e.where.split('\n')[0] === where.split('\n')[0]);
+      if (same) same.count++; else if (errors.length < 30) errors.push({ message, where, count: 1 });
+      showErrors();
+    }
+    function showErrors() {
+      errorBox.hidden = !errors.length;
+      errorText.textContent = errors.map(e => e.message + (e.count > 1 ? ` (${e.count} разів)` : '')).join('\n');
+    }
+    function copy() {
+      const report = `Гра «${def.title}» дала помилки. Виправ їх і поверни новий ZIP. Решту гри не змінюй.\n\n` + errors.map((e, i) => `${i + 1}. ${e.message}\n${e.where}`).join('\n');
+      const show = () => { manual.hidden = false; manual.value = report; manual.focus(); manual.select(); copied.textContent = 'Скопіюйте цей текст і вставте в чат.'; };
+      if (navigator.clipboard) navigator.clipboard.writeText(report).then(() => { copied.textContent = 'Скопійовано. Вставте в той самий чат.'; }, show); else show();
+    }
+    const known = (id, op) => { const t = list.find(x => x.id === id); if (!t) fail(`${op}: немає команди ${JSON.stringify(id)}. Є: ${list.map(x => x.id).join(', ')}`); return t; };
+    const seconds = (v, op) => { if (typeof v === 'number' && v >= 1 && v <= LIMIT.seconds) return true; fail(`${op}: seconds має бути від 1 до ${LIMIT.seconds}, а не ${JSON.stringify(v)}`); return false; };
+    const ops = {
+      pong() { pong = performance.now(); },
+      error(d) { fail(text(d && d.message, 1500), text(d && d.where, 600)); },
+      open(d) {
+        d = d || {};
+        if (d.seconds !== undefined && d.seconds !== null && !seconds(d.seconds, 'BR.buttons.open')) return;
+        if (d.teams !== undefined && d.teams !== null && (!Array.isArray(d.teams) || !d.teams.length || !d.teams.every(t => known(t, 'BR.buttons.open')))) { if (!d.teams.length) fail('BR.buttons.open: порожній список teams'); return; }
+        const able = list.filter(t => t.active && (!d.teams || d.teams.includes(t.id)));
+        if (!able.length) return fail('BR.buttons.open: усі ці команди вибули');
+        driver.open({ seconds: d.seconds || 0, teams: able.map(t => t.id), all: d.all === true });
+      },
+      close() { driver.close(); },
+      timer(d) { if (d && d.seconds === 0) timer = 0; else if (seconds(d && d.seconds, 'BR.timer.start')) timer = d.seconds; },
+      score(d) {
+        const t = known(d && d.team, 'BR.score'); if (!t) return;
+        if (!Number.isInteger(d.delta) || Math.abs(d.delta) > 1e6) return fail('BR.score: бали мають бути цілим числом, а не ' + JSON.stringify(d.delta));
+        if (d.delta) driver.score(t.id, d.delta, text(d.reason, 60));
+      },
+      active(d) { const t = known(d && d.team, 'BR.active'); if (t) { t.active = d.on === true; driver.active(t.id, t.active); post('teams', list); } },
+      save(d) { if (JSON.stringify(d).length > LIMIT.save) return fail('BR.save: збереження більше за 1 МБ'); run.state = d; if (save) save(); },
+      storage(d) { if (JSON.stringify(d).length > LIMIT.save) return fail('localStorage: понад 1 МБ'); run.storage = d; if (save) save(); },
+      host(d) { host = d && typeof d === 'object' ? d : {}; draw(); },
+      finish() { if (run.over) return; run.over = true; timer = 0; driver.close(); if (finished) finished(); }
+    };
+    function draw() {
+      const d = host || {}, seen = new Set();
+      const usable = (x, what) => { if (x && typeof x.id === 'string' && x.id && !seen.has(x.id)) { seen.add(x.id); return true; } fail(`BR.host: ${what} потребує власного текстового id`); return false; };
+      hostTitle.textContent = text(d.title, 120) || def.title; hostText.textContent = host ? text(d.text, 2000) : 'Гра завантажується…';
+      answer.textContent = d.answer === undefined || d.answer === null || d.answer === '' ? '' : 'Відповідь: ' + text(d.answer, 1000);
+      fields.replaceChildren(...(Array.isArray(d.fields) ? d.fields : []).slice(0, LIMIT.fields).filter(f => usable(f, 'поле')).map(f => {
+        const options = (Array.isArray(f.options) ? f.options : []).slice(0, 100).map(o => o && typeof o === 'object' ? o : { value: o, label: o });
+        const input = f.type === 'select' ? dom('select', {}, ...options.map(o => new Option(text(o.label, 100), text(o.value, 200)))) : f.type === 'textarea' ? dom('textarea', { rows: 4 }) : dom('input', { type: ['number', 'checkbox', 'range', 'color'].includes(f.type) ? f.type : 'text' });
+        for (const k of ['min', 'max', 'step']) if (Number.isFinite(f[k])) input[k] = f[k];
+        if (f.type === 'checkbox') input.checked = !!f.value; else if (f.value !== undefined && f.value !== null) input.value = f.value;
+        input.read = () => f.type === 'select' ? (options[input.selectedIndex] || { value: null }).value : f.type === 'checkbox' ? input.checked : f.type === 'number' || f.type === 'range' ? input.value === '' ? null : Number(input.value) : input.value.slice(0, 20000);
+        input.dataset.id = f.id; return dom('label', {}, text(f.label, 80), input);
+      }));
+      actions.replaceChildren(...(Array.isArray(d.actions) ? d.actions : []).slice(0, LIMIT.actions).filter(a => usable(a, 'дія')).map(a => dom('button', {
+        type: 'button', className: { main: 'primary', ok: 'ok', bad: 'bad' }[a.style] || '', disabled: !!a.disabled || paused || run.over, style: /^#[0-9a-f]{6}$/i.test(a.color) ? 'background:' + a.color + ';color:' + (parseInt(a.color.slice(1, 3), 16) * 3 + parseInt(a.color.slice(3, 5), 16) * 6 + parseInt(a.color.slice(5), 16) > 1400 ? '#101312' : '#fff') : '',
+        onclick() { const values = {}; for (const i of fields.querySelectorAll('[data-id]')) values[i.dataset.id] = i.read(); post('action', { id: a.id, values }); }
+      }, text(a.label, 80) || a.id)));
+      fields.hidden = !fields.children.length; answer.hidden = !answer.textContent;
+    }
+    function message(e) {
+      const m = e.data;
+      if (!frame || e.source !== frame.contentWindow || !m) return;
+      if (m.op === 'hello' && !booted) {
+        booted = true; pong = performance.now(); post('boot', { files: def.files, entry: def.entry, teams: list, state: run.state, storage: run.storage });
+      } else if (m.br === key && Object.hasOwn(ops, m.op)) {
+        try { ops[m.op](m.data); } catch (x) { fail('Пульт не зрозумів команду ' + m.op + ': ' + x.message); }
+      }
+    }
+    // Moving a frame reloads it, so another screen starts from the last save.
+    run.mount = place => {
+      if (win) try { win.removeEventListener('message', message); } catch (e) { /* window closed */ }
+      if (frame) { try { frame.remove(); } catch (e) { /* window closed */ } driver.close(); }
+      timer = 0; host = null; booted = false; key = 'g' + Math.random().toString(36).slice(2) + Date.now(); draw();
+      win = place.ownerDocument.defaultView; win.addEventListener('message', message);
+      frame = place.ownerDocument.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock'); frame.allow = 'autoplay; fullscreen; gamepad'; frame.title = 'Екран гри'; frame.srcdoc = PAGE;
+      place.replaceChildren(frame);
+    };
+    run.input = post;
+    run.fail = fail; run.showErrors = showErrors;
+    run.teams = (next, by) => {
+      const before = list; list = next.map(t => ({ ...t, active: (before.find(x => x.id === t.id) || t).active }));
+      post('teams', list);
+      for (const t of list) { const old = before.find(x => x.id === t.id); if (old && old.score !== t.score) post('score', { team: t.id, score: t.score, delta: t.score - old.score, by: by ? by(t.id, t.score - old.score) : 'host' }); }
+    };
+    run.list = () => list;
+    run.pause = on => { if (paused === on) return; paused = on; post(on ? 'pause' : 'resume'); draw(); };
+    const clock = setInterval(() => {
+      const n = performance.now(), d = Math.min((n - last) / 1000, 2) * run.speed; last = n;
+      if (paused || !booted || timer <= 0) return;
+      timer -= d; if (timer <= 0) { timer = 0; post('time', {}); }
+    }, 100);
+    const watchdog = setInterval(() => {
+      if (!booted || document.hidden) { pong = performance.now(); return; }
+      post('ping');
+      if (performance.now() - pong > 6000) { pong = performance.now(); fail('Гра не відповідає понад 6 секунд. Можливо, нескінченний цикл.'); }
+    }, 1000);
+    run.stop = () => { dead = true; clearInterval(clock); clearInterval(watchdog); if (win) try { win.removeEventListener('message', message); } catch (e) { /* closed */ } if (frame) try { frame.remove(); } catch (e) { /* closed */ } frame = null; };
+    draw();
+    return run;
+  }
+  return { read, start, isGame, dom };
+})();
