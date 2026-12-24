@@ -205,9 +205,16 @@ public class ExpressiveStyleTest {
     View screen = StageJourneyTest.console(app);
     for (String phase : new String[]{"ready", "open", "answer", "resolved"}) {
       JSONObject state = StageJourneyTest.renderConsole(app, phase, false, 0);
-      state.getJSONObject("arena").put("view", "auto").put("publicView", "auto");
+      state.getJSONObject("arena").put("view", "auto").put("publicView", "question")
+          .put("textShown", true).put("answerShown", false);
       callInstanceMethod(app.remote, "render");
       shot(screen, "console-" + phase, 360, 800);
+      android.view.ViewGroup hall = org.robolectric.util.ReflectionHelpers.getField(app.remote, "projectorControls");
+      for (int i = 0; i < hall.getChildCount(); i++) {
+        View button = hall.getChildAt(i);
+        assertEquals("Hall controls are part of this picture", View.VISIBLE, button.getVisibility());
+        assertTrue("A hall button is cut off: " + phase, button.getTop() >= 0 && button.getBottom() <= hall.getHeight());
+      }
     }
   }
 

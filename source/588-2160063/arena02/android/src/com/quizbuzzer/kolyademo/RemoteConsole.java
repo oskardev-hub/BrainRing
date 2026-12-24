@@ -489,7 +489,7 @@ final class RemoteConsole {
     // Put the private answer above the projector controls on every phone.
     LinearLayout tools = compact ? host.col() : host.row();
     projectorControls=tools;
-    tools.setGravity(Gravity.CENTER_VERTICAL);
+    tools.setGravity(Gravity.TOP); // centring would push the buttons up by their lower margin
     tools.setBaselineAligned(false);
     tools.setPadding(0,0,0,0);
     showQuestion = host.button("", host.SOFT, host.INK, null);
