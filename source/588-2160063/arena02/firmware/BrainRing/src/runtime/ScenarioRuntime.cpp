@@ -69,6 +69,7 @@ TaskMemory::Object<Scenario::Service> scenario;
 bool takeGame(void *){return lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(30))==pdTRUE;}
 void releaseGame(void *){xSemaphoreGive(lock);}
 bool unavailable(void *){return suiteActive()||managedBusy()||desktopActive()||operatorFixedArenaActive()||originalActiveLocked();}
+Scenario::HardwareStatus hardwareNow; // guarded by the game lock
 bool resizeAllowed(void *,unsigned count,bool starting){
   return starting?canStartScenarioRoster(count):canResizeTeams(count);
 }
@@ -99,7 +100,17 @@ bool sameOrigin(const char *origin,const char *host,bool tls) {
 }
 void scenarioBegin() {
   if(!scenarioFilesLock)scenarioFilesLock=xSemaphoreCreateMutex();
-  if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->bindClassicHall();scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->hash=sha;scenario->random=randomSession;}}
+  if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->bindClassicHall();scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->devices=[](void *,Scenario::HardwareStatus &out){out=hardwareNow;};scenario->hash=sha;scenario->random=randomSession;}}
+}
+// Radio sessions belong to the loop task; web tasks only see this copy.
+void scenarioHardware(uint32_t now) {
+  static uint32_t last=0;static ButtonHealth buttons[BrainRadio::BUTTON_CAPACITY];
+  if(last&&uint32_t(now-last)<500)return;
+  last=now|1;
+  Scenario::HardwareStatus next;next.input=inputSourceMode();
+  const unsigned count=buttonHealth(buttons,BrainRadio::BUTTON_CAPACITY,now);
+  for(unsigned i=0;i<count;++i)next.add(buttons[i].role,buttons[i].linked,buttons[i].sleeping,buttons[i].percent);
+  xSemaphoreTake(lock,portMAX_DELAY);hardwareNow=next;xSemaphoreGive(lock);
 }
 bool scenarioActiveLocked(){return scenario&&scenario->active();}
 // BLE 0x70 byte 4 (Android TeamRosterState): 0x80 says the high nibble
@@ -176,7 +187,8 @@ bool scenarioRestoreLocked(const Scenario::Game &g,const Scenario::CommandLedger
 Scenario::Response scenarioWeb(const Scenario::Request &original,const char *token,bool brHeader,OperatorWeb::Peer peer,const char *origin,const char *host) {
   Scenario::Request request=original;
   if(strcmp(request.method,"GET")&&(!brHeader||!sameOrigin(origin,host,peer.tls)))return Scenario::error("forbidden",403);
-  request.device=operatorAuthorizedDevice(token,peer);
+  const bool hall=!strcmp(request.route,"public")&&!strcmp(request.method,"GET"); // needs no login
+  if(!hall&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
   FilesGuard files(pdMS_TO_TICKS(20));if(!files.held)return Scenario::error("busy",503);
   if(!scenario)return Scenario::error("memory",503);
   xSemaphoreTake(lock,portMAX_DELAY);

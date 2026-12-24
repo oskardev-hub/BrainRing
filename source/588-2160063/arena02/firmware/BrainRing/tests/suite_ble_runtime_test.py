@@ -24,10 +24,13 @@ support = r'''
 #include "BlePeer.h"
 namespace BrainRadio {constexpr int BUTTON_CAPACITY=128;}
 namespace BrainOta {
-struct BootHealth {bool ready=false; void poll(bool ok,uint32_t){ready=ok;}};
+struct BootHealth {bool ready=false,trial=false; void poll(bool ok,uint32_t){ready=ok;} bool pending(){return trial;}};
 struct Packet {};
 bool decode(const uint8_t*,int,Packet&){return false;}
 }
+struct Chip {unsigned restarts=0;void restart(){++restarts;}} ESP;
+void delay(uint32_t){}
+void quizLog(const char*,...){}
 struct App {uint8_t app_elf_sha256[32]={42};} app;
 const App* esp_ota_get_app_description(){return &app;}
 using portMUX_TYPE=int;
@@ -57,7 +60,9 @@ bool connected=true,statusSubscribed=true,held=false;
 int uploads=0,resets=0;
 uint8_t sample=0,stagedRole=0;
 uint32_t managedLampStageRelease(){return 2160070;}
-bool wirelessHealthy(){return true;}
+bool radioUp=true,localWifi=false;
+bool wirelessHealthy(){return radioUp;}
+bool managedLocalWifi(){return localWifi;}
 bool managedBootPrerequisites(){return true;}
 void managedStatus(uint8_t*b){b[5]=stagedRole?19:16;b[13]=stagedRole;b[9]=++sample;}
 void managedLoop(uint32_t){}
@@ -144,7 +149,15 @@ int main(){
  auto committed=readReply();assert(committed[19]==0xfa&&resets==1);
  assert(writeFrame(nextHello));assert(readReply()==committed);
  suiteLoop(6200);assert(readReply()==committed&&resets==1);
- puts("PASS OTA immediate HELLO read, exact retry, nonce, queue full, wrap, reconnect, busy reason, reset receipt");
+ // A new image whose radio never comes up returns to the previous one after
+ // 120 s, but not during local Wi-Fi maintenance and never once it is confirmed.
+ radioUp=false;health.ready=false;health.trial=true;
+ suiteLoop(119000);assert(ESP.restarts==0);
+ localWifi=true;suiteLoop(120000);assert(ESP.restarts==0);
+ localWifi=false;suiteLoop(120001);assert(ESP.restarts==1);
+ health.trial=false;suiteLoop(130000);assert(ESP.restarts==1);
+ radioUp=true;suiteLoop(130001);assert(health.ready);
+ puts("PASS OTA immediate HELLO read, exact retry, nonce, queue full, wrap, reconnect, busy reason, reset receipt, unhealthy first boot returns");
 }
 '''
 

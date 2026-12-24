@@ -42,7 +42,16 @@ static void verdict(uint8_t *p, const ControllerCore &core, uint16_t seq) {
   ControllerCore::checksum(p);
 }
 
+static void phoneSettingsLimits(){
+  // The phone disconnects on a settings read outside its limits.
+  ControllerCore c;c.waitSeconds=215;c.answerSeconds=600;uint8_t p[20],raw[20];
+  ScopedBle::config(c,0x46,p,false);uint8_t sum=0;for(uint8_t b:p)sum^=b;
+  assert(!sum&&p[14]==120&&p[15]==44&&p[16]==1&&c.waitSeconds==215);
+  c.answerSeconds=2;ScopedBle::config(c,0x46,p,false);assert(p[15]==3&&!p[16]);
+  c.waitSeconds=30;c.answerSeconds=0;ScopedBle::config(c,0x46,p,false);c.config(0x46,raw);assert(!memcmp(p,raw,20));
+}
 int main(int argc, char **argv) {
+  phoneSettingsLimits();
   ControllerCore core = activeAttempt();
   uint8_t packet[20];
   if (argc == 2 && !strcmp(argv[1], "snapshot")) {

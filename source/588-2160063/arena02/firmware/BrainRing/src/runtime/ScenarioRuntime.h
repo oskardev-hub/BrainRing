@@ -29,6 +29,8 @@ bool scenarioSave(const uint8_t *classic,const ControllerCore &captured,const Sc
 bool scenarioLoad(uint8_t *record,bool &exists);
 bool scenarioRestoreLocked(const Scenario::Game &,const Scenario::CommandLedger &,uint32_t now);
 Scenario::Response scenarioWeb(const Scenario::Request &,const char *token,bool brHeader,OperatorWeb::Peer peer,const char *origin,const char *host);
-uint32_t operatorAuthorizedDevice(const char *token,OperatorWeb::Peer peer);
+// False when the access list is momentarily locked: not an answer about the browser.
+bool operatorAuthorizedDevice(const char *token,OperatorWeb::Peer peer,uint32_t &device);
+void scenarioHardware(uint32_t now); // loop task: refresh the console's button summary
 bool operatorFixedArenaActive();
 }

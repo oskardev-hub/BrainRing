@@ -92,7 +92,7 @@ controls behind actual capability evidence.
 {
   boot, rev, api: 1, fw, mode: 'arena'|'classic'|'lamp',
   teams: [{name,color:'#rrggbb',active,eligible,score,cards?:[[abilityIndex,have,used]]}],
-  persist: {ok,free,recoveryFailed}, hardware?: {input,buttons:[{role,linked,asleep,mv}]},
+  persist: {ok,free,recoveryFailed}, hardware?: {input,sig,buttons:[[role,state,percent?]]},
   // Pair/access should be projected from BrowserAccess only if included.
   arena: {
     session, scenario, title, state:'running'|'finished', rehearsal,

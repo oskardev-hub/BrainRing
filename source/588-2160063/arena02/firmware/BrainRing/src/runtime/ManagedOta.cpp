@@ -605,17 +605,6 @@ uint8_t managedSelectButtons(const uint8_t* selectedMac,uint32_t seq){
   nextCheck=0;lastError=0;state=MU_READY;return 0;
 }
 #if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
-// Rollback: the previous signed image stays intact in the other app slot after an update.
-// Selecting it again is a plain boot-slot switch; the bootloader still validates it and falls
-// back to this image if it is damaged. The anti-rollback floor is untouched, so later signed
-// updates stay possible. Only allowed while no game is running.
-static const esp_partition_t* rollbackTarget(){
-  const esp_partition_t*run=esp_ota_get_running_partition();
-  const esp_partition_t*other=run?esp_ota_get_next_update_partition(run):nullptr;
-  esp_app_desc_t desc;
-  if(!other||other==run||esp_ota_get_partition_description(other,&desc)!=ESP_OK)return nullptr;
-  return other;
-}
 static uint8_t maintenanceCheck(){
   if(rebootAt||worker||waiting||activationPending||ManagedCheckpoint::held||cache.status().state==2||!managedBootHealthy()||desktopActive())return 12;
   xSemaphoreTake(lock,portMAX_DELAY);
@@ -623,15 +612,6 @@ static uint8_t maintenanceCheck(){
   xSemaphoreGive(lock);
   if(!idle||!desktopMaintenanceAllowed())return 12;
   return 0;
-}
-static uint8_t rollbackCommand(bool execute){
-  if(maintenanceCheck())return 12;
-  const esp_partition_t*target=rollbackTarget();
-  if(!target)return 5;
-  if(!execute)return 0;
-  if(esp_ota_set_boot_partition(target)!=ESP_OK){lastError=6;return 9;}
-  quizLog("OTA ROLLBACK to slot at 0x%lx",(unsigned long)target->address);
-  state=MU_RESTARTING;rebootAt=millis()+1500;lastError=0;return 0;
 }
 #endif
 // Only the authenticated BLE lane can submit the full confirmation frame.
@@ -681,7 +661,10 @@ uint8_t managedCommand(uint8_t op){
   }
   if(op==23)return managedSelectButtons(nullptr,managedButtonCacheRelease());
 #if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
-  if(op==28||op==29)return rollbackCommand(op==29);
+  // Rollback by a plain slot switch is retired: the other slot may hold the
+  // button image or bytes whose signature check failed, and nothing records
+  // which. Recovery is the bootloader's own rollback, or a signed update.
+  if(op==28||op==29)return 5;
 #endif
   if(op==22)return 5;
   return 5;
@@ -849,7 +832,10 @@ void managedLoop(uint32_t now){
   if(localActive)return;
 
   if(rebootAt&&int32_t(now-rebootAt)>=0){ESP.restart();return;}
-  if(!worker&&cache.status().state==2&&managedBootHealthy()&&managedBootPrerequisites()
+  // Only after a boot, never while this process awaits its own restart: the
+  // running image is still the old one then, and "reconciling" would cancel
+  // the installation that was just confirmed.
+  if(!rebootAt&&!worker&&cache.status().state==2&&managedBootHealthy()&&managedBootPrerequisites()
       &&(!nextActivationCheck||int32_t(now-nextActivationCheck)>=0)){
     nextActivationCheck=now+5000;
     const auto outcome=cache.reconcileActivation(true,1);
@@ -859,6 +845,30 @@ void managedLoop(uint32_t now){
       fastDiagnostic(outcome==StagedOta::ActivationOutcome::Accepted?"activation_accepted":"activation_abandoned");
     }else if(outcome==StagedOta::ActivationOutcome::StorageError){
       lastError=6;fastDiagnostic("activation_storage_error");
+    }
+  }
+  // The staged image itself is running although no activation was recorded
+  // (its slot was selected by an older lamp's slot switch). Accept it by its
+  // signed digest, or drop a stage that can never be installed again.
+  if(!rebootAt&&!worker&&cache.status().state==1&&cache.status().role==1&&managedBootHealthy()&&managedBootPrerequisites()){
+    const auto*active=esp_ota_get_running_partition();
+    if(active&&active->address==cache.status().address&&(cache.acceptRunning(true)||cache.discard())){
+      verifiedCache=interruptedInstall=false;state=ManagedCheckpoint::held?MU_PAUSED:MU_AVAILABLE;lastError=0;
+      fastDiagnostic("running_stage_accepted");
+    }
+  }
+  // Reading the paused game back can fail once, for example while RAM is short
+  // during start-up. Keep trying: the file stays, only a reboot helped before.
+  static uint32_t nextRecover=0;
+  if(ManagedCheckpoint::held&&!ManagedCheckpoint::restored&&!worker&&!rebootAt&&!desktopActive()
+      &&int32_t(now-nextRecover)>=0){
+    nextRecover=now+5000;
+    ManagedCheckpoint::recover();
+    if(ManagedCheckpoint::restored){
+      if(lastError==5)lastError=0;
+      interruptedInstall=cache.status().state==1&&cache.status().role==1;
+      state=interruptedInstall?MU_CHECKPOINTED:MU_PAUSED;
+      fastDiagnostic("checkpoint_restored_later");
     }
   }
   // A healthy reboot must not keep the game and LEDs dependent on a phone

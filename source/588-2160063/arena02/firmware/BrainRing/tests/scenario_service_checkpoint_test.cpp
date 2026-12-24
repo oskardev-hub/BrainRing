@@ -97,6 +97,17 @@ static void classicReplacement(){
     return true;
   };
   assert(race.cmd(start).error=="stale"&&!race.svc.active()&&race.core.live.phase==2);
+  // The phone saves a setting while the lamp checks a large source file.
+  Harness late;late.core.lamp.mode=false;late.get("state");
+  Race setting{0,&late};late.svc.context=&setting;late.svc.acquire=[](void *context){
+    auto &state=*static_cast<Race*>(context);
+    if(++state.calls==2){state.target->core.points=7;state.target->core.lastSequence=77;state.target->core.sequenceValid=true;}
+    return true;
+  };
+  {const auto r=late.cmd(start);assert(r.status==503&&r.error=="busy"&&!late.svc.active()&&late.core.points==7);}
+  for(const auto &f:late.fs.files)assert(f.first.find(".src")==std::string::npos);
+  late.svc.acquire=nullptr;assert(late.raw(late.last).ok&&late.svc.active()&&late.core.lastSequence==77);
+  late.ok(R"({"op":"session.finish"})");late.ok(R"({"op":"session.close"})");assert(late.core.points==7);
   puts("PASS Classic replacement: protected scores and progress, recovery, late confirmation, phase race and clean start");
 }
 
@@ -1058,4 +1069,15 @@ static void preciseNumericWireValues(){
   puts("PASS numeric values stay distinct on private state, re-save, score and reveal");
 }
 
-int main(){preciseNumericWireValues();blindAuctionReveal();explicitClipCue();timerSaveFence();timerCorrection();closedHallPolicy();explicitClassicRestart();editorRevisionFences();persistencePoll();lateConfirmationOnReplacedGame();commandsSourceAndReplay();transactionalUploadAndFaults();combinedCheckpointRecovery();compactJournalAndCapacity();rehearsalsHistoryAndPages();recoverExactSessionSource();recoveryFaultAdmission();archiveIntegrity();}
+static void gameKeepsRoomToSave(){
+  // Uploading another scenario during a game must not take the space that the
+  // game needs for its checkpoints; without a game the same upload is fine.
+  Harness h;h.begin();std::string big=source;big.insert(big.size()-1,",\"extra\":\""+std::string(3000,'x')+"\"");
+  const auto put=[&](const char *key){Request r;r.method="PUT";r.route="scenario";const std::string q=std::string("id=demo2&offset=0&final=0&base=0&upload=")+key;
+    r.query=q.c_str();r.device=11;r.now=++h.now;r.body=big.data();r.length=big.size();return reply(h.svc.handle(r));};
+  h.fs.capacity-=h.fs.free()-(big.size()+2*Checkpoint::Size);
+  assert(put("one").error=="storage");
+  h.fs.capacity+=5*4096;assert(put("one").ok);
+  printf("PASS storage reserve of a running game: %u bytes\n",unsigned(Service::GameReserve));
+}
+int main(){gameKeepsRoomToSave();preciseNumericWireValues();blindAuctionReveal();explicitClipCue();timerSaveFence();timerCorrection();closedHallPolicy();explicitClassicRestart();editorRevisionFences();persistencePoll();lateConfirmationOnReplacedGame();commandsSourceAndReplay();transactionalUploadAndFaults();combinedCheckpointRecovery();compactJournalAndCapacity();rehearsalsHistoryAndPages();recoverExactSessionSource();recoveryFaultAdmission();archiveIntegrity();}

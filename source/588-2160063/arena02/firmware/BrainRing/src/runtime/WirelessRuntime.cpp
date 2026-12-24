@@ -99,10 +99,15 @@ uint16_t shownBattery(unsigned i,uint32_t now){
  const bool fresh=roster.entries[i][6]&&batteryMv[i]&&uint32_t(now-batteryAt[i])<900000;
  return batteryShown[i].update(fresh?batteryMv[i]:0);
 }
-// Off until the game core arbitrates by contact time (see RadioProtocol.h).
-// When on, beacons ask buttons for press age and team edges carry contact time.
-bool pressAgeEnabled=false;
+// Beacons ask buttons for press age and team edges carry contact time; the game
+// loop orders them (InputTimeline::awaitsRivals). Older buttons report 0 = arrival.
+bool pressAgeEnabled=true;
 uint8_t lastClaimMac[6]={};uint32_t lastClaimToken=0,lastClaimBoot=0,lastClaimSeq=0;uint8_t lastClaimRole=255;
+struct LiveAnnouncement {
+ uint16_t round;uint8_t phase,team; // C++11 aggregate, zero-initialized as a static
+ bool operator==(const LiveAnnouncement&o)const{return round==o.round&&phase==o.phase&&team==o.team;}
+};
+uint8_t beaconBurst=0;
 const uint8_t broadcast[6]={255,255,255,255,255,255};
 uint8_t channel(){uint8_t c=6;wifi_second_chan_t s;esp_wifi_get_channel(&c,&s);return c;}
 bool peer(const uint8_t*m){static uint8_t cache[17][6]={};static uint32_t used[17]={};static unsigned cursor=0;bool broad=!memcmp(m,broadcast,6);if(esp_now_is_peer_exist(m)){for(unsigned i=0;i<17;i++)if(!memcmp(cache[i],m,6))used[i]=millis();return true;}if(!broad){unsigned pick=0;for(unsigned i=1;i<17;i++){if(!used[i]){pick=i;break;}if(used[pick]&&int32_t(used[i]-used[pick])<0)pick=i;}(void)cursor;if(used[pick])esp_now_del_peer(cache[pick]);memcpy(cache[pick],m,6);used[pick]=millis()|1;}esp_now_peer_info_t p={};memcpy(p.peer_addr,m,6);p.ifidx=WIFI_IF_STA;return esp_now_add_peer(&p)==ESP_OK;}
@@ -113,7 +118,16 @@ void receive(const uint8_t*m,const uint8_t*b,int n){if(managedReceive(m,b,n)||su
 #endif
  Rx r;
  if(!decode(b,n,r.p)){if(n!=sizeof(Packet))return;memcpy(&r.p,b,n);if(r.p.version!=2||r.p.id>4&&r.p.id!=255||r.p.crc!=checksum(r.p))return;r.legacy=true;r.p.version=3;seal(r.p);if(!decode((const uint8_t*)&r.p,n,r.p))return;}
- if(r.p.type!=HELLO&&r.p.type!=STATE&&r.p.type!=CLAIM)return;memcpy(r.mac,m,6);r.at=millis();if(inbox&&xQueueSend(inbox,&r,0)!=pdTRUE)droppedRx.fetch_add(1,std::memory_order_relaxed);}
+ if(r.p.type!=HELLO&&r.p.type!=STATE&&r.p.type!=CLAIM)return;memcpy(r.mac,m,6);r.at=millis();
+ // A button repeats an edge every 4 ms until the game loop confirms it. When
+ // the loop is late, those copies must not push out another team's press: the
+ // first copy already waits in the queue with the earliest time.
+ if(inbox&&r.p.type==STATE&&uxQueueMessagesWaiting(inbox)>=16){
+  static struct {uint8_t mac[6];uint32_t boot,sequence,at;bool down;} queued[BrainRadio::BUTTON_CAPACITY];static unsigned next=0;
+  for(const auto &q:queued)if(q.at&&uint32_t(r.at-q.at)<150&&q.boot==r.p.boot&&q.sequence==r.p.sequence&&q.down==bool(r.p.down)&&!memcmp(q.mac,m,6))return;
+  auto &q=queued[next];next=(next+1)%BrainRadio::BUTTON_CAPACITY;memcpy(q.mac,m,6);q.boot=r.p.boot;q.sequence=r.p.sequence;q.down=r.p.down;q.at=r.at|1;
+ }
+ if(inbox&&xQueueSend(inbox,&r,0)!=pdTRUE)droppedRx.fetch_add(1,std::memory_order_relaxed);}
 void legacyFeedback(const Rx&r,uint8_t role){Packet p=make(ACK,r.p.boot,r.p.sequence,role==HOST_ROLE?4:role,r.p.down,channel(),false);p.version=2;p.token=r.p.token;p.color=role<ControllerCore::TEAMS?core.colors[role]:0xffffff;seal(p);if(peer(r.mac))esp_now_send(r.mac,(uint8_t*)&p,sizeof(p));}
 bool owner(uint32_t epoch){xSemaphoreTake(lock,portMAX_DELAY);bool v=connected&&blePeer.current(epoch);xSemaphoreGive(lock);return v;}
 bool save(const ButtonRoster&next){uint8_t check[ButtonRoster::BYTES];return storage&&radioPrefs.putBytes("roster",next.entries,sizeof(next.entries))==sizeof(next.entries)&&radioPrefs.getBytes("roster",check,sizeof(check))==sizeof(check)&&!memcmp(check,next.entries,sizeof(check));}
@@ -185,9 +199,13 @@ void loadSlot(unsigned slot){
  char name[24];SlotFiles::path(name,slot);
  if(!quizFilesystemReady()){badProfile[slot]=true;return;}
  if(!LittleFS.exists(name))return;
- SlotProfile record;
- if(!SlotFiles::read(name,slot,record)){
-   badProfile[slot]=true;quizLog("Radio profile read failed %u",slot);return;
+ SlotProfile record;bool good=false;
+ for(int attempt=0;attempt<3&&!good;++attempt)good=SlotFiles::read(name,slot,record);
+ if(!good){
+   // The filesystem works but this record is damaged. Play with defaults and
+   // let the next saved change rewrite it: refusing forever would also keep a
+   // pending settings journal, and with it every new game, blocked.
+   quizLog("Radio profile damaged %u; defaults until saved again",slot);return;
  }
  auto *opt=record.data+SlotProfile::Options;
  if(!optionsTransaction.ownsSlot(slot)){
@@ -661,8 +679,18 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
  // Keep the ESP-NOW control plane responsive without flooding the shared
  // 2.4GHz radio. Buttons accept a 600ms liveness gap, so these intervals leave
  // ample margin while materially reducing collisions with BLE/Wi-Fi.
- if(ready&&uint32_t(now-lastBeacon)>=50){lastBeacon=now;sendWakeContext(broadcast);}
  static FeedbackCadence cadence;
+ // A button can only play a round it has heard of, and lights up when told.
+ // Announce every transition at once to all buttons instead of leaving it to
+ // the next 50 ms beacon and the 200 ms light refresh: otherwise a quick press
+ // is refused and one team sees "go" later than another. Broadcasts are not
+ // acknowledged, hence three.
+ static LiveAnnouncement announced;
+ xSemaphoreTake(lock,portMAX_DELAY);
+ const LiveAnnouncement live={core.inputRound,core.live.phase,core.live.team};
+ xSemaphoreGive(lock);
+ if(!(live==announced)){announced=live;beaconBurst=3;cadence.expedite();}
+ if(ready&&uint32_t(now-lastBeacon)>=(beaconBurst?5u:50u)){lastBeacon=now;if(beaconBurst)--beaconBurst;sendWakeContext(broadcast);}
  if(ready)cadence.poll(now,[&](unsigned i){
    if(!roster.entries[i][6]||!sessions[i].bound||uint32_t(now-sessions[i].seen)>=1000)
      return false;

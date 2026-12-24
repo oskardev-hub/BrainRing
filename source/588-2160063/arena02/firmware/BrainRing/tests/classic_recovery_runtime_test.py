@@ -130,7 +130,12 @@ bool scenarioLoad(uint8_t *record,bool &exists){Scenario::CheckpointStore store(
 bool scenarioRestoreLocked(const Scenario::Game &,const Scenario::CommandLedger &,uint32_t){return true;}
 #endif
 
+std::vector<uint16_t> refused;
 bool notifyFrame(const uint8_t *p, size_t n, uint32_t epoch) {
+  if (epoch == blePeer.epoch && n == 5 && p[0] == 0x45 && p[4] == 2) { // storage failed
+    refused.push_back(uint16_t(p[2]) | (uint16_t(p[3]) << 8));
+    return true;
+  }
   assert(epoch == blePeer.epoch && n == 4 && p[0] == 0x41);
   acknowledged.push_back(uint16_t(p[2]) | (uint16_t(p[3]) << 8));
   return true;
@@ -251,7 +256,19 @@ int main() {
   assert(persisted(core).matches(first));
   assert(!classicReceiptCurrentLocked());
   serviceSettings(true);
-  assert(!scheduled);
+  assert(!scheduled && pendingAck && refused.empty());
+  // The phone hears about a save that keeps failing before it gives up on the
+  // link, once; the lamp goes on retrying.
+  const auto failedAt = clockMs;
+  while (clockMs < failedAt + 9000) {
+    clockMs += 500;
+    serviceSettings(true);
+    if (scheduled) stepStorage(), serviceSettings(true);
+    assert(clockMs >= failedAt + 7900 || refused.empty());
+  }
+  assert(refused.size() == 1 && refused[0] == 12 && !pendingAck);
+  assert(acknowledged.size() == 1 && persisted(core).matches(first));
+  acknowledge(12);
 
   // The retry can commit with either backend. An interrupted connection
   // does not send the old confirmation to a replacement BLE session.

@@ -13,6 +13,18 @@ constexpr uint8_t Snapshot = 0x58;
 // 12..18 and still validates the checksum, scores and question normally.
 inline void config(const ControllerCore &core,uint8_t kind,uint8_t *p,bool recoveryBlocked) {
   core.config(kind,p);
+  if(kind==0x46){
+    // A tournament or a PC may run a longer clock than the phone's settings
+    // screen allows (120/300 s). The phone drops the link on such a read, so
+    // report the nearest allowed value; the live snapshot has the real time.
+    const uint16_t answer=uint16_t(p[15])|(uint16_t(p[16])<<8);
+    const uint16_t shown=answer>300?300:answer&&answer<3?3:answer;
+    if(p[14]<=120&&shown==answer)return;
+    if(p[14]>120)p[14]=120;
+    p[15]=uint8_t(shown);p[16]=uint8_t(shown>>8);
+    ControllerCore::checksum(p);
+    return;
+  }
   if(kind!=0x53||!recoveryBlocked||core.live.phase!=7)return;
   p[12]=0xc0;p[13]=core.live.roundToken;p[14]=core.live.phase;
   for(unsigned i=0;i<4;++i)p[15+i]=uint8_t(core.generation>>(8*i));

@@ -14,7 +14,7 @@
   &nbsp;·&nbsp; <a href="docs/development/RELEASE-HISTORY.md">Все версии</a>
   &nbsp;·&nbsp; <a href="docs/development/VERIFY-UPDATE-RU.md">Проверить файлы</a>
 </p>
-<p align="center"><a href="#установка">Установка</a> · <a href="#первый-раунд">Первый раунд</a> · <a href="#документация">Документация</a></p>
+<p align="center"><a href="#установка">Установка</a> · <a href="#первый-раунд">Первый раунд</a> · <a href="#документация">Документация</a> · <a href="docs/CONTINUE.md">Продолжить разработку</a></p>
 
 <p align="center">
   <a href="docs/images/brainring-hall-608.png"><img src="docs/images/brainring-hall-608.png" width="780" alt="Экран зала BrainRing 608: вопрос, центральный таймер и выделенная команда «Варта»"></a>

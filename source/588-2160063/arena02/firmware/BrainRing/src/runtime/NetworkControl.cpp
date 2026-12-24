@@ -91,7 +91,7 @@ void serviceWifiSettings(){
  xSemaphoreTake(lock,portMAX_DELAY);
  if(blePeer.current(key.epoch)&&connected){
   if(ok){core.lastSequence=key.sequence;core.sequenceValid=true;pendingSequence=key.sequence;pendingAckEpoch=key.epoch;pendingAck=true;}
-  else {rejectedSequence=key.sequence;pendingRejectEpoch=key.epoch;pendingReject=true;}
+  else {rejectedSequence=key.sequence;pendingRejectEpoch=key.epoch;pendingReject=pendingRejectStorage=true;}
  }
  xSemaphoreGive(lock);
  stagedWifi=WifiConfig();abortUploadAfterSave=false;wifiWork.retire();
@@ -113,7 +113,10 @@ void initializeWifi(){
  loadApMode();publishRouterConfig();restart=true;
 }
 static void station(){WiFi.mode(apUp?WIFI_AP_STA:WIFI_STA);WiFi.setSleep(true);WiFi.setAutoReconnect(false);}
+static uint8_t homeChannel=0;
 static void join(uint32_t now,bool resetAssociation=false){
+ uint8_t current=0;wifi_second_chan_t second;
+ homeChannel=esp_wifi_get_channel(&current,&second)==ESP_OK?current:0;
  station();
  if(resetAssociation)WiFi.disconnect(false,false);
  disconnectReason.store(0);
@@ -186,6 +189,12 @@ void updateWifi(uint32_t now){
   if(!scanLaunching)esp_wifi_scan_stop();
   WiFi.scanDelete();scanning=false;scanLaunching=false;scanError=4;
   nextJoin=now;
+ }
+ // Searching for an absent router hops between channels, away from the buttons.
+ // Give it up for the question and try again when the game is idle.
+ if(!idle&&joining&&!routerAssociated()){
+  WiFi.disconnect(false,false);joining=awaitingDhcp=false;nextJoin=now;
+  if(homeChannel&&!apUp)esp_wifi_set_channel(homeChannel,WIFI_SECOND_CHAN_NONE);
  }
  if(idle&&!openingBle&&restart){
   restart=false;if(scanning)esp_wifi_scan_stop();scanning=false;scanLaunching=false;

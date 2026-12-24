@@ -2,6 +2,7 @@
 #include "../src/runtime/ControllerCore.h"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 static void remote(ControllerCore& c,uint8_t* p,uint8_t kind,uint8_t team,uint16_t seq){
  for(int i=0;i<20;i++)p[i]=0;
  p[0]=0x55;p[1]=4;p[2]=kind;p[3]=team;p[4]=c.live.roundToken;p[5]=c.live.phase;p[6]=c.live.team;p[17]=seq;p[18]=seq>>8;ControllerCore::checksum(p);
@@ -29,6 +30,34 @@ int main(){
   assert(t.push({0,true,200}));assert(c.press(t.take().id,200)==0);assert(c.scores[0]<0);
   assert(t.permitsRemote(w,230));assert(c.accept(p,20,230));assert(c.live.phase==2);assert(c.live.team==0);
   ++cases;
+ }
+ // Team 2 touched its button first, but its packet needed several radio retries.
+ // Whatever the arrival gap inside the window, the earlier contact wins.
+ for(uint32_t base:{1000u,0xfffffff0u})for(unsigned gap=1;gap<InputTimeline::RivalWindowMs;gap++){
+  ControllerCore c;c.reading(false,base-100,true);c.button(false,base-10);
+  InputTimeline q;const WiredCandidate none;bool sent=false;
+  for(uint32_t now=base+1;now!=base+80;now++){
+   if(now==base+1)assert(q.push({0,true,base+1}));
+   if(!sent&&now==base+gap){sent=true;assert(q.push({1,true,base}));}
+   while(q.count&&!q.awaitsRivals(now))c.press(q.items[0].id,q.items[0].at),q.take();
+   if(q.count)assert(!q.permitsRemote(none,now));
+  }
+  assert(c.live.phase==3&&c.live.team==2);++cases;
+ }
+ { // The decision is never held longer than the window, nor is the host.
+  InputTimeline q;assert(q.push({3,true,500}));
+  assert(q.awaitsRivals(500)&&q.awaitsRivals(523)&&!q.awaitsRivals(524));
+  q.clear();assert(q.push({BrainRadio::HOST_ROLE,true,500})&&!q.awaitsRivals(500));
+  q.clear();assert(q.push({InputTimeline::WiredTeamBase,true,500})&&!q.awaitsRivals(500));
+ }
+ { // A contact made before the deadline survives while it waits for rivals.
+  ControllerCore c;c.waitSeconds=5;c.reading(false,900,true);c.button(false,1000);
+  InputTimeline q;const WiredCandidate none;assert(q.push({2,true,5995}));
+  for(uint32_t now=5996;now<6040;now++){
+   while(q.count&&!q.awaitsRivals(now)){c.press(q.items[0].id,q.items[0].at);q.take();}
+   c.tick(c.live.phase==2?q.clockLimit(none,now):now);
+  }
+  assert(c.live.phase==3&&c.live.team==3);++cases;
  }
  InputTimeline t;for(unsigned i=0;i<InputTimeline::Capacity;i++)assert(t.push({0,true,100+i}));
  assert(!t.push({1,true,99}));assert(!t.permitsRemote(WiredCandidate(),1000));

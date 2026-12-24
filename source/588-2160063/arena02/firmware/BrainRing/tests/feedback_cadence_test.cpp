@@ -27,4 +27,25 @@ int main() {
       return true;
     });
   assert(receiverUpdates==5);
+
+  // A game transition reaches the whole room at once, still paced in batches,
+  // and does not leave a second refresh owed to silent slots.
+  FeedbackCadence burst;
+  uint32_t now=1000;
+  for(;now<1400;now++)burst.poll(now,[](unsigned i){return i<8;});
+  burst.expedite();
+  const uint32_t changed=now;
+  unsigned reached=0;
+  bool told[8]={};
+  for(;now<changed+20;now++){
+    unsigned sent=0;
+    burst.poll(now,[&](unsigned i){
+      if(i>=8)return false;
+      if(!told[i]){told[i]=true;++reached;}
+      ++sent;
+      return true;
+    });
+    assert(sent<=FeedbackCadence::batchLimit);
+  }
+  assert(reached==8);
 }

@@ -143,6 +143,8 @@ int main(int argc,char**argv){
  else if(test=="incomplete_transfer"){StagedOta s;assert(s.open("stage")&&s.begin(approval,2));assert(s.write(0,image.data(),100));assert(!s.finish()&&!s.activate(2)&&selected==running);}
  else if(test=="wrong_offset"){StagedOta s;assert(s.open("stage")&&s.begin(approval,2));assert(!s.write(128,image.data(),128)&&s.offset()==0&&selected==running);}
  else if(test=="boot_accept"){StagedOta s;stage(s);assert(s.activate(2));running=selected;StagedOta reboot;assert(reboot.open("stage"));assert(!reboot.acceptRunning(false));assert(reboot.acceptRunning(true)&&reboot.status().state==0);StagedOta again;assert(again.open("stage")&&again.status().state==0);}
+ // Lamps up to 2160071 can start a verified stage by a plain slot switch: no activation was recorded.
+ else if(test=="slot_switch_accept"){StagedOta s;stage(s);assert(s.status().state==1);running=selected=1-running;StagedOta reboot;assert(reboot.open("stage")&&!reboot.verify());assert(reboot.acceptRunning(true)&&reboot.status().state==0&&selected==running);Preferences p;p.begin("stage",false);assert(p.getUInt("floor",0)==approval.manifest.release);}
  else if(test=="rollback_floor"){Preferences p;p.begin("stage",false);p.putUInt("floor",approval.manifest.release+1);StagedOta s;assert(s.open("stage")&&!s.begin(approval,2)&&selected==running);}
  else if(test=="usb_floor"){StagedOta s;assert(s.open("stage",approval.manifest.release+1,2));assert(!s.begin(approval,2)&&selected==running);}
  else if(test=="usb_equal_release"){StagedOta s;assert(s.open("stage",approval.manifest.release,2)&&s.begin(approval,2));assert(selected==running);}
@@ -233,7 +235,7 @@ def run():
         shutil.copy2(images[0],d/'lamp.bin');shutil.copy2(images[1],d/'button.bin')
         cpp=d/'test.cpp';cpp.write_text(MAIN);binary=d/'native'
         subprocess.run(['g++','-std=c++17','-DBRAINRING_BUTTON_RELEASE=2160044','-Wno-deprecated-declarations','-fsanitize=undefined','-fno-sanitize-recover=all','-I'+str(inc),str(cpp),'-lcrypto','-o',str(binary)],check=True)
-        scenarios=['stage','restore_stage','cancel','cancel_activation','cancel_power_cut','torn_stage_record','bad_readback','bad_signature','post_stage_corruption','incomplete_transfer','wrong_offset','boot_accept','rollback_floor','usb_floor','usb_equal_release','other_role_cache','staged_before_usb','activation_failure','admission','button_unsigned','button_wrong_binding','button_low_power','button_in_use','button_enrollment','legacy_receiver_migration','button_stage_activate']
+        scenarios=['stage','restore_stage','cancel','cancel_activation','cancel_power_cut','torn_stage_record','bad_readback','bad_signature','post_stage_corruption','incomplete_transfer','wrong_offset','boot_accept','slot_switch_accept','rollback_floor','usb_floor','usb_equal_release','other_role_cache','staged_before_usb','activation_failure','admission','button_unsigned','button_wrong_binding','button_low_power','button_in_use','button_enrollment','legacy_receiver_migration','button_stage_activate']
         for scenario in scenarios:subprocess.run([str(binary),scenario,str(envelope),str(images[1])],check=True)
         print('Actual staging/button code, real ECDSA/SHA, simulated NVS/flash, UBSan:',len(scenarios),'passed')
         # A real test signature for 2160045 must be rejected by a newer USB

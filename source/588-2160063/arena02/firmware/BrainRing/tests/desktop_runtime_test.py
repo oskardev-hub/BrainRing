@@ -86,6 +86,8 @@ bool classicCheckpointCurrentLocked() { return checkpointCurrent; }
 bool buttonUpdate = false;
 bool routerTrafficAllowed() { return true; }
 bool managedHeld() { return hold; }
+bool recoveryBlocked = false;
+bool sessionRecoveryBlockedLocked() { return recoveryBlocked; }
 bool suiteActive() { return hold || buttonUpdate; }
 uint32_t managedSnapshotTime(uint32_t now) { return now; }
 void managedStatus(uint8_t *data) { data[5] = 16; }
@@ -240,6 +242,18 @@ int main() {
   const auto beforePoll = core.generation;
   const auto lastTouch = touched;
   const auto priorSession = sid;
+  // A stranger on the network who asks why the lamp is busy must not learn the
+  // number which lets the owner reconnect from another address.
+  const bool wasActive = active; const auto priorOwner = owner; const auto priorPort = ownerPort; const auto priorSent = sent;
+  touched = clockMs; active = true; sid = 0x1234567; owner = IPAddress(42); ownerPort = 48539;
+  const auto sessionShown = [&](uint32_t ip, uint16_t port) {
+    requestIp = ip; requestPort = port;
+    sent = clockMs + 1; exchange(frame(6), 2); // no periodic report in between
+    return get(response.data() + 16);
+  };
+  assert(sessionShown(99, 48540) == 0 && sessionShown(42, 48540) == 0 && sessionShown(42, 48539) == sid);
+  active = wasActive; owner = priorOwner; ownerPort = priorPort; sent = priorSent;
+  sid = priorSession; touched = lastTouch; requestIp = 42; requestPort = 48539;
   publicPoll(0);
   assert(response[11] == 1 && response[24] == uint8_t(core.question));
   noPublicScores();

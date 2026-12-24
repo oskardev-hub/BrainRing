@@ -125,6 +125,9 @@ void suiteLoop(uint32_t now){
  // Require actual initialized services and a recoverable checkpoint instead.
  // Pending images retain the BootHealth five-second verification window.
  if(!health.ready&&now>=5000)health.poll(bleStartupState.load()==2&&wirelessHealthy()&&managedBootPrerequisites(),now);
+ // A new image whose radio or storage never comes up would otherwise sit there
+ // unreachable. Its next restart lets the bootloader return the previous one.
+ if(!health.ready&&now>=120000&&!managedLocalWifi()&&health.pending()){quizLog("OTA first boot not healthy: returning to the previous image");delay(50);ESP.restart();}
  if(!identityPublished&&health.ready){
   const auto*app=esp_ota_get_app_description();if(app){uint8_t b[20]={0xb9,1};memcpy(b+2,app->app_elf_sha256,16);
    portENTER_CRITICAL(&mux);memcpy(bootIdentity,b,20);portEXIT_CRITICAL(&mux);identityPublished=true;}

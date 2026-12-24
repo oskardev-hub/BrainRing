@@ -135,11 +135,13 @@ void operatorBegin() {
   accessLock=xSemaphoreCreateMutex();
 }
 
-uint32_t operatorAuthorizedDevice(const char *token,OperatorWeb::Peer peer) {
-  if(!takeAccess(pdMS_TO_TICKS(20)))return 0;
+bool operatorAuthorizedDevice(const char *token,OperatorWeb::Peer peer,uint32_t &id) {
+  id=0;
+  // State reads hold this lock while they wait for the game: allow for both.
+  if(!takeAccess(pdMS_TO_TICKS(60)))return false;
   const auto *device=access.authorized(token,peer.tls,millis());char proof[33]={};
   if(!device&&OperatorApi::cookieValue(peer.cookies,peer.tls,proof))device=access.credential(proof,peer.tls,digest);
-  const uint32_t id=device?device->id:0;xSemaphoreGive(accessLock);return id;
+  id=device?device->id:0;xSemaphoreGive(accessLock);return true;
 }
 
 bool operatorAccessRead(uint8_t index, uint8_t *frame) {

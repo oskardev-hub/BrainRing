@@ -9,7 +9,8 @@ bool arenaPublicWeb(char *out) {
   static uint32_t webBoot = esp_random() | 1;
   uint8_t frames[WebPublic::FrameSize];
   WebPublic::capture(frames, core, managedSnapshotTime(millis()), webBoot,
-                     desktopActive() || suiteActive() || operatorArenaActive());
+                     desktopActive() || suiteActive() || operatorArenaActive() ||
+                     sessionRecoveryBlockedLocked()); // unreadable, not a 0:0 final
   xSemaphoreGive(lock);
   WebPublic::hex(frames, out);
   return true;

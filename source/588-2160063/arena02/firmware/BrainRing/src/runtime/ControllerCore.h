@@ -425,6 +425,9 @@ struct ControllerCore {
     return -1;
   }
   int tick(uint32_t now) {
+    // The boundary only rejects presses older than the round. Let it lapse, or
+    // a question left open for 25 days would look "in the future" on rollover.
+    if (inputRoundTimed && int32_t(now - inputRoundAt) > 60000) inputRoundTimed = false;
     if(showHold) return 0;
     if (lamp.mode) {
       if (lamp.cycle && elapsed(now, lamp.changedAt) >= lamp.interval * 1000UL) {

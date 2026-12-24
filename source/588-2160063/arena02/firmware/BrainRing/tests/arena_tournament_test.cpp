@@ -192,6 +192,15 @@ int main() {
     CHECK(ok(send(pc, "a_buy", team(1))));
     CHECK(score(1) == before - 300 && st.arena.team[0].hand[Arena::Guard] == 1);
     CHECK(send(pc, "a_buy", team(1)) == Result::Invalid);           // one card per team
+    { // Undoing the price returns the card too; the next purchase deals it again.
+      const int32_t paid = score(1);
+      const auto before = st.arena;
+      CHECK(ok(send(pc, "undo")));
+      CHECK(score(1) == paid + 300 && !st.arena.team[0].bought && st.arena.deckPos == before.deckPos - 1);
+      for (unsigned c = 0; c < Arena::CardCount; ++c) CHECK(!st.arena.team[0].hand[c]);
+      CHECK(ok(send(pc, "a_buy", team(1))));
+      CHECK(score(1) == paid && !memcmp(st.arena.team[0].hand, before.team[0].hand, sizeof before.team[0].hand));
+    }
     const std::string pub = publicJson();
     CHECK(pub.find("\"kind\":\"bought\"") != std::string::npos && pub.find("\"card\":\"\"") != std::string::npos);
     CHECK(pub.find("\"hand\"") == std::string::npos && pub.find("\"rules\"") == std::string::npos);

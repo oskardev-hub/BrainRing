@@ -34,6 +34,10 @@ compatible_layouts["0bb2664e753f8dbd5f25e8378f686020"]="65728fd8114ff198de568a60
 # The closed-hall policy adds only static data/methods to ControllerCore.
 # Its durable marker is in BRS2, outside the raw BRGAME03 checkpoint.
 compatible_layouts["890c75c79039c8a1ad43a679b5ea0c72"]="a058f1e9363b90c1c5dea589271840a2"
+# 2160072 adds behaviour only: Arena undo returns a bought card, an expired timer
+# restarts on extend, the input round lapses after 60 s and the desktop reply
+# hides the session from non-owners. No Core/Arena member or BRGAME03 byte changes.
+compatible_layouts["ce633a2f8a6ce33b6481d492f7a130f9"]="a058f1e9363b90c1c5dea589271840a2"
 abi=compatible_layouts.get(abi,abi)
 header=root/'CheckpointAbi.h' 
 content='#pragma once\n#define BRAINRING_CHECKPOINT_ABI "'+abi+'"\n'

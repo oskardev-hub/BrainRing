@@ -1,6 +1,7 @@
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
 #include "OperatorWeb.h"
+#include "ScenarioRuntime.h"
 #include "SoundAudio.h"
 #include "AudioHttp.h"
 
@@ -25,13 +26,17 @@ void processAudio(const AudioRequest &incoming,uint32_t now) {
   bool ordered = !core.sequenceValid || int16_t(sequence - core.lastSequence) >= 0;
   bool idle =
       core.lamp.mode || core.live.phase == 0 || core.live.phase == 4 || core.live.phase == 7;
-  const bool arenaActive = operatorArenaActive();
+  const bool arenaActive = operatorArenaActive(), scenario = scenarioActiveLocked();
   xSemaphoreGive(lock);
   if (!current)
     return;
   bool ok = p[1] == 4 && sum == 0 && ordered;
   if (ok && !duplicate) {
     if ((p[2] == 1 || p[2] == 3) && !idle)
+      ok = false;
+    // A clip takes up to 24 KB. During a game leave its checkpoints their room.
+    else if (p[0] == 0x60 && p[2] == 1 && scenario &&
+             LittleFS.totalBytes() - LittleFS.usedBytes() < size_t(p[4] | (p[5] << 8)) + 52 * 1024)
       ok = false;
     else if (p[0] == 0x62) {
       if (p[2] == 0)

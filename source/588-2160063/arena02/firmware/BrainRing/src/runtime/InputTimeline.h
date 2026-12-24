@@ -41,6 +41,23 @@ struct InputTimeline {
   // A full batch cannot be safely applied ahead of unresolved contact debounce.
   // Fail closed on ambiguous ordering, and let the caller cancel host holds.
   bool discardOverflow(){if(!overflow)return false;clear();return true;}
+  // Radio presses are ordered by contact time, not by whose packet got through
+  // first. A button repeats every 4 ms, so a rival's earlier contact may still
+  // be on the air: keep the head of the queue for one short, unnoticeable window.
+  static constexpr uint32_t RivalWindowMs=24;
+  bool awaitsRivals(uint32_t now) const {
+    return count&&items[0].down&&items[0].id<BrainRadio::TEAM_CAPACITY&&
+      uint32_t(now-items[0].at)<RivalWindowMs;
+  }
+  // The clock of an open question must not run past a contact that is in the
+  // queue or may still be on the air. The engines themselves refuse a contact
+  // made at or after the deadline, so this only delays the closing signal.
+  uint32_t clockLimit(const WiredCandidate& candidate,uint32_t now) const {
+    uint32_t at=now-RivalWindowMs;
+    if(candidate.pending&&int32_t(candidate.at-at)<0)at=candidate.at;
+    if(count&&items[0].down&&int32_t(items[0].at-at)<0)at=items[0].at;
+    return at;
+  }
   bool permitsRemote(const WiredCandidate& candidate,uint32_t now) const {
     return !overflow&&!count&&!candidate.precedes(now,now);
   }

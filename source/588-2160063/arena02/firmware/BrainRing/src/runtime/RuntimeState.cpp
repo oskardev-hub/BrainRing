@@ -24,6 +24,7 @@ uint8_t cachedSnapshot[20] = {0x54, 4,   0,   0,   1, 15, QUIZ_DEFAULT_PIN, 0, 0
 bool lampCommandPending = false;
 uint8_t requestedLampPower = 1, requestedLampBrightness = 45;
 bool pendingReject = false;
+bool pendingRejectStorage = false; // tell the phone "not saved", not "a question is running"
 uint16_t rejectedSequence = 0;
 bool pendingAck = false;
 uint16_t pendingSequence = 0;

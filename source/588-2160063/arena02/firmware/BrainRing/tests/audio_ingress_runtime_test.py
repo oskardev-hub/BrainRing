@@ -26,6 +26,9 @@ uint16_t pendingSequence=0,rejectedSequence=0;
 uint32_t pendingAckEpoch=0,pendingRejectEpoch=0,audioConfigEpoch=0;
 uint8_t audioConfig[20]={},requestedLampPower=0,requestedLampBrightness=0;
 unsigned quizEntries=0;
+bool scenarioRunning=false;
+bool scenarioActiveLocked(){return scenarioRunning;}
+struct Flash {size_t total=512*1024,used=0;size_t totalBytes(){return total;}size_t usedBytes(){return used;}} LittleFS;
 bool operatorArenaActive(){return Arena::active(arena);}
 void enterQuiz(uint32_t now){++quizEntries;core.beginQuiz(now);}
 void processWirelessRequest(const AudioRequest&,uint32_t){}
@@ -75,6 +78,13 @@ int main(){
  send(request(0));assert(pendingAck&&core.live.phase==3);
  auto stale=request(0);stale.epoch++;send(stale);assert(!pendingAck&&!pendingReject);
  auto corrupt=request(0);corrupt.packet[19]^=1;send(corrupt);assert(pendingReject&&!pendingAck);
+ // A new clip during a scenario may not take the room of its checkpoints.
+ core.reading(false,9500,true);
+ auto clip=[&]{auto r=request(1);r.packet[0]=0x60;r.packet[3]=0;r.packet[4]=0;r.packet[5]=0x40;ControllerCore::checksum(r.packet);return r;};
+ LittleFS.used=LittleFS.total-60*1024;
+ send(clip());assert(pendingAck&&!pendingReject);
+ scenarioRunning=true;send(clip());assert(pendingReject&&!pendingAck);
+ LittleFS.used=LittleFS.total-80*1024;send(clip());assert(pendingAck&&!pendingReject);
  puts("PASS production audio ingress: Arena mode ownership, all stages, read-only query, Classic modes, active-answer rejection, retry and session boundaries");
 }
 '''

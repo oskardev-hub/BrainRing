@@ -417,8 +417,28 @@ int main(int argc,char**argv){
   classicDurable=true;arenaDurable=false;managedCheckpointBarrier(clockMs);assert(activationPending&&!ManagedCheckpoint::held&&selected==running);
   arenaDurable=true;managedCheckpointBarrier(clockMs);assert(ManagedCheckpoint::held&&state==MU_CHECKPOINTED&&selected==running&&!ESP.restarted);
   const auto token=managedCheckpointToken();assert(managedCommit(token^2)==12&&selected==running);assert(managedCommit(token)==0&&selected!=running&&!ESP.restarted);
-  clockMs+=1500;managedLoop(clockMs);assert(ESP.restarted);running=selected;initialized=false;rebootAt=0;ManagedCheckpoint::held=false;core=ControllerCore();
+  // The loop keeps running until the restart. It must not mistake its own
+  // chosen image for an abandoned installation and select the old one again.
+  const int chosen=selected;
+  for(const unsigned pause:{1u,499u,999u}){clockMs+=pause;managedLoop(clockMs);assert(!ESP.restarted&&cache.status().state==2&&selected==chosen);}
+  clockMs+=1;managedLoop(clockMs);assert(ESP.restarted&&selected==chosen);running=selected;initialized=false;rebootAt=0;ManagedCheckpoint::held=false;core=ControllerCore();
   bootHealthy=false;managedLoop(clockMs);assert(ManagedCheckpoint::held&&core.live.team==2&&core.scores[1]==700);bootHealthy=true;managedLoop(clockMs);assert(!ManagedCheckpoint::held&&core.live.team==2&&core.scores[1]==700);assert(managedCommand(20)==0);
+ }
+ else if(test=="checkpoint_late_restore"){
+  // The first read of a paused game fails; the lamp must recover by itself.
+  using namespace ManagedCheckpoint;core.live.phase=3;core.live.team=2;core.scores[1]=55;assert(capture(clockMs));
+  core=ControllerCore();initialized=false;held=false;desktopImportOK=false;managedLoop(clockMs);
+  assert(held&&!restored&&core.scores[1]==0);
+  clockMs+=1000;managedLoop(clockMs);desktopImportOK=true;clockMs+=5000;managedLoop(clockMs);
+  assert(!held&&core.live.team==2&&core.scores[1]==55&&!LittleFS.exists("/managed-game.bin"));
+ }
+ else if(test=="slot_switch_accepts_stage"){
+  auto blob=load("manifest.bin");ApprovedRelease a;memcpy(&a,blob.data(),sizeof(a));auto lamp=load("lamp.bin");
+  assert(cache.begin(a,1)&&cache.write(0,lamp.data(),lamp.size())&&cache.finish());
+  running=selected=1;initialized=false;managedLoop(clockMs);
+  assert(cache.status().state==0&&selected==1);
+  Preferences p;p.begin("br-ota-lamp2",false);assert(p.getUInt("floor",0)==a.manifest.release);
+  assert(managedCommand(29)==5&&selected==1&&!rebootAt);
  }
  else if(test=="checkpoint_usb_replacement"||test=="checkpoint_boot_rollback"){
   auto blob=load("manifest.bin");ApprovedRelease a;memcpy(&a,blob.data(),sizeof(a));auto lamp=load("lamp.bin");
@@ -479,7 +499,7 @@ def run(root, d, include, prelude):
     prefix=prelude.split('#include "ButtonOta.h"')[0].replace('constexpr uint8_t HOST_ROLE=32;','')
     cpp=d/'managed.cpp';cpp.write_text(prefix+MAIN);binary=d/'managed'
     subprocess.run(['g++','-std=c++17','-DBRAINRING_RELEASE_SEQUENCE=2160045','-Wno-deprecated-declarations','-fsanitize=undefined','-fno-sanitize-recover=all','-I'+str(common),'-I'+str(runtime),str(cpp),'-lcrypto','-o',str(binary)],check=True)
-    cases=['existing_not_automatic','missing_reply_queue_keeps_gameplay','new_node','lost_install_ack','legacy_migration','timeout_restores_v3_gameplay','new_node_empty_catalogue','new_node_game_active','legacy_modes_disabled','cache_existing_and_new_nodes','returning_older_node','newer_node_not_downgraded','status_telemetry','cache_wrong_release','independent_button_release','manual_selection_only','cache_wrong_running_image','cache_corruption','cache_persists_offline','fast_offer_validation','fast_tcp_owns_transfer','finalize_timeout_restores_gameplay','obsolete_stage_recovery','nvs_failure_blocks_binding','checkpoint_preserves_actor_timer','checkpoint_migrate_2160032','checkpoint_migrate_2160029','checkpoint_migrate_pre_journal','checkpoint_corruption_holds','checkpoint_desktop_import_failure','checkpoint_local_resume_without_radio_health','checkpoint_storage_failure','pc_active_rejected','concurrent_update_rejected','two_phase_activation','checkpoint_usb_replacement','checkpoint_boot_rollback','unknown_layout_rejected','remove_middle_team','remove_guards','local_wifi_ok','local_wifi_ble_disconnect','button_cache_ble_disconnect','local_wifi_midstream_ble_disconnect','local_wifi_midstream_explicit_cancel','metadata_disconnect_rejected','local_wifi_bad_token','local_wifi_credit_ok','local_wifi_credit_low_heap','local_wifi_credit_bad_token','local_wifi_bad_signature','local_wifi_old_release','local_wifi_bad_config','local_wifi_join_failure','local_wifi_truncated','local_wifi_corruption','local_wifi_busy_game','local_wifi_cancel']
+    cases=['existing_not_automatic','missing_reply_queue_keeps_gameplay','new_node','lost_install_ack','legacy_migration','timeout_restores_v3_gameplay','new_node_empty_catalogue','new_node_game_active','legacy_modes_disabled','cache_existing_and_new_nodes','returning_older_node','newer_node_not_downgraded','status_telemetry','cache_wrong_release','independent_button_release','manual_selection_only','cache_wrong_running_image','cache_corruption','cache_persists_offline','fast_offer_validation','fast_tcp_owns_transfer','finalize_timeout_restores_gameplay','obsolete_stage_recovery','nvs_failure_blocks_binding','checkpoint_preserves_actor_timer','checkpoint_migrate_2160032','checkpoint_migrate_2160029','checkpoint_migrate_pre_journal','checkpoint_corruption_holds','checkpoint_desktop_import_failure','checkpoint_local_resume_without_radio_health','checkpoint_storage_failure','pc_active_rejected','concurrent_update_rejected','two_phase_activation','checkpoint_late_restore','slot_switch_accepts_stage','checkpoint_usb_replacement','checkpoint_boot_rollback','unknown_layout_rejected','remove_middle_team','remove_guards','local_wifi_ok','local_wifi_ble_disconnect','button_cache_ble_disconnect','local_wifi_midstream_ble_disconnect','local_wifi_midstream_explicit_cancel','metadata_disconnect_rejected','local_wifi_bad_token','local_wifi_credit_ok','local_wifi_credit_low_heap','local_wifi_credit_bad_token','local_wifi_bad_signature','local_wifi_old_release','local_wifi_bad_config','local_wifi_join_failure','local_wifi_truncated','local_wifi_corruption','local_wifi_busy_game','local_wifi_cancel']
     cases += ['generic_game_ota_guards', 'generic_game_activation_guard', 'generic_game_activation_recheck']
     required=['existing_not_automatic', 'missing_reply_queue_keeps_gameplay', 'new_node', 'lost_install_ack', 'legacy_migration', 'timeout_restores_v3_gameplay', 'new_node_empty_catalogue', 'new_node_game_active', 'legacy_modes_disabled', 'cache_existing_and_new_nodes', 'cache_wrong_release', 'cache_wrong_running_image', 'cache_corruption', 'cache_persists_offline', 'fast_offer_validation', 'nvs_failure_blocks_binding', 'checkpoint_preserves_actor_timer', 'checkpoint_corruption_holds', 'checkpoint_desktop_import_failure', 'checkpoint_local_resume_without_radio_health', 'checkpoint_storage_failure', 'pc_active_rejected', 'concurrent_update_rejected', 'two_phase_activation', 'checkpoint_usb_replacement', 'checkpoint_boot_rollback', 'unknown_layout_rejected', 'remove_middle_team', 'remove_guards', 'local_wifi_ok', 'local_wifi_bad_token', 'local_wifi_credit_ok', 'local_wifi_credit_low_heap', 'local_wifi_credit_bad_token', 'local_wifi_bad_signature', 'local_wifi_old_release', 'local_wifi_bad_config', 'local_wifi_join_failure', 'local_wifi_truncated', 'local_wifi_corruption', 'local_wifi_busy_game', 'local_wifi_cancel', 'generic_game_ota_guards', 'generic_game_activation_guard', 'generic_game_activation_recheck']
     cases += ['checkpoint_interrupted_restart','checkpoint_phone_vanished']

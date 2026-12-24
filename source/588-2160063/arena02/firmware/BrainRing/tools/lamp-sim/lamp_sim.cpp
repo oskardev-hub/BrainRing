@@ -135,13 +135,15 @@ static bool restoreScenario(uint32_t t) {
   core=next;api.arena=arena;storedTournamentRev=tournamentRev();
   return scenarios->restore(game,ledger,t);
 }
+// Paired buttons, set by a test through /sim/hardware. Nothing until then, like older lamps.
+static Scenario::HardwareStatus simHardware;
 static bool startScenarios(uint32_t t) {
   // A simulated restart must not keep Game, receipts or a cached journal
   // alive in RAM when the on-disk checkpoint cannot be decoded.
   // The device generates distinct boot ids in scenarioBegin / operatorBegin.
   // Keep the two namespaces disjoint even in deterministic test runs.
   scenarios=std::make_unique<Scenario::Service>(scenarioFiles,core,boot^2u);
-  scenarios->bindClassicHall();scenarios->hash=digest;scenarios->random=random32;scenarios->busy=fixedArenaBusy;
+  scenarios->bindClassicHall();scenarios->devices=[](void *,Scenario::HardwareStatus &out){out=simHardware;};scenarios->hash=digest;scenarios->random=random32;scenarios->busy=fixedArenaBusy;
   if(restoreScenario(t)){
     // recover() advances the revision even for an already finished show.
     // Match the lamp's SettingsRuntime autosave after a healthy restore:
@@ -319,6 +321,14 @@ static void handle(int fd, const Request &r) {
     androidLinked = field(r.body, "on") == "1"; core.remoteEnabled = androidLinked;
     if (!androidLinked) core.lostLink();
     return send(fd, 200, "application/json", "{}");
+  }
+  // input=2&rows=0:3:80,1:2 is role:state:percent, see HardwareStatus.h.
+  if (r.method == "POST" && r.path == "/sim/hardware") {
+    simHardware=Scenario::HardwareStatus();simHardware.input=uint8_t(atoi(field(r.body,"input").c_str()));
+    std::stringstream rows(field(r.body,"rows"));std::string row;
+    while(std::getline(rows,row,',')){int role=0,state=0,percent=-1;
+      if(sscanf(row.c_str(),"%d:%d:%d",&role,&state,&percent)>=2)simHardware.add(uint8_t(role),state==3,state==2,percent);}
+    return send(fd,200,"application/json","{}");
   }
   if (r.method == "POST" && r.path == "/sim/press") {
     const int team = atoi(field(r.body, "team").c_str());

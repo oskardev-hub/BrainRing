@@ -7,7 +7,7 @@ runtime = Path(__file__).resolve().parents[1] / "src/runtime"
 loop = (runtime / "RuntimeLoop.cpp").read_text()
 sample = loop[loop.index("  int pending[4];"):loop.index("  auto hostChange")]
 deliver = loop[loop.index("  for(int i=0;i<count;i++)enqueue"):loop.index("  if(inputs.discardOverflow()")]
-dispatch = loop[loop.index("  while(inputs.count"):loop.index("  const bool releasePending")]
+dispatch = loop[loop.index("  const bool race="):loop.index("  const bool releasePending")]
 tick = loop[loop.index("  int timerAction;"):loop.index("  xSemaphoreTake(lock,portMAX_DELAY);", loop.index("  processCommands(now,!inputs."))]
 fixture = r'''
 #include "InputTimeline.h"
@@ -17,6 +17,7 @@ fixture = r'''
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
+#include <vector>
 constexpr int lock=0,portMAX_DELAY=0;
 void xSemaphoreTake(int,int) {}
 void xSemaphoreGive(int) {}
@@ -44,6 +45,7 @@ struct Harness {
     assert(core.waitSeconds==0 && g.timer.remaining==2000);
   }
   uint32_t clock=0;
+  std::vector<BrainRadio::InputEvent> radio;
   uint8_t packet[20]={0x55,4,2,1};
   bool queued=false,accepted=false;
   uint32_t millis() {return clock;}
@@ -51,6 +53,8 @@ struct Harness {
     if (!queued || settingsOnly) return;
     accepted=core.accept(packet,sizeof(packet),now);queued=false;
   }
+  bool wiredHostDown=false,radioHost=false;unsigned cancelled=0;
+  void cancelHost(){++cancelled;}
   void queueRemote() {
     packet[4]=core.live.roundToken;
     packet[5]=core.live.phase;
@@ -62,11 +66,12 @@ struct Harness {
   }
   void step(uint8_t rawMask,uint32_t now,uint32_t finish) {
     clock=finish;
+    for(const auto &e:radio)assert(inputs.push(e));radio.clear();
     const bool useWired=true,inputsBlocked=false,lampMode=false,rawHost=false,connected=true;
     auto state=core.live;auto question=core.question;
     auto enqueue=[&](BrainRadio::InputEvent e){assert(inputs.push(e));};
     auto applyInput=[&](BrainRadio::InputEvent e){
-      unsigned team=e.id-InputTimeline::WiredTeamBase;
+      unsigned team=e.id>=InputTimeline::WiredTeamBase?e.id-InputTimeline::WiredTeamBase:e.id;
       if(scenarioActiveLocked())Scenario::press(g,core,package,team,e.at);
       else core.press(team,e.at);
     };
@@ -75,6 +80,26 @@ struct Harness {
 };
 
 int main() {
+  // Radio contact 1 ms before the answer deadline of another team, with the
+  // answer queue on: the timer must not swallow a press its button has an ACK for.
+  for(uint32_t end: {20000u,0xfffffffbu}) {
+    Harness h;h.core.useQueue=true;h.core.answerSeconds=5;h.core.wrongMode=1;h.core.waitSeconds=30;
+    h.core.button(false,end-6000);assert(h.core.press(0,end-5000)==1&&h.core.live.phase==3);
+    h.radio.push_back({1,true,end-1});h.step(0,end-1,end-1);
+    for(uint32_t t=end;t!=end+40;++t)h.step(0,t,t);
+    assert(h.core.live.team==2||h.core.queueCount||h.core.live.phase==6);
+    bool waiting=h.core.live.team==2;for(unsigned i=0;i<h.core.queueCount;++i)waiting|=h.core.queue[i]==1;
+    assert(waiting);
+  }
+  // A contact made before the capture deadline arrives a few ms after it.
+  for(uint32_t end: {20000u,3u}) {
+    Harness h;h.core.waitSeconds=5;h.core.button(false,end-5000);
+    for(uint32_t t=end-5;t!=end+40;++t){if(t==end+7)h.radio.push_back({2,true,end-2});h.step(0,t,t);}
+    assert(h.core.live.phase==3&&h.core.live.team==3);
+    Harness none;none.core.waitSeconds=5;none.core.button(false,end-5000);
+    for(uint32_t t=end-5;t!=end+40;++t){if(t==end+7)none.radio.push_back({2,true,end+1});none.step(0,t,t);}
+    assert(none.core.question==2&&!none.core.live.team);
+  }
   unsigned remoteFailures=0,timerFailures=0,scenarioFailures=0,cases=0;
   for(uint32_t press: {10000u,0xfffffff0u}) for(uint32_t elapsed: {30u,31u,75u}) {
     Harness remote;
@@ -114,6 +139,7 @@ int main() {
     bounce.core.button(false,press+1-5000);
     bounce.step(1,press,press);
     bounce.step(0,press+2,press+2);
+    bounce.step(0,press+30,press+30); // the clock waits one radio window
     assert(bounce.core.question==2 && !bounce.core.live.team);
 
     Harness lateShow;
