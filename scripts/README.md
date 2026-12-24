@@ -17,6 +17,7 @@ python3 scripts/check.py                 # лампа, веб, радио, об�
 python3 scripts/check.py browser         # симулятор лампы + Chromium (нужен Playwright)
 python3 scripts/check.py android         # JVM-тесты Android (после сборки APK)
 python3 scripts/check.py all --list      # список всех проверок
+python3 scripts/check.py --shard 1/2     # первая половина; вторую запускайте рядом с другими --port-base и --output
 ```
 
 | Группа | Что проверяет |

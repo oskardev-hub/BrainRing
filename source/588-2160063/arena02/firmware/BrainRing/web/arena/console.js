@@ -1652,8 +1652,8 @@ function dock(s) {
     if (!a.paused && a.phase === 'open') items.push(el('button', { class: 'big', onclick: () => act('capture.close') }, 'Ніхто не відповів'));
     items.push(el('span', { class: 'grow' }));
   }
-  if (!a.paused && q >= 0 && a.type === 'cascade' && a.clues && a.clue + 1 < a.clues && ['ready', 'open', 'answer'].includes(a.phase)) items.push(el('button', { class:'advance-clue', onclick: () => act('clue.next') }, 'Наступна підказка'));
-  if (!a.paused && ((a.timer && a.timer.running && a.timer.left > 0) || (a.consult && a.consult.left > 0))) items.push(el('button', { class:'extend-time', onclick: () => act('timer.add', { seconds: 10 }), title: 'Додати 10 секунд до поточного таймера' }, '+10 с'));
+  if (!a.paused && q >= 0 && a.type === 'cascade' && a.clues && a.clue + 1 < a.clues && ['ready', 'open', 'answer'].includes(a.phase)) items.push(el('button', { class:'advance-clue', 'data-focus': `${scopeKey(s)}:${q}:clue`, onclick: () => act('clue.next') }, 'Наступна підказка'));
+  if (!a.paused && ((a.timer && a.timer.running && a.timer.left > 0) || (a.consult && a.consult.left > 0))) items.push(el('button', { class:'extend-time', 'data-focus': `${scopeKey(s)}:${q}:extend`, onclick: () => act('timer.add', { seconds: 10 }), title: 'Додати 10 секунд до поточного таймера' }, '+10 с'));
   setDock(items.some(item => item && (item.tagName === 'BUTTON' || item.querySelector && item.querySelector('button'))) ? items : null);
 }
 function gameControls(s, block) {
