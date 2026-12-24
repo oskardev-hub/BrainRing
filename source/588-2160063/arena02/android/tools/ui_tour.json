@@ -4,6 +4,8 @@
   {"shot": "01-connect"},
   {"tap": "Команди"}, {"shot": "02-teams"},
   {"tap": "Пристрої"}, {"shot": "03-devices"},
+  {"tap": "Технічні налаштування"}, {"shot": "03-devices-technical"},
+  {"tap": "Правила"}, {"shot": "03-rules"},
   {"tap": "Гра"},
   {"tap": "Як підключити лампу"}, {"shot": "04-lamp-guide"},
   {"tap": "Згорнути підказки"}, {"shot": "05-lamp-ready"},

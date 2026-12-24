@@ -50,10 +50,11 @@ public class PageFlow627Test {
   private void idle(int ms){Shadows.shadowOf(Looper.getMainLooper()).idleFor(ms,TimeUnit.MILLISECONDS);}
   private void settle(){idle(600);layout();}
   private View screen(){return (View)a.root.getParent();}
+  private int width=412,height=915;
   private void layout(){
     View s=screen();
-    s.measure(View.MeasureSpec.makeMeasureSpec(412,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(915,View.MeasureSpec.EXACTLY));
-    s.layout(0,0,412,915);s.getViewTreeObserver().dispatchOnPreDraw();
+    s.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));
+    s.layout(0,0,width,height);s.getViewTreeObserver().dispatchOnPreDraw();
   }
   private PageTransition transition(){return ((FloatingPageLayout)a.root).transition;}
   private TextView find(String label){return ActivitySmokeTest.findText(a.root,label);}
@@ -159,6 +160,15 @@ public class PageFlow627Test {
     assertNull(find("Гра на ноутбуці").hasOnClickListeners()?find("Гра на ноутбуці"):null);
     find("Технічні налаштування").performClick();settle();shot("offline-technical");
     assertNotNull(find("Діагностика"));assertNull(find("Індикатори команд"));
+  }
+  @Test @Config(qualifiers="w412dp-h700dp-mdpi") public void openedTechnicalRowsAreScrolledIntoView() throws Exception {
+    height=700;a.selectTab(3);settle();realFrames();assertEquals(0,a.mainScroll.getScrollY());
+    find("Технічні налаштування").performClick();
+    for(int frame=0;frame<40;frame++){idle(16);a.mainScroll.computeScroll();}
+    android.graphics.Rect seen=new android.graphics.Rect();View row=find("Діагностика");
+    assertTrue(row.getGlobalVisibleRect(seen));assertEquals("The whole row is on screen",row.getHeight(),seen.height());
+    int end=a.body.getHeight()-a.mainScroll.getHeight()+a.mainScroll.getPaddingTop()+a.mainScroll.getPaddingBottom();
+    assertTrue(end>0);assertEquals("Scrolled to the very end",end,a.mainScroll.getScrollY());
   }
   @Test public void pagesWithALampKeepEveryTool() throws Exception {
     a.mini.ready=a.mini.physicalConnected=true;a.remoteMode=a.game.externalControl=true;

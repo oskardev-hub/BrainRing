@@ -38,6 +38,7 @@ final class KitArtwork extends View {
   int w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
   if(picture==null||picture.getWidth()!=w||picture.getHeight()!=h){
    picture=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+   picture.setDensity(Bitmap.DENSITY_NONE); // Pixel for pixel, whatever display size is chosen in Android.
    paint(new Canvas(picture),w,h);
   }
   c.drawBitmap(picture,0,0,null);

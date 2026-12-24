@@ -603,7 +603,8 @@ final class SettingsScreen {
     // Rarely used, technical settings stay available but out of the everyday path.
     technicalToggle=host.textAction("",v->{
       technicalOpen=!technicalOpen;
-      Motion.reshape(host.body);renderTechnical();
+      // Opening: the page takes its full height at once, or the scroll below would stop short of it.
+      Motion.reshape(technicalOpen?technicalRows:host.body);renderTechnical();
       if(technicalOpen)revealTechnical();
     });
     technicalToggle.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
