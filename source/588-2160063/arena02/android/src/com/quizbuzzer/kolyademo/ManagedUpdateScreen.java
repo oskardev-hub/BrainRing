@@ -90,6 +90,17 @@ final class ManagedUpdateScreen {
   ManagedUpdateScreen s=new ManagedUpdateScreen(h);s.expectedRelease=expected;s.reviewing=true;s.open();
  }
  boolean reviewing;
+ /** Lamps 2160063 to 2160071 drop a confirmed activation themselves before they
+  * restart and come back with the old image. The prepared image is already
+  * verified in the other slot, and those lamps can start that slot directly:
+  * 28 asks whether it is possible right now, 29 does it. Later lamps retired
+  * both commands and activate normally. */
+ static boolean dropsActivation(int installed){return installed>=2160063&&installed<=2160071;}
+ private boolean slotSwitchRefused;
+ private boolean useSlotSwitch(){
+  int installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);
+  return !slotSwitchRefused&&dropsActivation(installed)&&expectedRelease>installed;
+ }
  static void showAndInstall(MainActivity h){showAndInstall(h,0);}
  static void showAndInstall(MainActivity h,int expected){if(!h.foreground||h.destroyed||get(h)!=null)return;ManagedUpdateScreen s=new ManagedUpdateScreen(h);s.autoInstall=true;s.expectedRelease=expected;s.open();}
  static void cancelForDetach(MainActivity h){ManagedUpdateScreen s=get(h);if(s!=null){s.closeOperation();if(s.dialog!=null)s.dialog.dismiss();}}
@@ -157,42 +168,49 @@ final class ManagedUpdateScreen {
   }
   laneWaitStarted=0;link.exchangeTimeoutMs=10000;
   requesting=true;final FirmwareBleLink active=link;
+  final boolean commit=op==24||op==29;
   byte[] hello=new byte[4];FirmwareFile.word(hello,0,active.nonce);
   active.exchange(16,hello,new FirmwareBleLink.Reply(){public void received(byte[] ignored){
    if(!current()||(ignored[4]&255)!=0){active.release();link=null;requesting=false;if(current()){host.put(label,"Лампа не підтвердила сеанс OTA");buttons(false,true);schedule();}return;}
-   if(op==24&&(address==null||!address.equals(host.mini.reconnectAddress())||host.mini.userDetached)){active.release();link=null;requesting=false;installing=false;buttons(false,true);return;}
+   if(commit&&(address==null||!address.equals(host.mini.reconnectAddress())||host.mini.userDetached)){active.release();link=null;requesting=false;installing=false;buttons(false,true);return;}
    final OtaCommandJournal journal=new OtaCommandJournal(host);
-   final OtaCommandJournal.Entry entry=op==24?journal.beforeSend(OtaCommandJournal.Kind.ACTIVATE,address,expectedRelease,null):null;
-   if(op==24&&entry==null){active.release();link=null;requesting=false;installing=false;host.put(label,"Не вдалося зберегти команду або попередню активацію не перевірено");buttons(true,true);return;}
-   if(op==24&&host.otaNotice.manual.manualLamp()&&!host.otaNotice.manual.armLampRestart()){
+   final OtaCommandJournal.Entry entry=commit?journal.beforeSend(OtaCommandJournal.Kind.ACTIVATE,address,expectedRelease,null):null;
+   if(commit&&entry==null){active.release();link=null;requesting=false;installing=false;host.put(label,"Не вдалося зберегти команду або попередню активацію не перевірено");buttons(true,true);return;}
+   if(commit&&host.otaNotice.manual.manualLamp()&&!host.otaNotice.manual.armLampRestart()){
     journal.mark(entry,OtaCommandJournal.Phase.NOT_SENT,-1);active.release();link=null;requesting=false;installing=false;host.put(label,"Не вдалося зберегти план. Прошивку не активовано.");buttons(true,true);return;
    }
-   if(op==24&&!pinCommit()){
+   if(commit&&!pinCommit()){
     journal.mark(entry,OtaCommandJournal.Phase.NOT_SENT,-1);active.release();link=null;requesting=false;installing=false;
     host.otaNotice.manual.lampCommitRejected(-1);host.put(label,"Не вдалося зберегти сеанс активації");buttons(true,true);return;
    }
-   if(op==24)ConnectionService.start(host);
+   if(commit)ConnectionService.start(host);
    byte[] payload=op==24?new byte[4]:new byte[0];if(op==24)FirmwareFile.word(payload,0,attemptedToken);
-   if(op==24)commitSent=true;
+   if(commit)commitSent=true;
    active.exchange(op,payload,new FirmwareBleLink.Reply(){public void received(byte[] status){
-    if(op==24)journal.mark(entry,(status[4]&255)==0?OtaCommandJournal.Phase.ACCEPTED:OtaCommandJournal.Phase.REJECTED,status[4]&255);
+    if(commit)journal.mark(entry,(status[4]&255)==0?OtaCommandJournal.Phase.ACCEPTED:OtaCommandJournal.Phase.REJECTED,status[4]&255);
     active.release();if(link==active)link=null;requesting=false;if(!current())return;
     int error=status[4]&255;
-    if(op==24){
+    if(commit){
      if(host==null||host.destroyed||!host.ownsSession()){
       detachedResult(error==0?"Команду перезапуску прийнято. Перевірте версію та відновлення гри.":"Активацію відхилено · код "+error);return;
      }
      releaseCommitPin();
     }
     if((op==17||op==20)&&error==0)OtaCommandJournal.observe(host,status);
-    if(error!=0){if(op==24){commitSent=false;host.otaNotice.manual.lampCommitRejected(error);installing=false;}if(op==20&&++rejectedResume>=3){label.setText("Не вдалося відновити збережений стан (код "+error+"). Дані не видалено. Перевірте версію лампи та повторіть відновлення.");dialog.getButton(-1).setText("Повторити відновлення");buttons(true,true);return;}label.setText(error==12?"Стан ще не готовий до безпечного перезапуску. Якщо грою керує ПК, цей клієнт має підтримувати збереження перед оновленням.":error==11?"Інша операція ще триває. Повторіть пізніше.":"Операцію відхилено: "+error);dialog.getButton(-1).setEnabled(false);schedule();return;}
+    if(op==28&&error!=12&&error!=11){
+     // 0: the lamp can switch now. 5 or 3: it has no such command, install the usual way.
+     if(error==0){installing=true;buttons(false,false);label.setText(progressText(94,"Перезапускаємо лампу з новою прошивкою…"));command(29);}
+     else{slotSwitchRefused=true;command(19);}
+     return;
+    }
+    if(error!=0){if(commit){commitSent=false;host.otaNotice.manual.lampCommitRejected(error);installing=false;}if(op==20&&++rejectedResume>=3){label.setText("Не вдалося відновити збережений стан (код "+error+"). Дані не видалено. Перевірте версію лампи та повторіть відновлення.");dialog.getButton(-1).setText("Повторити відновлення");buttons(true,true);return;}label.setText(error==12?"Стан ще не готовий до безпечного перезапуску. Якщо грою керує ПК, цей клієнт має підтримувати збереження перед оновленням.":error==11?"Інша операція ще триває. Повторіть пізніше.":"Операцію відхилено: "+error);dialog.getButton(-1).setEnabled(false);schedule();return;}
     if(op==19){installing=true;buttons(false,false);label.setText(progressText(94,"Зберігаємо стан лампи…"));dialog.getButton(-1).setEnabled(false);schedule();return;}
     if(op==20){
      boolean updated=state==8&&expectedRelease>0&&PhoneOtaCatalog.installed(host.mini.firmwareVersion)==expectedRelease;
      if(updated)host.otaNotice.firmwareSucceeded();
      installing=false;host.mini.checkpointProbeRequested=false;host.mini.status("Лампу підключено");dialog.dismiss();host.toast(updated?"100% · Прошивку лампи успішно оновлено":"Стан гри відновлено");host.otaNotice.start();return;
     }
-    if(op==24){restartAccepted();return;}
+    if(commit){restartAccepted();return;}
     if((status[5]&255)==26&&installing){
      display(status);schedule();
      final int token=FirmwareFile.word(status,9);
@@ -222,12 +240,12 @@ final class ManagedUpdateScreen {
  }
  void restartAccepted(){
   committed=true;installing=false;state=7;work.removeCallbacks(poll);work.removeCallbacks(saveCheckpoint);
-  boolean hasApp=host.otaNotice.firmwareRestartIssued();
+  boolean hasApp=host.otaNotice.firmwareRestartIssued(expectedRelease);
   if(host.otaNotice.manual.manualLamp()){dialog.dismiss();return;}
   if(hasApp){
    dialog.dismiss();host.handler.post(new Runnable(){public void run(){if(host!=null&&host.foreground&&!host.destroyed&&host.otaNotice.readyApp!=null)host.otaNotice.show(true);}});return;
   }
-  label.setGravity(android.view.Gravity.CENTER);label.setText("Перезапуск прийнято.\nПісля підключення перевірте версію лампи.");
+  label.setGravity(android.view.Gravity.CENTER);label.setText("Лампа перезапускається.\nКоли зв’язок відновиться, покажемо встановлену версію.");
   dialog.getButton(-2).setText("Зрозуміло");buttons(false,true);
  }
  void commitUnknown(){
@@ -329,7 +347,7 @@ final class ManagedUpdateScreen {
   if(state==3&&role==1){
    if(!host.otaNotice.firmwareAllowed()){label.setText("Спочатку перевірте та оновіть застосунок.");buttons(false,true);return;}
    if(host.mini.receivingSettings()||!host.save(true)){label.setText("Не вдалося надійно зберегти стан. Перезапуск скасовано.");return;}
-   command(19);return;
+   command(useSlotSwitch()?28:19);return;
   }
   if(reviewing){refresh();return;}
   if(LocalWifiUpdater.supported(host)){dialog.dismiss();LocalWifiUpdater.start(host);return;}
