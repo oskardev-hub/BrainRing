@@ -16,7 +16,7 @@ final class OtaNotice {
  String checkedVersion="";
  long nextCheck,nextButtonCacheCheck,nextPrepare;
  String preparationMessage="",buttonPreparationMessage="";String suspendedPreparationKey="";
- String preparedKey="",restartKey="";int preparedRelease;boolean restartIssued;BluetoothGatt preparedGatt;
+ String preparedKey="",restartKey="";int preparedRelease;boolean restartIssued;BluetoothGatt preparedGatt,restartGatt;int restartRelease;
  int epoch,firmware;
  boolean querying,deferred,appCatalogueChecked,firmwareCatalogueChecked;
  AppUpdateCatalog app,afterFirmware,readyApp;
@@ -67,6 +67,7 @@ final class OtaNotice {
    ManagedUpdateScreen.observeReceipt(host);
    SignedFirmwareUploader.observeReceipt(host);
    BluetoothGatt gatt=connection();
+   reportRestart(gatt);
    String version=gatt==null?"":host.mini.firmwareVersion;
    if(gatt!=checkedGatt||!version.equals(checkedVersion)){
     checkedGatt=gatt;
@@ -88,6 +89,22 @@ final class OtaNotice {
    if(!querying&&!deferred&&appCatalogueChecked&&canRemind())show(false);
   }
  };
+
+ /** An accepted restart is not an installed update: say which version came back. */
+ void reportRestart(BluetoothGatt gatt){
+  if(!restartIssued||restartRelease<=0||gatt==null||gatt==restartGatt||manual.active())return;
+  String address=host.mini.reconnectAddress();
+  int installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);
+  if(installed<=0||address==null)return;
+  int expected=restartRelease;restartRelease=0;restartGatt=null;
+  if(!restartKey.startsWith(address+"|"))return;
+  restartIssued=false;deferred=false;
+  if(installed==expected)host.toast("Лампу оновлено до "+SoftwareUpdateScreen.catalogVersion(installed));
+  else{
+   preparationProblem("Лампа запустилася з попередньою прошивкою "+installed+". Повторіть встановлення.");
+   host.toast("Прошивка лампи не змінилася. Відкрийте «Оновлення» та повторіть.");
+  }
+ }
 
  // A routine catalogue result must never cover the live remote, the
  // answer buttons or a recovery decision. Keep the offer (no 24 h snooze)
@@ -301,7 +318,8 @@ final class OtaNotice {
   if((LocalWifiUpdater.get(host)==null))deferred=false;
   if(host.softwareUpdates!=null)host.softwareUpdates.render();
  }
- boolean firmwareRestartIssued(){
+ boolean firmwareRestartIssued(int release){
+  restartRelease=release;restartGatt=host.mini.gatt;
   manual.lampRestart();restartIssued=true;restartKey=currentKey();firmware=0;preparedRelease=0;preparedKey="";nextCheck=host.now()+30000;deferred=true;
   readyApp=afterFirmware!=null?afterFirmware:app;afterFirmware=null;
   if(readyApp!=null&&readyApp.code<=AppUpdateCatalog.installed(host))readyApp=null;

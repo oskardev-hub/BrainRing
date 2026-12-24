@@ -26,7 +26,7 @@ public class ManagedUpdateUiTest {
   assertTrue(screen.dialog.getButton(-2).isEnabled());
   assertEquals("Зрозуміло",screen.dialog.getButton(-2).getText().toString());
   // A command acknowledgement does not prove the new firmware booted.
-  assertEquals("Перезапуск прийнято.\nПісля підключення перевірте версію лампи.",
+  assertEquals("Лампа перезапускається.\nКоли зв’язок відновиться, покажемо встановлену версію.",
       screen.label.getText().toString());
   screen.refresh();assertTrue(screen.dialog.getButton(-2).isEnabled());
  }
@@ -74,5 +74,24 @@ public class ManagedUpdateUiTest {
   u.recoverBle("test disconnect");
   assertFalse(u.closed);assertSame(u,LocalWifiUpdater.get(h));assertTrue(u.stageText.contains("Wi-Fi"));
   u.tcpFinished();assertTrue(u.closed);assertFalse((LocalWifiUpdater.get(h)!=null));
+ }
+ @Test public void affectedLampsUseTheirSlotSwitch(){
+  assertFalse(ManagedUpdateScreen.dropsActivation(2160062));assertTrue(ManagedUpdateScreen.dropsActivation(2160063));
+  assertTrue(ManagedUpdateScreen.dropsActivation(2160070));assertFalse(ManagedUpdateScreen.dropsActivation(2160072));
+  assertFalse(ManagedUpdateScreen.dropsActivation(0));
+ }
+ @Test public void restartReportsTheVersionThatCameBack(){
+  MainActivity h=activity.get();
+  android.bluetooth.BluetoothDevice device=android.bluetooth.BluetoothAdapter.getDefaultAdapter().getRemoteDevice("02:00:00:00:00:01");
+  android.bluetooth.BluetoothGatt before=org.robolectric.shadows.ShadowBluetoothGatt.newInstance(device),after=org.robolectric.shadows.ShadowBluetoothGatt.newInstance(device);
+  h.mini.retryDevice=device;h.mini.firmwareVersion="BrainRing_Arena_0.7.20_OTA2_LOCAL_2160070";h.mini.gatt=before;
+  h.otaNotice.firmwareRestartIssued(2160072);
+  h.otaNotice.reportRestart(before);assertTrue("the old link proves nothing",h.otaNotice.restartIssued);
+  h.otaNotice.reportRestart(after);
+  assertFalse(h.otaNotice.restartIssued);assertTrue(h.otaNotice.preparationMessage.contains("2160070"));
+  h.otaNotice.preparationMessage="";h.mini.gatt=before;h.otaNotice.firmwareRestartIssued(2160072);
+  h.mini.firmwareVersion="BrainRing_Arena_0.7.30_OTA2_LOCAL_2160072";h.otaNotice.reportRestart(after);
+  assertFalse(h.otaNotice.restartIssued);assertEquals("",h.otaNotice.preparationMessage);
+  h.mini.gatt=null;h.mini.retryDevice=null;
  }
 }

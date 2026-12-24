@@ -130,6 +130,8 @@ Android shows the public-screen URL only for a connected controller advertising 
 
 ## ADR-11: GitHub Releases as the OTA distribution authority (owner decision, 2026-12-06)
 
+Status 2026-12-24: enabled in Android 629. The repository is public; `PUBLIC_REPOSITORY` pins `oskardev-hub/BrainRing`. When Latest lacks an asset or GitHub is unreachable, the app asks the earlier server. `tools/release/latest_assets.py` lays out the signed assets. The text below is the original decision.
+
 Target: publish APK and approved signed lamp/button firmware exclusively as GitHub release assets. Android discovers the latest approved catalogue automatically, checks the package identity/version/certificate and digest, downloads the signed firmware envelope and exact immutable images, verifies ECDSA/SHA-256, then transfers using the existing controller-local OTA transaction. No firmware payload is taken from arbitrary release attachments or development USB candidates. No Internet is needed during gameplay. Current device-confirmation/update scheduling, battery/idle guards and rollback protections remain.
 
 Deployment constraint: oskardev-hub/BrainRing is private. Anonymous clients cannot download its release assets. Do not expose source code, embed a GitHub credential, or disable verification to work around it. Preferred deployment is a separately authorized public binary-only GitHub repository, with no private source or secrets. Alternatively an explicitly authorized authenticated gateway can read private GitHub Releases, but that would not be direct GitHub-only delivery. Do not change repository visibility without owner approval. Until public distribution is provisioned, keep existing working OTA origin.

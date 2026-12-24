@@ -72,7 +72,9 @@ public class WifiRework530Test {
  }
  @Test public void saveConfirmationDoesNotRestartAnObservedAttempt(){
   a.mini.firmwareVersion="BrainRing_Arena_0.4.0_ACCESS_USB_2160047";
-  saved("Home",4,0x02);w.scanRequested=false;a.mini.commands.clear();
+  saved("Home",4,0x02);
+  // The window looks for networks by itself; its buttons wait for that search.
+  w.scanRequested=false;w.buttons();a.mini.commands.clear();
   w.retryButton.performClick();
   assertTrue(w.saving);
   a.mini.commands.clear();

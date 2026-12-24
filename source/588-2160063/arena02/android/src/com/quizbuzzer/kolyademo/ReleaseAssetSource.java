@@ -6,11 +6,12 @@ import javax.net.ssl.HttpsURLConnection;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** One transport for APK and signed firmware. The public distribution repository
- * must be authorized and provisioned before enabling GitHub on shipped builds.
+/** One transport for APK and signed firmware. GitHub Latest comes first (ADR-11);
+ * the earlier server answers when Latest lacks the file or GitHub is unreachable.
+ * Neither origin is trusted: signatures, digests and the APK certificate decide.
  * No GitHub credentials are accepted or stored on the device. */
 final class ReleaseAssetSource {
- static final String PUBLIC_REPOSITORY = ""; // owner/name, public release assets only
+ static final String PUBLIC_REPOSITORY = "oskardev-hub/BrainRing"; // owner/name, public release assets only
  static final String BRAINRING_ANDROID_CATALOG_ROUTE = "/bootstrap/BrainRing_Android_brainring_latest.json";
  private static final String LEGACY = "https://brainring-ota.oskarpp.pp.ua";
  private static final Pattern REPOSITORY = Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}");
@@ -62,16 +63,29 @@ final class ReleaseAssetSource {
   return next;
  }
  static HttpsURLConnection open(String route,int connect,int read)throws IOException{
-  URL url=initial(PUBLIC_REPOSITORY,route);
+  if(!PUBLIC_REPOSITORY.isEmpty()){
+   try{
+    HttpsURLConnection c=follow(initial(PUBLIC_REPOSITORY,route),connect,read);
+    if(c.getResponseCode()==200)return c;
+    c.disconnect(); // An Android-only release has no firmware assets.
+   }catch(IOException unavailable){}
+  }
+  return request(initial("",route),connect,read);
+ }
+ private static HttpsURLConnection request(URL url,int connect,int read)throws IOException{
+  HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
+  c.setConnectTimeout(connect);c.setReadTimeout(read);
+  c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+  c.setRequestProperty("Accept-Encoding","identity");
+  return c;
+ }
+ private static HttpsURLConnection follow(URL url,int connect,int read)throws IOException{
   for(int hop=0;hop<5;hop++){
-   HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
+   HttpsURLConnection c=request(url,connect,read);
    boolean returnConnection=false;
    try{
-    c.setConnectTimeout(connect);c.setReadTimeout(read);
-    c.setInstanceFollowRedirects(false);c.setUseCaches(false);
-    c.setRequestProperty("Accept-Encoding","identity");
     int status=c.getResponseCode();
-    if(!PUBLIC_REPOSITORY.isEmpty()&&(status==301||status==302||status==303||status==307||status==308)){
+    if(status==301||status==302||status==303||status==307||status==308){
      url=redirect(url,c.getHeaderField("Location"));
      continue;
     }

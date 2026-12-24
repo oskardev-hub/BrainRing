@@ -36,7 +36,7 @@ defaults = 'AuditLayoutTest,ActivitySmokeTest,WirelessScreenTest,ArtNetScreenTes
 # Keep the end-to-end host journey and compact layout regressions in the ordinary API 35 run.
 defaults += ',StageJourneyTest,RehearsalScreenTest,StrictDesignTest,FloatingPage521Test,HelpPreviewTest,UsbOwnerManualTest'
 defaults += ',RestoredRoundJourneyTest,KnownKitEntryTest,HostEntryScreensTest,ClassicCarryoverTest'
-defaults += ',VerdictKeyScopeTest,PageFlow627Test,ExpressiveStyleTest'
+defaults += ',VerdictKeyScopeTest,PageFlow627Test,ExpressiveStyleTest,ManagedUpdateUiTest'
 defaults += ',HostAccessibilityTest,TimerEditorAccessibilityTest,TeamConcurrentEditTest'
 selection = os.environ.get('BR_TESTS', defaults)
 names = sorted(runnable) if args.all or selection == 'all' else selection.split(',')
