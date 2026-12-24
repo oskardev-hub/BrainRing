@@ -84,7 +84,7 @@ final class LocalWifiUpdater {
  final String planId;
  int requestedButtonRelease;
  boolean automaticCache,handingOffFirmware,quiet;
- AlertDialog dialog;TextView label,hotspotStatus;android.widget.ProgressBar progress;FirmwareBleLink link;
+ AlertDialog dialog;TextView label,hotspotStatus;ExpressiveProgress progress;FirmwareBleLink link;
  WifiManager.LocalOnlyHotspotReservation reservation;
  volatile boolean closed=false;boolean ownsMetadata=false;boolean commandBusy=false,started=false,sending=false,permissionPending=false,launchIssued=false,confirmed=false,hotspotPending=false;
  String stageText="Готуємо оновлення…";
@@ -211,8 +211,8 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   android.widget.LinearLayout panel=new android.widget.LinearLayout(host);
   panel.setOrientation(android.widget.LinearLayout.VERTICAL);panel.setPadding(host.dp(24),host.dp(12),host.dp(24),host.dp(12));
   label=new TextView(host);label.setTextSize(16);panel.addView(label);
-  progress=new android.widget.ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
-  progress.setMax(100);panel.addView(progress,new android.widget.LinearLayout.LayoutParams(-1,host.dp(20)));
+  progress=new ExpressiveProgress(host,"Перебіг оновлення");progress.percent(0);
+  panel.addView(progress,new android.widget.LinearLayout.LayoutParams(-1,host.dp(20)));
   hotspotStatus=host.text("",13,host.MUTED);hotspotStatus.setPadding(0,host.dp(14),0,0);hotspotStatus.setVisibility(android.view.View.GONE);panel.addView(hotspotStatus);
   dialog=new ProductDialog.Builder(host,R.style.ProductDialog)
    .setTitle("Оновлення ПЗ").setView(panel)
@@ -223,7 +223,7 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
   OtaNotice.center(dialog);dialog.show();
 
  }
- void stage(int value,String text){percent=Math.max(percent,value);stageText=text;MainActivity host=ui();if(host!=null&&host.softwareUpdates!=null)host.softwareUpdates.render();if(progress!=null)progress.setProgress(percent);if(label!=null)label.setText(percent+"% · "+text);}
+ void stage(int value,String text){percent=Math.max(percent,value);stageText=text;MainActivity host=ui();if(host!=null&&host.softwareUpdates!=null)host.softwareUpdates.render();if(progress!=null)progress.percent(percent);if(label!=null)label.setText(percent+"% · "+text);}
  void defer(){if(role==2)app.getSharedPreferences("demo",0).edit().putBoolean("buttonCacheDeferred:"+connectionKey,true).apply();}
  void confirm(){
   MainActivity host=ui();if(!current()||confirmed||host==null)return;

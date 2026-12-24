@@ -29,7 +29,7 @@ import java.util.List;
 final class HelpScreen {
  static KnowledgeBase cached;
  final MainActivity host;final KnowledgeBase kb;
- Dialog dialog;LinearLayout content;ScrollView scroll;EditText search;TextView back,title;
+ Dialog dialog;LinearLayout content;ScrollView scroll;EditText search;View back;TextView title;
  final ArrayDeque<Location> stack=new ArrayDeque<>();Runnable current;
 
  private HelpScreen(MainActivity h,KnowledgeBase k){host=h;kb=k;}
@@ -65,10 +65,9 @@ final class HelpScreen {
   LinearLayout root=host.col();
   UiWidgets.fullScreenPadding(host,root,0);
   LinearLayout bar=host.row();bar.setMinimumHeight(host.dp(52));
-  back=host.text("‹",30,host.INK);back.setGravity(Gravity.CENTER);back.setContentDescription("Назад");
-  back.setOnClickListener(v->up());Motion.press(back);
-  back.setFocusable(true);
-  bar.addView(back,new LinearLayout.LayoutParams(host.dp(48),host.dp(48)));
+  back=host.iconButton(29,"Назад",v->up());
+  LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(host.dp(48),host.dp(48));bp.rightMargin=host.dp(12);
+  bar.addView(back,bp);
   title=host.text("Довідка",host.compact()?16:20,host.INK);host.bold(title);
   title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
   if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
@@ -80,8 +79,8 @@ final class HelpScreen {
   search=new EditText(host);
   search.setHint("Пошук у довідці");search.setHintTextColor(UiPalette.MUTED);search.setTextColor(host.INK);search.setTextSize(16);
   search.setSingleLine(true);search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-  search.setBackground(host.shape(UiPalette.SURFACE,16,UiPalette.LINE));
-  search.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));search.setMinHeight(host.dp(50));
+  search.setBackground(host.shape(UiPalette.SOFT,28,0));
+  search.setPadding(host.dp(20),host.dp(12),host.dp(16),host.dp(12));search.setMinHeight(host.dp(56));
   search.setContentDescription("Пошук у довідці");
   search.addTextChangedListener(new TextWatcher(){
    public void beforeTextChanged(CharSequence s,int a,int b,int c){}
@@ -148,8 +147,7 @@ final class HelpScreen {
  }
  LinearLayout group(){
   LinearLayout box=host.col();
-  box.setPadding(host.dp(14),host.dp(2),host.dp(14),host.dp(2));
-  box.setBackground(host.shape(UiPalette.SURFACE,18,UiPalette.LINE));content.addView(box);
+  content.addView(box);
   return box;
  }
  void home(){
@@ -158,26 +156,26 @@ final class HelpScreen {
   LinearLayout quick=group();
   for(String t:KnowledgeBase.POPULAR){
    final KnowledgeBase.Article a=kb.find(t);if(a==null)continue;
-   if(quick.getChildCount()>0)host.divider(quick);
    host.actionRow(quick,a.category.icon,a.title,"",v->go(()->article(a)));
   }
-  host.gap(content,22);section("Усі розділи");
+  host.uiWidgets.segments(quick,host.WHITE);
+  host.gap(content,24);section("Усі розділи");
   LinearLayout topics=group();
   for(KnowledgeBase.Category c:kb.categories){
-   if(topics.getChildCount()>0)host.divider(topics);
    host.actionRow(topics,c.icon,c.title,c.note,v->go(()->category(c)));
   }
+  host.uiWidgets.segments(topics,host.WHITE);
   host.gap(content,16);content.addView(host.text("Довідка працює без інтернету.",13,host.MUTED));
  }
  void category(KnowledgeBase.Category c){
   title.setText(c.title);
   if(!c.note.isEmpty()){content.addView(host.text(c.note,14,host.MUTED));host.gap(content,12);}
-  LinearLayout list=host.card();
+  LinearLayout list=host.col();
   for(int i=0;i<c.articles.size();i++){
    final KnowledgeBase.Article a=c.articles.get(i);
    host.actionRow(list,c.icon,a.title,KnowledgeBase.summary(a),v->go(()->article(a)));
-   if(i+1<c.articles.size())host.divider(list);
   }
+  host.uiWidgets.segments(list,host.WHITE);
   content.addView(list);
  }
  void article(KnowledgeBase.Article a){
@@ -195,9 +193,9 @@ final class HelpScreen {
     case KnowledgeBase.BULLET:{LinearLayout r=line("•",host.ACC,b.text);content.addView(r);host.gap(content,8);break;}
     case KnowledgeBase.STEP:{
      LinearLayout r=host.row();r.setGravity(Gravity.TOP);
-     r.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));r.setBackground(host.shape(UiPalette.SURFACE,18,UiPalette.LINE));
-     TextView n=host.text(String.valueOf(++step),14,host.ON_ACC);host.bold(n);n.setGravity(Gravity.CENTER);n.setBackground(host.shape(host.ACC,14,0));
-     LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-2,-2);n.setMinWidth(host.dp(28));n.setMinHeight(host.dp(28));np.rightMargin=host.dp(12);r.addView(n,np);
+     r.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));r.setBackground(host.shape(UiPalette.SURFACE,22,0));
+     TextView n=host.text(String.valueOf(++step),14,host.ON_ACC);host.bold(n);n.setGravity(Gravity.CENTER);n.setBackground(new Scallop(host.ACC,8,.07f));
+     LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-2,-2);n.setMinWidth(host.dp(34));n.setMinHeight(host.dp(34));np.rightMargin=host.dp(12);r.addView(n,np);
      r.addView(body(b.text),new LinearLayout.LayoutParams(0,-2,1));content.addView(r);host.gap(content,8);break;}
     case KnowledgeBase.TIP:content.addView(callout("Порада",host.ACC,UiPalette.ACC_SOFT,0,b.text));host.gap(content,12);break;
     case KnowledgeBase.WARNING:content.addView(callout("Обережно",UiPalette.DANGER,UiPalette.DANGER_SOFT,0,b.text));host.gap(content,12);break;
@@ -207,8 +205,9 @@ final class HelpScreen {
   }
   if(!links.isEmpty()){
    host.gap(content,8);section("Дивіться також");
-   LinearLayout list=host.card();
-   for(int i=0;i<links.size();i++){final KnowledgeBase.Article to=links.get(i);host.actionRow(list,to.category.icon,to.title,to.category.title,v->go(()->article(to)));if(i+1<links.size())host.divider(list);}
+   LinearLayout list=host.col();
+   for(int i=0;i<links.size();i++){final KnowledgeBase.Article to=links.get(i);host.actionRow(list,to.category.icon,to.title,to.category.title,v->go(()->article(to)));}
+   host.uiWidgets.segments(list,host.WHITE);
    content.addView(list);
   }
  }
@@ -222,20 +221,20 @@ final class HelpScreen {
    content.addView(box);return;
   }
   content.addView(host.text("Знайдено: "+hits.size(),13,host.MUTED));host.gap(content,8);
-  LinearLayout list=host.card();
+  LinearLayout list=host.col();
   String[] words=KnowledgeBase.norm(q).split("[\\s,.;:!?()]+");
   for(int i=0;i<hits.size();i++){
    final KnowledgeBase.Article a=hits.get(i).article;
-   LinearLayout item=host.col();item.setPadding(0,host.dp(10),0,host.dp(10));item.setMinimumHeight(host.dp(52));
+   LinearLayout item=host.col();item.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));item.setMinimumHeight(host.dp(64));
    TextView cat=host.text(a.category.title.toUpperCase(java.util.Locale.ROOT),11,host.MUTED);cat.setLetterSpacing(.08f);item.addView(cat);host.gap(item,3);
    TextView t=host.text("",16,host.INK);host.bold(t);t.setText(mark(a.title,words));item.addView(t);
    String sn=hits.get(i).snippet;
    if(!sn.isEmpty()){host.gap(item,4);TextView s=host.text("",13,host.MUTED);s.setText(mark(sn,words));item.addView(s);}
-   item.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x18c6bcff),null,host.shape(0xffffffff,12,0)));
    item.setFocusable(true);item.setContentDescription(a.title);
    item.setOnClickListener(v->go(()->article(a)));Motion.press(item);
-   list.addView(item);if(i+1<hits.size())host.divider(list);
+   list.addView(item);
   }
+  host.uiWidgets.segments(list,host.WHITE);
   content.addView(list);
  }
 
@@ -249,7 +248,7 @@ final class HelpScreen {
  }
  LinearLayout callout(String label,int color,int fill,int border,String text){
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(14),host.dp(12));
-  android.graphics.drawable.LayerDrawable layers=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{host.shape(fill,16,border),host.shape(color,2,0)});
+  android.graphics.drawable.LayerDrawable layers=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{host.shape(fill,22,border),host.shape(color,2,0)});
   layers.setLayerGravity(1,Gravity.START|Gravity.FILL_VERTICAL);layers.setLayerWidth(1,host.dp(3));
   layers.setLayerInsetLeft(1,host.dp(7));layers.setLayerInsetTop(1,host.dp(12));layers.setLayerInsetBottom(1,host.dp(12));
   box.setBackground(layers);

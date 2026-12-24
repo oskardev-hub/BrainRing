@@ -33,7 +33,7 @@ public class FullMotion467Test {
  View click(String label){View v=ActivitySmokeTest.findText(a.body,label);assertNotNull(label,v);while(!v.isClickable())v=(View)v.getParent();assertTrue(v.performClick());return v;}
  @Test public void navigationAllDirections()throws Exception{
   int[] targets={1,2,0,2,1,0};for(int dest:targets){int source=a.page;a.goPage(dest);NavCapsuleDrawable nav=a.navigationBackground;assertNotNull(nav.animator);float prev=nav.position;Set<String> unique=new HashSet<>();
-   for(int ms=0;ms<=240;ms+=16){nav.animator.setCurrentPlayTime(ms);assertTrue(nav.position>=Math.min(source,dest)-.001&&nav.position<=Math.max(source,dest)+.001);assertTrue(dest>source?nav.position>=prev-.001:nav.position<=prev+.001);prev=nav.position;unique.add(frame(screen(),"nav-"+source+"-"+dest,ms,false));}
+   for(int ms=0;ms<=Motion.NAV_MS;ms+=ms+16>Motion.NAV_MS&&ms<Motion.NAV_MS?Motion.NAV_MS-ms:16){nav.animator.setCurrentPlayTime(ms);assertTrue(nav.position>=Math.min(source,dest)-.001&&nav.position<=Math.max(source,dest)+.001);assertTrue(dest>source?nav.position>=prev-.001:nav.position<=prev+.001);prev=nav.position;unique.add(frame(screen(),"nav-"+source+"-"+dest,ms,false));}
    assertEquals(dest,nav.position,.001);assertTrue(unique.size()>2);System.out.println("NAV "+source+"->"+dest+" unique="+unique.size());nav.finish();
   }
  }

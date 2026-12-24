@@ -76,19 +76,78 @@ final class UiWidgets {
     if (old instanceof Long && ((Long) old).longValue() == key)
       return;
     v.setTag(Long.valueOf(key));
-    int radius=fill==host.ACC?28:15;
     boolean bright=fill==host.ACC||fill==UiPalette.SUCCESS||fill==UiPalette.IRIS||fill==UiPalette.DANGER;
     int press=bright?0x30000000:0x35c6bcff;
-    StateListDrawable layers=new StateListDrawable();
-    layers.addState(new int[]{-android.R.attr.state_enabled},host.shape(fill,radius,border));
-    int down=Color.alpha(fill)<128?0x4119162b:host.blend(fill,bright?Color.BLACK:UiPalette.IRIS,.17f);
-    layers.addState(new int[]{android.R.attr.state_pressed},host.shape(down,radius,border));
-    GradientDrawable focus=host.shape(fill,radius,border);
-    focus.setStroke(host.dp(2),bright?host.INK:UiPalette.IRIS);
-    layers.addState(new int[]{android.R.attr.state_focused},focus);
-    layers.addState(new int[]{},host.shape(fill,radius,border));
-    v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(press),
-        layers,host.shape(Color.WHITE,radius,0)));
+    float[] corners=MorphShape.all(host.dp(28));
+    v.setBackground(touchable(fill,border,corners,host.dp(12),bright,press));
+  }
+
+  /** A full pill at rest, a rounded square under the finger; one outline for fill, ripple and focus. */
+  private Drawable touchable(int fill,int border,float[] corners,float pressed,boolean bright,int ripple){
+    int base=host.theme.map(fill);
+    int down=Color.alpha(base)<128?base:host.blend(base,bright?Color.BLACK:UiPalette.IRIS,bright?.12f:.10f);
+    float line=Math.max(1,host.dp(1));
+    return new RippleDrawable(android.content.res.ColorStateList.valueOf(ripple),
+        new MorphShape(base,down,corners,pressed,border==0?0:host.theme.map(border),bright?host.INK:UiPalette.IRIS,line),
+        new MorphShape(Color.WHITE,Color.WHITE,corners,pressed,0,0,line));
+  }
+
+  Drawable surface(int fill,float radiusDp,float pressedDp){
+    float d=host.getResources().getDisplayMetrics().density;
+    return touchable(fill,0,MorphShape.all(radiusDp*d),pressedDp*d,fill==UiPalette.IRIS||fill==host.ACC,
+        fill==UiPalette.IRIS||fill==host.ACC?0x26000000:0x24c6bcff);
+  }
+
+  /** Connected choices share one outline: full outer corners, tight inner ones, a pill for the selected. */
+  void connected(TextView v,int index,int count,boolean selected,int fill,int color){
+    float full=host.dp(28),tight=host.dp(8);
+    float left=selected||index==0?full:tight,right=selected||index==count-1?full:tight;
+    v.setTag(null);
+    v.setBackground(touchable(fill,0,new float[]{left,right,right,left},host.dp(selected?16:5),
+        fill==host.ACC||fill==UiPalette.IRIS,0x30c6bcff));
+    v.setTextColor(color);
+    if(v.getTypeface()==null||!selected)host.bold(v);else v.setTypeface(Typeface.DEFAULT_BOLD);
+  }
+
+  /** Lower half of a connected pair. */
+  Drawable joined(int fill,float top,float bottom){
+    return touchable(fill,0,new float[]{top,top,bottom,bottom},host.dp(14),fill==host.ACC,fill==host.ACC?0x26000000:0x24c6bcff);
+  }
+
+  /** Rows of one group are separate tonal shapes with a hair of space instead of ruled lines. */
+  void segments(LinearLayout group,int fill){
+    java.util.ArrayList<View> rows=new java.util.ArrayList<>();
+    for(int i=0;i<group.getChildCount();i++)if(group.getChildAt(i).getVisibility()!=View.GONE)rows.add(group.getChildAt(i));
+    for(int i=0;i<rows.size();i++){
+      View row=rows.get(i);
+      row.setBackground(segment(fill,i,rows.size()));
+      LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)row.getLayoutParams();
+      if(lp==null)lp=new LinearLayout.LayoutParams(-1,-2);
+      lp.topMargin=i==0?0:host.dp(3);
+      row.setLayoutParams(lp);
+    }
+  }
+
+  Drawable segment(int fill,int index,int count){
+    float big=host.dp(22),small=host.dp(5),top=index==0?big:small,bottom=index==count-1?big:small;
+    return touchable(fill,0,new float[]{top,top,bottom,bottom},host.dp(16),false,0x24c6bcff);
+  }
+
+  /** Round tonal seat for an icon, as in the system settings. */
+  View iconSeat(int symbol,int tint,int fill,int sideDp,int iconDp){
+    FrameLayout well=new FrameLayout(host);
+    well.setBackground(host.shape(fill,sideDp,0));
+    well.addView(new ProductIcon(host,symbol,tint),new FrameLayout.LayoutParams(host.dp(iconDp),host.dp(iconDp),Gravity.CENTER));
+    return well;
+  }
+
+  /** Small numbered cookie: steps and rule sections. */
+  TextView cookie(String number,int sizeSp,int fill,int color){
+    TextView badge=host.text(number,sizeSp,color);
+    badge.setTypeface(Typeface.DEFAULT_BOLD);
+    badge.setGravity(Gravity.CENTER);
+    badge.setBackground(new Scallop(fill,8,.07f));
+    return badge;
   }
 
   TextView text(String value, int size, int color) {
@@ -148,7 +207,7 @@ final class UiWidgets {
     v.setMinHeight(host.dp(52));
     v.setPadding(host.dp(16), host.dp(12), host.dp(16), host.dp(12));
     if (fill == host.ACC) {host.theme.text.remove(v);v.setTextColor(host.ON_ACC);v.setTypeface(Typeface.DEFAULT_BOLD);}
-    host.style(v, fill, fill == host.WHITE ? host.LINE : 0);
+    host.style(v, fill == host.WHITE ? UiPalette.ROW : fill, 0);
     v.setFocusable(true);
     v.setAccessibilityDelegate(BUTTON_ROLE);
     v.setOnClickListener(activate(listener));
@@ -161,7 +220,7 @@ final class UiWidgets {
     android.widget.FrameLayout box=new android.widget.FrameLayout(host);
     ProductIcon icon=new ProductIcon(host,symbol,host.INK);
     box.addView(icon,new android.widget.FrameLayout.LayoutParams(host.dp(22),host.dp(22),Gravity.CENTER));
-    box.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff),host.shape(host.SOFT,24,0),null));
+    box.setBackground(surface(host.SOFT,24,14));
     box.setContentDescription(description);box.setFocusable(true);box.setClickable(true);
     box.setAccessibilityDelegate(BUTTON_ROLE);
     box.setOnClickListener(activate(listener));Motion.press(box);
@@ -177,7 +236,7 @@ final class UiWidgets {
     LinearLayout l = host.col();
     int padding=host.dp(UiSpacing.card(host));
     l.setPadding(padding,padding,padding,padding);
-    l.setBackground(host.shape(host.WHITE, 18, 0));l.setElevation(0);
+    l.setBackground(host.shape(host.WHITE, 24, 0));l.setElevation(0);
     return l;
   }
 
@@ -202,6 +261,7 @@ final class UiWidgets {
     target.addView(r);
   }
 
+  /** One item of a connected group; the caller sets its place with {@link #connected}. */
   TextView tab(String label,boolean selected,View.OnClickListener listener) {
     TextView v=button(label,selected?UiPalette.IRIS:host.SOFT,selected?UiPalette.ON_IRIS:host.MUTED,listener);
     v.setMinHeight(host.dp(48));v.setPadding(host.dp(6),host.dp(10),host.dp(6),host.dp(10));
@@ -232,17 +292,13 @@ final class UiWidgets {
 
   void actionRow(LinearLayout target, int symbol, String title, String note, View.OnClickListener action) {
     LinearLayout item = host.row();
-    item.setPadding(0, host.dp(10), 0, host.dp(10));
-    item.setMinimumHeight(host.dp(52));
-    item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x18c6bcff), null,host.shape(0xffffffff,12,0)));
+    item.setPadding(host.dp(14), host.dp(12), host.dp(14), host.dp(12));
+    item.setMinimumHeight(host.dp(64));
+    item.setBackground(segment(host.WHITE,0,1));
     int tint=symbol==ProductIcon.TRASH?UiPalette.DANGER:symbol==10||symbol==11?0xffffcb79:symbol==12||symbol==22?0xffbdaaff:
         symbol==14||symbol==7||symbol==3?UiPalette.INFO:host.ACC;
-    FrameLayout well=new FrameLayout(host);
-    well.setBackground(host.shape(StageTheme.alpha(tint,29),12,0));
-    well.addView(new ProductIcon(host,symbol,tint),
-        new FrameLayout.LayoutParams(host.dp(21),host.dp(21),Gravity.CENTER));
-    int side=host.dp(host.compact()?32:38);
-    item.addView(well,new LinearLayout.LayoutParams(side,side));
+    int side=host.compact()?34:40;
+    item.addView(iconSeat(symbol,tint,StageTheme.alpha(tint,38),side,22),new LinearLayout.LayoutParams(host.dp(side),host.dp(side)));
     LinearLayout copy = host.col();
     TextView h = host.text(title, 15, symbol==ProductIcon.TRASH?UiPalette.DANGER:host.INK);
     host.bold(h);
@@ -265,10 +321,7 @@ final class UiWidgets {
 
   void guideLine(LinearLayout target, String number, String title, String description) {
     LinearLayout line = host.row();
-    TextView badge = host.text(number, 12, host.ACC);
-    host.bold(badge);
-    badge.setGravity(Gravity.CENTER);
-    badge.setBackground(host.shape(host.SOFT, 12, 0));
+    TextView badge = cookie(number,13,host.ACC,host.ON_ACC);
     line.addView(badge, new LinearLayout.LayoutParams(host.dp(36), host.dp(36)));
     LinearLayout copy = host.col();
     TextView h = host.text(title, 14, host.INK);

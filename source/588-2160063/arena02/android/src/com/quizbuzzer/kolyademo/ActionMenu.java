@@ -33,13 +33,10 @@ final class ActionMenu extends BaseAdapter {
     int accent=item.danger?UiPalette.DANGER:UiPalette.IRIS;
     LinearLayout row=host.row();
     row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setPadding(host.dp(18),host.dp(12),host.dp(18),host.dp(12));
-    row.setMinimumHeight(host.dp(60));
-    ProductIcon icon=new ProductIcon(host,item.icon,accent);
-    android.widget.FrameLayout well=new android.widget.FrameLayout(host);
-    well.setBackground(host.shape(item.danger?UiPalette.DANGER_SOFT:UiPalette.VIOLET,12,0));
-    well.addView(icon,new android.widget.FrameLayout.LayoutParams(host.dp(21),host.dp(21),Gravity.CENTER));
-    row.addView(well,new LinearLayout.LayoutParams(host.dp(38),host.dp(38)));
+    row.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));
+    row.setMinimumHeight(host.dp(66));
+    row.addView(host.uiWidgets.iconSeat(item.icon,accent,item.danger?0xff57303b:0xff423a62,40,22),
+        new LinearLayout.LayoutParams(host.dp(40),host.dp(40)));
     LinearLayout copy=host.col();
     TextView title=host.text(item.title,16,item.danger?UiPalette.DANGER:host.INK);
     host.bold(title);copy.addView(title);

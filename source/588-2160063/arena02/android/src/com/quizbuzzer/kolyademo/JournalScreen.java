@@ -45,9 +45,12 @@ final class JournalScreen {
     TextView back = host.textAction(origin == 1 ? "До команд" : origin == 2 ? host.settingsSection == 1 ? "До пристроїв" : "До правил"
         : host.game.phase == Game.GAME_OVER ? "До підсумків" : "До гри", v -> host.selectPage(origin));
     back.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+    back.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.arrow_back,0,0,0);
+    back.setCompoundDrawablePadding(host.dp(8));
+    back.setPadding(host.dp(2),host.dp(10),host.dp(12),host.dp(10));
     host.body.addView(back);
     LinearLayout summary = host.card();
-    summary.setBackground(host.shape(host.WHITE,22,0));
+    summary.setBackground(host.shape(host.WHITE,26,0));
     boolean fromLamp = !host.localMode && host.mini.supportsScoreHistory();
     host.heading(summary, fromLamp ? "Рахунок лампи" : "Рахунок",
         fromLamp ? "" : "Записів у журналі: " + host.game.history.size());
@@ -93,39 +96,39 @@ final class JournalScreen {
       });
       LinearLayout.LayoutParams lp = stack ? new LinearLayout.LayoutParams(-1, -2)
           : new LinearLayout.LayoutParams(0, -2, 1);
-      if (!stack && i < 2) lp.rightMargin = host.dp(8);
+      if (!stack && i < 2) lp.rightMargin = host.dp(3);
+      if (!stack) host.uiWidgets.connected(chip,i,3,host.journalFilter==i,host.journalFilter==i?host.ACC:UiPalette.SOFT,host.journalFilter==i?host.ON_ACC:host.INK);
       filters.addView(chip,lp);
     }
     if(!host.game.history.isEmpty()){host.body.addView(filters);
     host.gap(host.body, 14);}
     int shown = 0;
-    LinearLayout list = host.card();
+    LinearLayout list = host.col();
     for (String entry : host.game.history) {
       String normalized=entry.toLowerCase(java.util.Locale.ROOT);
       boolean answer = !normalized.contains("відповіді відкриті") && (normalized.contains("відповід") || normalized.contains("правиль"));
       if (host.journalFilter == 1 && !answer || host.journalFilter == 2 && answer)
         continue;
-      if (shown++ > 0) {
-        host.gap(list, 10);
-        host.divider(list);
-        host.gap(list, 10);
-      }
+      shown++;
       LinearLayout event = host.row(), copy = host.col();
+      event.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));
       int color = entry.contains("Неправиль") || entry.contains("помил") ? 0xffff8599 : entry.contains("Правиль") ? 0xff75ddbb : host.ACC;
-      ProductIcon icon = new ProductIcon(host, answer ? (color == 0xffff8599 ? 5 : 4) : 3, color);
-      event.addView(icon, new LinearLayout.LayoutParams(host.dp(22), host.dp(22)));
+      View icon = host.uiWidgets.iconSeat(answer ? (color == 0xffff8599 ? 28 : 4) : 3, color, StageTheme.alpha(color,34), 40, 20);
+      event.addView(icon, new LinearLayout.LayoutParams(host.dp(40), host.dp(40)));
       icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       TextView category = host.text(answer ? "Відповідь" : "Подія гри", 13, color);
       host.bold(category);
       copy.addView(category);
-      host.gap(copy, 5);
+      host.gap(copy, 2);
       copy.addView(host.text(entry, 14, host.INK));
       LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
       cp.leftMargin = host.dp(14);
       event.addView(copy, cp);
       list.addView(event);
     }
-    if (shown == 0) {
+    if (shown > 0) host.uiWidgets.segments(list,host.WHITE);
+    else {
+      list = host.card();
       host.heading(list, host.game.history.isEmpty() ? "Ще немає подій" : "Немає подій у цьому розділі", host.game.history.isEmpty() ? "Події з’являться після початку гри." : "Виберіть інший фільтр.");
     }
     host.body.addView(list);

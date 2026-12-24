@@ -54,8 +54,8 @@ final class VerdictBar extends LinearLayout {
     yes.setTypeface(Typeface.DEFAULT_BOLD);
     no.setTypeface(Typeface.DEFAULT_BOLD);
     host.style(yes,UiPalette.SUCCESS,0);
-    host.style(no,UiPalette.DANGER_SOFT,UiPalette.DANGER);
-    no.setTextColor(0xffffa4ae);
+    host.style(no,0xff5c2934,0);
+    no.setTextColor(0xffffc9cf);
     protect(host, yes, scope, correct);
     protect(host, no, scope, wrong);
     for (TextView action : new TextView[]{yes,no}) {

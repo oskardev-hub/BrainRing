@@ -138,7 +138,8 @@ public class WeatherThemeTest {
   Bitmap launcher=Bitmap.createBitmap(108,108,Bitmap.Config.ARGB_8888);
   try {
    mark.draw(new Canvas(lamp));
-   assertEquals(UiPalette.ACC,lamp.getPixel(16,50));
+   assertEquals("Lime outline around the mark",UiPalette.ACC,lamp.getPixel(9,50));
+   assertEquals("The open ring itself",UiPalette.ACC,lamp.getPixel(21,50));
    assertEquals(UiPalette.ON_ACC,lamp.getPixel(74,26));
    assertTrue(Color.green(lamp.getPixel(50,36))>Color.green(lamp.getPixel(50,63)));
    android.graphics.drawable.AdaptiveIconDrawable icon=(android.graphics.drawable.AdaptiveIconDrawable)a.getDrawable(R.drawable.ic_launcher);

@@ -9,14 +9,28 @@ final class ArenaPanel extends GradientDrawable {
  private final Path clip=new Path();
  private final int hue;
  private final boolean tile,active;
- private final float radius,unit;
+ private final float unit,rest;
+ private float radius;
+ private PressMotion press;
  ArenaPanel(MainActivity a,int accent,int corners,boolean tile,boolean active) {
   hue=accent; this.tile=tile; this.active=active;
-  radius=a.dp(tile?16:corners);unit=a.getResources().getDisplayMetrics().density;
+  rest=radius=a.dp(tile?22:corners);unit=a.getResources().getDisplayMetrics().density;
   setCornerRadius(radius);
-  setColor(tile?a.blend(hue,UiPalette.SURFACE,active?.76f:.965f):UiPalette.SURFACE);
+  setColor(tile?a.blend(hue,UiPalette.SURFACE,active?.70f:.91f):UiPalette.SURFACE);
   if(active)setStroke(a.dp(2),hue);
+  if(tile)press=new PressMotion(this::reshape);
  }
+ private void reshape(){
+  radius=rest-press.value()*(rest-12*unit);
+  setCornerRadius(radius);
+  onBoundsChange(getBounds());
+  invalidateSelf();
+ }
+ @Override public boolean isStateful(){return true;}
+ @Override protected boolean onStateChange(int[] state){
+  return press!=null&&press.set(PressMotion.has(state,android.R.attr.state_pressed)&&PressMotion.has(state,android.R.attr.state_enabled));
+ }
+ @Override public void jumpToCurrentState(){if(press!=null)press.jump();}
  @Override protected void onBoundsChange(Rect b) {
   super.onBoundsChange(b);
   if(clip==null)return;
@@ -29,8 +43,6 @@ final class ArenaPanel extends GradientDrawable {
   int save=c.save();
   c.clipPath(clip);
   if(tile) {
-   pen.setColor(hue);
-   c.drawRect(b.left,b.top,b.left+5*unit,b.bottom,pen);
    c.translate(b.right,b.bottom);
    c.skew(-.42f,0);
    for(int n=0;n<4;n++){

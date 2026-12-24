@@ -30,7 +30,7 @@ final class StageTheme {
   return d;
  }
  GradientDrawable dialog(float radius,int stroke){
-  GradientDrawable d=new GradientDrawable();d.setCornerRadius(radius);d.setColor(UiPalette.SURFACE);d.setStroke(stroke,UiPalette.LINE);return d;
+  GradientDrawable d=new GradientDrawable();d.setCornerRadius(radius);d.setColor(UiPalette.SURFACE);return d;
  }
  static StageTheme of(android.content.Context c){
   while(c instanceof android.content.ContextWrapper&&!(c instanceof MainActivity))c=((android.content.ContextWrapper)c).getBaseContext();

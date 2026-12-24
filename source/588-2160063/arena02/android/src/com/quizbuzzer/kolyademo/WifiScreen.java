@@ -236,10 +236,10 @@ final class WifiScreen {
   editing=scanRequested=saving=scanWhenReady=sawScanning=resultsLoading=manualOpen=autoScanned=false;
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));content=box;webOnTop=true;
   // Status card: what the lamp is doing now and what to do next.
-  LinearLayout networkCard=host.card();
+  LinearLayout networkCard=host.card();networkCard.setBackground(host.shape(UiPalette.ROW,22,0));
   LinearLayout headRow=host.row();headRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
   android.widget.FrameLayout badgeBox=new android.widget.FrameLayout(host);badge=badgeBox;
-  badgeBox.setBackground(host.shape(host.SOFT,28,0));
+  badgeBox.setBackground(host.shape(UiPalette.TRACK,28,0));
   glyph=new WifiArt.Glyph(host,host.MUTED);
   badgeBox.addView(glyph,new android.widget.FrameLayout.LayoutParams(host.dp(30),host.dp(30),android.view.Gravity.CENTER));
   headRow.addView(badgeBox,new LinearLayout.LayoutParams(host.dp(56),host.dp(56)));
@@ -253,7 +253,7 @@ final class WifiScreen {
   networkCard.addView(headRow);
   box.addView(networkCard);
   feedback=host.text("",13,host.INK);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  feedback.setPadding(host.dp(14),host.dp(10),host.dp(14),host.dp(10));feedback.setBackground(host.shape(host.SOFT,14,0));
+  feedback.setPadding(host.dp(14),host.dp(10),host.dp(14),host.dp(10));feedback.setBackground(host.shape(host.SOFT,18,0));
   LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-1,-2);fp.topMargin=host.dp(10);
   box.addView(feedback,fp);feedback.setVisibility(View.GONE);
   actions=host.col();box.addView(actions);
@@ -562,7 +562,7 @@ final class WifiScreen {
    row.setGravity(android.view.Gravity.CENTER_VERTICAL);
    row.setMinimumHeight(host.dp(64));
    row.setPadding(host.dp(16),host.dp(10),host.dp(16),host.dp(10));
-   row.setBackground(host.shape(live?UiPalette.SUCCESS_SOFT:host.WHITE,16,live?UiPalette.SUCCESS:host.LINE));
+   row.setPadding(host.dp(16),host.dp(10),host.dp(16),host.dp(10));
    LinearLayout copy=host.col();
    TextView title=host.text(n.name,16,host.INK);host.bold(title);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);copy.addView(title);
    LinearLayout sub=host.row();sub.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -577,9 +577,12 @@ final class WifiScreen {
    row.setOnClickListener(v->chooseNetwork(n));
    Motion.press(row);
    row.setEnabled(!saving&&!scanning()&&host.mini.connected());
-   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=host.dp(8);
-   list.addView(row,lp);
+   list.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
+  host.uiWidgets.segments(list,UiPalette.ROW);
+  for(int i=0;i<networks.size();i++)
+   if(networks.get(i).name.equals(savedName)&&savedNetwork()&&wifiState==3)
+    list.getChildAt(i).setBackground(host.uiWidgets.segment(UiPalette.SUCCESS_SOFT,i,networks.size()));
   buttons();
  }
  static String bars(int dbm){return dbm>=-55?"▂▄▆█":dbm>=-67?"▂▄▆ ":dbm>=-78?"▂▄  ":"▂   ";}

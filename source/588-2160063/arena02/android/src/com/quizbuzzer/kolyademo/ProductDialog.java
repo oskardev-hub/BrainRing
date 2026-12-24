@@ -158,9 +158,9 @@ public final class ProductDialog {
     window.setWindowAnimations(Motion.enabled(dialog.getContext())?R.style.ProductDialogMotion:0);
     window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
     if(android.os.Build.VERSION.SDK_INT>=29)window.setNavigationBarContrastEnforced(false);
-    window.setDimAmount(.42f);
+    window.setDimAmount(.55f);
     StageTheme theme=StageTheme.of(dialog.getContext());
-    if(theme!=null)window.setBackgroundDrawable(theme.dialog(22*density,Math.max(1,(int)density)));
+    if(theme!=null)window.setBackgroundDrawable(theme.dialog(28*density,Math.max(1,(int)density)));
   }
 
   public static void polish(final AlertDialog dialog) {
@@ -181,23 +181,7 @@ public final class ProductDialog {
     }
     android.widget.ListView list=null;
     try{list=dialog.getListView();}catch(RuntimeException ignored){}
-    if(list!=null){
-      list.setDivider(new android.graphics.drawable.ColorDrawable(UiPalette.LINE));list.setDividerHeight(Math.max(1,(int)density));
-      list.setOverScrollMode(View.OVER_SCROLL_NEVER);
-      list.setSelector(new android.graphics.drawable.RippleDrawable(
-          ColorStateList.valueOf(0x49c6bcff),null,new android.graphics.drawable.ColorDrawable(0xffffffff)));
-      final float scale=density;
-      list.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener(){
-        private boolean pending;
-        public void onChildViewAdded(View parent,View child){
-          row(child,scale);
-          // Rows only get their final 54dp height here, after the first measure: refit the window once.
-          if(!pending){pending=true;parent.post(new Runnable(){public void run(){pending=false;if(dialog.isShowing())resize(dialog,false);}});}
-        }
-        public void onChildViewRemoved(View parent,View child){}
-      });
-      for(int i=0;i<list.getChildCount();i++)row(list.getChildAt(i),scale);
-    }
+    if(list!=null)rows(dialog,list,density);
     View custom=window.findViewById(android.R.id.custom);
     if(custom instanceof ViewGroup){
       ViewGroup container=(ViewGroup)custom;
@@ -217,24 +201,63 @@ public final class ProductDialog {
         b.setMinHeight((int) (48 * density));
         b.setMinimumWidth((int)(64*density));
         if(id==AlertDialog.BUTTON_POSITIVE&&!java.util.Arrays.asList("Закрити","Готово","OK","ОК","Назад").contains(b.getText().toString())){
-          GradientDrawable fill=theme==null?new GradientDrawable():theme.shape(UiPalette.ACC,14*density,0,Math.max(1,(int)density));if(theme==null){fill.setColor(UiPalette.ACC);fill.setCornerRadius(14*density);}
+          // A choice that erases something looks like one: tonal red, as the wrong-answer button.
+          boolean erases=ERASING.contains(b.getText().toString());
+          android.graphics.drawable.StateListDrawable fill=new android.graphics.drawable.StateListDrawable();
+          fill.addState(new int[]{-android.R.attr.state_enabled},corner(UiPalette.SOFT,28*density));
+          fill.addState(new int[]{},new MorphShape(erases?0xff5c2934:UiPalette.ACC,erases?0xff70323f:0xffc3e650,MorphShape.all(28*density),12*density,0,UiPalette.INK,Math.max(1,density)));
           b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x20000000),fill,null));
-          if(theme!=null)theme.text.remove(b);b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{UiPalette.FAINT,UiPalette.ON_ACC}));
+          b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+          if(theme!=null)theme.text.remove(b);b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{UiPalette.FAINT,erases?0xffffc9cf:UiPalette.ON_ACC}));
+          b.setPadding((int)(22*density),0,(int)(22*density),0);
+        }else{
+          b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x26d7fa59),null,corner(0xffffffff,24*density)));
+          b.setTypeface(UiType.medium());
           b.setPadding((int)(14*density),0,(int)(14*density),0);
         }
       }
     }
   }
 
+  private static final java.util.List<String> ERASING=java.util.Arrays.asList(
+      "Видалити","Забути","Відв’язати","Скинути лампу","Почати з нуля","Нова гра");
+
+  private static GradientDrawable corner(int color,float radius){
+    GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(radius);return g;
+  }
+
+  static void rows(final AlertDialog dialog,ListView list,float density){
+    // Separate tonal rows with a little air, not ruled lines.
+    list.setDivider(new android.graphics.drawable.ColorDrawable(0));list.setDividerHeight(Math.round(4*density));
+    list.setPadding(Math.round(12*density),Math.round(4*density),Math.round(12*density),Math.round(12*density));
+    list.setClipToPadding(false);list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);list.setDrawSelectorOnTop(true);
+    list.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    list.setSelector(new android.graphics.drawable.RippleDrawable(
+        ColorStateList.valueOf(0x49c6bcff),null,corner(0xffffffff,18*density)));
+    final float scale=density;
+    list.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener(){
+      private boolean pending;
+      public void onChildViewAdded(View parent,View child){
+        row(child,scale);
+        // Rows only get their final 54dp height here, after the first measure: refit the window once.
+        if(!pending){pending=true;parent.post(new Runnable(){public void run(){pending=false;if(dialog.isShowing())resize(dialog,false);}});}
+      }
+      public void onChildViewRemoved(View parent,View child){}
+    });
+    for(int i=0;i<list.getChildCount();i++)row(list.getChildAt(i),scale);
+  }
+
   /** One row of a list dialog: roomy touch target, destructive choices in red. */
   static void row(View child,float d){
+    if(!(child.getBackground() instanceof MorphShape))
+      child.setBackground(new MorphShape(UiPalette.ROW,0xff333341,MorphShape.all(18*d),12*d,0,0,1));
     if(!(child instanceof TextView))return;
     TextView t=(TextView)child;
     t.setTextSize(16);t.setMinHeight((int)(54*d));t.setGravity(android.view.Gravity.CENTER_VERTICAL);
     t.setSingleLine(false);t.setHorizontallyScrolling(false);
     t.setMaxLines(Integer.MAX_VALUE);t.setEllipsize(null);
     if(t.getLayoutParams()!=null&&t.getLayoutParams().height>0)t.getLayoutParams().height=ViewGroup.LayoutParams.WRAP_CONTENT;
-    t.setPadding((int)(22*d),(int)(10*d),(int)(22*d),(int)(10*d));
+    t.setPadding((int)(18*d),(int)(10*d),(int)(18*d),(int)(10*d));
     String text=String.valueOf(t.getText());
     boolean danger=text.startsWith("Завершити гру")||text.startsWith("Нова гра");
     t.setTextColor(danger?UiPalette.DANGER:UiPalette.INK);
@@ -250,8 +273,8 @@ public final class ProductDialog {
           View previous=box.getChildAt(i-1), current=box.getChildAt(i);
           if(previous.getVisibility()==View.GONE||current.getVisibility()==View.GONE||previous.getClass()==View.class||current.getClass()==View.class)continue;
           int gap=0;
-          if(current instanceof EditText)gap=4;
-          else if(previous instanceof EditText)gap=10;
+          if(current instanceof EditText||current instanceof Spinner)gap=6;
+          else if(previous instanceof EditText||previous instanceof Spinner||previous instanceof SeekBar)gap=10;
           else if(current instanceof TextView && current.isClickable() && !(current instanceof CompoundButton))gap=8;
           else if(previous instanceof TextView && previous.isClickable())gap=6;
           else if(previous instanceof TextView && current instanceof TextView)gap=4;
@@ -275,14 +298,11 @@ public final class ProductDialog {
       s.setMinHeight((int) (56 * d));
       s.setSwitchPadding((int) (14 * d));
       s.setSwitchMinWidth((int)(52*d));
-      GradientDrawable thumb=new GradientDrawable();thumb.setShape(GradientDrawable.OVAL);thumb.setColor(0xffffffff);thumb.setSize((int)(24*d),(int)(24*d));
-      // Switch stretches the thumb over the whole track height: the inset keeps it a round knob.
-      // (InsetDrawable would report the gap as padding and shrink the track by the same amount.)
-      android.graphics.drawable.LayerDrawable knob=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{thumb});
-      int gap=(int)(4*d);knob.setLayerInset(0,gap,gap,gap,gap);s.setThumbDrawable(knob);
-      GradientDrawable track=new GradientDrawable();track.setColor(0xff55555d);track.setCornerRadius(18*d);track.setSize((int)(52*d),(int)(32*d));s.setTrackDrawable(track);
-      s.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{UiPalette.ON_ACC,UiPalette.INK}));
-      s.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{UiPalette.ACC,0xff545461}));
+      if(!(s.getThumbDrawable() instanceof SwitchKnob)){
+        s.setThumbTintList(null);s.setTrackTintList(null);
+        s.setThumbDrawable(new SwitchKnob(d));
+        s.setTrackDrawable(new SwitchTrack(d));
+      }
     } else if (view instanceof CheckBox) {
       CheckBox c=(CheckBox)view;c.setButtonTintList(tint);c.setMinHeight((int)(52*d));c.setTextColor(UiPalette.INK);
     } else if (view instanceof RadioButton) {
@@ -292,15 +312,25 @@ public final class ProductDialog {
     } else if (view instanceof SeekBar) {
       SeekBar s = (SeekBar) view;
       s.setMinimumHeight((int) (48 * d));
-      s.setProgressTintList(ColorStateList.valueOf(UiPalette.ACC));
-      s.setThumbTintList(ColorStateList.valueOf(UiPalette.ACC));
+      SliderLook.apply(s);
+    } else if (view instanceof Spinner) {
+      Spinner s=(Spinner)view;
+      if(!(s.getBackground() instanceof SelectBox)){
+        s.setBackground(new SelectBox(d));
+        s.setPadding(0,0,(int)(40*d),0);
+        s.setMinimumHeight((int)(52*d));
+        s.setPopupBackgroundDrawable(corner(UiPalette.ROW,20*d));
+      }
     } else if (view instanceof EditText) {
       EditText e = (EditText) view;
       e.setTextColor(UiPalette.INK);
       e.setHintTextColor(UiPalette.MUTED);
       e.setTextSize(16);
       e.setMinimumHeight((int) (52 * d));
-      StageTheme theme=StageTheme.of(e.getContext());GradientDrawable bg=theme==null?new GradientDrawable():theme.shape(UiPalette.DARK,12*d,UiPalette.LINE,(int)Math.max(1,d));if(theme==null){bg.setColor(UiPalette.DARK);bg.setCornerRadius(12*d);bg.setStroke((int)Math.max(1,d),UiPalette.LINE);}
+      GradientDrawable idle=corner(UiPalette.DARK,16*d),typing=corner(UiPalette.DARK,16*d);
+      idle.setStroke(Math.max(1,Math.round(d)),0xff747487);typing.setStroke(Math.max(2,Math.round(2*d)),UiPalette.ACC);
+      android.graphics.drawable.StateListDrawable bg=new android.graphics.drawable.StateListDrawable();
+      bg.addState(new int[]{android.R.attr.state_focused},typing);bg.addState(new int[]{},idle);
       e.setBackground(bg);
       e.setPadding((int) (14 * d), (int) (12 * d), (int) (14 * d), (int) (12 * d));
     }

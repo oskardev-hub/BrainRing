@@ -50,7 +50,7 @@ final class DeviceScreen {
     int size=host.dp(height);
     FrameLayout picture=new FrameLayout(host);
     if(connecting){
-      picture.setBackground(host.shape(UiPalette.VIOLET,24,0));
+      picture.setBackground(host.shape(UiPalette.VIOLET,28,0));
       ConnectionArtwork ring=new ConnectionArtwork(host);
       ring.scanning(true);
       picture.addView(ring,new FrameLayout.LayoutParams(size*3/4,size*3/4,Gravity.CENTER));
@@ -92,10 +92,12 @@ final class DeviceScreen {
     LinearLayout slot = host.col();
     slot.setMinimumHeight(shortScreen ? 0 : host.dp(54));
     slot.addView(host.miniStatus,new LinearLayout.LayoutParams(-1,-2));
-    slot.addView(host.connectionProgress,new LinearLayout.LayoutParams(-1,host.dp(22)));
+    LinearLayout.LayoutParams wave=new LinearLayout.LayoutParams(host.dp(144),host.dp(22));
+    wave.gravity=split?Gravity.START:Gravity.CENTER_HORIZONTAL;
+    slot.addView(host.connectionProgress,wave);
     welcome.addView(slot,new LinearLayout.LayoutParams(-1,-2));
     host.connectionProgress.busy(connecting && !host.mini.connected());
-    host.gap(welcome,8);
+    host.gap(welcome,split ? 20 : 8);
 
     host.primary = connecting
         ? host.button("Скасувати пошук",host.SOFT,host.INK,v -> cancelSearch())
@@ -167,6 +169,8 @@ final class DeviceScreen {
       intro.setVisibility(open ? View.GONE : View.VISIBLE);
       host.mainScroll.scrollTo(0,0);
       steps.setVisibility(open ? View.VISIBLE : View.GONE);
+      // The steps start under the title, not after an empty half of a tall screen.
+      welcome.setGravity(open ? Gravity.TOP : Gravity.CENTER_VERTICAL);
       ((TextView)v).setText(open ? "Згорнути підказки" : "Як підключити лампу");
       if (Build.VERSION.SDK_INT >= 30) v.setStateDescription(open ? "Розгорнуто" : "Згорнуто");
     });
@@ -188,9 +192,8 @@ final class DeviceScreen {
   private void connectionStep(LinearLayout parent,String number,String title,String note) {
     LinearLayout row=host.row(),copy=host.col();
     row.setGravity(Gravity.TOP);
-    TextView index=host.text(number,13,host.ACC);host.bold(index);index.setGravity(Gravity.CENTER);
-    index.setBackground(host.shape(UiPalette.VIOLET,9,0));
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(host.dp(28),host.dp(28));lp.rightMargin=host.dp(12);row.addView(index,lp);
+    TextView index=host.uiWidgets.cookie(number,13,host.ACC,host.ON_ACC);
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(host.dp(32),host.dp(32));lp.rightMargin=host.dp(12);row.addView(index,lp);
     TextView heading=host.text(title,15,host.INK);host.bold(heading);copy.addView(heading);host.gap(copy,4);copy.addView(host.text(note,14,host.MUTED));
     row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row);
   }

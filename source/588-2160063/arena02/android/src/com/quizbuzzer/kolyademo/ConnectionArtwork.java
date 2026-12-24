@@ -3,8 +3,8 @@ import android.content.Context;
 import android.graphics.*;
 import android.os.SystemClock;
 import android.view.View;
-/** The central lamp doubles as the product mark at rest. A search closes its
- * open ring, draws in the cap and sends a highlight around it. */
+/** The product mark sits in a lime cookie. A search closes the open ring, draws in the cap and
+ * lets the cookie roll through softer and sharper outlines until the search ends. */
 final class ConnectionArtwork extends View {
  private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
  private static final float UNIT=34f/13.5f;
@@ -17,6 +17,10 @@ final class ConnectionArtwork extends View {
     new int[]{UiPalette.ACC&0xffffff,UiPalette.ACC,UiPalette.ACC&0xffffff},
     new float[]{0f,112f/360f,113f/360f});
  private final Shader glint=new RadialGradient(84,50,9,0xfff2ff9c,0x00f2ff9c,Shader.TileMode.CLAMP);
+ /** Outlines of the search, in order: lobes and depth. */
+ private static final int[] LOBES={12,4,8,5,10,6};
+ private static final float[] DEPTH={.045f,.105f,.07f,.095f,.05f,.085f};
+ private final Path cookie=new Path();
  private float angle=-90,t,phase;
  // Time-driven model: every frame derives its look from the clock, so there is no animator that
  // can restart, stall or be cancelled by a screen rebuild and make the ring jump.
@@ -56,14 +60,24 @@ final class ConnectionArtwork extends View {
   c.translate((getWidth()-size)/2,(getHeight()-size)/2);
   c.scale(size/100,size/100);
 
-  // The light breathes, but the idle mark and its gap never wander.
+  // Soft light behind the cookie; it only breathes during a search.
   paint.setStyle(Paint.Style.FILL);
   paint.setShader(halo);
-  paint.setAlpha(animate ? Math.round(36+14*wave(phase*2.4f)+t*32) : 40);
+  paint.setAlpha(animate ? Math.round(30+t*(26+16*wave(phase*2.4f))) : 34);
   c.drawCircle(50,50,50,paint);
   paint.setShader(null);
+  paint.setAlpha(255);
+  paint.setColor(UiPalette.ACC);
+  float beat=phase*1.15f;int at=(int)beat;float mix=smooth((beat-at)*1.7f-.35f);
+  int from=at%LOBES.length,next=(at+1)%LOBES.length;
+  Scallop.trace(cookie,50,50,47,LOBES[from],DEPTH[from]*(1-mix)*t,LOBES[next],DEPTH[next]*mix*t,12,.045f*(1-t));
+  c.save();
+  c.rotate(animate ? angle*.35f : 0,50,50);
+  c.drawPath(cookie,paint);
+  c.restore();
   paint.setColor(UiPalette.ON_ACC);
-  c.drawCircle(50,50,38,paint);
+  c.drawCircle(50,50,37,paint);
+  c.scale(.84f,.84f,50,50);
 
   // The kit, launcher and web use the same 32-unit button symbol.
   paint.setStyle(Paint.Style.STROKE);

@@ -364,8 +364,7 @@ final class RemoteConsole {
     UiWidgets.fullScreenPadding(host, root, 12);
 
     LinearLayout bar = host.row(); bar.setGravity(Gravity.CENTER_VERTICAL);
-    TextView back = host.button("‹", host.SOFT, host.INK, v -> { if (dialog != null) dialog.dismiss(); });
-    back.setTextSize(22); back.setContentDescription("Назад"); back.setPadding(0, 0, 0, host.dp(2));
+    View back = host.iconButton(29, "Назад", v -> { if (dialog != null) dialog.dismiss(); });
     bar.addView(back, new LinearLayout.LayoutParams(host.dp(48), host.dp(48)));
     LinearLayout titles = host.col();
     gameTitle = host.text("Пульт ведучого", host.compact() ? 15 : 18, host.INK);
@@ -410,7 +409,7 @@ final class RemoteConsole {
 
     notice = host.text("", 14, host.INK);
     notice.setPadding(host.dp(14), host.dp(12), host.dp(14), host.dp(12));
-    notice.setBackground(host.shape(UiPalette.DANGER_SOFT, 16, 0));
+    notice.setBackground(host.shape(UiPalette.DANGER_SOFT, 22, 0));
     notice.setVisibility(View.GONE);
     notice.setMinHeight(host.dp(52));
     notice.setFocusable(true);
@@ -471,7 +470,7 @@ final class RemoteConsole {
     if (!compact) body.addView(phasePanel,phaseLayout);
 
     questionPanel = host.card();
-    questionPanel.setBackground(host.shape(UiPalette.VIOLET,22,0));
+    questionPanel.setBackground(host.shape(UiPalette.VIOLET,28,0));
     meta = host.text("", 13, host.MUTED);
     meta.setPadding(0, 0, 0, host.dp(8));
     questionPanel.addView(meta);
@@ -530,7 +529,9 @@ final class RemoteConsole {
     scene.setTextSize(14);
     scene.setTextColor(host.INK);
     scene.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-    scene.setPadding(host.dp(4),0,host.dp(4),0);
+    scene.setBackground(new SelectBox(host.getResources().getDisplayMetrics().density));
+    scene.setPadding(host.dp(16),host.dp(8),host.dp(40),host.dp(8));
+    scene.setMinHeight(host.dp(52));
     VerdictBar.protect(host,scene,this::actionScope,this::stageMenu);
     returnScene = host.button("",host.SOFT,host.ACC,null);
     VerdictBar.protect(host,returnScene,this::actionScope,() -> sendView(scopeNow(),"auto",-1));
@@ -543,7 +544,7 @@ final class RemoteConsole {
     picker = host.col(); body.addView(picker);
 
     scoresTitle = host.text("", 14, host.MUTED);
-    host.bold(scoresTitle);
+    host.bold(scoresTitle);scoresTitle.setPadding(0, host.dp(10), 0, 0);
     if (android.os.Build.VERSION.SDK_INT >= 28) scoresTitle.setAccessibilityHeading(true);
     body.addView(scoresTitle); host.gap(body, 6);
     scores = host.col();
@@ -1652,7 +1653,7 @@ final class RemoteConsole {
         a.has("publicView") ? "Зал · "+RemoteStage.audience(a) : "Обрано · "+RemoteStage.scene(a);
     if ("final".equals(current) && finals != null)
       selected += " " + finals.optInt("shown") + " з " + finals.optInt("total");
-    host.put(scene,selected+"   ›");
+    host.put(scene,selected);
     scene.setContentDescription(selected + ". Змінити екран залу");
     offer(scene,!busy);
 
@@ -1857,7 +1858,7 @@ final class RemoteConsole {
     clockFace.setVisibility(clockText.isEmpty() ? View.GONE : View.VISIBLE);
     // Keep the same outline across score-only polls and timer redraws.
     ResponderCue.bind(host,phasePanel,24,responder,fill);
-    if (responder<0) phasePanel.setBackground(host.shape(fill, 24, 0));
+    if (responder<0) phasePanel.setBackground(host.shape(fill, 28, 0));
     phaseTitle.setText(title); phaseTitle.setTextColor(ink);
     timer.setContentDescription(null);
     timer.setText(clockText); timer.setTextColor(ink); timer.setVisibility(clockText.isEmpty() ? View.GONE : View.VISIBLE);

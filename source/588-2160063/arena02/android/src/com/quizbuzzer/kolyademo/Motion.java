@@ -5,11 +5,17 @@ import java.util.WeakHashMap;
 
 final class Motion {
  static final PathInterpolator EASE=new PathInterpolator(.2f,0f,0f,1f);
- static final int NAV_MS=240;
+ static final int NAV_MS=360;
+ static int blend(int a,int b,float f){
+  if(f<=0)return a;if(f>=1)return b;
+  int aa=a>>>24,ba=b>>>24;
+  return (Math.round(aa+(ba-aa)*f)<<24)|(Math.round((a>>16&255)+((b>>16&255)-(a>>16&255))*f)<<16)
+   |(Math.round((a>>8&255)+((b>>8&255)-(a>>8&255))*f)<<8)|Math.round((a&255)+((b&255)-(a&255))*f);
+ }
  private static final WeakHashMap<View,Entrance> entrances=new WeakHashMap<>();
  private static final WeakHashMap<TextView,ColorFlash> colors=new WeakHashMap<>();
  static boolean enabled(Context c){try{if(Settings.Global.getFloat(c.getContentResolver(),Settings.Global.ANIMATOR_DURATION_SCALE,1f)==0)return false;}catch(RuntimeException ignored){}return android.os.Build.VERSION.SDK_INT<26||ValueAnimator.areAnimatorsEnabled();}
- // Existing ripple drawable provides touch feedback without resizing hit targets.
+ // MorphShape changes the drawn corners and the ripple marks the finger; the hit target keeps its size.
  static void press(View v){v.setStateListAnimator(null);}
  static void stop(View v){
   Entrance e=entrances.get(v);if(e!=null)e.finish();

@@ -60,14 +60,14 @@ final class SoftwareUpdateScreen {
   scroll.addView(box,new ScrollView.LayoutParams(-1,-2));
   box.setPadding(host.dp(16),host.dp(4),host.dp(16),host.dp(8));
   LinearLayout hero=host.col();
-  hero.setPadding(host.dp(14),host.dp(14),host.dp(14),host.dp(14));
-  hero.setBackground(host.shape(UiPalette.VIOLET,20,0));
+  hero.setPadding(host.dp(16),host.dp(16),host.dp(16),host.dp(16));
+  hero.setBackground(host.shape(UiPalette.VIOLET,26,0));
   box.addView(hero,new LinearLayout.LayoutParams(-1,-2));
 
   mark=new FrameLayout(host);
   mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-  LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(host.dp(46),host.dp(46));
-  badge.rightMargin=host.dp(10);
+  LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(host.dp(52),host.dp(52));
+  badge.rightMargin=host.dp(12);
   LinearLayout head=host.row();
   head.addView(mark,badge);hero.addView(head);
   status=host.text("",18,host.INK);status.setTypeface(UiType.display(host));status.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
@@ -77,14 +77,14 @@ final class SoftwareUpdateScreen {
   statusHint=host.text("",14,host.MUTED);
   statusHint.setGravity(Gravity.START);statusHint.setPadding(0,host.dp(10),0,0);
   hero.addView(statusHint,new LinearLayout.LayoutParams(-1,-2));
-  host.gap(hero,14);
   progress=new ExpressiveProgress(host,"Триває оновлення або перевірка");
   primary=host.button("Перевірити оновлення",host.ACC,host.ON_ACC,v->action());
   primary.setMinimumHeight(host.dp(52));
   FrameLayout actionSlot=new FrameLayout(host);
-  actionSlot.addView(primary,new FrameLayout.LayoutParams(-1,-2));
-  FrameLayout.LayoutParams indicator=new FrameLayout.LayoutParams(-1,host.dp(6),Gravity.BOTTOM);
-  indicator.bottomMargin=host.dp(3);
+  FrameLayout.LayoutParams under=new FrameLayout.LayoutParams(-1,-2);under.topMargin=host.dp(22);
+  actionSlot.addView(primary,under);
+  FrameLayout.LayoutParams indicator=new FrameLayout.LayoutParams(-1,host.dp(12),Gravity.TOP);
+  indicator.topMargin=host.dp(5);
   actionSlot.addView(progress,indicator);
   hero.addView(actionSlot,new LinearLayout.LayoutParams(-1,-2));
   cancelWaiting=host.textAction("Скасувати очікування",v->{host.otaNotice.manual.cancel();render();});
@@ -95,12 +95,11 @@ final class SoftwareUpdateScreen {
   if(android.os.Build.VERSION.SDK_INT>=28)components.setAccessibilityHeading(true);
   box.addView(components);host.gap(box,6);
   LinearLayout card=host.col();
-  card.setPadding(host.dp(4),host.dp(3),host.dp(4),host.dp(3));
-  card.setBackground(host.shape(UiPalette.DARK,18,UiPalette.LINE));
   box.addView(card,new LinearLayout.LayoutParams(-1,-2));
-  appVersion=row(card,"Застосунок",6,v->componentPanel(2));host.divider(card);
-  version=row(card,"Лампа",20,v->componentPanel(1));host.divider(card);
+  appVersion=row(card,"Застосунок",6,v->componentPanel(2));
+  version=row(card,"Лампа",20,v->componentPanel(1));
   buttonVersion=row(card,"Кнопки",7,v->buttonPanel());
+  host.uiWidgets.segments(card,UiPalette.ROW);
 
   connectionKey=key();installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);mode=host.mini.connected()?UNCHECKED:DISCONNECTED;
   if(auto){check();checkApp();}
@@ -118,17 +117,13 @@ final class SoftwareUpdateScreen {
  TextView row(LinearLayout card,String name,int icon,View.OnClickListener open){
   LinearLayout line=host.row(),copy=host.col();
   line.setGravity(Gravity.CENTER_VERTICAL);
-  line.setPaddingRelative(host.dp(8),host.dp(8),host.dp(9),host.dp(8));
-  line.setMinimumHeight(host.dp(59));line.setFocusable(true);line.setOnClickListener(open);
+  line.setPaddingRelative(host.dp(12),host.dp(10),host.dp(14),host.dp(10));
+  line.setMinimumHeight(host.dp(66));line.setFocusable(true);line.setOnClickListener(open);
   line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
   copy.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-  line.setBackground(new android.graphics.drawable.RippleDrawable(
-      android.content.res.ColorStateList.valueOf(UiPalette.ACC_SOFT),null,host.shape(0xffffffff,12,0)));
-  FrameLayout tile=new FrameLayout(host);
-  tile.setBackground(host.shape(UiPalette.SOFT,11,0));
+  View tile=host.uiWidgets.iconSeat(icon,host.ACC,StageTheme.alpha(host.ACC,34),40,22);
   tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-  tile.addView(new ProductIcon(host,icon,host.ACC),new FrameLayout.LayoutParams(host.dp(20),host.dp(20),Gravity.CENTER));
-  LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(host.dp(35),host.dp(35));il.setMarginEnd(host.dp(10));
+  LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(host.dp(40),host.dp(40));il.setMarginEnd(host.dp(12));
   line.addView(tile,il);
   TextView label=host.text(name,15,host.INK);host.bold(label);copy.addView(label);host.gap(copy,2);
   TextView value=host.text("",13,host.MUTED);value.setMinLines(1);copy.addView(value);
@@ -149,8 +144,8 @@ final class SoftwareUpdateScreen {
   if(style==markStyle)return;
   markStyle=style;mark.removeAllViews();
   boolean good=style==1,issue=style==2;
-  mark.setBackground(host.shape(good?UiPalette.SUCCESS_SOFT:issue?UiPalette.DANGER_SOFT:UiPalette.IRIS,15,0));
-  mark.addView(new ProductIcon(host,good?4:issue?18:14,good?UiPalette.SUCCESS:issue?UiPalette.DANGER:UiPalette.ON_IRIS),
+  mark.setBackground(new Scallop(good?UiPalette.SUCCESS:issue?UiPalette.DANGER:UiPalette.IRIS,good?8:issue?6:12,good?.07f:issue?.08f:.045f));
+  mark.addView(new ProductIcon(host,good?4:issue?18:14,good?0xff04170f:issue?0xff230606:UiPalette.ON_IRIS),
       new FrameLayout.LayoutParams(host.dp(28),host.dp(28),Gravity.CENTER));
  }
  void close(){
@@ -463,7 +458,7 @@ final class SoftwareUpdateScreen {
     if(!exists){displayed[i]=null;if(cards[i]!=null)cards[i].setVisibility(View.GONE);continue;}
     count++;
     if(cards[i]==null){
-     final int index=i;LinearLayout card=cards[i]=host.card();
+     final int index=i;LinearLayout card=cards[i]=host.card();card.setBackground(host.shape(UiPalette.ROW,22,0));
      details[i]=host.text("",14,host.INK);card.addView(details[i]);host.gap(card,8);
      actions[i]=host.button("Оновити",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){
       if(!canApprove(child)||!controller.equals(key())||displayed[index]==null||!displayed[index].current()){child.dismiss();return;}

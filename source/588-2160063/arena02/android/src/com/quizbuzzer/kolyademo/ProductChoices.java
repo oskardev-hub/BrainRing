@@ -21,7 +21,7 @@ public final class ProductChoices extends ArrayAdapter<String> {
     view.setText(getItem(position));
     view.setTextSize(15);
     view.setTextColor(UiPalette.INK);
-    view.setBackgroundColor(popup ? UiPalette.SURFACE : android.graphics.Color.TRANSPARENT);
+    view.setBackgroundColor(popup ? android.graphics.Color.TRANSPARENT : android.graphics.Color.TRANSPARENT);
     view.setPadding((int) (14 * density), (int) (14 * density), (int) (14 * density), (int) (14 * density));
     view.setMinHeight((int) (52 * density));
     view.setMaxLines(3);

@@ -28,7 +28,7 @@ final class TeamScreen {
   private TextView emptySearch;
   private String query="";
   private static String normal(String name){return name.trim().toLowerCase(java.util.Locale.ROOT);}
-  void detachRows(){java.util.Arrays.fill(visibleRows,null);emptySearch=null;query="";}
+  void detachRows(){java.util.Arrays.fill(visibleRows,null);dots=new View[0];emptySearch=null;query="";}
   private void filterTeams(){
     if(emptySearch==null)return;
     int matches=0;
@@ -46,8 +46,8 @@ final class TeamScreen {
     search.setHint("Знайти команду");search.setHintTextColor(host.MUTED);
     search.setTextSize(16);search.setTextColor(host.INK);
     search.setSingleLine();search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-    search.setPadding(host.dp(16),host.dp(8),host.dp(16),host.dp(8));
-    search.setBackground(host.shape(host.WHITE,16,host.LINE));search.setMinHeight(host.dp(52));
+    search.setPadding(host.dp(20),host.dp(8),host.dp(16),host.dp(8));
+    search.setBackground(host.shape(UiPalette.SOFT,28,0));search.setMinHeight(host.dp(56));
     emptySearch=host.text("Команд із такою назвою немає",14,host.MUTED);
     emptySearch.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     emptySearch.setVisibility(View.GONE);
@@ -60,7 +60,16 @@ final class TeamScreen {
     });
     host.body.addView(search);host.gap(host.body,8);host.body.addView(emptySearch);
   }
+  private View[] dots=new View[0];
+  private void bindDot(int i){
+    if(i>=dots.length)return;
+    int color=host.game.colors[i];boolean plays=host.game.active[i];long key=((long)color<<1)|(plays?1:0);
+    if(Long.valueOf(key).equals(dots[i].getTag()))return;
+    dots[i].setTag(key);
+    dots[i].setBackground(host.shape(plays?color:0,10,plays?0:color));
+  }
   private void bindRow(int i){
+    bindDot(i);
     Row row=visibleRows[i];if(row==null)return;
     Game game=host.game;String name=game.names[i];boolean renamed=!name.equals(row.name);
     if(renamed||game.scores[i]!=row.points||game.active[i]!=row.active){
@@ -71,7 +80,7 @@ final class TeamScreen {
       if(host.localMode)row.score.setContentDescription("Змінити рахунок "+name);}
     if(row.color!=game.colors[i]){row.color=game.colors[i];row.swatch.setTextColor(row.color);
       int backing=swatchBackground(row.color);
-      row.swatch.setBackground(host.shape(backing,14,row.color));}
+      row.swatch.setBackground(host.shape(backing,24,row.color));}
   }
   private static double linear(int channel){
     double s=channel/255.0;
@@ -297,14 +306,28 @@ final class TeamScreen {
     int activeCount = 0;
     for (int i = 0; i < host.game.teamCount; i++) if (host.game.active[i]) activeCount++;
     LinearLayout summary = host.col();
-    host.heading(summary, activeCount + " / " + host.game.teamCount + " у грі", "");
-    host.teamCountSummary=(TextView)summary.getChildAt(0);
+    host.teamCountSummary=host.text(activeCount + " / " + host.game.teamCount + " у грі",24,UiPalette.IRIS);
+    host.teamCountSummary.setTypeface(UiType.display(host));
+    if(android.os.Build.VERSION.SDK_INT>=28)host.teamCountSummary.setAccessibilityHeading(true);
+    LinearLayout line=host.row();line.setGravity(Gravity.CENTER_VERTICAL);
+    line.addView(host.teamCountSummary,new LinearLayout.LayoutParams(0,-2,1));
+    // The line-up at a glance: one dot per team, a ring for the ones sitting out.
+    if(!host.compact()&&host.game.teamCount<=6){
+      dots=new View[host.game.teamCount];
+      for(int i=0;i<dots.length;i++){
+        dots[i]=new View(host);dots[i].setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(host.dp(18),host.dp(18));dp.leftMargin=host.dp(6);
+        line.addView(dots[i],dp);bindDot(i);
+      }
+    }
+    summary.addView(line);
     summary.setPadding(host.dp(18),host.dp(16),host.dp(18),host.dp(16));
-    summary.setBackground(host.shape(UiPalette.VIOLET,22,0));
-    host.teamCountSummary.setTextSize(24);host.teamCountSummary.setTextColor(UiPalette.IRIS);
+    summary.setBackground(host.shape(UiPalette.VIOLET,26,0));
     host.body.addView(summary);
     if(host.mini.connected()&&!host.localMode) {
-      summary.addView(host.textAction("Кнопки команд · підключити або перевірити",v->host.settingsScreen.openTool(7,"Кнопки команд і ведучого","Додати кнопки, перевірити заряд і ролі",host.wirelessScreen::show)));
+      TextView link=host.textAction("Кнопки команд · підключити або перевірити",v->host.settingsScreen.openTool(7,"Кнопки команд і ведучого","Додати кнопки, перевірити заряд і ролі",host.wirelessScreen::show));
+      link.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);link.setPadding(0,0,0,0);
+      summary.addView(link);
     }
     host.gap(host.body,12);
     if (host.teamEditable() && host.game.teamCount > 1) {
@@ -315,14 +338,14 @@ final class TeamScreen {
     LinearLayout teamList=host.col();teamList.setPadding(0,host.dp(4),0,host.dp(4));teamList.setBackgroundColor(android.graphics.Color.TRANSPARENT);
     for(int i=0;i<host.game.teamCount;i++){
       final int n=i;LinearLayout panel=host.row();panel.setMinimumHeight(host.dp(74));panel.setPadding(host.dp(12),host.dp(12),host.dp(14),host.dp(12));
-      panel.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x20c6bcff),host.shape(host.WHITE,18,0),null));
+      panel.setBackground(host.uiWidgets.surface(host.WHITE,22,12));
       TextView color=host.text(String.format(java.util.Locale.ROOT,"%02d",i+1),14,host.game.colors[i]);host.bold(color);color.setGravity(Gravity.CENTER);color.setFocusable(true);color.setOnClickListener(new View.OnClickListener(){public void onClick(View v){host.colorPicker(n);}});
       LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(host.dp(48),host.dp(48));cp.rightMargin=host.dp(12);panel.addView(color,cp);
       LinearLayout copy=host.col();TextView name=host.liveTeamNames[i]=host.text(host.game.names[i],17,host.INK);host.bold(name);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);copy.addView(name);
       host.liveTeamStates[i]=host.text(!host.mini.connected()&&!host.localMode?"Збережена команда":!host.game.active[i]?"Не бере участі":"У грі",12,host.MUTED);host.liveTeamStates[i].setPadding(0,host.dp(3),0,0);copy.addView(host.liveTeamStates[i]);panel.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
       LinearLayout result=host.col();result.setGravity(Gravity.CENTER);final TextView score=host.liveScores[i]=host.text(String.valueOf(host.game.scores[i]),28,host.INK);score.setTypeface(UiType.display(host));score.setTextSize(24);score.setGravity(Gravity.CENTER);score.setMinWidth(host.dp(48));score.setMinHeight(host.dp(48));result.addView(score);panel.addView(result);
       if(host.localMode){score.setFocusable(true);score.setOnClickListener(new View.OnClickListener(){public void onClick(View anchor){new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Рахунок · "+host.game.names[n]).setItems(new String[]{"+1 бал","−1 бал"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int choice){host.game.adjustScore(n,choice==0?1:-1,host.now());host.save(false);host.build();}}).show();}});}
-      TextView arrow=host.text("›",24,host.MUTED);LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-2,-2);ap.leftMargin=host.dp(8);panel.addView(arrow,ap);
+      View arrow=new ProductIcon(host,21,host.MUTED);LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(host.dp(16),host.dp(16));ap.leftMargin=host.dp(8);panel.addView(arrow,ap);
       panel.setFocusable(true);
       visibleRows[i]=new Row(panel,color,score);bindRow(i);
       panel.setOnClickListener(new View.OnClickListener() {
@@ -333,7 +356,7 @@ final class TeamScreen {
       enableRemoval(panel, color, score, n);
       Motion.press(panel);
       LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(-1,-2);
-      item.bottomMargin=host.dp(8);
+      item.bottomMargin=host.dp(6);
       teamList.addView(panel,item);
     }
     TextView add=host.button("+ Додати команду",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){
@@ -557,7 +580,6 @@ final class TeamScreen {
     name.setTextColor(host.INK);
     name.setHintTextColor(host.MUTED);
     name.setPadding(host.dp(12), host.dp(12), host.dp(12), host.dp(12));
-    name.setBackground(host.shape(host.BG, 12, host.LINE));
     box.addView(host.text("Назва команди", 12, host.MUTED));
     host.gap(box, 6);
     box.addView(name);

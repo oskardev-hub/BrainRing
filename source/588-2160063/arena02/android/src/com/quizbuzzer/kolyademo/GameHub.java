@@ -251,7 +251,7 @@ final class GameHub {
     usedRemote = host.remote.remembered();
     resumeHighlight = false;
     LinearLayout buttons = host.card();
-    buttons.setBackground(host.shape(UiPalette.IRIS,24,0));
+    buttons.setBackground(host.shape(UiPalette.IRIS,28,0));
     title(buttons, 7, "Лише кнопки");
     liveHint = host.text("", 15, UiPalette.ON_IRIS);
     liveHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -264,7 +264,7 @@ final class GameHub {
     buttons.addView(charge);
 
     LinearLayout questions = host.card();
-    questions.setBackground(host.shape(host.WHITE,24,0));
+    questions.setBackground(host.shape(host.WHITE,28,0));
     title(questions,17,"Гра з питаннями");
     questions.addView(host.text("Відкрийте гру на ноутбуці. Коли питання готові, керуйте грою з телефона.",15,host.INK));
     host.gap(questions,14);
@@ -299,14 +299,16 @@ final class GameHub {
   private void title(LinearLayout panel,int icon,String title) {
     LinearLayout line = host.row();
     line.setGravity(Gravity.CENTER_VERTICAL);
-    int size = host.dp(host.compact() ? 23 : 27);
-    line.addView(new ProductIcon(host,icon,icon==7?UiPalette.ON_IRIS:UiPalette.IRIS),new LinearLayout.LayoutParams(size,size));
+    int side = host.compact() ? 36 : 44;
+    int tint = icon==7?UiPalette.ON_IRIS:UiPalette.IRIS;
+    line.addView(host.uiWidgets.iconSeat(icon,tint,StageTheme.alpha(tint,icon==7?30:38),side,host.compact()?20:24),
+        new LinearLayout.LayoutParams(host.dp(side),host.dp(side)));
     TextView name = host.text(title,host.compact() ? 17 : 19,icon==7?UiPalette.ON_IRIS:host.INK);
     name.setTypeface(UiType.display(host));
     name.setLetterSpacing(-.015f);
     if (Build.VERSION.SDK_INT >= 28) name.setAccessibilityHeading(true);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,-2,1);
-    lp.leftMargin = host.dp(10);
+    lp.leftMargin = host.dp(12);
     line.addView(name,lp);
     panel.addView(line);
     host.gap(panel,8);

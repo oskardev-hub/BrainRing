@@ -127,6 +127,12 @@ public final class ProductIcon extends View {
         c.drawCircle(12,12,9,p);c.drawLine(8,12,16,12,p);c.drawLine(12,8,12,16,p);break;
       case 27: // disconnect
         c.drawArc(3,3,21,21,-55,290,false,p);c.drawLine(12,2,12,12,p);break;
+      case 28: // rejected
+        c.drawCircle(12,12,9,p);c.drawLine(8.8f,8.8f,15.2f,15.2f,p);c.drawLine(15.2f,8.8f,8.8f,15.2f,p);break;
+      case 30: // repeat
+        c.drawArc(4,4,20,20,-20,-290,false,p);path.moveTo(20,4);path.lineTo(20,9.5f);path.lineTo(14.5f,9.5f);c.drawPath(path,p);break;
+      case 29: // back
+        c.drawLine(4.5f,12,19.5f,12,p);path.moveTo(11,5.5f);path.lineTo(4.5f,12);path.lineTo(11,18.5f);c.drawPath(path,p);break;
       case TRASH:
         c.drawLine(4, 6, 20, 6, p);
         c.drawLine(9, 3, 15, 3, p);

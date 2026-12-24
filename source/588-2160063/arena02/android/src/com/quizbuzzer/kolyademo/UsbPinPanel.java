@@ -120,8 +120,7 @@ final class UsbPinPanel {
     v.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
     if(Build.VERSION.SDK_INT>=26)v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
     v.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6)});
-    v.setBackground(host.shape(UiPalette.BG,14,UiPalette.LINE));
-    v.setPadding(host.dp(14),host.dp(10),host.dp(14),host.dp(10));
+    ProductDialog.controls(v);
     v.setTypeface(UiType.medium());v.setTextSize(16);
     v.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING|
       (first==null?android.view.inputmethod.EditorInfo.IME_ACTION_NEXT:android.view.inputmethod.EditorInfo.IME_ACTION_DONE));

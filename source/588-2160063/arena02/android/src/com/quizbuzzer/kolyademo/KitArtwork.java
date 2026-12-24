@@ -47,7 +47,7 @@ final class KitArtwork extends View {
  private void paint(Canvas c,float w,float h){
   c.save();
   path.reset();bounds.set(0,0,w,h);
-  float corner=Math.min(w,h)*.105f;
+  float corner=Math.min(28*getResources().getDisplayMetrics().density,Math.min(w,h)*.25f); // as the panels
   path.addRoundRect(bounds,corner,corner,Path.Direction.CW);c.clipPath(path);
   c.drawColor(UiPalette.IRIS);
   float s=Math.min(w/360f,h/256f);

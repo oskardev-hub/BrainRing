@@ -276,7 +276,7 @@ final class WirelessScreen {
   }
   void addAction(LinearLayout box,View v){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=host.dp(12);box.addView(v,lp);}
   LinearLayout section(LinearLayout box,String title,String note){
-    LinearLayout card=host.card();card.setBackground(host.shape(UiPalette.DARK,18,0));host.heading(card,title,note);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=host.dp(10);box.addView(card,lp);return card;
+    LinearLayout card=host.card();card.setBackground(host.shape(UiPalette.ROW,22,0));host.heading(card,title,note);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=host.dp(10);box.addView(card,lp);return card;
   }
   Spinner choice(LinearLayout box,String title,String[] values,int initial){
     box.addView(host.text(title,14,host.INK));host.gap(box,6);Spinner v=new Spinner(host);v.setMinimumHeight(host.dp(48));v.setAdapter(host.choices(values));v.setSelection(Math.max(0,Math.min(initial,values.length-1)));box.addView(v,new LinearLayout.LayoutParams(-1,-2));host.gap(box,6);return v;
@@ -471,10 +471,10 @@ final class WirelessScreen {
     LinearLayout content=host.col();content.setPadding(host.dp(8),host.dp(8),host.dp(8),host.dp(12));
     LinearLayout status=host.col();content.addView(status);
     status.setPadding(host.dp(14),host.dp(14),host.dp(14),host.dp(14));
-    status.setBackground(host.shape(UiPalette.VIOLET,18,0));
+    status.setBackground(host.shape(UiPalette.VIOLET,26,0));
     host.gap(content,6);
     pairing=host.text("Отримуємо список…",14,host.INK);status.addView(pairing);
-    readProgress=new ExpressiveProgress(host,"Читання налаштувань кнопки");status.addView(readProgress,new LinearLayout.LayoutParams(-1,host.dp(28)));readProgress.busy(false);
+    readProgress=new ExpressiveProgress(host,"Читання налаштувань кнопки");status.addView(readProgress,new LinearLayout.LayoutParams(-1,host.dp(22)));readProgress.busy(false);
     refreshButton=host.button("Оновити список",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){nextListRequest=0;requestRoster();}});
     inputsButton=host.button("Тип кнопок",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){final Selection selected=new Selection(-1);new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Входи лампи").setItems(new String[]{"Тільки проводові","Тільки безпроводові","Проводові й безпроводові разом"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){if(selected.current())send(7,which+1,0);}}).show();}});
     cancelPair=host.textAction("Скасувати прив’язку",new View.OnClickListener(){public void onClick(View v){send(2,0,0);}});addAction(status,cancelPair);cancelPair.setVisibility(View.GONE);
@@ -482,8 +482,8 @@ final class WirelessScreen {
     host.gap(content,8);countLabel=host.text("Ваші кнопки",16,host.INK);countLabel.setTypeface(UiType.display(host));content.addView(countLabel);host.gap(content,6);
     empty=host.text("Ще немає кнопок. Натисніть «Додати кнопку», оберіть роль і натисніть фізичну кнопку. Кнопку від іншої лампи: утримуйте 5 секунд до трьох білих спалахів, відпустіть і натисніть ще раз.",14,host.MUTED);empty.setPadding(host.dp(16),host.dp(16),host.dp(16),host.dp(16));empty.setBackground(host.shape(UiPalette.DARK,16,0));content.addView(empty);
     for(int j=0;j<128;j++){
-      final int i=j;TextView label=labels[i]=host.text("",14,host.INK);label.setPadding(host.dp(12),host.dp(12),host.dp(12),host.dp(12));label.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x24c6bcff),host.shape(UiPalette.DARK,16,0),null));label.setFocusable(true);label.setMinimumHeight(host.dp(64));label.setOnClickListener(new View.OnClickListener(){public void onClick(View v){buttonMenu(i);}});
-      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=host.dp(12);content.addView(label,lp);updateLabel(i);
+      final int i=j;TextView label=labels[i]=host.text("",14,host.INK);label.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));label.setBackground(host.uiWidgets.surface(UiPalette.ROW,20,12));label.setFocusable(true);label.setMinimumHeight(host.dp(64));label.setOnClickListener(new View.OnClickListener(){public void onClick(View v){buttonMenu(i);}});
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=host.dp(6);content.addView(label,lp);updateLabel(i);
     }
     host.gap(content,8);for(TextView ghost:new TextView[]{refreshButton,inputsButton}){host.style(ghost,host.SOFT,0);ghost.setTextColor(UiPalette.IRIS);ghost.setTextSize(14);}host.pair(content,refreshButton,inputsButton,48);
 

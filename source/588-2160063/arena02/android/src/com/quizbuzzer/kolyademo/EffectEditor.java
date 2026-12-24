@@ -14,11 +14,18 @@ final class EffectEditor {
  EffectEditor(MainActivity h,boolean light){host=h;lampMode=light;generation=h.mini.connectionGeneration;leds=h.led.copy();lamp=h.lamp.copy();scene=light?10:0;box=h.col();body=h.col();for(int i=0;i<11;i++){EffectProfile p=i==10?lamp.profiles[lamp.effect]:leds.profile(i);int fx=i==10?lamp.effect:leds.effects[i];original[i*2]=p.packet(i,fx);original[i*2+1]=p.extraPacket(i,fx);}originalPresets=new String[(light?1:10)*WledCatalog.NAMES.length];for(int i=0;i<originalPresets.length;i++)if(WledCatalog.available(i%WledCatalog.NAMES.length))originalPresets[i]=(light?lamp.profiles[i]:leds.profiles[i/WledCatalog.NAMES.length][i%WledCatalog.NAMES.length]).encode();}
  int fx(){return scene==10?lamp.effect:leds.effects[scene];}
  EffectProfile profile(){return scene==10?lamp.profiles[lamp.effect]:leds.profile(scene);}
- LinearLayout card(String title){LinearLayout c=host.card();c.setBackground(host.shape(0xff262d28,18,host.LINE));TextView heading=host.text(title,16,host.INK);host.bold(heading);c.addView(heading);host.gap(c,6);body.addView(c);host.gap(body,8);return c;}
+ /** Looks like the other drop-down fields: the choice on the left, the arrow on the right. */
+ private TextView picker(String name){
+  TextView v=host.button(name,host.SOFT,host.INK,b->choose());
+  v.setTag(null);v.setBackground(new SelectBox(host.getResources().getDisplayMetrics().density));
+  v.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);v.setPadding(host.dp(16),host.dp(12),host.dp(40),host.dp(12));
+  return v;
+ }
+ LinearLayout card(String title){LinearLayout c=host.card();c.setBackground(host.shape(UiPalette.ROW,22,0));TextView heading=host.text(title,16,host.INK);host.bold(heading);c.addView(heading);host.gap(c,6);body.addView(c);host.gap(body,8);return c;}
  void show(){
   box.setPadding(host.dp(16),host.dp(8),host.dp(16),host.dp(12));
 
-  if(!lampMode){scenes=new Spinner(host);scenes.setAdapter(host.choices(LedSettings.SCENES));LinearLayout sceneCard=host.card();sceneCard.setBackground(host.shape(0xff262d28,18,host.LINE));TextView sceneTitle=host.text("Подія гри",16,host.INK);host.bold(sceneTitle);sceneCard.addView(sceneTitle);sceneCard.addView(host.text("Для кожної події — окремий ефект.",12,host.MUTED));sceneCard.addView(scenes);box.addView(sceneCard);host.gap(box,8);scenes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>a,View v,int p,long id){if(scene!=p){scene=p;render();}}public void onNothingSelected(AdapterView<?>a){}});}
+  if(!lampMode){scenes=new Spinner(host);scenes.setAdapter(host.choices(LedSettings.SCENES));LinearLayout sceneCard=host.card();sceneCard.setBackground(host.shape(UiPalette.ROW,22,0));TextView sceneTitle=host.text("Подія гри",16,host.INK);host.bold(sceneTitle);sceneCard.addView(sceneTitle);sceneCard.addView(host.text("Для кожної події — окремий ефект.",12,host.MUTED));sceneCard.addView(scenes);box.addView(sceneCard);host.gap(box,8);scenes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?>a,View v,int p,long id){if(scene!=p){scene=p;render();}}public void onNothingSelected(AdapterView<?>a){}});}
   status=host.text("",13,host.ACC);box.addView(status);box.addView(body);render();
   ScrollView scroll=new ProductScrollView(host);scroll.addView(box);
   AlertDialog.Builder builder=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(lampMode?"Світильник · WLED":"Світло гри").setView(scroll).setNegativeButton("Скасувати",null).setPositiveButton("Зберегти",null);
@@ -29,7 +36,7 @@ final class EffectEditor {
  }
  void render(){
   body.removeAllViews();final int id=fx();final EffectProfile p=profile();
-  LinearLayout effect=card("Ефект");effect.addView(host.button(WledCatalog.NAMES[id]+"  ›",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){choose();}}));
+  LinearLayout effect=card("Ефект");effect.addView(picker(WledCatalog.NAMES[id]));
   if(!WledCatalog.available(id)){
    effect.addView(host.text("Старий ефект. На новій лампі світло буде постійним. Виберіть інший ефект для заміни.",13,host.MUTED));
    ProductDialog.controls(body);
@@ -38,8 +45,8 @@ final class EffectEditor {
   String[] meta=WledCatalog.controls(id);
   int sample=p.color==0?EffectProfile.sceneColor(scene,host.game.colors[0]):p.color;
   LinearLayout strip=host.row();strip.setGravity(Gravity.CENTER);
-  for(int j=0;j<12;j++){View pixel=new View(host);pixel.setBackground(host.shape(sample,5,0));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,host.dp(14),1);if(j>0)lp.leftMargin=host.dp(4);strip.addView(pixel,lp);}
-  host.gap(effect,8);effect.addView(strip);
+  for(int j=0;j<12;j++){View pixel=new View(host);pixel.setBackground(host.shape(sample,7,0));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,host.dp(14),1);if(j>0)lp.leftMargin=host.dp(4);strip.addView(pixel,lp);}
+  host.gap(effect,12);effect.addView(strip);host.gap(effect,14);
   if(lampMode){Switch on=new Switch(host);on.setText("Світло ввімкнене");on.setTextColor(host.INK);on.setChecked(lamp.on);effect.addView(on);on.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton b,boolean checked){lamp.on=checked;}});
    toggle(effect,"Автоматично змінювати ефекти",lamp.cycle,b->lamp.cycle=b);
    slider(effect,"Інтервал зміни, с",lamp.interval,120,5,v->lamp.interval=v);
@@ -67,8 +74,10 @@ final class EffectEditor {
   int[] ids=WledCatalog.ARENA_IDS;
   String[] labels=new String[ids.length];
   for(int i=0;i<ids.length;i++)labels[i]=WledCatalog.NAMES[ids[i]];
-  ListView list=new ListView(host);
-  list.setAdapter(new ArrayAdapter<String>(host,android.R.layout.simple_list_item_1,labels));
+  // The dialog theme gives the rows their final height in the very first measure.
+  android.content.Context themed=new android.view.ContextThemeWrapper(host,R.style.ProductDialog);
+  ListView list=new ListView(themed);
+  list.setAdapter(new ArrayAdapter<String>(themed,android.R.layout.simple_list_item_1,labels));
   AlertDialog picker=new ProductDialog.Builder(host,R.style.ProductDialog)
     .setTitle("Ефект світла").setView(list).setNegativeButton("Закрити",null).create();
   list.setOnItemClickListener((parent,view,pos,item)->{
@@ -77,6 +86,7 @@ final class EffectEditor {
    picker.dismiss();
    render();
   });
+  ProductDialog.rows(picker,list,host.getResources().getDisplayMetrics().density);
   picker.show();
  }
  void pickColor(final EffectProfile p,final int index){

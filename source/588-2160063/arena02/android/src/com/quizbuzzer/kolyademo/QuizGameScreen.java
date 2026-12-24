@@ -126,7 +126,7 @@ final class QuizGameScreen {
     int inset = host.dp(host.compact() ? 12 : 18);
     host.hero.setPadding(host.dp(14), inset, host.dp(14), inset);
     host.hero.setGravity(Gravity.START);
-    host.hero.setBackground(host.shape(UiPalette.IRIS,22,0));
+    host.hero.setBackground(host.shape(UiPalette.IRIS,28,0));
     LinearLayout details=host.hero;
     LinearLayout state=host.row();
     state.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
@@ -157,7 +157,7 @@ final class QuizGameScreen {
     host.clock.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
     host.meter=host.new Meter();
     host.meter.rail=true;
-    host.timerDial.addView(host.meter,new FrameLayout.LayoutParams(-1,host.dp(13),Gravity.BOTTOM));
+    host.timerDial.addView(host.meter,new FrameLayout.LayoutParams(-1,host.dp(14),Gravity.BOTTOM));
     FrameLayout.LayoutParams digits=new FrameLayout.LayoutParams(-1,-1);
     digits.bottomMargin=host.dp(16);
     host.timerDial.addView(host.clock,digits);
@@ -165,7 +165,7 @@ final class QuizGameScreen {
     host.body.addView(host.hero);
     host.gap(host.body, 4);
     host.earlyBox = host.card();
-    host.earlyBox.setBackground(host.shape(0xff392b1c, 18, 0xff735528));
+    host.earlyBox.setBackground(host.shape(0xff3d2e1b, 22, 0));
     host.earlyText = host.text("", 14, 0xffffcf83);
     host.bold(host.earlyText);
     host.earlyBox.addView(host.earlyText);
@@ -212,7 +212,7 @@ final class QuizGameScreen {
       LinearLayout.LayoutParams u = stackedHelpers ? new LinearLayout.LayoutParams(-1, -2)
           : new LinearLayout.LayoutParams(0, -2, 1);
       if (stackedHelpers) u.topMargin = host.dp(4);
-      else u.leftMargin = u.rightMargin = host.dp(4);
+      else u.leftMargin = u.rightMargin = host.dp(3);
       host.style(v,v==host.addTime?UiPalette.ON_IRIS:0x25ffffff,0);
       v.setTextColor(v==host.addTime?host.INK:UiPalette.ON_IRIS);
       v.setPadding(host.dp(4),host.dp(10),host.dp(4),host.dp(10));
@@ -220,7 +220,7 @@ final class QuizGameScreen {
       v.setMinHeight(host.dp(48));
       host.utilityRow.addView(v, u);
     }
-    LinearLayout.LayoutParams ul=new LinearLayout.LayoutParams(-1,-2);ul.topMargin=host.dp(14);
+    LinearLayout.LayoutParams ul=new LinearLayout.LayoutParams(-1,-2);ul.topMargin=host.dp(14);if(!stackedHelpers)ul.leftMargin=ul.rightMargin=-host.dp(3);
     host.hero.addView(host.utilityRow,ul);
     host.gap(host.body,4);
     for(TextView v:new TextView[]{retryQuestion,host.finish}){
@@ -327,7 +327,7 @@ final class QuizGameScreen {
     final int generation=host.mini.connectionGeneration;
     final Object connection=host.mini.gatt;
     ActionMenu menu=new ActionMenu(host);
-    if(canRetry())menu.add(14,"Повторити це питання","Скинути спроби для цього питання",
+    if(canRetry())menu.add(30,"Повторити це питання","Скинути спроби для цього питання",
         ()->opened.run(this::confirmRetry));
     if(host.finish.getVisibility()==View.VISIBLE)
       menu.add(23,"Пропустити питання","Перейти далі без відповіді",()->opened.run(host::confirmFinish));
@@ -759,6 +759,7 @@ final class QuizGameScreen {
     float fraction=answerTimer?Math.max(0,Math.min(1,host.game.answerLeft/(host.game.seconds*1000f))):0;
     boolean changedMeter=host.meter.tint!=tint||host.meter.fraction!=fraction;
     host.meter.tint=tint;host.meter.fraction=fraction;
+    boolean ticking=answerTimer&&p==Game.WON;changedMeter|=host.meter.running!=ticking;host.meter.running=ticking;
     host.meter.setVisibility(answerTimer?View.VISIBLE:View.GONE);
     if(changedMeter&&answerTimer&&showTimer)host.meter.invalidate();
     boolean over = p == Game.GAME_OVER;

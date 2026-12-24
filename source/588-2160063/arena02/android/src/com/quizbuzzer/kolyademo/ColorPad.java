@@ -19,6 +19,33 @@ final class ColorPad {
  final LinearLayout view;final ColorWheel wheel;
  private final MainActivity host;private final TextView preview;private final EditText hex;
  private int color;private boolean syncing;
+ private final Dot[] dots=new Dot[PRESETS.length];
+
+ /** Ready colour: a circle that becomes a rounded square under the finger; the chosen one has a ring. */
+ private static final class Dot extends android.graphics.drawable.Drawable {
+  private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+  private final int color;private final float d;
+  private final PressMotion press=new PressMotion(this),ring=new PressMotion(this);
+  Dot(int color,float d){this.color=color;this.d=d;}
+  void chosen(boolean on){ring.set(on);}
+  @Override public void draw(android.graphics.Canvas c){
+   android.graphics.Rect b=getBounds();
+   float full=Math.min(20*d,Math.min(b.width(),b.height())/2f-d),x=b.exactCenterX(),y=b.exactCenterY();
+   float r=full-ring.value()*5*d,corner=r*(1-.55f*press.value());
+   paint.setStyle(android.graphics.Paint.Style.FILL);paint.setColor(color);
+   c.drawRoundRect(x-r,y-r,x+r,y+r,corner,corner,paint);
+   if(ring.value()>0){
+    paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(2.5f*d);paint.setColor(UiPalette.INK);
+    paint.setAlpha(Math.round(255*ring.value()));c.drawCircle(x,y,full-1.25f*d,paint);
+   }
+  }
+  @Override public boolean isStateful(){return true;}
+  @Override protected boolean onStateChange(int[] s){return press.set(PressMotion.has(s,android.R.attr.state_pressed)||PressMotion.has(s,android.R.attr.state_focused));}
+  @Override public void jumpToCurrentState(){press.jump();ring.jump();}
+  @Override public void setAlpha(int a){}
+  @Override public void setColorFilter(android.graphics.ColorFilter f){paint.setColorFilter(f);}
+  @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+ }
 
  ColorPad(MainActivity h,int initial){
   host=h;color=0xff000000|initial;
@@ -36,10 +63,10 @@ final class ColorPad {
    LinearLayout row=host.row();
    for(int i=0;i<6;i++){
     final int c=PRESETS[r*6+i];
-    View dot=new View(host);dot.setBackground(host.shape(c,16,0x33ffffff));dot.setClickable(true);dot.setFocusable(true);
+    View dot=new View(host);dot.setBackground(dots[r*6+i]=new Dot(c,host.getResources().getDisplayMetrics().density));dot.setClickable(true);dot.setFocusable(true);
     dot.setContentDescription(String.format(Locale.ROOT,"Колір #%06X",c&0xffffff));
     dot.setOnClickListener(v->{color=c;wheel.setColorSilently(c);refresh(true);});Motion.press(dot);
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,host.dp(36),1);lp.setMargins(host.dp(3),host.dp(3),host.dp(3),host.dp(3));
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,host.dp(48),1);
     row.addView(dot,lp);
    }
    view.addView(row);
@@ -69,7 +96,8 @@ final class ColorPad {
  }
  private void paint(){
   preview.setText(String.format(Locale.ROOT,"#%06X",color&0xffffff));
-  preview.setBackground(host.shape(color,16,0x22ffffff));
+  preview.setBackground(host.shape(color,26,0x22ffffff));
+  for(int i=0;i<dots.length;i++)if(dots[i]!=null)dots[i].chosen((PRESETS[i]&0xffffff)==(color&0xffffff));
   preview.setTextColor(((Color.red(color)*299+Color.green(color)*587+Color.blue(color)*114)/1000)>145?0xff101828:0xffffffff);
  }
  int color(){return 0xff000000|color;}

@@ -5,8 +5,9 @@ import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.animation.PathInterpolator;
 
-/** A sliding underline remains above the active tab. */
+/** The active tab's icon sits on a tonal pill that slides between the tabs. */
 final class NavCapsuleDrawable extends Drawable implements View.OnAttachStateChangeListener {
+ static final int TOP=6,HEIGHT=32;
  final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
  final RectF b=new RectF();
  final float radius,density,from;
@@ -37,12 +38,14 @@ final class NavCapsuleDrawable extends Drawable implements View.OnAttachStateCha
   p.setColor(UiPalette.BG);
   c.drawRect(b,p);
   float pad=5*density,slot=(b.width()-2*pad)/slots;
-  float x=b.left+pad+slot*(position+.5f);
-  p.setColor(UiPalette.LINE);
-  c.drawRect(b.left,b.top,b.right,b.top+density,p);
-  p.setColor(UiPalette.ACC);
-  float half=Math.min(slot*.35f,27*density);
-  c.drawRoundRect(x-half,b.top,x+half,b.top+3*density,2*density,2*density,p);
+  // The leading side runs ahead and the other one catches up, so the pill visibly travels.
+  float way=selected-from,done=Math.abs(way)<.01f?1:Math.max(0,Math.min(1,(position-from)/way));
+  float stretch=(float)Math.sin(Math.PI*done)*Math.min(1,Math.abs(way))*slot*.30f;
+  float x=b.left+pad+slot*(position+.5f),half=Math.min(slot*.42f,32*density);
+  float left=x-half-(way>0?stretch:stretch*.25f),right=x+half+(way>0?stretch*.25f:stretch);
+  float top=b.top+TOP*density,flat=stretch*.06f;
+  p.setColor(UiPalette.TAB);
+  c.drawRoundRect(left,top+flat,right,top+HEIGHT*density-flat,HEIGHT*density/2,HEIGHT*density/2,p);
  }
  public void setAlpha(int a){p.setAlpha(a);}public void setColorFilter(ColorFilter f){p.setColorFilter(f);}public int getOpacity(){return PixelFormat.TRANSLUCENT;}
 }

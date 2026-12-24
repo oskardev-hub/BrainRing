@@ -227,7 +227,7 @@ final class ArenaScreen {
   code.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);
   code.setLetterSpacing(.12f);code.setTextDirection(View.TEXT_DIRECTION_LTR);
   code.setGravity(Gravity.CENTER);code.setMinHeight(host.dp(64));code.setPadding(host.dp(4),host.dp(4),host.dp(4),host.dp(4));
-  code.setBackground(host.shape(0xff30291e,16,0xff6a522c));
+  code.setBackground(host.shape(0xff3d2e1b,22,0));
   code.setContentDescription("Код: "+digits.charAt(0)+", "+digits.charAt(1)+", "+digits.charAt(2)+", "+digits.charAt(3));
   box.addView(code,new LinearLayout.LayoutParams(-1,-2));
   w.morph=f->{float scale=.96f+.04f*f;code.setScaleX(scale);code.setScaleY(scale);};
@@ -243,7 +243,7 @@ final class ArenaScreen {
   for(android.widget.Button b:new android.widget.Button[]{w.deny,w.allow}){
    boolean yes=b==w.allow;
    b.setTextSize(16);b.setAllCaps(false);b.setTextColor(yes?host.ON_ACC:host.INK);
-   b.setBackground(host.shape(yes?host.ACC:0xff292b32,18,0));b.setMinHeight(host.dp(56));
+   b.setBackground(host.uiWidgets.surface(yes?host.ACC:UiPalette.ROW,28,14));b.setStateListAnimator(null);b.setMinHeight(host.dp(56));
    b.setOnClickListener(v->{
     if(request!=w||!matches(item)||!host.foreground||action!=0)return;
     decide(yes?BrowserAccessFrame.APPROVE:BrowserAccessFrame.DENY,item.id,generation);
@@ -270,7 +270,7 @@ final class ArenaScreen {
   if(open())return;
   if(!host.mini.connected()){host.toast("Підключіть лампу, щоб відкрити цей розділ");return;}
   LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(4),host.dp(16),host.dp(12));
-  box.addView(section("1. Спільна мережа"));
+  box.addView(step("1","Спільна мережа"));
   status=host.text("",14,host.INK);
   status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
   box.addView(status);
@@ -296,7 +296,7 @@ final class ArenaScreen {
    host.remote.joinLampNetworkByRequest();
   }));
   box.addView(hotspotBox);
-  box.addView(section("2. Відкрийте пульт на ноутбуці"));
+  box.addView(step("2","Відкрийте пульт на ноутбуці"));
   addressLabel=host.text("",17,host.INK);
   addressLabel.setTypeface(UiType.medium());
   addressLabel.setTextIsSelectable(true);
@@ -312,7 +312,7 @@ final class ArenaScreen {
   ipBox.addView(ipLabel);
   ipBox.addView(host.textAction("Копіювати IP-адресу",v->copy(ipUrl())));
   box.addView(ipBox);
-  box.addView(section("3. Покажіть гру в залі"));
+  box.addView(step("3","Покажіть гру в залі"));
   box.addView(host.text("Розширте робочий стіл. Перенесіть на проєктор лише вікно «Екран залу».",14,host.INK));
   host.gap(box,6);
   TextView privacy=host.text("Не дублюйте екран: відповіді має бачити лише ведучий.",14,host.INK);
@@ -358,6 +358,18 @@ final class ArenaScreen {
   if(Build.VERSION.SDK_INT>=28)t.setAccessibilityHeading(true);
   t.setPadding(0,host.dp(12),0,host.dp(6));
   return t;
+ }
+ /** Numbered part of the guide; one heading for a screen reader, number included. */
+ private View step(String number,String title){
+  LinearLayout line=host.row();line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(0,host.dp(14),0,host.dp(8));
+  TextView badge=host.uiWidgets.cookie(number,13,host.ACC,host.ON_ACC);
+  badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(host.dp(32),host.dp(32));lp.rightMargin=host.dp(10);
+  line.addView(badge,lp);
+  TextView name=section(title);name.setTextColor(host.INK);name.setPadding(0,0,0,0);
+  name.setContentDescription(number+". "+title);
+  line.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+  return line;
  }
  private boolean hotspotAvailable(){
   return host.mini!=null && host.mini.connected() && host.mini.hotspot.joinable();

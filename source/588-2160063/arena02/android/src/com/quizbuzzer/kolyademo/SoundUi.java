@@ -87,7 +87,7 @@ public final class SoundUi {
     c.setOrientation(LinearLayout.VERTICAL);
     c.setPadding(dp(16), dp(14), dp(16), dp(12));
     android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-    bg.setColor(0xff262d28); bg.setCornerRadius(dp(18)); bg.setStroke(Math.max(1, dp(1)), UiPalette.LINE);
+    bg.setColor(UiPalette.ROW); bg.setCornerRadius(dp(22));
     c.setBackground(bg);
     TextView h = new TextView(activity);
     h.setText(title); h.setTextColor(UiPalette.INK); h.setTextSize(16);
@@ -123,10 +123,30 @@ public final class SoundUi {
     b.setText(title);
     b.setAllCaps(false);
     b.setTextColor(UiPalette.INK);b.setTextSize(14);b.setMinHeight(dp(52));b.setPadding(dp(16),dp(14),dp(16),dp(14));
-    android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(UiPalette.DARK);bg.setCornerRadius(dp(14));bg.setStroke(dp(1),UiPalette.LINE);
-    b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x2080e3c4),bg,null));
+    float d=activity.getResources().getDisplayMetrics().density;
+    b.setStateListAnimator(null);b.setTypeface(UiType.medium());
+    b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x24c6bcff),
+        new MorphShape(0xff383846,0xff464657,MorphShape.all(28*d),12*d,0,UiPalette.IRIS,d),
+        new MorphShape(0xffffffff,0xffffffff,MorphShape.all(28*d),12*d,0,0,d)));
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(10);b.setLayoutParams(lp);
     b.setOnClickListener(l);
+    return b;
+  }
+
+  /** Opens the part below it; the arrow turns over instead of a changed label. */
+  private Button section(String title, View content) {
+    SelectBox box = new SelectBox(activity.getResources().getDisplayMetrics().density);
+    Button b = button(title, v -> {
+      boolean open = content.getVisibility() != View.VISIBLE;
+      content.setVisibility(open ? View.VISIBLE : View.GONE);
+      box.open(open);
+      if (Build.VERSION.SDK_INT >= 30) v.setStateDescription(open ? "Розгорнуто" : "Згорнуто");
+      ProductDialog.resize(dialog, true);
+    });
+    b.setBackground(box);
+    b.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+    b.setPadding(dp(16), dp(14), dp(40), dp(14));
+    if (Build.VERSION.SDK_INT >= 30) b.setStateDescription("Згорнуто");
     return b;
   }
 
@@ -241,12 +261,7 @@ public final class SoundUi {
     general.addView(volume);
     general.addView(text("Гучність вбудованих сигналів фіксована."));
     detail.setVisibility(View.GONE);
-    general.addView(button("Звуки подій  ›", v -> {
-      boolean open = detail.getVisibility() != View.VISIBLE;
-      detail.setVisibility(open ? View.VISIBLE : View.GONE);
-      ((Button)v).setText(open ? "Звуки подій  −" : "Звуки подій  ›");
-      ProductDialog.resize(dialog, true);
-    }));
+    general.addView(section("Звуки подій", detail));
 
     events = spinner(SoundSettings.EVENTS);
     detail.addView(events);
@@ -330,10 +345,7 @@ public final class SoundUi {
         }).show();
       }
     }); filePanel.addView(deleteFile);
-    final Button fileToggle=button("Власний аудіофайл  ›",new View.OnClickListener(){public void onClick(View v){
-      boolean open=filePanel.getVisibility()!=View.VISIBLE;filePanel.setVisibility(open?View.VISIBLE:View.GONE);
-      ((Button)v).setText(open?"Власний аудіофайл  −":"Власний аудіофайл  ›");ProductDialog.resize(dialog,true);
-    }});
+    final Button fileToggle=section("Власний аудіофайл",filePanel);
     filePanel.setVisibility(View.GONE);detail.addView(fileToggle);detail.addView(filePanel);
     modes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
       public void onItemSelected(AdapterView<?> parent,View view,int position,long id){int event=events.getSelectedItemPosition();if(!applying&&loaded()&&event>=0&&draftModes[event]!=position){draftModes[event]=position;modeDirty[event]=true;}if(position==2){filePanel.setVisibility(View.VISIBLE);fileToggle.setText("Власний аудіофайл  −");}}

@@ -117,7 +117,6 @@ final class SettingsScreen {
     copy.addView(noteView);
     LinearLayout controls = host.row();
     controls.setGravity(Gravity.CENTER_VERTICAL);
-    controls.setBackground(host.shape(host.SOFT,16,0));
     final EditText input = new EditText(host);
     host.ruleInputs[key] = input;
     input.setTextColor(host.ACC);
@@ -133,14 +132,13 @@ final class SettingsScreen {
     input.setAlpha(enabled ? 1 : .6f);
     input.setMinimumHeight(host.dp(48));
     input.setPadding(host.dp(6), host.dp(8), host.dp(6), host.dp(8));
-    input.setBackground(host.shape(host.BG, 12, host.LINE));
     TextView minus = stepButton("−", label, input, key, -1, enabled);
     TextView plus = stepButton("+", label, input, key, 1, enabled);
-    controls.addView(minus, new LinearLayout.LayoutParams(host.dp(48), -2));
+    controls.addView(minus, new LinearLayout.LayoutParams(host.dp(52), -2));
     LinearLayout.LayoutParams valueLayout = inline ? new LinearLayout.LayoutParams(host.dp(68), -2) : new LinearLayout.LayoutParams(0, -2, 1);
-    valueLayout.setMargins(0,0,0,0);
+    valueLayout.setMargins(host.dp(6),0,host.dp(6),0);
     controls.addView(input, valueLayout);
-    controls.addView(plus, new LinearLayout.LayoutParams(host.dp(48), -2));
+    controls.addView(plus, new LinearLayout.LayoutParams(host.dp(52), -2));
     if (inline) {
       field.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
       LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, -2);
@@ -198,7 +196,7 @@ final class SettingsScreen {
   }
 
   private TextView stepButton(String symbol, String label, final EditText input, final int key, final int direction, boolean enabled) {
-    TextView button = host.button(symbol, host.SOFT, host.ACC, new View.OnClickListener() {
+    TextView button = host.button(symbol, host.SOFT, host.INK, new View.OnClickListener() {
       public void onClick(View view) {
         final int[] min = {5,0,1,0,0,0,0,1}, max = {300,255,20,20,500,9999,120,20};
         int value;
@@ -213,19 +211,17 @@ final class SettingsScreen {
     button.setContentDescription((direction < 0 ? "Зменшити: " : "Збільшити: ") + label);
     button.setEnabled(enabled);
     button.setAlpha(enabled ? 1 : .45f);
-    button.setPadding(0, host.dp(12), 0, host.dp(12));
-    button.setMinHeight(host.dp(50));
+    button.setTextSize(20);
+    button.setPadding(0, 0, 0, 0);
+    button.setMinHeight(host.dp(52));
     return button;
   }
 
   private LinearLayout ruleBlock(String number, String title, String description) {
     LinearLayout card = host.card();
     LinearLayout top = host.row();
-    TextView badge = host.text(number, 12, UiPalette.ON_IRIS);
-    host.bold(badge);
-    badge.setGravity(android.view.Gravity.CENTER);
-    badge.setBackground(host.shape(UiPalette.IRIS, 9, 0));
-    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(host.dp(26), host.dp(26));
+    TextView badge = host.uiWidgets.cookie(number, 12, UiPalette.IRIS, UiPalette.ON_IRIS);
+    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(host.dp(34), host.dp(34));
     bp.rightMargin = host.dp(12);
     top.addView(badge, bp);
     TextView heading = host.text(title, 18, host.INK);
@@ -248,7 +244,7 @@ final class SettingsScreen {
       preset.setAlpha(enabled ? 1 : .45f);
       preset.setPadding(host.dp(2), host.dp(10), host.dp(2), host.dp(10));
       LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-      lp.rightMargin = host.dp(seconds == 60 ? 0 : 6);
+      lp.rightMargin = host.dp(seconds == 60 ? 0 : 3);
       presets.addView(preset, lp);
     }
     EditText secondsInput=host.ruleInputs[0];
@@ -258,8 +254,7 @@ final class SettingsScreen {
         TextView item=(TextView)presets.getChildAt(i);
         boolean selected=value.equals(String.valueOf(15*(i+1)));
         item.setSelected(selected);
-        item.setTextColor(selected?host.ON_ACC:host.MUTED);
-        host.style(item,selected?host.ACC:host.BG,0);
+        host.uiWidgets.connected(item,i,presets.getChildCount(),selected,selected?host.ACC:UiPalette.SOFT,selected?host.ON_ACC:host.INK);
       }
     };
     secondsInput.addTextChangedListener(new android.text.TextWatcher(){
@@ -324,7 +319,7 @@ final class SettingsScreen {
     if(!can)settingsCard(overview);
     LinearLayout shortcuts=host.col();
     host.body.addView(shortcuts);
-    LinearLayout timing = ruleBlock("01", "Час", "Правила гри з питаннями задаються у файлі гри.");
+    LinearLayout timing = ruleBlock("1", "Час", "Правила гри з питаннями задаються у файлі гри.");
     host.numberField(timing, "Очікування кнопки, с", "0 — чекати без обмеження", host.dWait, 6, can);
     host.numberField(timing, "Час на відповідь, с", "Від 5 до 300 секунд", host.dSeconds, 0, can);
     timePresets(timing, can);
@@ -334,7 +329,7 @@ final class SettingsScreen {
       modeField(timing,new String[]{"Рішення приймає ведучий","Зарахувати неправильну відповідь","Завершити питання без відповіді"},host.dTimeout,1,can);
     } else timing.addView(host.text("Коли час відповіді вийде, рішення приймає ведучий.",13,host.MUTED));
     settingsCard(timing);
-    LinearLayout scoring = ruleBlock("02", "Спроби та бали", "");
+    LinearLayout scoring = ruleBlock("2", "Спроби та бали", "");
     host.numberField(scoring, "Спроб на питання", "0 — без обмежень", host.dAttempts, 1, can);
     host.numberField(scoring, "Балів за відповідь", "Від 1 до 20 балів", host.dPoints, 2, can);
     host.numberField(scoring, "Штраф за неправильну відповідь", "0 — без штрафу; максимум 20 балів", host.dWrong, 3, can);
@@ -358,7 +353,7 @@ final class SettingsScreen {
     host.gap(scoring, 6);
     scoring.addView(host.text("Якщо дозволені наступні спроби, черга передає відповідь наступній допущеній команді. Без черги команди натискають знову.", 12, host.MUTED));
     settingsCard(scoring);
-    LinearLayout rules = ruleBlock("03", "Фальстарт", "");
+    LinearLayout rules = ruleBlock("3", "Фальстарт", "");
     CheckBox fsBlock = new CheckBox(host);
     fsBlock.setText("Пропуск питання за фальстарт");
     fsBlock.setTextColor(host.INK);
@@ -409,7 +404,7 @@ final class SettingsScreen {
     rules.addView(penalty);
     settingsCard(rules);
 
-    LinearLayout completion=ruleBlock("04","Перехід і підсумки","");
+    LinearLayout completion=ruleBlock("4","Перехід і підсумки","");
     host.numberField(completion,"Питань у грі","0 — без обмеження; максимум 500",host.dQuestions,4,can);
     host.numberField(completion,"Балів для перемоги","0 — без цілі; максимум 9999",host.dTarget,5,can);
     Switch automatic=new Switch(host); automatic.setText("Автоматично до наступного питання");
@@ -425,7 +420,7 @@ final class SettingsScreen {
     for(int i=0;i<4;i++){
       if(i%columns==0){strip=host.row();shortcuts.addView(strip);host.gap(shortcuts,8);}
       View section=targets[i];
-      TextView jump=host.button(labels[i],UiPalette.VIOLET,UiPalette.IRIS,v->{
+      TextView jump=host.button(labels[i],UiPalette.VIOLET,UiPalette.INK,v->{
         int y=section.getTop()-host.body.getPaddingTop();
         if(Motion.enabled(host))host.mainScroll.smoothScrollTo(0,y);else host.mainScroll.scrollTo(0,y);
         section.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);
@@ -434,7 +429,8 @@ final class SettingsScreen {
       jump.setPadding(host.dp(3),host.dp(6),host.dp(3),host.dp(6));
       jump.setMinHeight(host.dp(48));
       LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,-2,1);
-      if(i%columns!=0)cell.leftMargin=host.dp(6);
+      if(i%columns!=0)cell.leftMargin=host.dp(3);
+      host.uiWidgets.connected(jump,i%columns,columns,false,UiPalette.VIOLET,0xffe3dcff);
       strip.addView(jump,cell);
     }
     if (host.settingsSection == 0) {
@@ -463,22 +459,22 @@ final class SettingsScreen {
         : "Останні відомі правила. Щоб змінити їх, підключіть лампу.");
     overview.addView(host.connectButton());
     settingsCard(overview);
-    LinearLayout timing=ruleBlock("01","Час","");
+    LinearLayout timing=ruleBlock("1","Час","");
     ruleValue(timing,"Очікування кнопки",host.dWait==0?"Без обмеження":host.dWait+" с");
     ruleValue(timing,"Час на відповідь",host.dSeconds+" с");
     settingsCard(timing);
-    LinearLayout scoring=ruleBlock("02","Спроби та бали","");
+    LinearLayout scoring=ruleBlock("2","Спроби та бали","");
     ruleValue(scoring,"Спроб на питання",host.dAttempts==0?"Без обмежень":String.valueOf(host.dAttempts));
     ruleValue(scoring,"Балів за відповідь",String.valueOf(host.dPoints));
     ruleValue(scoring,"Штраф за неправильну",host.dWrong==0?"Немає":"−"+host.dWrong);
     ruleValue(scoring,"Після неправильної",host.dWrongMode==0?"Наступна спроба":"Кінець питання");
     ruleValue(scoring,"Черга відповідей",host.dQueue?"Так":"Ні");
     settingsCard(scoring);
-    LinearLayout early=ruleBlock("03","Фальстарт","");
+    LinearLayout early=ruleBlock("3","Фальстарт","");
     ruleValue(early,"Пропуск питання",host.dFalseBlock?"Так":"Ні");
     ruleValue(early,"Штраф",host.dFalsePoint?"−"+host.dFalsePenalty:"Немає");
     settingsCard(early);
-    LinearLayout completion=ruleBlock("04","Перехід і підсумки","");
+    LinearLayout completion=ruleBlock("4","Перехід і підсумки","");
     ruleValue(completion,"Питань у грі",host.dQuestions==0?"Без обмеження":String.valueOf(host.dQuestions));
     ruleValue(completion,"Балів для перемоги",host.dTarget==0?"Без цілі":String.valueOf(host.dTarget));
     ruleValue(completion,"Автоматично далі",host.dAuto?"Так":"Ні");
@@ -512,26 +508,22 @@ final class SettingsScreen {
       int fill=i==0?UiPalette.IRIS:i==3?UiPalette.ACC_SOFT:host.WHITE;
       LinearLayout tile=count==1?host.row():host.col();
       tile.setPadding(host.dp(14),host.dp(14),host.dp(14),host.dp(14));
-      tile.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x26ffffff),
-          host.shape(fill,20,0),null));
+      tile.setBackground(host.uiWidgets.surface(fill,28,14));
       UiWidgets.interactive(tile,v->item.open.run());
       tile.setContentDescription(item.title+". "+item.hint);
-      ProductIcon icon=new ProductIcon(host,item.icon,color);
-      TextView arrow=host.text("↗",20,color);arrow.setGravity(Gravity.END);
+      View seat=host.uiWidgets.iconSeat(item.icon,color,i==0?0x2419162b:StageTheme.alpha(color,38),44,24);
       TextView title=host.text(item.title,15,ink);host.bold(title);
       if(count==1){
-        tile.addView(icon,new LinearLayout.LayoutParams(host.dp(26),host.dp(26)));
+        tile.addView(seat,new LinearLayout.LayoutParams(host.dp(44),host.dp(44)));
         title.setPadding(host.dp(12),0,host.dp(8),0);
-        tile.addView(title,new LinearLayout.LayoutParams(0,-2,1));tile.addView(arrow);
+        tile.addView(title,new LinearLayout.LayoutParams(0,-2,1));
       }else{
-        LinearLayout top=host.row();
-        top.addView(icon,new LinearLayout.LayoutParams(host.dp(26),host.dp(26)));
-        top.addView(arrow,new LinearLayout.LayoutParams(0,-2,1));tile.addView(top);
-        host.gap(tile,16);title.setGravity(Gravity.BOTTOM);tile.addView(title,new LinearLayout.LayoutParams(-1,-2,1));
+        tile.addView(seat,new LinearLayout.LayoutParams(host.dp(44),host.dp(44)));
+        host.gap(tile,14);title.setGravity(Gravity.BOTTOM);tile.addView(title,new LinearLayout.LayoutParams(-1,-2,1));
         title.setMinLines(2);
       }
       LinearLayout.LayoutParams rule=new LinearLayout.LayoutParams(0,-1,1);
-      if(i%count!=0)rule.leftMargin=host.dp(10);
+      if(i%count!=0)rule.leftMargin=host.dp(8);
       line.addView(tile,rule);
     }
     host.gap(host.body,8);
@@ -541,7 +533,7 @@ final class SettingsScreen {
     boolean linked=host.mini.connected();
     LinearLayout summary=host.row();
     summary.setPadding(host.dp(14),host.dp(10),host.dp(10),host.dp(10));
-    summary.setBackground(host.shape(host.WHITE,18,0));
+    summary.setBackground(host.shape(host.WHITE,26,0));
     summary.addView(new ProductIcon(host,20,linked?UiPalette.SUCCESS:host.MUTED),
         new LinearLayout.LayoutParams(host.dp(32),host.dp(32)));
     LinearLayout copy=host.col();
@@ -552,7 +544,12 @@ final class SettingsScreen {
       : host.connectButton();
     host.body.addView(summary);
     if(host.compact()||linked||host.getResources().getConfiguration().fontScale>1.1f){
-      host.gap(host.body,6);host.body.addView(action);
+      host.gap(host.body,3);host.body.addView(action);
+      // The state and its action read as one connected group.
+      float big=host.dp(26),small=host.dp(5);
+      summary.setBackground(new MorphShape(host.WHITE,host.WHITE,new float[]{big,big,small,small},big,0,0,1));
+      action.setTag(null);
+      action.setBackground(host.uiWidgets.joined(linked?host.SOFT:host.ACC,small,big));
     }else{
       action.setPadding(host.dp(8),host.dp(6),host.dp(8),host.dp(6));
       summary.addView(action,new LinearLayout.LayoutParams(0,-2,1.12f));
@@ -654,7 +651,7 @@ final class SettingsScreen {
     if(connectionPrompt!=null&&connectionPrompt.isShowing())return;
     LinearLayout box=host.col();
     LinearLayout card=host.col();
-    card.setBackground(host.shape(UiPalette.VIOLET,18,0));
+    card.setBackground(host.shape(UiPalette.VIOLET,22,0));
     card.setPadding(host.dp(16),host.dp(14),host.dp(16),host.dp(14));
     LinearLayout row=host.row();
     row.addView(new ProductIcon(host,icon,UiPalette.IRIS),new LinearLayout.LayoutParams(host.dp(28),host.dp(28)));
@@ -700,7 +697,7 @@ final class SettingsScreen {
     boolean online=linked&&!net.address.isEmpty();
     boolean saved=linked&&net.known&&net.configured;
     LinearLayout card=host.card();
-    if(!online&&linked)card.setBackground(host.shape(host.WHITE,24,host.ACC));
+    if(!online&&linked)card.setBackground(host.shape(UiPalette.ACC_SOFT,24,0));
     LinearLayout line=host.row();
     line.addView(new WifiArt.Glyph(host,online?UiPalette.SUCCESS:linked?host.ACC:host.MUTED),new LinearLayout.LayoutParams(host.dp(34),host.dp(34)));
     LinearLayout copy=host.col();
@@ -732,14 +729,12 @@ final class SettingsScreen {
       TextView groupTitle=host.text(title,13,host.MUTED);host.bold(groupTitle);groupTitle.setLetterSpacing(.07f);groupTitle.setAllCaps(true);groupTitle.setTextSize(11);
       groupTitle.setPadding(host.dp(4),0,0,host.dp(8));parent.addView(groupTitle);
     }
-    LinearLayout card=host.card();card.setPadding(host.dp(14),host.dp(4),host.dp(14),host.dp(4));
-    for(int i=0;i<rows.length;i++){
-      Entry row=rows[i];
+    LinearLayout card=host.col();
+    for(Entry row:rows)
       host.actionRow(card,row.icon,row.title,row.hint,v->{
         if(row.open==null)UsbPinPanel.toggle(host,v);else row.open.run();
       });
-      if(i+1<rows.length)host.divider(card);
-    }
+    host.uiWidgets.segments(card,host.WHITE);
     parent.addView(card);host.gap(parent,18);
   }
 

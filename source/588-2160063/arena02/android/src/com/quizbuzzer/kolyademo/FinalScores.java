@@ -45,15 +45,15 @@ final class FinalScores extends LinearLayout {
     if(maximum<=0||score<0)return;
     LinearLayout line=host.row();
     line.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-    line.setBackground(host.shape(host.SOFT,3,0));
+    line.setBackground(host.shape(UiPalette.TRACK,4,0));
     line.setWeightSum(1f);
     if(score>0){
       View amount=new View(host);
-      amount.setBackground(host.shape(color,3,0));
+      amount.setBackground(host.shape(color,4,0));
       line.addView(amount,new LayoutParams(0,-1,(float)score/maximum));
     }
-    LayoutParams inset=new LayoutParams(-1,host.dp(5));
-    inset.setMargins(host.dp(6),host.dp(4),host.dp(6),host.dp(8));
+    LayoutParams inset=new LayoutParams(-1,host.dp(8));
+    inset.setMargins(0,host.dp(4),0,host.dp(6));
     parent.addView(line,inset);
   }
 
@@ -81,11 +81,11 @@ final class FinalScores extends LinearLayout {
       Entry item = active.get(n);
       int score = item.score;
       if (n == 0 || score != active.get(n - 1).score) rank = n + 1;
-      if (n > 0) host.divider(rows);
       LinearLayout row = host.row();
       row.setGravity(Gravity.CENTER_VERTICAL);
-      row.setMinimumHeight(host.dp(54));
-      row.setPadding(host.dp(8), host.dp(8), host.dp(8), host.dp(8));
+      LinearLayout panel = host.col();
+      panel.setPadding(host.dp(14), host.dp(10), host.dp(14), host.dp(10));
+      row.setMinimumHeight(host.dp(40));
       View marker = new View(host);
       marker.setBackground(host.shape(item.color, 3, 0));
       marker.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -93,7 +93,6 @@ final class FinalScores extends LinearLayout {
       TextView team = host.text(rank + ". " + item.name, 16, host.INK);
       if (rank == 1) {
         host.bold(team);
-        row.setBackground(host.shape(UiPalette.VIOLET,14,0));
       }
       TextView points = host.text(String.valueOf(score), 21, rank == 1 ? UiPalette.IRIS : host.INK);
       points.setGravity(Gravity.END);
@@ -110,11 +109,15 @@ final class FinalScores extends LinearLayout {
       if (!stack) name.rightMargin = host.dp(12);
       details.addView(team, name);
       details.addView(points, new LayoutParams(stack ? -1 : -2, -2));
-      if (Build.VERSION.SDK_INT >= 28) row.setScreenReaderFocusable(true);
-      row.setContentDescription(rank + " місце. " + item.name + ". Рахунок: " + score);
-      rows.addView(row);
-      scoreBar(host,rows,score,active.get(0).score,item.color);
-
+      if (Build.VERSION.SDK_INT >= 28) panel.setScreenReaderFocusable(true);
+      panel.setContentDescription(rank + " місце. " + item.name + ". Рахунок: " + score);
+      panel.addView(row);
+      scoreBar(host,panel,score,active.get(0).score,item.color);
+      rows.addView(panel);
     }
+    host.uiWidgets.segments(rows,host.WHITE);
+    // Every leader of a tie gets the same highlighted panel.
+    for (int n = 0; n < active.size() && active.get(n).score == active.get(0).score; n++)
+      rows.getChildAt(n).setBackground(host.uiWidgets.segment(UiPalette.VIOLET,n,active.size()));
   }
 }

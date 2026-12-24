@@ -712,14 +712,14 @@ public class MainActivity extends Activity {
       final int target = i;
       LinearLayout item = col();
       item.setGravity(Gravity.CENTER);
-      item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(StageTheme.alpha(UiPalette.ACC,34)), shape(android.graphics.Color.TRANSPARENT,22,0), shape(0xffffffff,22,0)));
+      item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(StageTheme.alpha(UiPalette.ACC,30)), null, shape(0xffffffff,22,0)));
       boolean selected = i==selection;
       item.setSelected(selected);
       Motion.press(item);
       ProductIcon icon = new ProductIcon(this, NAV_ICONS[i], selected ? ACC : MUTED);
       item.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
-      gap(item, 5);
-      TextView label = text(NAV_LABELS[i], 11, selected ? ACC : MUTED);
+      gap(item, 7);
+      TextView label = text(NAV_LABELS[i], 12, selected ? INK : MUTED);
       bold(label);
       // Keep all four full labels at the same size. At large font scales
       // only the fixed tab captions have to fit a finite width.
@@ -743,7 +743,7 @@ public class MainActivity extends Activity {
         }
       });
       item.setMinimumHeight(dp(56));
-      item.setPadding(dp(2), dp(7), dp(2), dp(4));
+      item.setPadding(dp(2), dp(5), dp(2), dp(3));
       nav.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
     }
     final LinearLayout saveBar=col();
@@ -1243,47 +1243,60 @@ public class MainActivity extends Activity {
 
     final Paint paint = new Paint(3);
 
+    private final Path line = new Path();
     float fraction;
     int tint=ACC;
-    boolean rail;
+    boolean rail,running;
+    private float shown=-1,swell,turns;
+    private long frame;
 
     Meter() {
       super(MainActivity.this);
     }
 
-    /** The timer is drawn as the lamp's own ring: a track and a lit arc that shrinks clockwise. */
+    /** Remaining answer time. On the main card it is a wave that lies flat on pause; elsewhere a ring. */
     protected void onDraw(Canvas c) {
+      float ratio=Math.max(0f,Math.min(1f,fraction));
+      paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
       if(rail){
-        float ratio=Math.max(0f,Math.min(1f,fraction));
-        int count=Math.max(16,Math.min(60,Math.round(getWidth()/(float)Math.max(1,dp(7)))));
-        float pitch=getWidth()/(float)count;
-        paint.setStyle(Paint.Style.FILL);
-        for(int i=0;i<count;i++){
-          float inset=(i%5==0)?0:getHeight()*.16f;
-          paint.setColor(i<ratio*count?UiPalette.ON_IRIS:0x3519162b);
-          c.drawRoundRect(i*pitch,inset,i*pitch+pitch*.62f,getHeight()-inset,dp(1),dp(1),paint);
+        long time=android.os.SystemClock.uptimeMillis();
+        float dt=Math.min(64,Math.max(0,time-frame))/1000f;frame=time;
+        boolean moving=Motion.enabled(getContext())&&isShown()&&foreground;
+        boolean alive=moving&&running&&ratio>0;
+        // Small steps of the clock are smoothed; a new question or extra time is shown at once.
+        shown=!moving||shown<0||Math.abs(shown-ratio)>.06f?ratio:shown+(ratio-shown)*Math.min(1,dt*9);
+        swell=moving?Math.max(0,Math.min(1,swell+(alive?dt*3:-dt*4))):0;
+        turns=(turns+dt*.9f*swell)%1000;
+        float stroke=dp(6),cap=stroke/2,left=cap,right=getWidth()-cap,y=getHeight()/2f;
+        if(right<=left)return;
+        float end=left+(right-left)*shown;
+        paint.setStrokeWidth(stroke);
+        float rest=shown>0?end+stroke+dp(4):left;
+        if(rest<right){
+          paint.setColor(0x3319162b);c.drawLine(rest,y,right,y,paint);
+          paint.setStyle(Paint.Style.FILL);paint.setColor(UiPalette.ON_IRIS);
+          c.drawCircle(right,y,dp(2),paint);paint.setStyle(Paint.Style.STROKE);
         }
+        if(shown>0){
+          paint.setColor(UiPalette.ON_IRIS);
+          float room=Math.max(0,(getHeight()-stroke)/2f);
+          ExpressiveProgress.wave(c,line,paint,left,end,y,Math.min(room,dp(3))*swell,dp(34),turns,dp(1));
+        }
+        if(moving&&(alive||swell>0))postInvalidateOnAnimation();
         return;
       }
-      float stroke=dp(5),size=Math.min(getWidth(),getHeight())-stroke-dp(13);
+      float stroke=dp(8),size=Math.min(getWidth(),getHeight())-stroke-dp(4);
       if(size<=0)return;
       float cx=getWidth()/2f,cy=getHeight()/2f,r=size/2f;
-      paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeWidth(stroke);
-      paint.setColor(LINE);c.drawCircle(cx,cy,r,paint);
-      float progress=Math.max(0,Math.min(1,fraction));
-      int save=c.save();
-      paint.setStrokeWidth(Math.max(1,dp(1)));
-      for(int i=0;i<60;i++) {
-        paint.setColor(i<progress*60 ? tint : LINE);
-        c.drawLine(cx,cy-r-dp(5),cx,cy-r-dp(i%5==0?8:6),paint);
-        c.rotate(6,cx,cy);
-      }
-      c.restoreToCount(save);
-      if(progress>0){
-        paint.setColor((tint&0xffffff)|0x33000000);paint.setStrokeWidth(stroke*2.4f);
-        c.drawArc(cx-r,cy-r,cx+r,cy+r,-90,360*progress,false,paint);
-        paint.setColor(blend(tint,INK,.13f));paint.setStrokeWidth(stroke);
-        c.drawArc(cx-r,cy-r,cx+r,cy+r,-90,360*progress,false,paint);
+      paint.setStrokeWidth(stroke);
+      // The two arcs never touch: a round cap on each side plus a small gap.
+      float space=(float)Math.toDegrees((stroke+dp(4))/r),sweep=ratio>=1?360:Math.max(0,(360-2*space)*ratio);
+      float rest=ratio<=0?360:360-2*space-sweep;
+      paint.setColor(UiPalette.TRACK);
+      if(rest>0&&ratio<1)c.drawArc(cx-r,cy-r,cx+r,cy+r,ratio<=0?-90:-90+sweep+space,rest,false,paint);
+      if(ratio>0){
+        paint.setColor(blend(tint,INK,.13f));
+        c.drawArc(cx-r,cy-r,cx+r,cy+r,-90,Math.max(.1f,sweep),false,paint);
       }
     }
   }
@@ -1745,7 +1758,7 @@ public class MainActivity extends Activity {
       super.onBackPressed();
   }
 
-  private final UiWidgets uiWidgets = new UiWidgets(this);
+  final UiWidgets uiWidgets = new UiWidgets(this);
 
   private final QuizGameScreen quizGameScreen = new QuizGameScreen(this);
 
