@@ -68,14 +68,18 @@ void endControl(bool closeQuestion){
 bool valid(const uint8_t*p){if(memcmp(p,"BRTST002",8))return false;uint8_t x=0;for(int i=0;i<64;i++)x^=p[i];return !x;}
 uint32_t get(const uint8_t*p){uint32_t n;memcpy(&n,p,4);return n;}void put(uint8_t*p,uint32_t n){memcpy(p,&n,4);}
 void cue(uint8_t kind,uint8_t value){if(!active)return;if(count==16){first=(first+1)%16;--count;}++eventSequence;if(!eventSequence)++eventSequence;events[(first+count)%16]={eventSequence,millis(),kind,value};++count;}
-void reply(IPAddress ip,uint16_t port,uint8_t status){uint8_t p[64]={};memcpy(p,"BRTST002",8);p[8]=2;p[10]=status;put(p+12,lastSeq);put(p+16,sid);xSemaphoreTake(lock,portMAX_DELAY);core.snapshot(p+20,managedSnapshotTime(millis()));xSemaphoreGive(lock);WiFi.macAddress(p+40);put(p+46,desktopBoot);p[50]=3;p[51]=mode;p[62]=3;uint8_t update[20]={};managedStatus(update);p[9]=update[7];p[11]=update[8];p[51]=(mode&7)|((update[5]-16)<<3);p[62]|=(update[13]&3)<<2;if(count){const Cue&e=events[first];p[52]=e.kind;p[53]=e.value;put(p+54,e.sequence);put(p+58,millis()-e.at);}if(managedHeld()&&maintenanceConsent){p[52]=0xfe;put(p+54,managedCheckpointToken());}
+void reply(IPAddress ip,uint16_t port,uint8_t status){uint8_t p[64]={};memcpy(p,"BRTST002",8);p[8]=2;p[10]=status;put(p+12,lastSeq);
+ // The session number is what lets its owner reconnect from a new address.
+ // Never hand it to anybody else who merely asks.
+ put(p+16,active&&ip==owner&&port==ownerPort?sid:0);xSemaphoreTake(lock,portMAX_DELAY);core.snapshot(p+20,managedSnapshotTime(millis()));xSemaphoreGive(lock);WiFi.macAddress(p+40);put(p+46,desktopBoot);p[50]=3;p[51]=mode;p[62]=3;uint8_t update[20]={};managedStatus(update);p[9]=update[7];p[11]=update[8];p[51]=(mode&7)|((update[5]-16)<<3);p[62]|=(update[13]&3)<<2;if(count){const Cue&e=events[first];p[52]=e.kind;p[53]=e.value;put(p+54,e.sequence);put(p+58,millis()-e.at);}if(managedHeld()&&maintenanceConsent){p[52]=0xfe;put(p+54,managedCheckpointToken());}
  for(int i=0;i<63;i++)p[63]^=p[i];desk.beginPacket(ip,port);desk.write(p,64);desk.endPacket();}
 void publicRequest(const uint8_t *p, IPAddress ip, uint16_t port) {
   if (!PublicProjection::validRequest(p)) return;
   uint8_t packet[PublicProjection::Size];
   xSemaphoreTake(lock, portMAX_DELAY);
   PublicProjection::encode(packet, p, core, managedSnapshotTime(millis()), desktopBoot,
-                           controlling || suiteActive() || operatorArenaActive());
+                           controlling || suiteActive() || operatorArenaActive() ||
+                           sessionRecoveryBlockedLocked());
   xSemaphoreGive(lock);
   desk.beginPacket(ip, port);
   desk.write(packet, sizeof(packet));

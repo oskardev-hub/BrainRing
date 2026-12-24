@@ -40,6 +40,9 @@ parser.add_argument('groups', nargs='*', help='groups to run (default: %s; "all"
 parser.add_argument('--jobs', type=int, default=os.cpu_count() or 2)
 parser.add_argument('--port-base', type=int, default=18900,
                     help='simulator port base; use a different range for another concurrent run')
+parser.add_argument('--shard', default='1/1', metavar='K/N',
+                    help='run every N-th check starting with K: lets independent parts run at the same time '
+                         '(give each its own --port-base and --output)')
 parser.add_argument('--output', type=Path, default=ROOT / 'reports/checks')
 parser.add_argument('--list', action='store_true', help='print the checks and exit')
 args = parser.parse_args()
@@ -155,6 +158,14 @@ if 'android' in groups:
 if 'android-ui' in groups:
     checks.append(('android-ui', 'robolectric', 'junit', [sys.executable, str(ANDROID / 'run-ui-checks.py'), '--sdks', '35'], False))
 
+try:
+    shard, shards = map(int, args.shard.split('/'))
+except ValueError:
+    shard = shards = 0
+if not 1 <= shard <= shards:
+    parser.error('--shard must be K/N with 1 <= K <= N')
+checks = checks[shard - 1::shards]
+
 if args.list:
     for group, name, *_ in checks:
         print(group, name)
@@ -212,6 +223,8 @@ def run(check):
     start = time.monotonic()
     log = ''
     env = dict(os.environ)
+    if not any('UTF-8' in env.get(k, '').upper() for k in ('LC_ALL', 'LC_CTYPE', 'LANG')):
+        env['LC_ALL'] = 'C.UTF-8'  # Chromium drops Cyrillic download names under a POSIX locale
     try:
         if kind == 'cpp':
             binary = bins / name

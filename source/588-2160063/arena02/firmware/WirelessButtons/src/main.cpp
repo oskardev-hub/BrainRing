@@ -37,6 +37,7 @@ if(!Serial.isPlugged())return;int avail=Serial.availableForWrite();if(avail<=0)r
 #include "BatteryLevel.h"
 #include "ButtonGamma.h"
 #include "BatterySleep.h"
+#include "CrashRejoin.h"
 #include "ChargeIndicator.h"
 #include "WakePress.h"
 #include "OtaGesture.h"
@@ -209,6 +210,7 @@ RTC_DATA_ATTR uint32_t protectionSleeps=0;
 RTC_DATA_ATTR uint8_t lastProtectionErrors=0;
 uint8_t sleepSetupErrors=0;
 RTC_DATA_ATTR bool sleepWakeOnRelease=false;
+RTC_NOINIT_ATTR CrashRejoin crashRejoin;
 void writeButtonLeds(uint32_t rgb){
   if(ecoLow)rgb=0;
   buttonPixels.ClearTo(RgbColor(uint8_t(rgb>>16),uint8_t(rgb>>8),uint8_t(rgb)));
@@ -360,14 +362,22 @@ void updateLed(uint32_t now){
   if(lit&&!ledPower.enabled())changed=true;
  if(changed){first=false;ledOverride=false;for(unsigned i=0;i<buttonLedCount;i++){last[i]=pixels[i];buttonPixels.SetPixelColor(i,RgbColor(uint8_t(pixels[i]>>16),uint8_t(pixels[i]>>8),uint8_t(pixels[i])));}showButtonFrame(lit);}
 }
-void sampleBattery(){
+uint16_t readBatteryMv(){
   uint32_t mv=0;
   for(int i=0;i<8;i++)mv+=analogReadMilliVolts(batteryGpio);
-  batteryMv=uint16_t((mv+2)/4);
+  return uint16_t((mv+2)/4);
+}
+BatteryGuard batteryGuard;
+void sampleBattery(bool starting=false){
+  batteryMv=readBatteryMv();
+  if(starting){
+    delay(2);const uint16_t second=readBatteryMv();delay(2);
+    batteryMv=BatteryGuard::median(batteryMv,second,readBatteryMv());
+  }
   batteryTelemetry.sample(batteryMv);
   const bool wasEco=ecoLow;
   ecoLow=batteryEconomy(ecoLow,batteryMv);
-  criticalBattery=BatterySleep::locked(criticalBattery,batteryMv);
+  criticalBattery=starting?BatterySleep::locked(criticalBattery,batteryMv):batteryGuard.update(criticalBattery,batteryMv,millis());
   if(ecoLow!=wasEco){
     ledDirty=true;
     // The OTA loop can bypass updateLed(), so cut the LED rail at the transition.
@@ -652,7 +662,7 @@ void queueEdge(bool down,uint32_t now){
   if(!delivery.push({++seq,now,down,pairToken?CLAIM:STATE,pairToken,contactRoundBeacon}))recoverInput(now,"queue_full");else bd(BrDiag::RadioEdge,bootId,seq,buttonId,down,delivery.count());
 }
 void flushWakePress(uint32_t now){
-  wakePress.contact(buttonDown());
+  wakePress.contact(buttonDown(),now);
   if(inputRecovering||!wakePress.pending(now))return;
   if(!binding.valid||binding.id>HOST_ROLE||pairToken){wakePress.cancel();return;}
   if(!joined||buttonId>HOST_ROLE||!wakePress.ready(now)||delivery.count()||(delivery.pending.edge&&delivery.pending.active))return;
@@ -660,7 +670,8 @@ void flushWakePress(uint32_t now){
   wakeOrigin=wakePress.origin;wakeReplayAt=wakePress.at;wakePress.cancel();
   queueEdge(true,now);wakeReplaySequence=seq;
   if(released)queueEdge(false,now);
-  contact.wakeReplay(buttonDown(),released,now);
+  // Not surely released yet: treat it as held, the normal debounce sends the UP.
+  contact.wakeReplay(buttonDown()||!released,released,now);
   Serial.println("WAKE PRESS queued after reconnect");
 }
 void serviceTransmit(uint32_t now){
@@ -697,7 +708,7 @@ void serviceTransmit(uint32_t now){
     }
     lastState=now;
   }
-  if(uint32_t(now-delivery.pending.last)>=4){
+  if(delivery.pending.due(now)){
     delivery.pending.last=now;
     // Lamp-gated press age (RadioProtocol.h): refreshed on every retry.
     if(delivery.pending.edge&&delivery.count()&&delivery.pending.p.down&&roundState(delivery.pending.p)&&
@@ -886,12 +897,15 @@ void setup(){
   if(storageOpen){uint8_t b[13];if(bindingPrefs.getBytes("options",b,13)==13&&ButtonOptions::valid(b))memcpy(options.p,b,13);}
   configureContact();
   pinMode(batteryGpio,INPUT);analogReadResolution(12);analogSetPinAttenuation(batteryGpio,ADC_11db);
-  delay(2);sampleBattery(); // GPIO11 stays LOW; no pixel/radio initialization yet
+  delay(2);sampleBattery(true); // GPIO11 stays LOW; no pixel/radio initialization yet
   if(criticalBattery){
     if(!beginChargeOnly())sleepBattery();
     return;
   }
-  otaBootAwake=esp_reset_reason()==ESP_RST_SW;otaBootAt=millis();
+  const auto reset=esp_reset_reason();
+  const bool crashed=reset==ESP_RST_PANIC||reset==ESP_RST_INT_WDT||reset==ESP_RST_TASK_WDT||reset==ESP_RST_WDT||reset==ESP_RST_BROWNOUT;
+  const bool rejoin=crashRejoin.admit(crashed);
+  otaBootAwake=reset==ESP_RST_SW||rejoin;otaBootAt=millis();
   bootPendingAtStart=bootHealth.pending();
   const auto wakeCause=esp_sleep_get_wakeup_cause();
   const bool pressWake=!sleepWakeOnRelease&&(wakeCause==ESP_SLEEP_WAKEUP_EXT0||
@@ -907,7 +921,7 @@ void setup(){
 void loop(){
   bdPump();
   if(!runtimeReady&&!chargeOnly){
-    sampleBattery();
+    sampleBattery(true);
     if(beginChargeOnly())return;
     if(criticalBattery)sleepBattery();
     else if(!pixelsReady&&(buttonDown()||Serial.isPlugged()||bootHealth.pending()))startActiveRuntime();
@@ -942,7 +956,8 @@ void loop(){
     }
     return;
   }
-  wakePress.pending(now);wakePress.contact(buttonDown());
+  wakePress.pending(now);wakePress.contact(buttonDown(),now);
+  crashRejoin.stable(now);
   if(!radioLane.online()&&inbox&&!WifiUpdate::active&&uint32_t(now-radioAttemptAt)>=500)startRadio();
   bootHealth.poll(storageOpen&&radioLane.online(),now);
   // OTA uses the same TX slot and watchdog as game packets.

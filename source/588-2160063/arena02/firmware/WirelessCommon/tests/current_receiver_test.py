@@ -44,6 +44,7 @@ using QueueHandle_t=Q*;
 QueueHandle_t xQueueCreate(size_t n,size_t s){return new Q{s,n,{}};}
 int xQueueSend(Q*q,const void*p,int){if(q->entries.size()>=q->limit)return 0;q->entries.emplace_back((const uint8_t*)p,(const uint8_t*)p+q->size);return 1;}
 int xQueueReceive(Q*q,void*p,int){if(q->entries.empty())return 0;memcpy(p,q->entries.front().data(),q->size);q->entries.pop_front();return 1;}
+unsigned uxQueueMessagesWaiting(Q*q){return unsigned(q->entries.size());}
 void xSemaphoreTake(int,int){} void xSemaphoreGive(int){}
 struct Name {const char*c_str(){return "MAC";}};
 using WiFiEvent_t=int;struct WiFiEventInfo_t{};
@@ -126,7 +127,7 @@ int main(){
  contact.suppress();feed(neutral);assert(!sessions[0].down&&!releaseRequired[0]&&count==0);
  InputEvent events[64];assert(wirelessEvents(events)==0);
  maintenance=false;feed(down);assert(count==0&&!sessions[0].down);
- assert(contact.sample(false,clockMs));clockMs+=2;assert(contact.commit(clockMs));
+ assert(contact.sample(false,clockMs));clockMs+=20;assert(contact.commit(clockMs));
  feed(make(STATE,9,2,0,false,6));assert(count==0);
  assert(contact.sample(true,clockMs));clockMs+=2;assert(contact.commit(clockMs));
  feed(make(STATE,9,3,0,contact.downForRadio(),6));assert(count==1);expectEdge(true,0);

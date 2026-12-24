@@ -57,7 +57,7 @@ std::vector<uint8_t> Preferences::bytes;bool Preferences::fail=false;std::map<st
 namespace BrainRingRuntime{
 struct AudioRequest{uint8_t packet[20];uint32_t epoch;};
 uint16_t operatorPairingCode(){return 1234;}
-ControllerCore core;BlePeer blePeer;bool connected=true,statusSubscribed=true,pendingAck=false,pendingReject=false;
+ControllerCore core;BlePeer blePeer;bool connected=true,statusSubscribed=true,pendingAck=false,pendingReject=false,pendingRejectStorage=false;
 uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;
 struct TX{std::vector<uint8_t>last;void notify(const uint8_t*p,size_t n){last.assign(p,p+n);}}mockTX,*tx=&mockTX;
 bool originalWorkBusy(){return false;}bool workerAvailable=true,scheduleOkay=true;bool settingsWorkBusy(){return false;}bool audioReadBusy(){return false;}bool settingsWorkerAvailable(){return workerAvailable;}bool scheduleWifiSettingsWork(){return scheduleOkay;}
@@ -119,6 +119,12 @@ int main(){blePeer.connect(1);initializeWifi();updateWifi(now);assert(WiFi.modeV
  updateWifi(++now);assert(restart&&WiFi.joins==beforeJoin&&WiFi.disconnects==beforeDisconnect);
  assert(run(request(0)));assert(tx->last[3]==2&&tx->last[6]==0);
  core.live.phase=4;updateWifi(++now);assert(!restart&&WiFi.joins==beforeJoin+1&&WiFi.savedName=="AfterRound");
+ // The router is absent and a question opens in the middle of the search: the
+ // lamp gives up at once, returns to the buttons' channel and tries again later.
+ WiFi.statusValue=0;updateWifi(++now);channelNow=6;for(int i=0;i<30&&!joining;++i){now+=600;updateWifi(now);}assert(joining);
+ channelNow=11;beforeJoin=WiFi.joins;core.live.phase=2;updateWifi(++now);
+ assert(!joining&&channelNow==6);now+=30000;updateWifi(now);assert(WiFi.joins==beforeJoin&&!joining);
+ core.live.phase=4;updateWifi(++now);assert(joining&&WiFi.joins==beforeJoin+1&&WiFi.savedName=="AfterRound");
  // A complete phone OTA can run between loop ticks: restore must not be lost.
  WiFi.statusValue=WL_CONNECTED;updateWifi(++now);
  auto ota=radioCoordinator().acquire(RadioCoordinator::PhoneOta);assert(ota);

@@ -336,7 +336,8 @@ inline bool privateState(Document &doc,const Game &g,const Package *package,cons
   if(doc.overflowed()||measureJson(doc)>MaxProjection)return false;
   // The full append-only journal is downloadable. Select the newest tail
   // which fits the documented response bound, then emit it chronologically.
-  size_t bytes=measureJson(doc)+32;unsigned take=0;Document item(2048);
+  // 512 bytes stay free for the button status added after this projection.
+  size_t bytes=measureJson(doc)+32+512;unsigned take=0;Document item(2048);
   for(unsigned i=g.journalCount;i>0&&take<JournalCapacity;--i){
     item.clear();journalEntry(item.to<JsonObject>(),g.journal[i-1]);
     const size_t n=measureJson(item)+1;if(bytes+n>MaxProjection)break;bytes+=n;++take;

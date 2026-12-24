@@ -2,6 +2,7 @@
 #include "ScenarioCheckpoint.h"
 #include "ScenarioJournal.h"
 #include "ScenarioProjection.h"
+#include "HardwareStatus.h"
 #include "LegacyOriginal.h"
 #include "../runtime/OperatorApi.h"
 
@@ -28,6 +29,10 @@ inline Response response(Document &doc,int status=200) {
 inline Response error(const char *name,int status=400,uint32_t revision=0) {
   Document d(512);d["ok"]=false;d["err"]=name;if(revision)d["rev"]=revision;return response(d,status);
 }
+// Same machine code as before for older clients, plus which cause to explain.
+inline Response refused(const char *why) {
+  Document d(512);d["ok"]=false;d["err"]="locked";d["why"]=why;return response(d,409);
+}
 // Zero here specifically means "the template was deleted". An upload offset
 // or client conflict is a different failure and must not offer a recreation.
 inline Response sourceConflict(uint32_t revision) {
@@ -53,7 +58,7 @@ inline bool clientId(const char *id){if(!id||!*id||strlen(id)>32)return false;fo
 struct Service {
   using Acquire=bool(*)(void*);using Release=void(*)(void*);using Busy=bool(*)(void*);
   using Teams=bool(*)(void*,unsigned,bool);using Hash=bool(*)(const uint8_t*,size_t,uint8_t*);
-  using Random=uint32_t(*)();
+  using Random=uint32_t(*)();using Devices=void(*)(void*,HardwareStatus&);
   Files &files;ControllerCore &core;Library library;Journal journal;
   TaskMemory::Object<Game> game;TaskMemory::Object<Package> package;
   CommandLedger ledger;
@@ -78,7 +83,7 @@ struct Service {
     }
   } clipCue;
   bool storageOK=true,recoveryFailed=false,committedRehearsal=false;size_t freeBytes=0;
-  Acquire acquire=nullptr;Release release=nullptr;Busy busy=nullptr,quiet=nullptr;Teams teamsAllowed=nullptr;
+  Acquire acquire=nullptr;Release release=nullptr;Busy busy=nullptr,quiet=nullptr;Teams teamsAllowed=nullptr;Devices devices=nullptr;
   Hash hash=nullptr;Random random=nullptr;void *context=nullptr;
   Service(Files &f,ControllerCore &c,uint32_t b):files(f),core(c),library(f),journal(f),game(TaskMemory::make<Game>()),boot(b?b:1){freeBytes=f.free();observe();}
   struct Guard {
@@ -383,6 +388,17 @@ struct Service {
     if(offset+copied==out.total)historyIndex.reset();
     return out;
   }
+  static constexpr size_t GameReserve=2*Checkpoint::Size+4*4096;
+  // Settings the phone may change without touching the game revision.
+  static uint32_t settingsMark(const ControllerCore &c) {
+    uint32_t h=2166136261u;
+    const auto mix=[&h](const void *data,size_t n){auto p=static_cast<const uint8_t*>(data);while(n--)h=(h^*p++)*16777619u;};
+    uint8_t frame[20];
+    for(const uint8_t kind:{0x46,0x47,0x48,0x74}){c.config(kind,frame);mix(frame,sizeof frame);}
+    mix(c.profiles,sizeof c.profiles);mix(c.colors,sizeof c.colors);
+    mix(&c.live.pin,sizeof c.live.pin);mix(&c.live.count,sizeof c.live.count);mix(&c.live.order,sizeof c.live.order);
+    return h;
+  }
   Response commandRequest(const Request &request);
   Response handle(const Request &r) {
     if(!game)return error("memory",503);
@@ -419,7 +435,12 @@ struct Service {
       const uint32_t timerPending=timerCorrectionRev?1:0;
       uint32_t knownTimer=timerPending;
       const bool sameTimer=publicRead||(queryNumber(r.query,"timerGate",knownTimer,true)&&knownTimer==timerPending);
-      if(knownRev&&knownRev==game->rev&&knownBoot==boot&&sameSave&&sameTimer){Response out;out.length=size_t(snprintf(out.fallback,sizeof(out.fallback),
+      // A button that drops out does not touch the game either.
+      HardwareStatus hardware;if(!publicRead&&devices)devices(context,hardware);
+      const uint32_t hardwareSig=hardware.input?hardware.signature():0;
+      uint32_t knownHardware=hardwareSig;
+      const bool sameHardware=publicRead||(queryNumber(r.query,"hw",knownHardware,true)&&knownHardware==hardwareSig);
+      if(knownRev&&knownRev==game->rev&&knownBoot==boot&&sameSave&&sameTimer&&sameHardware){Response out;out.length=size_t(snprintf(out.fallback,sizeof(out.fallback),
         "{\"same\":true,\"rev\":%lu,\"boot\":%lu}",static_cast<unsigned long>(game->rev),static_cast<unsigned long>(boot)));return out;}
       Document d(192*1024);
       const uint32_t cueId=failed?0:clipCue.id(*game);
@@ -428,6 +449,7 @@ struct Service {
       if(!ok)return error("memory",503);
       if(!publicRead&&!failed&&sourceRetry()&&measureJson(d)+24<=MaxProjection)d["arena"]["canRecoverSource"]=true;
       if(!publicRead&&!failed&&classicReady()&&measureJson(d)+24<=MaxProjection)d["arena"]["canStartClassic"]=true;
+      if(hardware.input&&measureJson(d)+HardwareStatus::MaxJson<=MaxProjection)hardware.write(d.createNestedObject("hardware"));
       return response(d);
     }
     if(get&&!strcmp(r.route,"scenarios")){
@@ -462,6 +484,9 @@ struct Service {
       }
       if(!queryNumber(r.query,"base",base,put)||!queryNumber(r.query,"final",final,true)||final>1)return error("bad_arg");
       if(put){if(!queryText(r.query,"upload",upload,sizeof upload)||!clientId(upload))return error("bad_arg");
+        // LittleFS hands out 4 KB blocks. A running game must keep its own room:
+        // two checkpoint copies plus growth of the score journal.
+        {Guard guard(*this);if(!guard.held)return error("busy",503);library.reserve=active()?GameReserve:4096;}
         const auto outcome=library.upload(r.device,id,offset,r.body,r.length,final!=0,base,r.now,upload);freeBytes=files.free();
         if(!outcome.ok()&&outcome.hasRevision)return sourceConflict(outcome.rev);
         if(final&&outcome.ok())download.path.clear();
@@ -525,6 +550,7 @@ inline Response Service::commandRequest(const Request &request) {
   const bool resume=!strcmp(op,"session.resume");
   TaskMemory::Object<Game> nextGame;TaskMemory::Object<ControllerCore> nextCore;
   TaskMemory::Object<Game> oldGame;TaskMemory::Object<ControllerCore> oldCore;
+  uint32_t settings=0;
   {
     Guard guard(*this);if(!guard.held)return error("busy",503);sync(request.now);
     const int duplicate=ledger.check(request.device,cid,number,digest);if(duplicate)return duplicate>0?success(game->rev,true):error("conflict",409);
@@ -533,10 +559,10 @@ inline Response Service::commandRequest(const Request &request) {
     if(resume&&timerCorrectionRev)return error("timer_unsaved",409);
     if(fresh&&!classicReady())return error("locked",409);
     if(retry&&!sourceRetry())return error("bad_phase",409);
-    if(busy&&busy(context))return error("locked",409);
-    if(starting&&teamsAllowed&&!teamsAllowed(context,core.teamCount,true))return error("locked",409);
+    if(busy&&busy(context))return refused("other_mode");
+    if(starting&&teamsAllowed&&!teamsAllowed(context,core.teamCount,true))return refused("buttons");
     if(!room()&&!starting&&!closing&&!retry&&!adjustClock&&strcmp(op,"session.pause")&&strcmp(op,"session.finish")&&strcmp(op,"view"))return error("storage",409);
-    nextGame=TaskMemory::make<Game>(*game);nextCore=TaskMemory::make<ControllerCore>(core);
+    nextGame=TaskMemory::make<Game>(*game);nextCore=TaskMemory::make<ControllerCore>(core);settings=settingsMark(core);
     if(active()&&(starting||closing)){oldGame=TaskMemory::make<Game>(*game);oldCore=TaskMemory::make<ControllerCore>(core);if(!oldGame||!oldCore)return error("memory",503);}
   }
   if(!nextGame||!nextCore)return error("memory",503);
@@ -568,7 +594,7 @@ inline Response Service::commandRequest(const Request &request) {
     result=start(*nextGame,*nextCore,*nextPackage,createdSession,cmd["epoch"].as<uint32_t>(),cmd["rehearsal"].as<bool>(),request.now,cmd["teams"].as<JsonArrayConst>());
     if(result!=Accepted)return error(resultName(result),409);
     if(!hash(reinterpret_cast<uint8_t*>(raw.get()),n,nextGame->sourceDigest))return error("memory",503);
-    if(files.free()<n+2*Checkpoint::Size+Journal::Record*(MaxTeams+2))return error("storage",409);
+    if(files.free()<n+GameReserve+Journal::Record*(MaxTeams+2))return error("storage",409);
     const auto path=sourcePath(createdSession),tmp=path+".tmp";
     if(!files.write(tmp,raw.get(),n)||!files.replace(tmp,path)){files.remove(tmp);return error("storage",500);}
     // Read-back evidence is part of source admission, before a score is reset.
@@ -635,11 +661,15 @@ inline Response Service::commandRequest(const Request &request) {
   }
   Guard guard(*this);if(!guard.held){if(createdSession)files.remove(sourcePath(createdSession));return error("busy",503);}
   sync(request.now);if(!scope(cmd)||(busy&&busy(context))){guard.drop();if(createdSession)files.remove(sourcePath(createdSession));return error("stale",409);}
+  // Checking a large source file takes a while. A setting the phone saved in
+  // the meantime must survive: the client repeats a busy command by itself.
+  if(settingsMark(core)!=settings){guard.drop();if(createdSession)files.remove(sourcePath(createdSession));return error("busy",503);}
+  nextCore->lastSequence=core.lastSequence;nextCore->sequenceValid=core.sequenceValid;
   if(fresh&&!classicReady())return error("storage",409);
   // Starting a show may *park* unused hardware; it is not a permanent
   // roster edit. Recheck active pairing at commit, including equal sizes.
   if((starting||nextCore->teamCount!=core.teamCount)&&teamsAllowed&&!teamsAllowed(context,nextCore->teamCount,starting)){
-    guard.drop();if(createdSession)files.remove(sourcePath(createdSession));return error("locked",409);
+    guard.drop();if(createdSession)files.remove(sourcePath(createdSession));return refused("buttons");
   }
   // A queued DOWN observed before its role entered this roster must
   // never turn into a false start, even in the very same reading phase.

@@ -61,7 +61,7 @@ extern std::atomic<bool> bleResetOutbox;
 bool notifyFrame(const uint8_t*,size_t,uint32_t expectedEpoch=UINT32_MAX);
 void pumpNotifications(uint32_t);
 void serviceBleLink(uint32_t);
-extern bool connected, reAdvertise, linkChanged, lampCommandPending, pendingReject, pendingAck;
+extern bool connected, reAdvertise, linkChanged, lampCommandPending, pendingReject, pendingRejectStorage, pendingAck;
 extern uint8_t cachedSnapshot[20], requestedLampPower, requestedLampBrightness;
 extern uint16_t rejectedSequence, pendingSequence;
 extern uint32_t pendingAckEpoch, pendingRejectEpoch;

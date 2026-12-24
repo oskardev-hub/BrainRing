@@ -37,11 +37,12 @@ class StagedOta {
   uint32_t runningRelease=0;
   uint8_t runningRole=0;
   int slot=-1;
-  bool valid(const StageRecord&r)const{
-    if(r.magic==0x32535442u&&r.state==3&&r.crc==checksum(&r,offsetof(StageRecord,crc)))return true;
-    return r.magic==0x32535442u&&r.state>=1&&r.state<=2&&(r.role==1||r.role==2)&&
-      !r.reserved[0]&&!r.reserved[1]&&r.crc==checksum(&r,offsetof(StageRecord,crc))&&approvedRelease(r.approval);
+  // Everything about a record except its signature, which costs a slow ECDSA.
+  bool intact(const StageRecord&r)const{
+    if(r.magic!=0x32535442u||r.crc!=checksum(&r,offsetof(StageRecord,crc)))return false;
+    return r.state==3||(r.state>=1&&r.state<=2&&(r.role==1||r.role==2)&&!r.reserved[0]&&!r.reserved[1]);
   }
+  bool valid(const StageRecord&r)const{return intact(r)&&(r.state==3||approvedRelease(r.approval));}
   bool persist(StageRecord next){
     if(!storage)return false;
     next.generation=record.generation+1;
@@ -67,9 +68,14 @@ public:
     if(installedRole>2||(installedRelease&&!installedRole))return false;
     runningRelease=installedRelease;runningRole=installedRole;
     storage=prefs.begin(name,false);if(!storage)return false;
-    StageRecord a,b;bool av=prefs.getBytes("a",&a,sizeof(a))==sizeof(a)&&valid(a);
-    bool bv=prefs.getBytes("b",&b,sizeof(b))==sizeof(b)&&valid(b);
-    if(bv&&(!av||int32_t(b.generation-a.generation)>0)){record=b;slot=1;}
+    StageRecord a,b;bool av=prefs.getBytes("a",&a,sizeof(a))==sizeof(a)&&intact(a);
+    bool bv=prefs.getBytes("b",&b,sizeof(b))==sizeof(b)&&intact(b);
+    // Verify the newest replica only; the older one matters if that fails.
+    // A button opens this record on every wake, before its radio starts.
+    const bool bFirst=bv&&(!av||int32_t(b.generation-a.generation)>0);
+    if(bFirst){bv=valid(b);if(!bv)av=av&&valid(a);}
+    else{av=av&&valid(a);if(!av)bv=bv&&valid(b);}
+    if(bv&&(bFirst||!av)){record=b;slot=1;}
     else if(av){record=a;slot=0;}
     else{record=StageRecord();slot=-1;}
     if(record.state==3)record.state=0; // durable tombstone supersedes older replicas

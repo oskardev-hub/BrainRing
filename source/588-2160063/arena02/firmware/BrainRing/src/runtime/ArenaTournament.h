@@ -395,9 +395,25 @@ inline void close(Game &g, ControllerCore &core, uint32_t now, uint8_t result) {
 
 // Follows ControllerCore after any controller acted (browser, Android, the
 // physical host button, timers). Returns true when the tournament changed.
+// Undoing the price of a card just bought must also return the card. Every
+// controller (console, phone, UDP) undoes in the shared journal, so look there.
+inline bool returnCard(Game &g, const ControllerCore &core) {
+  const auto &j = core.scoreJournal;
+  if (g.eventKind != Bought || j.count < 2) return false;
+  const auto &undo = j.entries[j.count - 1], &price = j.entries[j.count - 2];
+  if (undo.reason != ScoreJournal::Compensation || undo.target != price.id ||
+      price.reason != ScoreJournal::Wrong || price.delta != -int32_t(g.rules.cardPrice) ||
+      price.team + 1 != g.eventTeam || price.team >= MaxTeams || !g.deckPos) return false;
+  Team &team = g.team[price.team];
+  uint8_t &held = team.hand[g.deck[g.deckPos - 1]];
+  if (!held || !team.bought) return false;
+  --held; --team.bought; --g.deckPos;
+  announce(g, Adjusted, price.team);
+  return true;
+}
 inline bool sync(Game &g, ControllerCore &core, uint32_t now) {
   if (g.stage == Off || core.lamp.mode) return false;
-  bool changed = false;
+  bool changed = returnCard(g, core);
   if (core.teamCount != g.teams) {
     if (g.stage != Setup || !validRoster(core)) return false;
     const unsigned n = core.teamCount;
@@ -739,7 +755,9 @@ inline Res command(Game &g, ControllerCore &core, Op op, const Args &a, uint32_t
         return Res::Accepted;
       }
       if ((g.stage == Written || g.stage == Writing || g.stage == Break) && g.timerAt) {
-        g.timerMs += g.stage == Break ? 60000u : 15000u;
+        const uint32_t more = g.stage == Break ? 60000u : 15000u;
+        if (timerRunning(g, now)) g.timerMs += more;
+        else { g.timerAt = now ? now : 1; g.timerMs = more; } // expired: the time starts now
         return Res::Accepted;
       }
       return Res::Invalid;

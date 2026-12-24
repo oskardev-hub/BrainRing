@@ -61,7 +61,12 @@ bool managedBusy(){return false;}
 bool operatorFixedArenaActive(){return Arena::active(arena);}
 bool canStartScenarioRoster(unsigned){return true;}
 bool canResizeTeams(unsigned){return true;}
-uint32_t operatorAuthorizedDevice(const char *,OperatorWeb::Peer){return 11;}
+bool accessBusy=false;
+bool operatorAuthorizedDevice(const char *,OperatorWeb::Peer,uint32_t &device){device=accessBusy?0:11;return !accessBusy;}
+struct ButtonHealth {uint8_t role;bool linked,sleeping;int8_t percent;};
+ButtonHealth fakeButtons[3]={{0,true,false,80},{1,false,true,-1},{0,false,false,20}};
+unsigned buttonHealth(ButtonHealth *out,unsigned capacity,uint32_t){assert(capacity>=3);std::copy(fakeButtons,fakeButtons+3,out);return 3;}
+uint8_t inputSourceMode(){return 2;}
 '''
 roster = r'''
 namespace BrainRingRuntime {
@@ -156,6 +161,25 @@ int main(int argc,char **argv){
   boot();assert(scenarioTeamFlagsLocked()==0x80);
   arena.stage=Arena::Final;assert(scenarioTeamFlagsLocked()==0xa0);arena.stage=Arena::Off;
   ok(R"({"op":"session.start","scenario":"demo","epoch":10,"rehearsal":false})");
+  { // Button status reaches the console without a game revision, and only then.
+    assert(!request()["hardware"]["sig"].is<unsigned>());
+    scenarioHardware(clockMs);auto full=request();
+    auto rows=full["hardware"]["buttons"].as<JsonArray>();
+    assert(full["hardware"]["input"]==2&&rows.size()==2&&rows[0][0]==0&&rows[0][1]==3&&rows[0][2]==80&&rows[1][0]==1&&rows[1][1]==2&&rows[1].size()==2);
+    auto poll=[&](uint32_t sig){
+      Scenario::Request r;r.now=++clockMs;r.route="state";
+      const std::string query="rev="+std::to_string(full["rev"].as<unsigned>())+"&boot="+std::to_string(scenario->boot)+"&hw="+std::to_string(sig);
+      r.query=query.c_str();return scenarioWeb(r,"",true,OperatorWeb::Peer(),nullptr,nullptr);
+    };
+    const uint32_t sig=full["hardware"]["sig"];
+    assert(strstr(poll(sig).text(),"\"same\":true"));
+    fakeButtons[0].linked=false;scenarioHardware(clockMs+=600);
+    assert(!strstr(poll(sig).text(),"\"same\":true"));fakeButtons[0].linked=true;scenarioHardware(clockMs+=600);
+    // A busy access lock is a retry, never "log in again". The hall needs no login.
+    accessBusy=true;assert(poll(sig).status==503);
+    Scenario::Request hall;hall.now=++clockMs;hall.route="public";
+    assert(scenarioWeb(hall,"",false,OperatorWeb::Peer(),nullptr,nullptr).status==200);accessBusy=false;
+  }
   if(argc==3){
     ok(R"({"op":"score.adjust","team":0,"delta":600,"q":-1})");
     ok(R"({"op":"score.adjust","team":1,"delta":300,"q":-1})");

@@ -64,11 +64,11 @@ unsigned receiverUps(){return ups;}
 bool receiverDown(){return sessions[0].down&&!releaseRequired[0];}
 '''
 sender=literal(common/'tests/sender_fixture.py','stub')
-sender=sender.replace('#include "AutoPairing.h"','#include "AutoPairing.h"\n#include "ButtonVersion.h"\n#include "ButtonInputRuntime.h"\n#include "ButtonRadioLane.h"\n#include "ButtonChargeRuntime.h"\n#include "ButtonGamma.h"\n#include "BatterySleep.h"\n#include "WakePress.h"\n#include "OtaGesture.h"\n#include "RebindGesture.h"\n#include "GameIndicator.h"\n#include "OtaLed.h"\n#include "HostLight.h"')
+sender=sender.replace('#include "AutoPairing.h"','#include "AutoPairing.h"\n#include "ButtonVersion.h"\n#include "ButtonInputRuntime.h"\n#include "ButtonRadioLane.h"\n#include "ButtonChargeRuntime.h"\n#include "ButtonGamma.h"\n#include "BatterySleep.h"\n#include "WakePress.h"\n#include "CrashRejoin.h"\n#include "OtaGesture.h"\n#include "RebindGesture.h"\n#include "GameIndicator.h"\n#include "OtaLed.h"\n#include "HostLight.h"')
 sender=sender.replace('#define INPUT 0','#define INPUT 0\n#define HIGH 1\n#define OUTPUT 1\n#define INPUT_PULLDOWN 3')
 sender=sender.replace('int levels[16]','int levels[64]').replace('void pinMode(int,int){}','void pinMode(int,int){}void digitalWrite(int pin,int level){levels[pin]=level;}')
 sender=sender.replace('void esp_sleep_pd_config(int,int){}','int esp_sleep_pd_config(int,int){return 0;}')
-sender=sender.replace('enum {ESP_SLEEP_WAKEUP_TIMER=4};','enum {ESP_SLEEP_WAKEUP_TIMER=4,ESP_SLEEP_WAKEUP_EXT0=2,ESP_SLEEP_WAKEUP_EXT1=3,ESP_SLEEP_WAKEUP_ALL=0,ESP_EXT1_WAKEUP_ANY_HIGH=1,ESP_RST_SW=3,RTC_GPIO_MODE_OUTPUT_ONLY=1};\nint esp_reset_reason(){return 0;}uint64_t esp_sleep_get_ext1_wakeup_status(){return 0;}\nint esp_sleep_disable_wakeup_source(int){return 0;}int esp_sleep_enable_ext0_wakeup(int,int){return 0;}\nint rtc_gpio_hold_dis(int){return 0;}int rtc_gpio_hold_en(int){return 0;}int rtc_gpio_init(int){return 0;}int rtc_gpio_set_direction(int,int){return 0;}int rtc_gpio_set_level(int,int){return 0;}int rtc_gpio_pullup_dis(int){return 0;}int rtc_gpio_pulldown_en(int){return 0;}\n#define RMT_CHANNEL_0 0\n#define RMT_MODE_TX 0\nint rmt_set_pin(int,int,int){return 0;}void delayMicroseconds(int){}')
+sender=sender.replace('enum {ESP_SLEEP_WAKEUP_TIMER=4};','enum {ESP_SLEEP_WAKEUP_TIMER=4,ESP_SLEEP_WAKEUP_EXT0=2,ESP_SLEEP_WAKEUP_EXT1=3,ESP_SLEEP_WAKEUP_ALL=0,ESP_EXT1_WAKEUP_ANY_HIGH=1,ESP_RST_SW=3,ESP_RST_PANIC=4,ESP_RST_INT_WDT=5,ESP_RST_TASK_WDT=6,ESP_RST_WDT=7,ESP_RST_BROWNOUT=9,RTC_GPIO_MODE_OUTPUT_ONLY=1};\nint esp_reset_reason(){return 0;}uint64_t esp_sleep_get_ext1_wakeup_status(){return 0;}\nint esp_sleep_disable_wakeup_source(int){return 0;}int esp_sleep_enable_ext0_wakeup(int,int){return 0;}\nint rtc_gpio_hold_dis(int){return 0;}int rtc_gpio_hold_en(int){return 0;}int rtc_gpio_init(int){return 0;}int rtc_gpio_set_direction(int,int){return 0;}int rtc_gpio_set_level(int,int){return 0;}int rtc_gpio_pullup_dis(int){return 0;}int rtc_gpio_pulldown_en(int){return 0;}\n#define RMT_CHANNEL_0 0\n#define RMT_MODE_TX 0\nint rmt_set_pin(int,int,int){return 0;}void delayMicroseconds(int){}')
 sender=sender.replace('assert(mode==0);wakeMask','wakeMask').replace('bool begin(const char*,bool){return true;}','bool begin(const char*,bool){return true;}bool remove(const char*k){data.erase(k);return true;}')
 sender=sender.replace('void Begin(){}bool CanShow(){return true;}','void Begin(){}void Dirty(){}bool CanShow(){return !stallPixels;}')
 sender=sender.replace('struct NeoGrbFeature{};','bool stallPixels=false;struct NeoGrbFeature{};')
@@ -147,6 +147,9 @@ int main(){
  count=receiverPresses();tap();assert(receiverPresses()==count+1&&pixelsFaulted&&!ledPower.enabled());
  stallPixels=false;runFor(1200);writeButtonLeds(0x000020);assert(!pixelsFaulted&&ledPower.enabled());
  puts("PASS stalled RMT keeps gameplay input responsive; rail cuts off and frame output recovers");
+ // A single out-of-range reading during play is not a flat cell.
+ {const auto fine=adcMv;count=receiverPresses();adcMv=1000;runFor(110);adcMv=fine;runFor(400);
+  assert(!sleeping&&!criticalBattery&&joined);tap();assert(receiverPresses()==count+1);}
  // Explicitly verify low cell protection through the real sample/loop/sleep path.
  adcMv=1300;runFor(300);assert(criticalBattery&&sleeping&&!runtimeReady&&!radioLane.online()&&!ledPower.enabled());
  assert(wakeTimer>0&&lastCutoffMv<2900);

@@ -3,6 +3,9 @@
 namespace BrainRadio {
 // Only the button loop samples contacts and commits debounced transitions.
 class ButtonContact {
+public:
+ static constexpr uint32_t PressMs=2,ReleaseMs=20;
+private:
  bool raw_=false,stable_=false,suppressed_=false;
  uint32_t changed_=0;
 public:
@@ -25,7 +28,10 @@ public:
   if(down==raw_)return false;raw_=down;changed_=now;return true;
  }
  bool commit(uint32_t now){
-  if(raw_==stable_||uint32_t(now-changed_)<2)return false;
+  // A press must be fast. A release must be sure: a contact that opens for a
+  // moment under a finger would end a host hold (the lamp reads it as "correct")
+  // or send a second press.
+  if(raw_==stable_||uint32_t(now-changed_)<(raw_?PressMs:ReleaseMs))return false;
   stable_=raw_;if(!stable_)suppressed_=false;return true;
  }
 };
@@ -36,8 +42,12 @@ struct ButtonPending {
  static constexpr uint32_t EdgeMs=120;
  static bool tooLate(uint32_t now,uint32_t queued){return uint32_t(now-queued)>=EdgeMs;}
  void start(uint32_t now,uint32_t queued,bool isEdge){
-  active=true;edge=isEdge;first=isEdge?queued:now;last=now-4;
+  active=true;edge=isEdge;first=isEdge?queued:now;last=now-HeartbeatRetryMs;
  }
+ // An edge is repeated at once. A keep-alive can wait: 32 buttons repeating it
+ // every 4 ms would fill the air just when somebody presses.
+ static constexpr uint32_t EdgeRetryMs=4,HeartbeatRetryMs=20;
+ bool due(uint32_t now)const{return uint32_t(now-last)>=(edge||p.type!=STATE?EdgeRetryMs:HeartbeatRetryMs);}
  bool expired(uint32_t now)const{return active&&uint32_t(now-first)>=(edge?EdgeMs:160u);}
 };
 class ButtonDelivery {

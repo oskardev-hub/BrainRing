@@ -19,7 +19,7 @@ bool edge(Input &input, bool down, uint32_t now) {
 }
 void loop() {
   static InputTimeline inputs;
-  static uint32_t deferredGeneration=0;
+  static uint32_t deferredGeneration=0;static uint16_t deferredRound=0;static uint8_t deferredPhase=0;
   static uint32_t simulatedHostGeneration=0;
   static uint32_t inputOverflow=0, maxLoopGap=0, lastLoopAt=0;
   static Input wiredHost;
@@ -32,6 +32,12 @@ void loop() {
     xSemaphoreTake(lock,portMAX_DELAY);scenarioCancelHostLocked();xSemaphoreGive(lock);
     desktopCancelHost();
   };
+  // Dropping a queued host release would leave the host button "held" for good.
+  const auto dropInputs=[&]{
+    const bool release=inputs.releasesHost();
+    inputs.clear();
+    if(release){wiredHostDown=radioHost=false;cancelHost();}
+  };
   uint32_t now = millis();
   if(lastLoopAt){const auto gap=uint32_t(now-lastLoopAt);if(gap>maxLoopGap)maxLoopGap=gap;}lastLoopAt=now;
   quizBootAlive(now);
@@ -40,8 +46,11 @@ void loop() {
     lastHealth = now;
     xSemaphoreTake(lock, portMAX_DELAY);
     bool healthLink = connected;
+    const bool open = core.live.phase == 2;
     xSemaphoreGive(lock);
-    quizLog("HEALTH BLE startup=%u link=%u heap=%u stackMin=%u fs=%u/%u commandDrop=%u inputOverflow=%u maxLoopGapMs=%u", unsigned(bleStartupState.load()), unsigned(healthLink), unsigned(ESP.getFreeHeap()), unsigned(uxTaskGetStackHighWaterMark(nullptr)), unsigned(LittleFS.usedBytes()), unsigned(LittleFS.totalBytes()),unsigned(commandOverflow.load()),unsigned(inputOverflow),unsigned(maxLoopGap));
+    static unsigned fsUsed=0;
+    if(!open)fsUsed=LittleFS.usedBytes(); // walks the flash: never while teams race
+    quizLog("HEALTH BLE startup=%u link=%u heap=%u stackMin=%u fs=%u/%u commandDrop=%u inputOverflow=%u maxLoopGapMs=%u", unsigned(bleStartupState.load()), unsigned(healthLink), unsigned(ESP.getFreeHeap()), unsigned(uxTaskGetStackHighWaterMark(nullptr)), unsigned(fsUsed), unsigned(LittleFS.totalBytes()),unsigned(commandOverflow.load()),unsigned(inputOverflow),unsigned(maxLoopGap));
     quizDiag(BrDiag::Health,0,0,int32_t(ESP.getFreeHeap()),int32_t(maxLoopGap),int32_t(commandOverflow.load()));
     maxLoopGap=0;
   }
@@ -79,7 +88,7 @@ void loop() {
     uint8_t scoreSnapshot[20];core.config(0x73,scoreSnapshot);
     const uint32_t cfgEpoch=audioConfigEpoch;
     const bool cfg=audioConfigPending;audioConfigPending=false;
-    const bool reject=pendingReject;const uint16_t rejected=rejectedSequence;const uint32_t epoch=pendingRejectEpoch;pendingReject=false;
+    const bool reject=pendingReject;const uint16_t rejected=rejectedSequence;const uint32_t epoch=pendingRejectEpoch;pendingReject=pendingRejectStorage=false;
     const MiniState frame=core.live;
     const bool lamp=core.lamp.mode;
     xSemaphoreGive(lock);
@@ -105,6 +114,7 @@ void loop() {
   uint8_t wirelessTeams[BrainRadio::BUTTON_CAPACITY]; int wirelessCount=0; bool cancelWirelessHost=false;
   uint8_t wirelessMask=pollWireless(wirelessTeams,wirelessCount,cancelWirelessHost,now);
   teamRuntime(now);
+  scenarioHardware(now);
   const auto mode=inputSourceMode();
   if(mode!=previousInputMode){
     inputs.clear();
@@ -175,13 +185,15 @@ void loop() {
   }
   wasWired=useWired;
   uint16_t question;
-  uint32_t generation;
+  uint16_t round;
   xSemaphoreTake(lock, portMAX_DELAY);
   state = core.live;
   question = core.question;
-  generation = core.generation;
+  round = core.inputRound;
   xSemaphoreGive(lock);
-  if(inputsBlocked||lampMode||generation!=deferredGeneration)inputs.clear();
+  // A press belongs to a round, not to a revision: a hall view or a score fix
+  // from the web must not erase a contact its button already has an ACK for.
+  if(inputsBlocked||lampMode||round!=deferredRound||state.phase!=deferredPhase)dropInputs();
 
   int pending[4];
   const uint32_t sampledAt = now;
@@ -262,7 +274,11 @@ void loop() {
     cancelHost();
     wiredHostDown=radioHost=false;
   }
-  while(inputs.count&&!candidate.precedes(inputs.items[0].at,now))
+  // Only an open question has a race to arbitrate. A false start is judged on
+  // its own, and a press during an answer must be queued at once: the answer
+  // deadline empties this queue.
+  const bool race=state.phase==2;
+  while(inputs.count&&!candidate.precedes(inputs.items[0].at,now)&&!(race&&inputs.awaitsRivals(now)))
     applyInput(inputs.take());
 
   now=millis();
@@ -351,11 +367,13 @@ void loop() {
   // Never advance an open capture beyond the oldest unresolved contact.
   // Both engines reject hits exactly at the deadline. Scenario owns its
   // own clock (core.waitSeconds is zero), so don't reconstruct it here.
-  const uint32_t timerAt = core.live.phase == 2 && candidate.pending ? candidate.at : now;
+  const uint32_t timerAt = core.live.phase == 2 ? inputs.clockLimit(candidate, now) : now;
   timerAction = scenarioActiveLocked() ? scenarioTickLocked(timerAt) : core.tick(timerAt);
+  const bool releaseLost=timerAction&&inputs.releasesHost();
   if(timerAction)inputs.clear();
   operatorArenaSync(now); // the tournament follows every controller and timer
   xSemaphoreGive(lock);
+  if(releaseLost){wiredHostDown=radioHost=false;cancelHost();}
   if(timerAction){quizDiag(BrDiag::Input,0,oldToken,255,timerAction,3);event(255,false,oldToken,timerAction);}
   // Do not let a queued BLE command jump ahead of a latched wired edge
   // whose contact is still being debounced, or a deferred radio edge.
@@ -365,7 +383,7 @@ void loop() {
   xSemaphoreTake(lock,portMAX_DELAY);
   now=millis();
   operatorArenaSync(now); // include BLE verdicts before publication and persistence
-  deferredGeneration=core.generation;
+  deferredGeneration=core.generation;deferredRound=core.inputRound;deferredPhase=core.live.phase;
   state = core.frame(now);
   audioState = state;
   lampMode = core.lamp.mode;
@@ -393,15 +411,16 @@ void loop() {
   serviceSettings(true);
 
   bool reject;
-  uint16_t rejected;uint32_t rejectEpoch;
+  uint16_t rejected;uint32_t rejectEpoch;uint8_t rejectReason;
   xSemaphoreTake(lock, portMAX_DELAY);
   reject = pendingReject && connected && blePeer.current(pendingRejectEpoch);
   rejected = rejectedSequence;rejectEpoch=pendingRejectEpoch;
-  pendingReject = false;
+  rejectReason = pendingRejectStorage ? 2 : 1;
+  pendingReject = pendingRejectStorage = false;
   xSemaphoreGive(lock);
   if (reject) {
-    uint8_t error[5] = {0x45, 4, uint8_t(rejected), uint8_t(rejected >> 8), 1};
-    if(!notifyFrame(error, sizeof(error),rejectEpoch)){xSemaphoreTake(lock,portMAX_DELAY);if(blePeer.current(rejectEpoch)&&!pendingReject){pendingReject=true;rejectedSequence=rejected;pendingRejectEpoch=rejectEpoch;}xSemaphoreGive(lock);}
+    uint8_t error[5] = {0x45, 4, uint8_t(rejected), uint8_t(rejected >> 8), rejectReason};
+    if(!notifyFrame(error, sizeof(error),rejectEpoch)){xSemaphoreTake(lock,portMAX_DELAY);if(blePeer.current(rejectEpoch)&&!pendingReject){pendingReject=true;pendingRejectStorage=rejectReason==2;rejectedSequence=rejected;pendingRejectEpoch=rejectEpoch;}xSemaphoreGive(lock);}
   }
   static uint32_t lastStatus = 0, lastStatusEpoch = 0;
   bool statusOnline;

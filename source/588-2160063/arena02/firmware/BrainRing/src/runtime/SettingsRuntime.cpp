@@ -23,6 +23,16 @@ TaskMemory::Object<Scenario::CommandLedger> pendingScenarioLedger;
 ClassicProgress committedGame, pendingGame;
 uint32_t committedRoster = 0, pendingRoster = 0, retryGameAt = 0;
 bool gameStored = false, recoverGame = false, gameRetry = false;
+// The phone repeats an unanswered command twice (4 s each) and then drops the
+// link. A save that keeps failing is reported to it before that; the lamp
+// itself goes on retrying. A success is still announced only once verified.
+constexpr uint32_t SaveVerdictMs = 8000;
+uint32_t failedSince = 0;
+void saveFailed() {
+  gameRetry = true;
+  retryGameAt = millis() + 1000;
+  if (!failedSince) failedSince = millis() | 1;
+}
 bool sessionRestored = false, sessionNeedsMigration = false;
 std::atomic<bool> completeRecoveryInvalid{false};
 bool writeConfig = false, writeGame = false, writeArena = false;
@@ -246,8 +256,7 @@ void serviceSettings(bool allowSave) {
         xSemaphoreGive(lock);
         // Keep the command pending until a verified write. The live game may
         // advance through physical inputs while the worker retries.
-        gameRetry = true;
-        retryGameAt = millis() + 1000;
+        saveFailed();
         work.retire();
         pendingScenario.reset();pendingScenarioLedger.reset();
         quizLog("CLASSIC checkpoint failed; retry scheduled");
@@ -260,6 +269,7 @@ void serviceSettings(bool allowSave) {
       gameStored = true;
       sessionNeedsMigration = false;
       gameRetry = false;
+      failedSince = 0;
     }
     if (writeArena && ok) {
       Arena::Game stored; memcpy(&stored, pendingArena, sizeof stored);
@@ -308,6 +318,7 @@ void serviceSettings(bool allowSave) {
   if (allowSave && classic && (dirty || changed || arena || scenarioChanged || sessionNeedsMigration)) {
     if (!settingsWorkerAvailable() || (gameRetry && int32_t(millis() - retryGameAt) < 0)) {
       xSemaphoreGive(lock);
+      if (gameRetry && failedSince && uint32_t(millis() - failedSince) >= SaveVerdictMs) sendResult(key, false);
       return;
     }
     // Capture all fields under the same lock, even a label-only edit. No
@@ -319,6 +330,7 @@ void serviceSettings(bool allowSave) {
     if (!saved || !pendingScenario || !pendingScenarioLedger) {
       saved.reset();pendingScenario.reset();pendingScenarioLedger.reset();
       settingsState = 3;
+      saveFailed(); // RAM is short for now: retry at the same calm pace
       xSemaphoreGive(lock);
       return;
     }

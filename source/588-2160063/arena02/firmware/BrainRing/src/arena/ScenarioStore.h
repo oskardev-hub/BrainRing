@@ -35,6 +35,7 @@ struct Library {
   Files &files;
   uint32_t owner=0,updated=0,base=0,uploadCrc=0;
   size_t written=0;
+  size_t reserve=4096; // left free after an upload; larger while a game needs room to save
   char uploadId[16]={};
   char uploadKey[33]={};
   static constexpr const char *Stage="/scenario-upload.tmp";
@@ -73,12 +74,12 @@ struct Library {
     if(owner&&uint32_t(now-updated)>=180000)reset();
     if(!offset){
       if(owner&&(owner!=device||strcmp(id,uploadId)||strcmp(key,uploadKey)))return {"busy"};
-      if(files.free()<n+4096)return {"storage"};
+      if(files.free()<n+reserve)return {"storage"};
       if(!files.write(Stage,data,n)){reset();return {"storage"};}
       owner=device;strcpy(uploadId,id);strcpy(uploadKey,key);written=n;base=expected;updated=now;
     }else{
       if(owner!=device||strcmp(id,uploadId)||strcmp(key,uploadKey)||offset!=written||expected!=base)return {"conflict"};
-      if(files.free()<n+4096)return {"storage"};
+      if(files.free()<n+reserve)return {"storage"};
       if(!files.write(Stage,data,n,true)){reset();return {"storage"};}
       written+=n;updated=now;
     }
