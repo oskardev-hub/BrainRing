@@ -69,3 +69,4 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: python3 "$APP/tools/ui_tour.py" "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/tour.json"
+# round 3: picture painted once
