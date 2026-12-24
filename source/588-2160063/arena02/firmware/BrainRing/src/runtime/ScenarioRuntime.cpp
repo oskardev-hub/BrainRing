@@ -2,6 +2,7 @@
 #include "ScenarioRuntime.h"
 #include "OriginalRuntime.h"
 #include "../arena/ScenarioService.h"
+#include "../arena/MediaRelay.h"
 #include "../arena/ScenarioHostGesture.h"
 #include "SessionNvs.h"
 #include "SettingsNvs.h"
@@ -66,6 +67,8 @@ SemaphoreHandle_t scenarioFilesLock=nullptr;
 uint8_t scenarioMigrateLegacyOriginal(){return Scenario::LegacyOriginal::migrate(scenarioFiles);}
 namespace {
 TaskMemory::Object<Scenario::Service> scenario;
+TaskMemory::Object<Scenario::MediaRelay> relay; // guarded by relayLock only: a copy never waits for flash
+SemaphoreHandle_t relayLock=nullptr;
 bool takeGame(void *){return lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(30))==pdTRUE;}
 void releaseGame(void *){xSemaphoreGive(lock);}
 bool unavailable(void *){return suiteActive()||managedBusy()||desktopActive()||operatorFixedArenaActive()||originalActiveLocked();}
@@ -100,6 +103,8 @@ bool sameOrigin(const char *origin,const char *host,bool tls) {
 }
 void scenarioBegin() {
   if(!scenarioFilesLock)scenarioFilesLock=xSemaphoreCreateMutex();
+  if(!relayLock)relayLock=xSemaphoreCreateMutex();
+  if(!relay)relay=TaskMemory::make<Scenario::MediaRelay>();
   if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->bindClassicHall();scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->devices=[](void *,Scenario::HardwareStatus &out){out=hardwareNow;};scenario->hash=sha;scenario->random=randomSession;}}
 }
 // Radio sessions belong to the loop task; web tasks only see this copy.
@@ -184,17 +189,38 @@ bool scenarioLoad(uint8_t *record,bool &exists) {
 bool scenarioRestoreLocked(const Scenario::Game &g,const Scenario::CommandLedger &ledger,uint32_t now) {
   FilesGuard guard(pdMS_TO_TICKS(2000));return guard.held&&scenario&&scenario->restore(g,ledger,now);
 }
+// Buttons can be pressed right now: pictures must leave the air to them.
+static bool buzzersOpen() {
+  static std::atomic<bool> last{false};
+  if(lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(5))==pdTRUE){
+    last=scenario&&scenario->game&&scenario->game->state==Scenario::Running&&scenario->game->phase==Scenario::Open&&!scenario->game->paused;
+    xSemaphoreGive(lock);
+  }
+  return last;
+}
 Scenario::Response scenarioWeb(const Scenario::Request &original,const char *token,bool brHeader,OperatorWeb::Peer peer,const char *origin,const char *host) {
   Scenario::Request request=original;
   if(strcmp(request.method,"GET")&&(!brHeader||!sameOrigin(origin,host,peer.tls)))return Scenario::error("forbidden",403);
   const bool hall=!strcmp(request.route,"public")&&!strcmp(request.method,"GET"); // needs no login
-  if(!hall&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
+  bool relayNow=false;
+  const bool media=!strncmp(request.route,"media",5);
+  if(!hall&&!(media&&!strcmp(request.method,"GET")&&!strcmp(request.route,"media"))&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
+  if(media||!strcmp(request.route,"state")){
+    const bool hot=buzzersOpen();
+    if(!relay||!relayLock||xSemaphoreTake(relayLock,pdMS_TO_TICKS(50))!=pdTRUE){if(media)return Scenario::error("busy",503);}
+    else {
+      Scenario::Response reply;
+      if(media)reply=relay->handle(request,hot);else relayNow=request.device&&relay->pending(request.now,hot);
+      xSemaphoreGive(relayLock);if(media)return reply;
+    }
+  }
   FilesGuard files(pdMS_TO_TICKS(20));if(!files.held)return Scenario::error("busy",503);
   if(!scenario)return Scenario::error("memory",503);
   xSemaphoreTake(lock,portMAX_DELAY);
   request.recoveryBlocked=sessionRecoveryBlockedLocked();
   const uint32_t oldSession=scenario->game?scenario->game->sessionId:0;
   xSemaphoreGive(lock);
+  scenario->relayWanted=relayNow;
   auto result=scenario->handle(request);
   if(request.recoveryBlocked&&result.status==200){xSemaphoreTake(lock,portMAX_DELAY);if(scenario->active()&&scenario->game->sessionId!=oldSession&&!scenario->recoveryFailed)sessionRecoveryResetLocked();xSemaphoreGive(lock);}
   return result;

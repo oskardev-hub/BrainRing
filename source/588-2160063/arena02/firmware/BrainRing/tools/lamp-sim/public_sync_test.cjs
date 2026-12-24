@@ -42,7 +42,7 @@ function environment() {
     window: { screen: { width: 1000, height: 800 } }, location: { hash: '', replace() {} },
     history: { replaceState() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }),
     addEventListener() {}, setInterval() {}, setTimeout() { return 1; }, clearTimeout() {},
-    toast() {}, notify() {} };
+    toast() {}, notify() {}, Relay: { can: () => false, serve() {}, get: async () => null, label: () => '' } };
   return { sandbox, document, advance: n => { now += n; } };
 }
 function load(file, source, env) {

@@ -384,6 +384,19 @@
     v.src = url;
     start();
   }
+  // The file is on another computer: it comes through the lamp, and the
+  // scene is drawn again once it is here.
+  const copying = new Set();
+  function copyFile(m, node) {
+    if (!Relay.can(m)) return false;
+    const file = Relay.get(m);
+    if (node) { node.dataset.relay = m.sha256; node.textContent = Relay.label(m.sha256); }
+    if (!copying.has(m.sha256)) {
+      copying.add(m.sha256);
+      file.then(blob => { copying.delete(m.sha256); if (blob) { mediaChanged(); poll(); } });
+    }
+    return true;
+  }
   function media(list) {
     const key = JSON.stringify([state.boot, state.session, state.question && state.question.index, list]);
     if (mediaEntry && mediaEntry.key === key) return mediaEntry.node;
@@ -393,11 +406,12 @@
     for (const m of list || []) {
       const placeholder = h('span', { class: 'sub' }, 'Завантаження медіа…'); entry.node.append(placeholder);
       if (m.type === 'text') {
-        Media.text(m).then(text => { if (entry.active) placeholder.replaceWith(text !== null ? h('pre', { class: 'media-text' }, text) : h('span', { class: 'sub' }, 'Текстовий медіафайл не підготовлено')); }).catch(e => { if (entry.active) placeholder.textContent = e.message; }).finally(fitQuestion);
+        Media.text(m).then(text => { if (entry.active && !(text === null && copyFile(m, placeholder))) placeholder.replaceWith(text !== null ? h('pre', { class: 'media-text' }, text) : h('span', { class: 'sub' }, 'Текстовий медіафайл не підготовлено')); }).catch(e => { if (entry.active) placeholder.textContent = e.message; }).finally(fitQuestion);
         continue;
       }
       Media.url(m).then(u => {
         if (!entry.active) { if (u && u.startsWith('blob:')) URL.revokeObjectURL(u); return; }
+        if (!u && copyFile(m, placeholder)) return;
         if (!u || !['image', 'video', 'audio'].includes(m.type)) { placeholder.textContent = 'Медіафайл не підготовлено на цьому пристрої'; return; }
         if (u.startsWith('blob:')) entry.urls.push(u);
         if (m.type === 'video') { questionVideo(entry, placeholder, u); return; }
@@ -750,7 +764,7 @@
     const list = (Array.isArray(m) ? m : [m]).filter(Boolean);
     if (!list.length || stale) return box;
     const urls = sceneUrls;
-    (async () => { for (const x of list) { const u = await Media.url(x).catch(() => null); if (u) { m = x; return u; } } return null; })().then(u => {
+    (async () => { for (const x of list) { const u = await Media.url(x).catch(() => null); if (u) { m = x; return u; } if (urls === sceneUrls) copyFile(x); } return null; })().then(u => {
       if (!u) return;
       // IndexedDB can finish after the host has already left this scene.
       if (urls !== sceneUrls || !box.isConnected) { URL.revokeObjectURL(u); return; }
@@ -911,7 +925,7 @@
     TV.key = key; TV.command = null; tvSet('loading');
     Media.url(m).then(u => {
       if (TV.wrap !== wrap) { if (u) URL.revokeObjectURL(u); return; }
-      if (!u) { tvSet('missing'); return; }
+      if (!u) { tvSet('missing'); copyFile(m); return; }
       TV.url = u;
       const v = TV.node = h('video', { playsinline: '', preload: 'auto' });
       v.muted = true; wrap.classList.add('frame-probe');

@@ -27,6 +27,7 @@
 #include "ControllerCore.h"
 #include "OperatorApi.h"
 #include "../../src/arena/ScenarioService.h"
+#include "../../src/arena/MediaRelay.h"
 #include "../../src/runtime/BrowserAccess.h"
 #include <arpa/inet.h>
 #include <chrono>
@@ -101,6 +102,7 @@ struct NativeFiles:Scenario::Files {
 };
 static NativeFiles scenarioFiles;
 static std::unique_ptr<Scenario::Service> scenarios;
+static Scenario::MediaRelay relay;
 static bool digest(const uint8_t *data,size_t n,uint8_t *out){return SHA256(data,n,out)!=nullptr;}
 static bool fixedArenaBusy(void*){return api.arena.stage!=Arena::Off;}
 // As in OperatorWeb::operatorArenaCurrentLocked, a fixed tournament can
@@ -227,6 +229,14 @@ static void handle(int fd, const Request &r) {
     if(r.method!="GET"&&(!r.brHeader||(!r.origin.empty()&&r.origin!="http://"+r.host)))return send(fd,403,"application/json","{\"ok\":false,\"err\":\"forbidden\"}");
     const uint32_t device=authorizedDevice(r,t,true);
     const std::string route=r.path.substr(strlen("/arena/scenarios/api/v1/"));
+    const auto *g=scenarios->game.get();
+    const bool hot=g&&g->state==Scenario::Running&&g->phase==Scenario::Open&&!g->paused;
+    if(route.rfind("media",0)==0){
+      auto reply=relay.handle({r.method.c_str(),route.c_str(),r.query.c_str(),r.body.c_str(),r.body.size(),device,t},hot);
+      return send(fd,reply.status,reply.type,std::string(reply.text(),reply.length?reply.length:strlen(reply.text())),
+                  reply.total==Scenario::Missing?"":"\r\nX-Total: "+std::to_string(reply.total));
+    }
+    if(route=="state")scenarios->relayWanted=device&&relay.pending(t,hot);
     auto reply=scenarios->handle({r.method.c_str(),route.c_str(),r.query.c_str(),r.body.c_str(),r.body.size(),device,t});
     if(r.method!="GET"&&reply.status<300)saveScenario();
     const std::string extra=reply.total==Scenario::Missing?"":"\r\nX-Total: "+std::to_string(reply.total);

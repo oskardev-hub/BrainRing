@@ -179,6 +179,8 @@ async function poll(now) {
           App.lastOk = 0; App.otherMode = true; setConn(false); continue;
         }
         if (r.status !== 200 && r.status !== 204) throw Error(explain(r));
+        // Another screen lacks a picture: this computer may have it.
+        if (r.relay) { delete r.relay; Relay.serve(); }
         if (r.status === 200 && !r.same) {
           if (!Array.isArray(r.teams) || !Number.isInteger(r.rev) || r.rev < 0 ||
               App.state && r.boot === App.state.boot && r.rev < App.state.rev) throw Error('bad state');
@@ -798,11 +800,17 @@ function hostMedia(key, list) {
   App.media.set(key, entry);
   for (const md of list) {
     const placeholder = el('span', { class: 'pill' }, 'Завантаження медіа…'); entry.node.append(placeholder);
+    // Not on this computer: another one sends it through the lamp.
+    const copied = () => {
+      const file = Relay.get(md);
+      placeholder.dataset.relay = md.sha256; placeholder.textContent = Relay.label(md.sha256);
+      return file;
+    };
     if (md.type === 'text') {
-      Media.text(md).then(text => { if (entry.active) placeholder.replaceWith(text !== null ? el('pre', { class: 'media-text' }, text) : el('span', { class: 'pill warn' }, 'Текстовий медіафайл не підготовлено')); }).catch(e => { if (entry.active) placeholder.textContent = e.message; });
+      Media.text(md).then(text => text !== null || !Relay.can(md) ? text : copied().then(file => file && Media.text(md))).then(text => { if (entry.active) placeholder.replaceWith(typeof text === 'string' ? el('pre', { class: 'media-text' }, text) : el('span', { class: 'pill warn' }, 'Текстовий медіафайл не підготовлено')); }).catch(e => { if (entry.active) placeholder.textContent = e.message; });
       continue;
     }
-    Media.url(md).then(url => {
+    Media.url(md).then(url => url || !Relay.can(md) ? url : copied().then(file => file && URL.createObjectURL(file))).then(url => {
       if (!entry.active) { if (url && url.startsWith('blob:')) URL.revokeObjectURL(url); return; }
       if (url && url.startsWith('blob:')) entry.urls.push(url);
       placeholder.replaceWith(url && ['image', 'video', 'audio'].includes(md.type) ? el(md.type === 'image' ? 'img' : md.type, { src: url, controls: md.type !== 'image', alt: md.alt || '', preload: 'metadata' }) : el('span', { class: 'pill warn' }, `Файлу ${md.src || (md.sha256 || '').slice(0, 8)} немає на цьому пристрої`));
@@ -886,14 +894,15 @@ function programPreview(g) {
     if (App.program !== request) return;
     const pkg = BRPack.parse(text);
     const refs = new Map(gameMediaRefs(pkg).map(m => [JSON.stringify([m.sha256, mediaPath(m)]), m]));
-    const missing = [];
+    const missing = [], digests = [];
     for (const ref of refs.values()) {
       if (App.program !== request) return;
       const file = await Media.resolve(ref);
-      if (!(file instanceof Blob && file.size)) missing.push(Media.filename(ref.src) || 'Без назви');
+      if (!(file instanceof Blob && file.size)) { missing.push(Media.filename(ref.src) || 'Без назви'); digests.push(ref.sha256); }
     }
+    fetchMissing([...refs.values()]);
     request.data = {
-      subtitle: pkg.subtitle, files: refs.size, missing, aliases: [...refs.values()].filter(m => !m.sha256).length,
+      subtitle: pkg.subtitle, files: refs.size, missing, digests, aliases: [...refs.values()].filter(m => !m.sha256).length,
       teams: (pkg.teams || []).map((t, i) => ({ name: t.name || 'Команда ' + (i + 1), color: t.color || TEAM_PALETTE[i % TEAM_PALETTE.length] })),
     };
   }).catch(() => { request.data = { failed: true }; }).finally(() => {
@@ -901,6 +910,22 @@ function programPreview(g) {
   });
   return null;
 }
+// Copy what this computer lacks from the one where the game was loaded.
+function fetchMissing(refs) {
+  const wanted = refs.filter(m => Relay.can(m));
+  (async () => {
+    for (const m of wanted) if (!await Media.get(m.sha256).catch(() => null)) Relay.get(m, true);
+  })();
+}
+Relay.onfile = sha => {
+  const info = App.program?.data; if (!info?.digests) return;
+  for (let i = info.digests.length; i--;) if (info.digests[i] === sha) { info.digests.splice(i, 1); info.missing.splice(i, 1); }
+  // Redraw at most twice a second while files keep coming.
+  App.relayTimer ||= setTimeout(() => {
+    App.relayTimer = null;
+    if (App.state && !App.state.arena && App.tab === 'game' && !App.pairing) render();
+  }, 500);
+};
 function localFiles(info) {
   if (!info) return el('span', { class: 'files-note', role: 'status' }, el('span', { class: 'spinner' }), 'Перевіряємо склад і медіа…');
   if (info.failed) return el('div', { class: 'files-note missing' }, 'Склад і медіа не перевірено. ',
@@ -923,6 +948,7 @@ function localFiles(info) {
   });
   return rememberedDetails('program:' + App.program.key, 'files-note missing',
     `Бракує медіафайлів: ${info.missing.length} із ${info.files}. Як додати?`, [
+      Relay.off ? null : el('p', {}, 'Файли надходять самі, поки на комп’ютері, де завантажено гру, відкрито пульт. Або додайте їх тут:'),
       el('p', {}, 'На пристрої, з якого показуєте гру в залі, виберіть оригінальні файли. Або відкрийте повний архів гри.'),
       el('p', {}, info.missing.slice(0, 6).join(', ') + (info.missing.length > 6 ? '…' : '')),
       el('label', { class: 'button' }, 'Додати медіа', input), status
@@ -2052,6 +2078,7 @@ function packageInfo(s) {
   BR.scenario(s.arena.scenario, { session: s.arena.session, boot: s.boot }).then(text => {
     const pkg = BRPack.parse(text);
     const questions = pkg.blocks.flatMap(b => b.questions || []);
+    fetchMissing(gameMediaRefs(pkg));
     const auctions = questions.filter(q => q.type === 'auction');
     const modes = new Set(auctions.map(q => q.auction?.judge === 'each' ? 'each' : 'highest'));
     request.info = { intro: !!pkg.intro, prizes: Array.isArray(pkg.final?.prizes) && pkg.final.prizes.some(p => p.image || p.title),

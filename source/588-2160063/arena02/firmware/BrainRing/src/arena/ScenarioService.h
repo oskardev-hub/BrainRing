@@ -67,6 +67,9 @@ struct Service {
   // Revision of the newest accepted manual clock edit not yet in a verified
   // checkpoint. This fence is volatile; reboot reads only durable values.
   uint32_t timerCorrectionRev=0;
+  // Set by the web adapter: another screen waits for a picture (MediaRelay.h).
+  // Rides on the state poll, so an idle pult sends no extra requests.
+  bool relayWanted=false;
   // Explicit audience clip intent, not clock/config/roster generation. It
   // lives for this boot only; a recovered scene must not replay audio.
   struct ClipCue {
@@ -441,7 +444,7 @@ struct Service {
       uint32_t knownHardware=hardwareSig;
       const bool sameHardware=publicRead||(queryNumber(r.query,"hw",knownHardware,true)&&knownHardware==hardwareSig);
       if(knownRev&&knownRev==game->rev&&knownBoot==boot&&sameSave&&sameTimer&&sameHardware){Response out;out.length=size_t(snprintf(out.fallback,sizeof(out.fallback),
-        "{\"same\":true,\"rev\":%lu,\"boot\":%lu}",static_cast<unsigned long>(game->rev),static_cast<unsigned long>(boot)));return out;}
+        "{\"same\":true,\"rev\":%lu,\"boot\":%lu%s}",static_cast<unsigned long>(game->rev),static_cast<unsigned long>(boot),!publicRead&&relayWanted?",\"relay\":true":""));return out;}
       Document d(192*1024);
       const uint32_t cueId=failed?0:clipCue.id(*game);
       bool ok=publicRead?publicState(d,*game,package.get(),core,boot,r.now,cueId):
@@ -449,6 +452,7 @@ struct Service {
       if(!ok)return error("memory",503);
       if(!publicRead&&!failed&&sourceRetry()&&measureJson(d)+24<=MaxProjection)d["arena"]["canRecoverSource"]=true;
       if(!publicRead&&!failed&&classicReady()&&measureJson(d)+24<=MaxProjection)d["arena"]["canStartClassic"]=true;
+      if(!publicRead&&relayWanted&&measureJson(d)+16<=MaxProjection)d["relay"]=true;
       if(hardware.input&&measureJson(d)+HardwareStatus::MaxJson<=MaxProjection)hardware.write(d.createNestedObject("hardware"));
       return response(d);
     }

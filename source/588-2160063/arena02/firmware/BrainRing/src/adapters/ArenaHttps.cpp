@@ -5,6 +5,7 @@
 #include "ScenarioHttp.h"
 #include "../arena/ArenaAssets.h"
 #include "../arena/ScenarioService.h"
+#include "../arena/MediaRelay.h"
 #include "../runtime/ScenarioRuntime.h"
 #include "../runtime/OriginalRuntime.h"
 #include "RuntimeContext.h"
@@ -175,7 +176,7 @@ esp_err_t scenarioApi(httpd_req_t *req) {
   const char *prefix=original?"/arena/og/api/":"/arena/scenarios/api/v1/";
   if(path.rfind(prefix,0)!=0)return reply(req,"404 Not Found",ArenaHttp::JsonType,"{\"ok\":false,\"err\":\"not_found\"}");
   const char *route=path.c_str()+strlen(prefix);
-  const size_t limit=!original?Scenario::ChunkSize:!strcmp(route,"cmd")?BrainRingRuntime::OriginalCmdMax:!strcmp(route,"doc")?BrainRingRuntime::OriginalDocMax:!strcmp(route,"game")?BrainRingRuntime::OriginalGameMax:0;
+  const size_t limit=!original?(!strcmp(route,"media")?Scenario::MediaRelay::Chunk:Scenario::ChunkSize):!strcmp(route,"cmd")?BrainRingRuntime::OriginalCmdMax:!strcmp(route,"doc")?BrainRingRuntime::OriginalDocMax:!strcmp(route,"game")?BrainRingRuntime::OriginalGameMax:0;
   if(query.size()>256||req->content_len>limit)return reply(req,"413 Payload Too Large",ArenaHttp::JsonType,"{}");
   auto bytes=TaskMemory::buffer(req->content_len+1);if(!bytes)return reply(req,"503 Service Unavailable",ArenaHttp::JsonType,"{\"ok\":false,\"err\":\"memory\"}");
   for(size_t at=0;at<req->content_len;){int got=httpd_req_recv(req,bytes.get()+at,req->content_len-at);if(got<=0)return ESP_FAIL;at+=size_t(got);}bytes.get()[req->content_len]=0;
