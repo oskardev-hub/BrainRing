@@ -42,7 +42,7 @@ public class HelpPreviewTest {
   final KnowledgeBase.Category cat=s.kb.categories.get(2);s.go(()->s.category(cat));shadowIdle();
   assertTrue(shows(w,cat.articles.get(0).title));capture(w,"02-category",360,800);
   final KnowledgeBase.Article safety=s.kb.find("Безпека акумуляторів");s.go(()->s.article(safety));shadowIdle();
-  assertTrue(shows(w,"ОБЕРЕЖНО"));capture(w,"03-article-warning",360,800);
+  assertTrue(shows(w,"Обережно"));capture(w,"03-article-warning",360,800);
   final KnowledgeBase.Article steps=s.kb.find("Гра на ноутбуці");s.go(()->s.article(steps));shadowIdle();assertTrue(shows(w,"Розширити"));capture(w,"04-article-steps",360,800);
   s.search.setText("заряд");shadowIdle();
   assertTrue(shows(w,"Заряд кнопки"));capture(w,"05-search",360,800);

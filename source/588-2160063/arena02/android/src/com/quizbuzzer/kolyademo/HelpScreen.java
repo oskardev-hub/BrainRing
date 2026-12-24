@@ -64,7 +64,7 @@ final class HelpScreen {
   }
   LinearLayout root=host.col();
   UiWidgets.fullScreenPadding(host,root,0);
-  LinearLayout bar=host.row();bar.setMinimumHeight(host.dp(52));
+  LinearLayout bar=host.row();bar.setMinimumHeight(host.dp(52));bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(0,0,0,host.dp(8));
   back=host.iconButton(29,"Назад",v->up());
   LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(host.dp(48),host.dp(48));bp.rightMargin=host.dp(12);
   bar.addView(back,bp);
@@ -73,7 +73,7 @@ final class HelpScreen {
   if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
   bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
   TextView close=host.text("Готово",15,host.ACC);host.bold(close);close.setPadding(host.dp(12),host.dp(12),host.dp(0),host.dp(12));
-  close.setMinHeight(host.dp(48));close.setFocusable(true);
+  close.setGravity(Gravity.CENTER_VERTICAL);close.setMinHeight(host.dp(48));close.setFocusable(true);
   close.setOnClickListener(v->dialog.dismiss());Motion.press(close);bar.addView(close);
   root.addView(bar);
   search=new EditText(host);
@@ -247,12 +247,12 @@ final class HelpScreen {
   r.addView(body(text),new LinearLayout.LayoutParams(0,-2,1));return r;
  }
  LinearLayout callout(String label,int color,int fill,int border,String text){
-  LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(12),host.dp(14),host.dp(12));
-  android.graphics.drawable.LayerDrawable layers=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{host.shape(fill,22,border),host.shape(color,2,0)});
-  layers.setLayerGravity(1,Gravity.START|Gravity.FILL_VERTICAL);layers.setLayerWidth(1,host.dp(3));
-  layers.setLayerInsetLeft(1,host.dp(7));layers.setLayerInsetTop(1,host.dp(12));layers.setLayerInsetBottom(1,host.dp(12));
-  box.setBackground(layers);
-  TextView l=host.text(label.toUpperCase(java.util.Locale.ROOT),11,color);host.bold(l);l.setLetterSpacing(.1f);box.addView(l);host.gap(box,6);
+  LinearLayout box=host.col();box.setPadding(host.dp(16),host.dp(14),host.dp(16),host.dp(14));
+  box.setBackground(host.shape(fill,22,border));
+  LinearLayout head=host.row();head.setGravity(Gravity.CENTER_VERTICAL);
+  LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(host.dp(20),host.dp(20));ip.rightMargin=host.dp(8);
+  head.addView(new ProductIcon(host,color==UiPalette.DANGER?18:4,color),ip);
+  TextView l=host.text(label,14,color);host.bold(l);head.addView(l);box.addView(head);host.gap(box,6);
   box.addView(body(text));return box;
  }
  /** Highlights the query words (KnowledgeBase.norm keeps string length, so indexes match). */
