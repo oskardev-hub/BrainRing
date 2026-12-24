@@ -98,7 +98,7 @@ async function main() {
     await p.locator('.question-tools').getByRole('button', { name: 'Назад на поле', exact: true }).click();
     await p.locator('.modal').getByRole('button', { name: 'На поле', exact: true }).click();
     await p.waitForFunction(() => App.state.arena.q === -1 && !App.busy);
-    assert.deepEqual(commands.slice(beforeClose).map(c => c.op), ['question.close', 'block']);
+    assert.deepEqual(commands.slice(beforeClose).map(c => c.op), ['question.close']);
     assert.equal(await p.evaluate(() => App.state.arena.block), 0);
     assert.equal(await p.evaluate(() => App.state.arena.status[1] & 3), 1);
 
@@ -112,9 +112,20 @@ async function main() {
     assert.equal(await p.locator('details.host-answer').evaluate(node => node.open), true);
     assert.equal(await p.evaluate(() => App.state.arena.phase), 'ready', 'Space on a disclosure must not trigger the global next action');
     assert.equal((await hall.locator('body').innerText()).includes('SECRET_'), false);
+    assert.equal(await p.evaluate(() => App.state.arena.phase), 'resolved');
+    await p.locator('#dock button.primary').click();
+    await p.waitForFunction(() => App.state.arena.q === -1 && !App.busy);
+    await p.locator('.board button.cell').nth(2).click();
+    await p.getByRole('button',{name:'Зіграти повторно',exact:true}).click();
+    await p.waitForFunction(() => App.state.arena.phase === 'ready' && !App.busy);
+    await p.locator('#dock button.primary').click();
+    await p.waitForFunction(() => App.state.arena.phase === 'open' && !App.busy);
     await p.getByRole('button', { name: 'Показати відповідь', exact: true }).click();
     await p.getByRole('dialog', { name: 'Показати відповідь у залі?' }).getByRole('button', { name: 'Показати в залі' }).click();
     await hall.getByText('SECRET_ANSWER_2', { exact: false }).waitFor();
+    await p.waitForFunction(() => App.state.arena.phase === 'resolved' && !App.busy);
+    await fetch(base + '/sim/press', { method: 'POST', body: 'team=1' });
+    assert.equal((await projection()).phase, 'resolved');
     assert.equal((await hall.locator('body').innerText()).includes('SECRET_HOST'), false);
     await p.locator('.hall-panel').getByRole('button', { name: 'Заставка', exact: true }).click();
     await hall.waitForFunction(() => !document.body.innerText.includes('SECRET_ANSWER_2'));
@@ -126,6 +137,12 @@ async function main() {
     await p.getByRole('button', { name: 'Повернути питання в зал', exact: true }).click();
     await hall.locator('body[data-view=question]').waitFor({ state: 'attached' });
     assert.equal((await hall.locator('body').innerText()).includes('SECRET_'), false);
+    assert.equal(await p.evaluate(() => App.state.arena.phase), 'resolved');
+    await p.locator('#dock button.primary').click();
+    await p.waitForFunction(() => App.state.arena.q === -1 && !App.busy);
+    await p.locator('.board button.cell').nth(2).click();
+    await p.getByRole('button',{name:'Зіграти повторно',exact:true}).click();
+    await p.waitForFunction(() => App.state.arena.phase === 'ready' && !App.busy);
     await p.locator('#dock button.primary').click();
     await p.waitForFunction(() => App.state.arena.phase === 'open' && !App.busy);
     await fetch(base + '/sim/press', { method: 'POST', body: 'team=1' });

@@ -110,7 +110,7 @@ async function main() {
     await p.setViewportSize({ width: 360, height: 800 });
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'long host notes must wrap within a phone screen');
     await p.setViewportSize({ width: 1280, height: 900 });
-    await hall.getByText('Медіафайл не підготовлено на цьому пристрої', { exact: true }).waitFor();
+    await hall.locator('[data-relay]').first().waitFor();
     assert.equal((await hall.locator('body').innerText()).includes('SECRET_'), false);
     await tab('library');
     await p.locator('#tab-library input[type=file][multiple]').setInputFiles({ name: 'question.png', mimeType: 'image/png', buffer: png });
@@ -122,10 +122,8 @@ async function main() {
     await p.waitForTimeout(900);
     assert.equal(await p.evaluate(() => document.activeElement?.textContent === 'Показати відповідь'), true, 'polling must retain operator keyboard focus');
     await p.keyboard.press('Space');
-    await p.getByRole('dialog', { name: 'Показати відповідь у залі?' }).getByRole('button', { name: 'Показати в залі' }).click();
-    await p.waitForFunction(() => App.state.arena.answerShown && !App.busy);
-    assert.equal(await p.evaluate(() => App.state.arena.phase), 'ready', 'focused control activation must not trigger the global next shortcut');
-    await p.getByRole('button', { name: 'Відповідь показано', exact: true }).click(); await p.waitForFunction(() => !App.state.arena.answerShown && !App.busy);
+    await p.getByRole('dialog', { name: 'Показати відповідь у залі?' }).getByRole('button', { name: 'Скасувати' }).click();
+    assert.equal(await p.evaluate(() => App.state.arena.phase), 'ready', 'cancelling must leave the question playable');
     await p.locator('#adjStep').fill('0');
     await p.getByRole('button', { name: 'Додати бали: Команда; "А"', exact: true }).click();
     assert.equal(await p.evaluate(() => App.state.teams[0].score), 0);

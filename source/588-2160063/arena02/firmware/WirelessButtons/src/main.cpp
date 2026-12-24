@@ -81,6 +81,11 @@ bool renderGameIndicator(uint32_t now,const ButtonOptions& base,uint32_t teamCol
   uint8_t stage=fresh?indicatorState.stage:uint8_t(Disconnected);
   uint32_t age=now-(fresh?indicatorState.stageAt:indicatorDisconnectedAt);
   const uint8_t cue=fresh?indicatorState.cue:uint8_t(StageCount);
+  // Keep the lock visible for the entire penalty, including timeout cues.
+  if(!host&&fresh&&stage==EarlyLocked){
+    for(unsigned i=0;i<count;i++)pixels[i]=0xff0000;
+    return true;
+  }
   if(oneShot(cue)){
     const uint32_t elapsed=now-indicatorState.eventAt;
     if(elapsed<indicatorCueDuration(cue)&&(gameStyles[cue].bytes[0]||!host)){stage=cue;age=elapsed;}
@@ -349,7 +354,10 @@ void updateLed(uint32_t now){
   }
   if(!assignedLink())quizFeedbackLight.reset();
   if(!spatialFrame)for(unsigned i=0;i<buttonLedCount;i++)pixels[i]=c;
-  if(!indicatorLinked&&assignedLink()&&role<HOST_ROLE)quizFeedbackLight.falseStartFrame(now,c,pixels,buttonLedCount);
+  if(!indicatorLinked&&assignedLink()&&role<HOST_ROLE){
+    if(quiz&&(radioFlags&34)==34){for(unsigned i=0;i<buttonLedCount;i++)pixels[i]=0xff0000;}
+    else quizFeedbackLight.falseStartFrame(now,c,pixels,buttonLedCount);
+  }
  }
  const bool chargingFrame=chargeIndicator.render(now,pixels,buttonLedCount,batteryPercent(batteryTelemetry.value()));
  bool lit=false,changed=first||ledOverride;

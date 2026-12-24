@@ -591,3 +591,6 @@ body[data-pulse=no] #screen:after{--live:#ff4054}
 @keyframes chosen{to{opacity:0;transform:scale(1.22)}}
 @keyframes lampHue{to{filter:hue-rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){body[data-lamp=rainbow]:not([data-pulse]) #screen:after{animation:none}}
+
+@keyframes overtimeGlow{0%,100%{opacity:.85}50%{opacity:.24}}
+@media(prefers-reduced-motion:no-preference){body.expired[data-lamp=team] #screen:after{animation:overtimeGlow 1.8s ease-in-out infinite}}

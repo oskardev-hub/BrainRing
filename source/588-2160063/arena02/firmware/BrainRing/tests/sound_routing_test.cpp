@@ -4,7 +4,7 @@
 #include <cassert>
 #include <cstdio>
 int main(){
- for(unsigned id=0;id<16;id++)assert(SoundCueRouting::automaticAudible(id)==(id<=11||id==14));
+ for(unsigned id=0;id<16;id++)assert(SoundCueRouting::automaticAudible(id)==((id>0&&id<=11)||id==14));
  const int expected[]={0,1,-1,6,7,-1,8,11,9,10};
  for(int scene=0;scene<10;scene++)if(scene!=2)assert(SoundCueRouting::sceneEvent(scene,0)==expected[scene]);
  for(int team=1;team<=32;team++)assert(SoundCueRouting::sceneEvent(2,team)==2+(team-1)%4);

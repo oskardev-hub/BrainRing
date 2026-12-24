@@ -179,6 +179,7 @@ async function main() {
     // Keep both exits visible without scrolling, also on a short laptop.
     const reveal = btn(p,'Показати відповідь');
     assert.equal(await reveal.count(),1);
+    await reveal.focus(); // hold for manual review through the reboot
     for (const [width,height] of [[320,568],[390,844],[1280,720]]) {
       await p.setViewportSize({width,height});
       await onScreen(p,'[data-focus$=":reveal"]',100);

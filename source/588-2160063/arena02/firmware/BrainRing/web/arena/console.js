@@ -208,6 +208,7 @@ async function poll(now) {
             if (discarded) toast('Розіграш змінився. Незбережені значення попереднього розіграшу не надсилались.', 5000);
           }
           App.receipt = observedAward(App.state, r);
+          if (App.state && r.rev !== App.state.rev) BR.channel?.postMessage({ hallRev: r.rev });
           App.state = r; App.rev = r.rev; App.fetchedAt = performance.now();
           App.lastOk = Date.now();
           try {
@@ -1437,7 +1438,8 @@ function returnAfterAward(s, rev, q) {
       a.header.blocks[a.block]?.kind !== 'board') return;
   const key = scopeKey(s);
   setTimeout(() => {
-    if (!App.busy && !App.pairing && App.tab === 'game' && App.state?.rev === rev &&
+    if (!document.activeElement?.dataset?.focus?.endsWith(':reveal') &&
+        !App.busy && !App.pairing && App.tab === 'game' && App.state?.rev === rev &&
         scopeKey(App.state) === key && !document.querySelector('.modal:not(.hidden)'))
       actionFor(s)('block', { block: a.block });
   }, 1800);
@@ -1463,10 +1465,7 @@ async function goToBoard(s, targetBlock) {
   if (!await ask('Завершити питання й повернутися на поле?',
     'Поточне питання буде позначено як зігране. Уже нараховані бали залишаться. Незбережені відповіді не буде зараховано.',
     targetBlock === a.block ? 'На поле' : 'Перейти на інше поле')) return;
-  const result = await actionFor(current)('question.close', { q: a.q });
-  if (!result.ok) return result;
-  const refreshed = boardContinuation(current, result, a.q, 'resolved');
-  if (refreshed) return actionFor(refreshed)('block', { block: targetBlock });
+  return actionFor(current)('question.close', { q: a.q, board: targetBlock });
 }
 function boardNavigation(s) {
   const a = s.arena;
@@ -1876,6 +1875,7 @@ function answerButton(s, atResult) {
   const act = actionFor(s);
   const reveal = async () => {
     if (!a.answerShown && a.phase !== 'resolved' && !await ask('Показати відповідь у залі?',
+      ['buzzer','cascade'].includes(a.type) ? 'Питання завершиться без нарахування нових балів. Таймер зупиниться, кнопки закриються. Приховування відповіді не відновить гру.' :
       'Питання ще триває. Відповідь побачать гравці. Щоб переглянути її лише на пульті, відкрийте «Відповідь для ведучого».',
       'Показати в залі', { danger: true })) return;
     await act('reveal', { answer: !a.answerShown });

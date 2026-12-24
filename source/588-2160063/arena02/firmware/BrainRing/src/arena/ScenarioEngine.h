@@ -466,7 +466,7 @@ inline Result next(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   }
   if(unsigned(g.block)+1u>=p.blocks)return Waiting; // Finish is an explicit operation.
   if(!blockOpen(g,p,g.block+1u))return Locked;
-  enterBlock(g,g.block+1u);g.q=-1;g.phase=Idle;g.player=-1;g.textShown=g.answerShown=false;stopTimers(g,now);
+  enterBlock(g,g.block+1u);g.q=-1;g.phase=Idle;g.player=-1;g.falseStartBlocked=g.falseStartSeen=0;g.textShown=g.answerShown=false;stopTimers(g,now);
   boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
 }
 inline int press(Game &g,ControllerCore &c,const Package &p,int t,uint32_t at) {
@@ -977,7 +977,7 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
     if(!argumentInt(args,"block",value,0,int32_t(p.blocks)-1))return BadArg;
     if(g.phase!=Idle&&g.phase!=Resolved)return BadPhase;
     if(!blockOpen(g,p,unsigned(value)))return Locked;
-    enterBlock(g,unsigned(value));g.q=-1;g.phase=Idle;g.player=-1;g.textShown=g.answerShown=false;stopTimers(g,now);boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
+    enterBlock(g,unsigned(value));g.q=-1;g.phase=Idle;g.player=-1;g.falseStartBlocked=g.falseStartSeen=0;g.textShown=g.answerShown=false;stopTimers(g,now);boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"chooser")){
     if(!argumentInt(args,"team",t,-1,int32_t(g.teams)-1)||(t>=0&&!team(g,c,int(t))))return BadArg;
@@ -992,6 +992,9 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
     if(g.q<0||(!args.containsKey("text")&&!args.containsKey("answer")))return BadPhase;
     if(questionSealed(g,p))return BadPhase;
     if((args.containsKey("text")&&!args["text"].is<bool>())||(args.containsKey("answer")&&!args["answer"].is<bool>()))return BadArg;
+    if((args["answer"]|false)&&isBuzzer(currentType(g,p))&&g.phase!=Resolved){
+      retireInterruptedAttempt(g,p);resolve(g,c,-1,9,now);g.answerExpired=false;
+    }
     if(args.containsKey("text"))g.textShown=args["text"];if(args.containsKey("answer"))g.answerShown=args["answer"];
     touch(g,c);project(g,c,now);return Accepted;
   }
@@ -1002,7 +1005,15 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
   if(!strcmp(op,"question.close")||!strcmp(op,"question.void")||!strcmp(op,"question.reset")){
     if(!argumentInt(args,"q",q))return BadArg;if(q!=g.q||q<0)return Stale;
     if(strcmp(op,"question.close"))return compensateQuestion(g,c,int(q),!strcmp(op,"question.reset"),now);
-    if(g.phase==Resolved||g.phase==Idle)return BadPhase;retireInterruptedAttempt(g,p);resolve(g,c,-1,9,now);touch(g,c);project(g,c,now);return Accepted;
+    if(g.phase==Resolved||g.phase==Idle)return BadPhase;
+    const bool back=args.containsKey("board");
+    if(back&&(!argumentInt(args,"board",value,0,int32_t(p.blocks)-1)||!blockOpen(g,p,unsigned(value))))return Locked;
+    retireInterruptedAttempt(g,p);resolve(g,c,-1,9,now);g.answerExpired=false;
+    if(back){
+      enterBlock(g,unsigned(value));g.q=-1;g.phase=Idle;g.textShown=g.answerShown=false;
+      g.falseStartBlocked=g.falseStartSeen=0;
+    }
+    touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"entries.commit")){if(!argumentInt(args,"q",q))return BadArg;return entriesCommit(g,c,p,int(q),now);}
   if(!strcmp(op,"bid")){

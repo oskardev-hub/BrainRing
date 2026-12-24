@@ -373,6 +373,11 @@ inline bool publicState(Document &doc,const Game &g,const Package *package,const
   }
   // Use the same built-in cue data as the lamp. No user audio or hidden scene.
   if(!strcmp(scene,"question")&&!g.paused&&!g.technical){
+    if(g.phase==Answer&&g.answerExpired)root["expired"]=true;
+    if(g.phase==Open&&g.rules.buzzer&&g.timer.running){
+      auto tick=root.createNestedArray("tickSteps");
+      tick.add(SOUND_CUES[0][0].frequency);tick.add(SOUND_CUES[0][0].duration);
+    }
     const int event=SoundCueRouting::sceneEvent(root["signal"]|int(core.live.scene),g.player+1);
     if(event>=0&&event<SOUND_EVENTS){
       auto steps=root.createNestedArray("cueSteps");

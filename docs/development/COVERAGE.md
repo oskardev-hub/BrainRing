@@ -327,3 +327,7 @@ EffectEditorTest проверяет семь доступных ID, станда
 | `runtime/WiredPull.h` | 15 | 1 |
 | `runtime/WirelessOptionsTransaction.h` | 71 | 1 (`wireless_options_runtime_test.py`) |
 | `runtime/WirelessRuntime.cpp` | 534 | 5 (`WirelessCommon/tests`: приёмник, полный радиоканал, стресс, перенос кнопки, настройки) |
+
+## 2160075 — 2026-12-24
+Arena buzzer and cascade answer disclosure resolves the question. Board exit can close and return in one guarded command. Hall polling recovers sooner from hung requests. The hall uses the existing opening signal and accelerates the short alert until capture ends. Team light holds then fades cyclically on expiry. Early lock lights the whole button red.
+Coverage targets include scenario_board_e2e (late buzz and explicit replay), liquid_test (team hue and brightness), scenario_e2e and web_handoff_focus_e2e. Real radio, lamp, phone and projector untested.

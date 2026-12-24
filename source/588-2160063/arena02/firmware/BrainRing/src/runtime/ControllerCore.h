@@ -558,10 +558,13 @@ struct ControllerCore {
       uint32_t color = resultColor(now);
       s.r = color >> 16; s.g = color >> 8; s.b = color;
     }
-    switch(s.scene){case 0:s.r=130;s.g=115;s.b=255;break;case 1:s.r=70;s.g=220;s.b=180;break;case 3:s.r=0;s.g=255;s.b=62;break;case 4:s.r=255;s.g=18;s.b=24;break;case 5:case 6:s.r=255;s.g=186;s.b=45;break;case 9:s.r=255;s.g=163;s.b=66;break;default:break;}
+    switch(s.scene){case 0:s.r=130;s.g=115;s.b=255;break;case 1:s.r=70;s.g=220;s.b=180;break;case 3:s.r=0;s.g=255;s.b=62;break;case 4:s.r=255;s.g=18;s.b=24;break;case 5:s.r=255;s.g=186;s.b=45;break;case 9:s.r=255;s.g=163;s.b=66;break;default:break;}
     s.effect = effects[s.scene];
     const EffectProfile &p=profiles[s.scene];
     if(p.effect==s.effect){s.speed=p.speed;s.effectBrightness=p.brightness;s.reverse=(p.flags&2)!=0;if(p.flags&1){s.r=p.r;s.g=p.g;s.b=p.b;}}
+    if((s.scene==6||s.scene==2)&&s.team&&s.team<=teamCount){
+      uint32_t color=colors[s.team-1];s.r=color>>16;s.g=color>>8;s.b=color;
+    }
     return s;
   }
   static void checksum(uint8_t *b) {

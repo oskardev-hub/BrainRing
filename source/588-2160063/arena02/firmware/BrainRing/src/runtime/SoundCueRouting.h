@@ -4,7 +4,7 @@
 namespace SoundCueRouting {
 // Connection and automatic mode-management must stay silent. Keep all stable
 // sound slots and user clips; an explicit sound preview remains an explicit action.
-inline bool automaticAudible(uint8_t event){return event<12||event==14;}
+inline bool automaticAudible(uint8_t event){return (event>0&&event<12)||event==14;}
 inline int sceneEvent(uint8_t scene, uint8_t team) {
   switch(scene){
   case 0:return 0;

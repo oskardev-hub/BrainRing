@@ -377,3 +377,7 @@ Android 596. Оставили семь штатных эффектов для д
 - Не проверено: сборка APK и прошивок, реальные устройства, папка Google Drive (нет доступа у подключённого аккаунта).
 - Решение владельца: никаких зашитых игр, один универсальный движок (на основе ScenarioEngine), Bible Arena Миши — файл-пример. Classic «просто кнопки» остаётся.
 - Дальше: направление A (CI и одно дерево) стартует первым; B и E проектируют формат пакета игры.
+
+## 2160075 — 2026-12-24
+Arena buzzer and cascade answer disclosure resolves the question. Board exit can close and return in one guarded command. Hall polling recovers sooner from hung requests. The hall uses the existing opening signal and accelerates the short alert until capture ends. Team light holds then fades cyclically on expiry. Early lock lights the whole button red.
+Coverage targets include scenario_board_e2e (late buzz and explicit replay), liquid_test (team hue and brightness), scenario_e2e and web_handoff_focus_e2e. Real radio, lamp, phone and projector untested.

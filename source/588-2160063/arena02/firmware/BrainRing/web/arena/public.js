@@ -14,6 +14,7 @@
   const channel = BR.channel;
   if (channel) channel.onmessage = event => {
     const d = event.data || {};
+    if (d.hallRev && d.hallRev === rev) return;
     if (d.tv) { tvCommand(d.tv); return; }
     if (d.tvAsk) { tvReport(); return; }
     if (d.soundCheck) { soundCheck(); return; }
@@ -169,7 +170,11 @@
     } catch (e) { /* keep the last picture through a short Wi-Fi gap */ }
     finally {
       polling = false; checkNetwork();
-      timeout = setTimeout(poll, pollAgain ? 0 : BR.pollDelay(state?.mode === 'arena' && state, ok, performance.now() - started, true, document.hidden)); pollAgain = false;
+      const elapsed = performance.now() - started;
+      let delay = BR.pollDelay(state?.mode === 'arena' && state, ok, elapsed, true, document.hidden);
+      if (ok && !document.hidden && elapsed < 100 && state?.mode === 'arena' && !state.technical)
+        delay = Math.min(delay, Math.max(160, Math.ceil(elapsed * 2)));
+      timeout = setTimeout(poll, pollAgain ? 0 : delay); pollAgain = false;
     }
   }
   function checkNetwork() {
@@ -185,7 +190,7 @@
       // Blackout is a deliberate cue. Keep it dark until the lamp
       // confirms another scene, rather than projecting a bright logo.
       if (document.body.classList.contains('blank')) screenEl.replaceChildren();
-      else screenEl.replaceChildren(center('', logo()));
+      else screenEl.replaceChildren(center('', 'Зв’язок із лампою втрачено'));
     }
   }
   setInterval(checkNetwork, 250);
@@ -301,6 +306,12 @@
     const total = Number(timerEl.dataset.total);
     const elapsed = timerEl.dataset.running ? Math.max(0, performance.now() - fetchedAt) : 0;
     const left = Math.max(0, Math.min(total, Number(timerEl.dataset.left) - elapsed));
+    if (state?.tickSteps && state.phase === 'open' && state.view === 'question' &&
+        !state.consult && timerEl.dataset.running && left > 0 && Date.now()-lastOk < 1500 &&
+        performance.now() >= nextTick && !document.hidden) {
+      nextTick = performance.now() + (left <= 2000 ? 180 : 210 + 990 * left / total);
+      soundCheck(state.tickSteps);
+    }
     const text = fmt(left);
     if (timerEl.textContent !== text) timerEl.textContent = text;
     timerEl.classList.toggle('minutes', text.includes(':'));
@@ -319,6 +330,7 @@
     timerEl.dataset.left = t.left; timerEl.dataset.total = t.total; timerEl.dataset.running = t.running ? '1' : '';
     updateTimer();
   }
+  let nextTick = 0;
   setInterval(updateTimer, 100);
   function freeMedia() {
     if (!mediaEntry) return;
@@ -492,7 +504,7 @@
     const key = cue ? 'intro:' + cue : JSON.stringify([scene, s.title, portrait
       ? [{ ...portrait, score: undefined }, s.view === 'team' ? showCueId(stage) : null]
       : [s.subtitle, s.logo, stage, s.scenario, s.phase, s.question, teams, s.cells, s.currentCell, s.ranking,
-        s.block, s.team, s.bids, consult, s.technical, s.used, s.bid, s.buzzer, t && t.total, t && t.running,
+        s.block, s.team, s.expired, s.bids, consult, s.technical, s.used, s.bid, s.buzzer, t && t.total, t && t.running,
         c && [c.phase, c.team, c.screen, c.scores, c.live]]]);
     if (key === lastKey) {
       if (rail === lastRail) { refreshTimer(t); return; }
@@ -515,6 +527,7 @@
     const floorTeam = (c ? c.phase === 'answer' && c.team : s.phase === 'answer' && s.team);
     const team = floorTeam !== false && floorTeam >= 0 ? s.teams[floorTeam] : null;
     document.body.style.setProperty('--live', team ? team.color : '#ffb224');
+    document.body.classList.toggle('expired', !!(track && team && s.expired));
     document.body.dataset.lamp = !track ? '' : live === 'open' && s.buzzer !== false ? 'rainbow' : team ? 'team' : '';
     document.body.classList.toggle('live', live === 'open' || live === 'answer');
     if (keptTeam) {
@@ -1024,12 +1037,13 @@
     if (next.view !== 'question') { delete document.body.dataset.pulse; return; }
     const cue = next.signal && next.signalAt !== prev.signalAt ? next.signal : 0;
     const changed = prev.phase !== next.phase || prev.team !== next.team || prev.question?.index !== next.question?.index;
-    if (cue) {
+    if (changed && next.phase === 'open') nextTick = performance.now() + 750;
+    if (cue && cue !== 6) {
       clearTimeout(pulseTimer);
       document.body.dataset.pulse = cue === 3 ? 'yes' : 'no';
       pulseTimer = setTimeout(() => delete document.body.dataset.pulse, 650);
     }
-    if (cue || changed && (next.phase === 'answer' || next.phase === 'open' && next.buzzer !== false)) soundCheck(next.cueSteps || true);
+    if (next.phase !== 'ready' && (cue || changed && (next.phase === 'answer' || next.phase === 'open' && next.buzzer !== false))) soundCheck(next.cueSteps || true);
   }
   function soundCheck(automatic = false) {
     const allowed = !navigator.userActivation || navigator.userActivation.hasBeenActive;

@@ -67,6 +67,11 @@ static RGB effectPixel(const MiniState &s, uint16_t i, uint32_t elapsed) {
       return elapsed % 240 < 120 ? RGB{255, 0, 0} : RGB{0, 0, 0};
     return RGB{s.r, s.g, s.b};
   }
+  if (s.scene == 6 && s.team) {
+    const uint16_t light=65+190u*pulseLight(elapsed+900,1800)/255;
+    return RGB{uint8_t(s.r*light/255),uint8_t(s.g*light/255),uint8_t(s.b*light/255)};
+  }
+  if (s.scene == 2 && s.team) return RGB{s.r,s.g,s.b};
   if (s.scene == 2) {
     // Traveling soft blobs merge and separate, always in the team's own hue.
     const uint16_t level = lavaLevel(s.count, i, elapsed);
