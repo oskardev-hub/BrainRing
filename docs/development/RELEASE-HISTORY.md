@@ -6,9 +6,11 @@
 
 ## Текущий выпуск
 
-[Android 0.7.26 (626)](https://github.com/oskardev-hub/BrainRing/releases/latest) · PIN через USB в настройках без отдельного экрана. Выпуск обновляет только Android. Для прошивки 2160070 после сброса потребуется новый PIN.
+[Android 0.7.29 (629) · лампа и кнопки 2160072](https://github.com/oskardev-hub/BrainRing/releases/latest) · [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-629-fb3e3157/BrainRing-629.apk) · тестовый выпуск, на устройствах не проверен. Приложение берёт обновления из GitHub Latest.
 
 ### С предыдущего выпуска
+
+[Android 0.7.26 (626)](https://github.com/oskardev-hub/BrainRing/releases/tag/build-626-911edd4a) · PIN через USB в настройках без отдельного экрана. Выпуск обновляет только Android. Для прошивки 2160070 после сброса потребуется новый PIN.
 
 [Android 0.7.25 (625)](https://github.com/oskardev-hub/BrainRing/releases/tag/build-625) · [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-625/BrainRing.apk) · [Комплект ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-625/BrainRing-625.zip). Обновлены экран подключения, меню игры и справка. В комплекте сохранены образы и подписанный пакет 2160070.
 
