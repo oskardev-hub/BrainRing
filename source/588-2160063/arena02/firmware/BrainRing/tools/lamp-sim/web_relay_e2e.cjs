@@ -43,9 +43,9 @@ const install = p => p.evaluate(async () => {
     const owner = await computer('owner'); await login(owner, sim);
     let expected, ids;
     if (gameFile) {
-      const picker = await owner.evaluateHandle(() => { const i = document.createElement('input'); i.type = 'file'; document.body.append(i); return i; });
-      await picker.setInputFiles(gameFile);
-      const imported = picker.evaluate(i => importGameFile(i.files[0]));
+      await owner.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.id = 'relayGame'; document.body.append(i); });
+      await owner.locator('#relayGame').setInputFiles(gameFile);
+      const imported = owner.evaluate(() => importGameFile(document.getElementById('relayGame').files[0]));
       await owner.locator('.modal .primary').click({ timeout: 6000 }).catch(() => {});
       assert.ok(await imported, 'game imported');
       expected = await stored(owner);
