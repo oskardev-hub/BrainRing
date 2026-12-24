@@ -193,7 +193,11 @@ def junit_results(group, log, start, process_ok):
     reported = int(total[2]) if total.lastindex == 2 else 0
     if not ran or reported != len(failed) or process_ok != (reported == 0):
         return [dict(group=group, test='robolectric-runner', passed=False, seconds=seconds, log=log)]
-    results = [{'group': group, 'test': name, 'passed': False, 'seconds': 0, 'log': log} for name in failed]
+    def reason(name):
+        cls, method = name.split('.')
+        found = re.search(r'^\d+\) %s\(com\.quizbuzzer\.kolyademo\.%s\)\n((?:.*\n){1,14})' % (method, cls), log, re.M)
+        return found[0] if found else log  # the assertion itself, not the tail of a long run
+    results = [{'group': group, 'test': name, 'passed': False, 'seconds': 0, 'log': reason(name)} for name in failed]
     # Known failures that no longer fail show up as passes (XPASS) when their class ran.
     manifest = ANDROID / 'build/ui-checks-manifest.json'
     classes = set(json.loads(manifest.read_text())['classes']) if manifest.is_file() else set()
