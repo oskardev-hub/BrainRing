@@ -1,6 +1,7 @@
 #include "../../../WirelessCommon/DiagnosticEvent.h"
 #include "RuntimeContext.h"
 #include "OperatorWeb.h"
+#include "ScenarioRuntime.h"
 #include "SoundAudio.h"
 #include "AudioHttp.h"
 
