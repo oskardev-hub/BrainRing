@@ -151,11 +151,11 @@ final class DeviceScreen {
     connectionStep(steps,"3","Оберіть лампу",paired
         ? "Якщо лампа не відповідає, натисніть «Змінити лампу» й виберіть свою зі списку."
         : "Торкніться своєї лампи у списку. Якщо Android попросить PIN для Bluetooth, введіть 6 цифр цієї лампи.");
-    steps.addView(host.textAction("PIN лампи через USB",v ->
-        host.startActivity(new Intent(host,UsbOwnerActivity.class))));
+    steps.addView(host.textAction("PIN лампи через USB",v -> UsbPinPanel.toggle(host,v)));
     steps.setVisibility(View.GONE);
     TextView help = host.textAction("Як підключити лампу",v -> {
       boolean open = steps.getVisibility() != View.VISIBLE;
+      if(!open)host.closePin();
       intro.setVisibility(open ? View.GONE : View.VISIBLE);
       host.mainScroll.scrollTo(0,0);
       steps.setVisibility(open ? View.VISIBLE : View.GONE);

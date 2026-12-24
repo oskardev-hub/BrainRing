@@ -530,7 +530,10 @@ public class MainActivity extends Activity {
   }
 
   final Runnable connectionRebuild=new Runnable(){public void run(){if(!destroyed&&root!=null){build();continueLink();}}};
+  UsbPinPanel pinPanel;
+  void closePin(){if(pinPanel!=null)pinPanel.close();}
   void build() {
+    closePin();
     messages.clear();
     final float preservedNav=navigationBackground!=null?navigationBackground.position:navIndex();
     if (mainScroll != null && builtPage >= 0)
@@ -1192,6 +1195,7 @@ public class MainActivity extends Activity {
   @Override
   public void onWindowFocusChanged(boolean focused) {
     super.onWindowFocusChanged(focused);
+    if(!focused&&pinPanel!=null)pinPanel.onFocusLost();
     if (!focused && root != null && !game.externalControl) {
       boolean held = false;
       for (boolean b : game.held) if (b)
@@ -1557,6 +1561,7 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onPause() {
+    if(pinPanel!=null){pinPanel.onFocusLost();pinPanel.hideSecrets();}
     messages.clear();
     startupPaused = true;
     startupResumed = false;
@@ -1608,6 +1613,7 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    closePin();
     messages.clear();
     if (!startupReady) {
       destroyed = true;

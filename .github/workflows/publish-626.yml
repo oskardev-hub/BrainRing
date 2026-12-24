@@ -1,0 +1,48 @@
+name: Publish verified BrainRing 626
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-626.yml']
+permissions:
+  contents: write
+concurrency: publish-brainring-626
+jobs:
+  release:
+    if: github.repository == 'oskardev-hub/BrainRing' && github.event.before == '033ad6fa9c8086f6b3c3f6b277ec66dd4e61ba15'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch the approved binaries and verify the pinned hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir files
+          cd files
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 https://brainring-ota.oskarpp.pp.ua/bootstrap/BrainRing_0.7.26_Android626.apk -o BrainRing.apk
+          echo "c73b19dc7be159daabcea6eec0dd234d506b1bfd61cf89b6f10bed5ac7d8e18e  BrainRing.apk" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Verify and publish Android
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: oskardev-hub/BrainRing
+        run: |
+          set -euo pipefail
+          tag="build-626-${GITHUB_SHA:0:8}"
+          test "$(gh release view --json tagName -q .tagName)" = build-625
+          cat > notes.md <<'NOTES'
+          **Android 0.7.26 (626)**
+
+          - «PIN лампи через USB» розгортається у «Пристрої» та в підказках першого підключення.
+          - Код можна показати на 15 секунд або змінити, не залишаючи екран.
+          - Перед скиданням застосунок враховує версію прошивки.
+
+          Встановіть BrainRing.apk поверх попередньої версії. Випуск оновлює лише Android. На прошивці 2160070 скидання змінює PIN. Якщо хочете зберегти код, зачекайте на оновлення лампи.
+
+          [Комплект із прошивками 2160070](https://github.com/oskardev-hub/BrainRing/releases/tag/build-625)
+          NOTES
+          gh release create "$tag" files/* --target "$GITHUB_SHA" --draft --title "BrainRing 626 · Android 0.7.26" --notes-file notes.md
+          gh release download "$tag" -D check
+          cmp files/SHA256SUMS.txt check/SHA256SUMS.txt
+          (cd check && sha256sum -c SHA256SUMS.txt)
+          test "$(gh release view --json tagName -q .tagName)" = build-625
+          gh release edit "$tag" --draft=false --prerelease=false --latest

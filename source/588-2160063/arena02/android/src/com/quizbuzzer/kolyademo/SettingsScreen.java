@@ -526,7 +526,7 @@ final class SettingsScreen {
     if(host.mini.connected()){wifiCard();host.gap(host.body,18);}
     deviceGroup("Історія та обслуговування",
       new Entry(3,"Історія гри","Події та рахунок",()->host.selectPage(3)),
-      new Entry(16,"PIN лампи через USB","Переглянути або змінити код доступу",()->host.startActivity(new Intent(host,UsbOwnerActivity.class))),
+      new Entry(16,"PIN лампи через USB","Переглянути або змінити код доступу",null),
       new Entry(ProductIcon.TRASH,"Скинути лампу","Заводські налаштування · видалить усі дані лампи",()->FactoryResetScreen.show(host)));
     // Rarely used, technical settings stay available but out of the everyday path.
     technicalToggle=host.textAction("",v->{technicalOpen=!technicalOpen;renderTechnical();});
@@ -647,7 +647,9 @@ final class SettingsScreen {
     LinearLayout card=host.card();card.setPadding(host.dp(14),host.dp(4),host.dp(14),host.dp(4));
     for(int i=0;i<rows.length;i++){
       Entry row=rows[i];
-      host.actionRow(card,row.icon,row.title,row.hint,v->row.open.run());
+      host.actionRow(card,row.icon,row.title,row.hint,v->{
+        if(row.open==null)UsbPinPanel.toggle(host,v);else row.open.run();
+      });
       if(i+1<rows.length)host.divider(card);
     }
     parent.addView(card);host.gap(parent,18);

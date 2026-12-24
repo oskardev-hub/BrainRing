@@ -24,11 +24,14 @@ template<class Store> bool resume(Store &store) {
   const char *const userData[]={
     "quizstrip","brconfig45","brsession1","brsession2","brgame1","brarena1",
     "brwifi367","brap","brartnet","brsound","braudio45","br-teams381",
-    "br-radio375","bropr","br-pin"
+    "br-radio375","bropr"
   };
+  // Stage the active code before erasing user data. Repeating after power
+  // loss is safe. A queued USB change must not replace the active code.
+  if(!store.retainPin()) return false;
   for(const char *name:userData) if(!store.clear(name)) return false;
   // Preserve roster-rel, lamp OTA floor and TLS identity. LampPin::prepare
-  // creates a new pending PIN and activate clears bonds before enabling BLE.
+  // uses the staged PIN and activate clears BLE bonds before enabling access.
   return store.forgetNodes() && store.resetFiles() && store.finish();
 }
 }
@@ -80,6 +83,16 @@ struct Flash {
     const bool erased=nodes ? eraseKey(h,"schema") && eraseKey(h,"pending")
                             : nvs_erase_all(h)==ESP_OK;
     const bool ok=erased && nvs_commit(h)==ESP_OK;
+    nvs_close(h);
+    return ok;
+  }
+  bool retainPin(){
+    step="retain PIN";
+    nvs_handle_t h;
+    if(nvs_open("br-pin",NVS_READWRITE,&h)!=ESP_OK) return false;
+    uint32_t pin=0;
+    const bool ok=nvs_get_u32(h,"pin",&pin)==ESP_OK && pin>=100000 && pin<=999999 &&
+      nvs_set_u32(h,"pending",pin)==ESP_OK && nvs_commit(h)==ESP_OK;
     nvs_close(h);
     return ok;
   }

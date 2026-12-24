@@ -10,14 +10,14 @@ import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
 import android.view.View;
 import android.view.WindowManager;
-import android.webkit.WebView;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.*;
 import org.robolectric.shadows.ShadowUsbManager;
-import org.robolectric.shadows.ShadowWebView;
+
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import java.util.HashMap;
@@ -51,31 +51,37 @@ public class UsbOwnerManualTest {
    devices.put(name,d);
   }
  }
+ private static UsbPinPanel open(MainActivity a){
+  a.goTo(2,1);
+  View v=ActivitySmokeTest.findText(a.root,"PIN лампи через USB");
+  while(!v.isClickable()&&v.getParent() instanceof View)v=(View)v.getParent();
+  assertTrue(v.performClick());assertNotNull(a.pinPanel);return a.pinPanel;
+ }
+ private static void tap(UsbPinPanel panel,String label){
+  assertTrue(ActivitySmokeTest.findText(panel.panel,label).performClick());
+ }
  @Config(shadows=PolicyUsb.class)
  @Test public void permissionOnlyAfterDeliberateTapAndNeverRetriedByCallback()throws Exception{
   PolicyUsb.attach("lamp",0x303a);
-  ActivityController<UsbOwnerActivity> c=Robolectric.buildActivity(UsbOwnerActivity.class).setup();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   try{
-   android.view.ViewGroup content=c.get().findViewById(android.R.id.content);
-   ShadowWebView page=Shadows.shadowOf((WebView)content.getChildAt(0));
-   Object bridge=page.getJavascriptInterface("OwnerUSB");
-   java.lang.reflect.Method send=bridge.getClass().getMethod("send",String.class);
-   send.invoke(bridge,"BR-PIN?");
+   UsbPinPanel panel=open(c.get());
+   assertNotNull(panel);
    assertEquals(0,PolicyUsb.prompts);
    PolicyUsb.attach("other",0x303a);
-   send.invoke(bridge,"BR-OWNER?");
-   assertTrue(page.getLastEvaluatedJavascript().contains("\"MANY\""));
+   tap(panel,"Підключити через USB");
+   assertTrue(panel.status.getText().toString().contains("Залиште"));
    assertEquals(0,PolicyUsb.prompts);
    PolicyUsb.devices.remove("other");
    PolicyUsb.detaching=true;
-   send.invoke(bridge,"BR-OWNER?");
-   assertTrue(page.getLastEvaluatedJavascript().contains("\"DETACHED\""));
+   tap(panel,"Підключити через USB");
+   assertTrue(panel.status.getText().toString().contains("не знайдено"));
    PolicyUsb.detaching=false;
-   send.invoke(bridge,"BR-OWNER?");
+   tap(panel,"Підключити через USB");
    assertEquals(1,PolicyUsb.prompts);
    PolicyUsb.prompt.send();
    Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-   assertTrue(page.getLastEvaluatedJavascript().contains("\"DENIED\""));
+   assertTrue(panel.status.getText().toString().contains("Немає дозволу"));
    assertEquals("denying the OS dialog must not reopen it",1,PolicyUsb.prompts);
   }finally{
    PolicyUsb.devices.clear();PolicyUsb.prompts=0;PolicyUsb.detaching=false;PolicyUsb.prompt=null;
@@ -84,66 +90,68 @@ public class UsbOwnerManualTest {
  }
  @Config(shadows=PolicyUsb.class)
  @Test public void deniedUsbEnumerationKeepsThePageUsable()throws Exception{
-  ActivityController<UsbOwnerActivity> c=Robolectric.buildActivity(UsbOwnerActivity.class).setup();
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   try{
-   android.view.ViewGroup content=c.get().findViewById(android.R.id.content);
-   ShadowWebView page=Shadows.shadowOf((WebView)content.getChildAt(0));
-   Object bridge=page.getJavascriptInterface("OwnerUSB");
-   java.lang.reflect.Method send=bridge.getClass().getMethod("send",String.class);
+   UsbPinPanel panel=open(c.get());
    PolicyUsb.blocked=true;
-   send.invoke(bridge,"BR-OWNER?");
-   assertTrue(page.getLastEvaluatedJavascript().contains("\"DENIED\""));
+   tap(panel,"Підключити через USB");
+   assertTrue(panel.status.getText().toString().contains("Немає дозволу"));
    PolicyUsb.blocked=false;
-   send.invoke(bridge,"BR-OWNER?");
-   assertTrue(page.getLastEvaluatedJavascript().contains("\"DETACHED\""));
+   tap(panel,"Підключити через USB");
+   assertTrue(panel.status.getText().toString().contains("не знайдено"));
   }finally{PolicyUsb.blocked=false;c.pause().stop().destroy();}
  }
  @Test public void attachingAnEspIsNotAnInvitationToOpenTheApp()throws Exception{
   Application app=RuntimeEnvironment.getApplication();
   PackageManager pm=app.getPackageManager();
-  ActivityInfo owner=pm.getActivityInfo(new ComponentName(app,UsbOwnerActivity.class),PackageManager.GET_META_DATA);
-  assertFalse("USB settings are internal",owner.exported);
   String attach=UsbManager.ACTION_USB_DEVICE_ATTACHED;
-  assertTrue(owner.metaData==null||!owner.metaData.containsKey(attach));
   Intent event=new Intent(attach).setPackage(app.getPackageName());
   assertTrue("other ESP tools are not intercepted",pm.queryIntentActivities(event,0).isEmpty());
  }
- @Test public void settingsOpenThePrivatePageEvenWithoutBluetooth(){
+ @Test public void settingsExpandInlineWithoutBluetooth(){
   ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   try{
    MainActivity a=c.get();a.mini.ready=false;a.goTo(2,1);
    View v=ActivitySmokeTest.findText(a.root,"PIN лампи через USB");
    assertNotNull(v);
    while(!v.isClickable()&&v.getParent() instanceof View)v=(View)v.getParent();
+   while(Shadows.shadowOf(a).getNextStartedActivity()!=null){}
    assertTrue(v.performClick());
-   Intent launch=Shadows.shadowOf(a).getNextStartedActivity();assertNotNull(launch);
-   assertEquals(new ComponentName(a,UsbOwnerActivity.class),launch.getComponent());
+   assertNull(Shadows.shadowOf(a).getNextStartedActivity());assertNotNull(a.pinPanel);assertTrue(a.pinPanel.panel.isShown());
   }finally{c.pause().stop().destroy();}
  }
- @Test public void firstPairingHelpOpensTheSamePageWithoutStartingAScan(){
+ @Test public void firstPairingHelpExpandsInlineWithoutStartingAScan(){
   ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   try{
    MainActivity a=c.get();
    assertTrue(ActivitySmokeTest.findText(a.root,"Як підключити лампу").performClick());
    View link=ActivitySmokeTest.findText(a.root,"PIN лампи через USB");
    assertNotNull("a first-time owner shouldn't have to search device settings",link);
+   while(Shadows.shadowOf(a).getNextStartedActivity()!=null){}
    assertTrue(link.isShown()&&link.performClick());
-   Intent launch=Shadows.shadowOf(a).getNextStartedActivity();assertNotNull(launch);
-   assertEquals(new ComponentName(a,UsbOwnerActivity.class),launch.getComponent());
+   assertNull(Shadows.shadowOf(a).getNextStartedActivity());assertNotNull(a.pinPanel);assertTrue(a.pinPanel.panel.isShown());
    assertFalse(a.mini.active());
   }finally{c.pause().stop().destroy();}
  }
- @Test public void pinPageIsLocalAndProtectedFromScreenCapture(){
-  ActivityController<UsbOwnerActivity> c=Robolectric.buildActivity(UsbOwnerActivity.class).setup();
+ @Test public void panelIsSecureAndClearedWhenLeaving(){
+  ActivityController<MainActivity> c=StartupUi.await(Robolectric.buildActivity(MainActivity.class).setup());
   try{
-   UsbOwnerActivity a=c.get();
+   MainActivity a=c.get();UsbPinPanel p=open(a);
    assertTrue((a.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
-   android.view.ViewGroup content=a.findViewById(android.R.id.content);
-   WebView page=(WebView)content.getChildAt(0);
-   assertEquals("file:///android_asset/owner.html",page.getUrl());
-   assertTrue(page.getSettings().getBlockNetworkLoads());
-   assertFalse(page.getSettings().getAllowFileAccess());
-   assertFalse(page.getSettings().getAllowContentAccess());
+   p.display("READY");tap(p,"Змінити PIN");
+   android.widget.EditText one=(android.widget.EditText)p.buttons.getChildAt(1);
+   android.widget.EditText two=(android.widget.EditText)p.buttons.getChildAt(3);
+   one.setText("123456");two.setText("123456");tap(p,"Зберегти PIN");
+   assertTrue(p.status.getText().toString().contains("6 цифр"));
+   one.setText("719254");tap(p,"Зберегти PIN");assertEquals("Коди не збігаються.",p.status.getText().toString());
+   p.hideSecrets();assertEquals(0,one.length());assertEquals(0,two.length());
+   a.closePin();assertNull(a.pinPanel);assertNull(p.panel.getParent());
+   assertEquals(0,a.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE);
   }finally{c.pause().stop().destroy();}
+ }
+ @Test public void resetPolicyFollowsInstalledFirmware(){
+  assertFalse(FactoryResetScreen.retainsPin(""));
+  assertFalse(FactoryResetScreen.retainsPin("BrainRing_Arena_0.5.9_OTA2_LOCAL_2160070"));
+  assertTrue(FactoryResetScreen.retainsPin("BrainRing_Arena_0.5.9_OTA2_LOCAL_2160071"));
  }
 }

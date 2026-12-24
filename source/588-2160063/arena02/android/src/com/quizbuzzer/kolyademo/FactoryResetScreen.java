@@ -70,13 +70,15 @@ final class FactoryResetScreen {
   return !closed&&dialog.isShowing()&&host.foreground&&sameLamp()&&!UpdateCoordinator.busy(host);
  }
 
+ static boolean retainsPin(String version){return FirmwareVersion.build(version)>=2160071;}
  private void open(){
   LinearLayout body=host.col();
   int pad=host.dp(18);body.setPadding(pad,host.dp(8),pad,host.dp(12));
   body.addView(host.text("З лампи зникнуть Wi-Fi, прив’язки кнопок і телефонів, доступ до пульта, команди, ігри, історія, власні звуки та всі налаштування. Прошивка залишиться.",16,host.INK));
-  body.addView(host.text("\nПісля перезапуску забудьте лампу в Bluetooth. Підключіть її кабелем до телефона й відкрийте «PIN лампи через USB». Кнопки потрібно буде прив’язати знову.",15,host.INK));
+  boolean keep=retainsPin(mini.firmwareVersion);
+  body.addView(host.text(keep?"\nPIN не зміниться. Після перезапуску забудьте лампу в Bluetooth і підключіться з попереднім PIN. Знову прив’яжіть кнопки.":"\nПісля перезапуску забудьте лампу в Bluetooth. Підключіть її кабелем до телефона й відкрийте «PIN лампи через USB». Кнопки потрібно буде прив’язати знову.",15,host.INK));
   confirm=new CheckBox(host);
-  confirm.setText("Розумію, що дані не відновити. Маю USB-кабель.");
+  confirm.setText(keep?"Розумію, що дані не відновити. PIN збережеться.":"Розумію, що дані не відновити. Маю USB-кабель.");
   confirm.setTextColor(host.INK);confirm.setMinHeight(host.dp(48));confirm.setSaveEnabled(false);
   body.addView(confirm);
   status=host.text("",15,host.INK);body.addView(status);
@@ -147,6 +149,7 @@ final class FactoryResetScreen {
   private final BluetoothGatt peer;
   private final int generation;
   private final String id,address,ip;
+  private final boolean keepPin;
   private final WeakReference<FactoryResetScreen> screen;
   private WeakReference<MainActivity> view;
   private UpdateCoordinator.Ticket ticket;
@@ -154,7 +157,7 @@ final class FactoryResetScreen {
 
   ResetOperation(FactoryResetScreen h,SessionRepository.Lease owner,FirmwareBleLink lane,FailureRelay failure,String address,String ip){
    context=h.host.getApplicationContext();repository=owner.repository;this.lane=lane;this.failure=failure;
-   peer=h.peer;generation=h.generation;id=h.operation;this.address=address;this.ip=ip;
+   keepPin=retainsPin(h.mini.firmwareVersion);peer=h.peer;generation=h.generation;id=h.operation;this.address=address;this.ip=ip;
    screen=new WeakReference<>(h);view=new WeakReference<>(h.host);
   }
   boolean prepare(SessionRepository.Lease owner){
@@ -192,7 +195,7 @@ final class FactoryResetScreen {
    int error=ack==null?-1:ack[4]&255;
    boolean accepted=same&&error==0&&(ack[19]&255)==0xfa;
    String result="Немає підтвердження. Перевірте лампу, перш ніж повторювати скидання.";
-   if(accepted)result="Лампа прийняла команду. Не вимикайте живлення до перезапуску. Забудьте її в Bluetooth і отримайте новий PIN через USB.";
+   if(accepted)result=keepPin?"Лампа прийняла команду. Дочекайтеся перезапуску. Забудьте лампу в Bluetooth та підключіться з попереднім PIN.":"Лампа прийняла команду. Не вимикайте живлення до перезапуску. Забудьте її в Bluetooth і отримайте новий PIN через USB.";
    else if(same&&error==9)result="Помилка пам’яті. Перевірте лампу через USB перед повторною спробою.";
    else if(same&&(error==12||error==11))result="Лампа зайнята. Завершіть гру або оновлення й повторіть.";
    else if(same&&(error==2||error==5))result="Оновіть прошивку лампи через USB, щоб увімкнути скидання.";
