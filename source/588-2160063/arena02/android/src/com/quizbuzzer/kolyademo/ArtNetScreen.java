@@ -142,8 +142,8 @@ final class ArtNetScreen {
     String delivery=settings.error==1?"Не вдалося відкрити мережевий порт":settings.error==2?"Помилка відправлення UDP":settings.error==4?"Канали подій перекривають RGB":"Пакети відправляються";
     if(!settings.enabled)delivery="Передавання світла вимкнено";
     else if(!settings.online)delivery="Немає Wi-Fi. Відкрийте «Wi-Fi лампи»";
-    String result=pendingGlobal!=null||pendingEvent!=null?"Зберігаємо — очікуємо підтвердження ESP…\n":!saveError.isEmpty()?saveError+"\n":savedNow?"Збережено на ESP\n":"";
-    String destination=settings.broadcast?"Broadcast (поточна підмережа ESP)":settings.target;
+    String result=pendingGlobal!=null||pendingEvent!=null?"Зберігаємо — очікуємо підтвердження лампи…\n":!saveError.isEmpty()?saveError+"\n":savedNow?"Збережено на лампі\n":"";
+    String destination=settings.broadcast?"Broadcast (уся мережа лампи)":settings.target;
     status.setText(result+delivery+"\nESP: "+settings.localIp+" → MagicQ: "+destination+"\nОтримання сигналу перевірте в MagicQ."+(draftDirty?"\nЄ незбережені зміни":""));
   }
   private boolean confirmPending(){
