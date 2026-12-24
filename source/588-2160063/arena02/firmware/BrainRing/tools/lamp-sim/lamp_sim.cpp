@@ -27,7 +27,8 @@
 #include "ControllerCore.h"
 #include "OperatorApi.h"
 #include "../../src/arena/ScenarioService.h"
-#include "../../src/arena/MediaRelay.h"
+#include "../../src/arena/MediaShelf.h"
+#include <openssl/sha.h>
 #include "../../src/runtime/BrowserAccess.h"
 #include <arpa/inet.h>
 #include <chrono>
@@ -103,6 +104,23 @@ struct NativeFiles:Scenario::Files {
 static NativeFiles scenarioFiles;
 static std::unique_ptr<Scenario::Service> scenarios;
 static Scenario::MediaRelay relay;
+// The idle firmware slot: a file in the store, so it outlives a cold boot.
+struct SlotFile:Scenario::ShelfFlash {
+  std::string path;std::vector<uint8_t> bytes;
+  void open(const std::string &p){path=p;bytes.assign(0x1B0000,0xff);std::ifstream in(p,std::ios::binary);in.read(reinterpret_cast<char*>(bytes.data()),long(bytes.size()));}
+  bool save(size_t at,size_t n){std::fstream f(path,std::ios::binary|std::ios::in|std::ios::out);if(!f){std::ofstream(path,std::ios::binary).write(reinterpret_cast<char*>(bytes.data()),long(bytes.size()));return true;}f.seekp(long(at));f.write(reinterpret_cast<char*>(&bytes[at]),long(n));return f.good();}
+  size_t size()override{return bytes.size();}
+  bool read(size_t at,void *out,size_t n)override{memcpy(out,&bytes[at],n);return true;}
+  bool write(size_t at,const void *data,size_t n)override{for(size_t i=0;i<n;++i)bytes[at+i]&=static_cast<const uint8_t*>(data)[i];return save(at,n);}
+  bool erase(size_t at,size_t n)override{std::fill_n(&bytes[at],n,0xff);return save(at,n);}
+  bool digest(size_t at,size_t n,uint8_t *out)override{SHA256(&bytes[at],n,out);return true;}
+};
+static SlotFile slotFile;static const char *slotState=nullptr; // POST /sim/slot
+static const char *slotBlocked(bool write){
+  if(slotState)return slotState;
+  return write&&scenarios&&scenarios->active()?"game":nullptr;
+}
+static Scenario::MediaShelf shelf(slotFile,slotBlocked);
 static bool digest(const uint8_t *data,size_t n,uint8_t *out){return SHA256(data,n,out)!=nullptr;}
 static bool fixedArenaBusy(void*){return api.arena.stage!=Arena::Off;}
 // As in OperatorWeb::operatorArenaCurrentLocked, a fixed tournament can
@@ -232,7 +250,9 @@ static void handle(int fd, const Request &r) {
     const auto *g=scenarios->game.get();
     const bool hot=g&&g->state==Scenario::Running&&g->phase==Scenario::Open&&!g->paused;
     if(route.rfind("media",0)==0){
-      auto reply=relay.handle({r.method.c_str(),route.c_str(),r.query.c_str(),r.body.c_str(),r.body.size(),device,t},hot);
+      const Scenario::Request media{r.method.c_str(),route.c_str(),r.query.c_str(),r.body.c_str(),r.body.size(),device,t};
+      const bool playing=g&&g->state==Scenario::Running&&!g->paused;
+      auto reply=Scenario::MediaShelf::owns(media)?shelf.handle(media,playing):relay.handle(media,hot,playing);
       return send(fd,reply.status,reply.type,std::string(reply.text(),reply.length?reply.length:strlen(reply.text())),
                   reply.total==Scenario::Missing?"":"\r\nX-Total: "+std::to_string(reply.total));
     }
@@ -326,6 +346,11 @@ static void handle(int fd, const Request &r) {
     if (androidLinked) core.remoteEnabled = true; // RuntimeLoop: connected => remote enabled
     const bool ok = core.accept(frame, 20, t);
     return send(fd, 200, "application/json", std::string("{\"ok\":") + (ok ? "true" : "false") + "}");
+  }
+  if (r.method == "POST" && r.path == "/sim/slot") { // state=update takes the slot, state= gives it back
+    static std::string state;state=field(r.body,"state");slotState=state.empty()?nullptr:state.c_str();
+    if(state=="update")slotFile.erase(0,0x1A0000);
+    return send(fd, 200, "application/json", "{}");
   }
   if (r.method == "POST" && r.path == "/sim/android/link") {
     androidLinked = field(r.body, "on") == "1"; core.remoteEnabled = androidLinked;
@@ -470,6 +495,7 @@ int main(int argc, char **argv) {
   scenarioWeb=argc>3?argv[3]:web+"/scenarios";
   if(argc>4)scenarioFiles.root=argv[4];else{char temporary[]="/tmp/brainring-sim-XXXXXX";const char *path=mkdtemp(temporary);if(!path)return 1;scenarioFiles.root=path;}
   std::filesystem::create_directories(scenarioFiles.root);
+  std::filesystem::create_directories(scenarioFiles.root+"/slot");slotFile.open(scenarioFiles.root+"/slot/pictures.bin");
   boot = random32() | 1;
   { const char *mode = getenv("BR_SIM_ACCESS"); browserLogin = mode && !strcmp(mode, "browser"); }
   api.access.rotate(random32);

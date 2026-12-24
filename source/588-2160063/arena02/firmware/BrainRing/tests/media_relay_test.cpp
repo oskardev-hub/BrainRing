@@ -10,20 +10,20 @@ static const std::string A(64,'a'),B(64,'b');
 static MediaRelay m;
 static Response get(const std::string &sha,uint32_t at,uint32_t screen,bool bg=false,bool hot=false){
   const std::string q="sha="+sha+"&offset="+std::to_string(at)+"&r="+std::to_string(screen)+(bg?"&bg=1":"");
-  Request r;r.route="media";r.query=q.c_str();r.now=t;return m.handle(r,hot);
+  Request r;r.route="media";r.query=q.c_str();r.now=t;return m.handle(r,hot,hot);
 }
 static Response put(const std::string &sha,uint32_t at,const std::string &file,bool hot=false,uint32_t device=7){
   const std::string part=file.substr(at,MediaRelay::Chunk),q="sha="+sha+"&offset="+std::to_string(at)+"&total="+std::to_string(file.size());
-  Request r;r.method="PUT";r.route="media";r.query=q.c_str();r.body=part.data();r.length=part.size();r.device=device;r.now=t;return m.handle(r,hot);
+  Request r;r.method="PUT";r.route="media";r.query=q.c_str();r.body=part.data();r.length=part.size();r.device=device;r.now=t;return m.handle(r,hot,hot);
 }
-static std::string wants(bool hot=false){Request r;r.route="media-wants";r.device=7;r.now=t;return m.handle(r,hot).text();}
+static std::string wants(bool hot=false){Request r;r.route="media-wants";r.device=7;r.now=t;return m.handle(r,hot,hot).text();}
 static bool stored(const Response &r){return r.status==200&&strstr(r.text(),"\"stored\":true");}
 int main(){
   std::string file(MediaRelay::Chunk*6+123,0);for(size_t i=0;i<file.size();++i)file[i]=char(i*31+(i>>9));
   // Nobody asked: nothing is announced, stored or accepted without a login.
   assert(!m.pending(t,false)&&!stored(put(A,0,file)));
   assert(put(A,0,file,false,0).status==401);
-  {Request r;r.route="media-wants";r.now=t;assert(m.handle(r,false).status==401);}
+  {Request r;r.route="media-wants";r.now=t;assert(m.handle(r,false,false).status==401);}
   assert(get("xyz",0,1).status==400&&get(A,5,1).status==400);
 
   // Two screens copy one file at different speeds; bytes with zeros survive.
@@ -65,7 +65,7 @@ int main(){
   t+=MediaRelay::ReleaseMs;m.pending(t,false);for(const auto &p:m.pieces)assert(!p.data);
   // Wrong sizes and oversized files are refused.
   assert(get(A,0,1).status==202);
-  {const std::string q="sha="+A+"&offset=0&total=100";Request r;r.method="PUT";r.route="media";r.query=q.c_str();r.body="abc";r.length=3;r.device=7;r.now=t;assert(m.handle(r,false).status==400);}
-  {const std::string q="sha="+A+"&offset=0&total=4000000000";Request r;r.method="PUT";r.route="media";r.query=q.c_str();r.body=file.data();r.length=MediaRelay::Chunk;r.device=7;r.now=t;assert(m.handle(r,false).status==400);}
+  {const std::string q="sha="+A+"&offset=0&total=100";Request r;r.method="PUT";r.route="media";r.query=q.c_str();r.body="abc";r.length=3;r.device=7;r.now=t;assert(m.handle(r,false,false).status==400);}
+  {const std::string q="sha="+A+"&offset=0&total=4000000000";Request r;r.method="PUT";r.route="media";r.query=q.c_str();r.body=file.data();r.length=MediaRelay::Chunk;r.device=7;r.now=t;assert(m.handle(r,false,false).status==400);}
   puts("media relay: ok");
 }

@@ -156,7 +156,7 @@ namespace BrainRingRuntime {bool managedGameplayAllowed(const uint8_t*);bool man
 
 namespace BrainRingRuntime {bool managedBootHealthy();bool managedBootPrerequisites();bool sessionRecoveryBlockedLocked();}
 
-namespace BrainRingRuntime {uint32_t managedSnapshotTime(uint32_t);}
+namespace BrainRingRuntime {uint32_t managedSnapshotTime(uint32_t);bool managedSlotForPictures();}
 
 namespace BrainRingRuntime {void managedPrepareLegacyNode(const uint8_t*);}
 

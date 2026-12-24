@@ -2,7 +2,8 @@
 #include "ScenarioRuntime.h"
 #include "OriginalRuntime.h"
 #include "../arena/ScenarioService.h"
-#include "../arena/MediaRelay.h"
+#include "../arena/MediaShelf.h"
+#include "../../../WirelessCommon/OtaFlash.h"
 #include "../arena/ScenarioHostGesture.h"
 #include "SessionNvs.h"
 #include "SettingsNvs.h"
@@ -69,6 +70,36 @@ namespace {
 TaskMemory::Object<Scenario::Service> scenario;
 TaskMemory::Object<Scenario::MediaRelay> relay; // guarded by relayLock only: a copy never waits for flash
 SemaphoreHandle_t relayLock=nullptr;
+// Pictures can only use the slot that no firmware needs any more.
+class IdleSlot:public Scenario::ShelfFlash {
+  const esp_partition_t *part=nullptr;
+public:
+  size_t size()override{if(!part)part=esp_ota_get_next_update_partition(nullptr);return part?part->size:0;}
+  bool usable(){const auto *running=esp_ota_get_running_partition();return size()&&running&&running->address!=part->address;}
+  bool read(size_t at,void *out,size_t n)override{
+    // PSRAM keeps the large objects; flash I/O uses a small internal buffer.
+    uint8_t block[512];for(size_t done=0;done<n;){const size_t len=std::min(sizeof block,n-done);if(!usable()||esp_partition_read(part,at+done,block,len)!=ESP_OK)return false;memcpy(static_cast<uint8_t*>(out)+done,block,len);done+=len;}return true;
+  }
+  bool write(size_t at,const void *data,size_t n)override{
+    uint8_t block[512];for(size_t done=0;done<n;){const size_t len=std::min(sizeof block,n-done);memcpy(block,static_cast<const uint8_t*>(data)+done,len);if(!usable()||esp_partition_write(part,at+done,block,len)!=ESP_OK)return false;done+=len;}return true;
+  }
+  bool erase(size_t at,size_t n)override{const bool ok=usable()&&esp_partition_erase_range(part,at,n)==ESP_OK;vTaskDelay(1);return ok;}
+  bool digest(size_t at,size_t n,uint8_t *out)override{
+    if(!usable())return false;mbedtls_sha256_context ctx;mbedtls_sha256_init(&ctx);mbedtls_sha256_starts_ret(&ctx,0);uint8_t block[512];bool ok=true;
+    for(size_t done=0;done<n&&ok;){const size_t len=std::min(sizeof block,n-done);ok=esp_partition_read(part,at+done,block,len)==ESP_OK;if(ok)mbedtls_sha256_update_ret(&ctx,block,len);done+=len;}
+    mbedtls_sha256_finish_ret(&ctx,out);mbedtls_sha256_free(&ctx);return ok;
+  }
+} idleSlot;
+TaskMemory::Object<Scenario::MediaShelf> shelf; // guarded by relayLock
+const char *shelfBlocked(bool write){
+  // Until the running firmware is confirmed the slot holds the way back.
+  if(!managedBootHealthy()||!idleSlot.usable())return "unconfirmed";
+  if(managedReserved())return managedSlotForPictures()?"wait":"update";
+  if(!write)return nullptr;
+  if(!lock||xSemaphoreTake(lock,pdMS_TO_TICKS(20))!=pdTRUE)return "game";
+  const bool busy=(scenario&&scenario->active())||(core.live.phase!=0&&core.live.phase!=7)||originalActiveLocked()||desktopActive()||suiteActive();
+  xSemaphoreGive(lock);return busy?"game":nullptr;
+}
 bool takeGame(void *){return lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(30))==pdTRUE;}
 void releaseGame(void *){xSemaphoreGive(lock);}
 bool unavailable(void *){return suiteActive()||managedBusy()||desktopActive()||operatorFixedArenaActive()||originalActiveLocked();}
@@ -105,6 +136,7 @@ void scenarioBegin() {
   if(!scenarioFilesLock)scenarioFilesLock=xSemaphoreCreateMutex();
   if(!relayLock)relayLock=xSemaphoreCreateMutex();
   if(!relay)relay=TaskMemory::make<Scenario::MediaRelay>();
+  if(!shelf)shelf=TaskMemory::make<Scenario::MediaShelf>(idleSlot,shelfBlocked);
   if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->bindClassicHall();scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->devices=[](void *,Scenario::HardwareStatus &out){out=hardwareNow;};scenario->hash=sha;scenario->random=randomSession;}}
 }
 // Radio sessions belong to the loop task; web tasks only see this copy.
@@ -190,13 +222,15 @@ bool scenarioRestoreLocked(const Scenario::Game &g,const Scenario::CommandLedger
   FilesGuard guard(pdMS_TO_TICKS(2000));return guard.held&&scenario&&scenario->restore(g,ledger,now);
 }
 // Buttons can be pressed right now: pictures must leave the air to them.
-static bool buzzersOpen() {
-  static std::atomic<bool> last{false};
+struct Play {bool running=false,open=false;};
+static Play playState() {
+  static std::atomic<uint8_t> last{0};
   if(lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(5))==pdTRUE){
-    last=scenario&&scenario->game&&scenario->game->state==Scenario::Running&&scenario->game->phase==Scenario::Open&&!scenario->game->paused;
+    const auto *g=scenario?scenario->game.get():nullptr;const bool running=g&&g->state==Scenario::Running&&!g->paused;
+    last=uint8_t(running)|(running&&g->phase==Scenario::Open?2:0);
     xSemaphoreGive(lock);
   }
-  return last;
+  const uint8_t now=last;return {(now&1)!=0,(now&2)!=0};
 }
 Scenario::Response scenarioWeb(const Scenario::Request &original,const char *token,bool brHeader,OperatorWeb::Peer peer,const char *origin,const char *host) {
   Scenario::Request request=original;
@@ -204,13 +238,13 @@ Scenario::Response scenarioWeb(const Scenario::Request &original,const char *tok
   const bool hall=!strcmp(request.route,"public")&&!strcmp(request.method,"GET"); // needs no login
   bool relayNow=false;
   const bool media=!strncmp(request.route,"media",5);
-  if(!hall&&!(media&&!strcmp(request.method,"GET")&&!strcmp(request.route,"media"))&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
+  if(!hall&&!(media&&!strcmp(request.method,"GET")&&(!strcmp(request.route,"media")||!strcmp(request.route,"media-copy")))&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
   if(media||!strcmp(request.route,"state")){
-    const bool hot=buzzersOpen();
+    const Play play=playState();const bool hot=play.open;
     if(!relay||!relayLock||xSemaphoreTake(relayLock,pdMS_TO_TICKS(50))!=pdTRUE){if(media)return Scenario::error("busy",503);}
     else {
       Scenario::Response reply;
-      if(media)reply=relay->handle(request,hot);else relayNow=request.device&&relay->pending(request.now,hot);
+      if(media)reply=Scenario::MediaShelf::owns(request)?shelf?shelf->handle(request,play.running):Scenario::error("memory",503):relay->handle(request,hot,play.running);else relayNow=request.device&&relay->pending(request.now,hot);
       xSemaphoreGive(relayLock);if(media)return reply;
     }
   }

@@ -9,7 +9,7 @@ namespace ScenarioHttp {
 namespace {
 struct Body {size_t received=0,total=0;bool valid=true;};
 void chunk(AsyncWebServerRequest *request,uint8_t *data,size_t length,size_t index,size_t total) {
-  const size_t max=request->url()=="/arena/og/api/game"?BrainRingRuntime::OriginalGameMax:request->url().startsWith("/arena/og/")?BrainRingRuntime::OriginalDocMax:request->url()=="/arena/scenarios/api/v1/media"?Scenario::MediaRelay::Chunk:Scenario::ChunkSize;
+  const size_t max=request->url()=="/arena/og/api/game"?BrainRingRuntime::OriginalGameMax:request->url().startsWith("/arena/og/")?BrainRingRuntime::OriginalDocMax:request->url().startsWith("/arena/scenarios/api/v1/media")?Scenario::MediaRelay::Chunk:Scenario::ChunkSize;
   if(!total||total>max||index>total||length>total-index)return;
   if(!index&&!request->_tempObject){
     void *memory=TaskMemory::allocate(sizeof(Body)+total+1);
@@ -33,7 +33,7 @@ void handle(AsyncWebServerRequest *request) {
   const char *prefix=original?"/arena/og/api/":"/arena/scenarios/api/v1/";
   if(!path.startsWith(prefix)){request->send(404,"application/json","{\"ok\":false,\"err\":\"not_found\"}");return;}
   const String route=path.substring(strlen(prefix));if(route.indexOf('/')>=0){request->send(404);return;}
-  const size_t limit=!original?(route=="media"?Scenario::MediaRelay::Chunk:Scenario::ChunkSize):route=="cmd"?BrainRingRuntime::OriginalCmdMax:route=="doc"?BrainRingRuntime::OriginalDocMax:route=="game"?BrainRingRuntime::OriginalGameMax:0;
+  const size_t limit=!original?(route.startsWith("media")?Scenario::MediaRelay::Chunk:Scenario::ChunkSize):route=="cmd"?BrainRingRuntime::OriginalCmdMax:route=="doc"?BrainRingRuntime::OriginalDocMax:route=="game"?BrainRingRuntime::OriginalGameMax:0;
   if(request->contentLength()>limit){request->send(413);return;}
   auto *body=static_cast<Body*>(request->_tempObject);
   const char *method=get?"GET":request->method()==HTTP_POST?"POST":request->method()==HTTP_PUT?"PUT":request->method()==HTTP_DELETE?"DELETE":"";

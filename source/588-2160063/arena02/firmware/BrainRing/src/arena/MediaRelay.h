@@ -78,9 +78,10 @@ struct MediaRelay {
   static Response stored(bool yes) {
     Response out;out.length=size_t(snprintf(out.fallback,sizeof(out.fallback),"{\"ok\":true,\"stored\":%s}",yes?"true":"false"));return out;
   }
-  // `hot`: a buzzer window is open. Copies made in advance stop completely and
-  // the picture on screen comes piece by piece, so the air stays free for buttons.
-  Response handle(const Request &r,bool hot) {
+  // `playing`: copies made in advance stop for the whole game. `hot`: a buzzer
+  // window is open, the picture on screen comes one piece at a time, so the
+  // air stays free for buttons.
+  Response handle(const Request &r,bool hot,bool playing) {
     const bool get=!strcmp(r.method,"GET"),put=!strcmp(r.method,"PUT");
     if(get&&!strcmp(r.route,"media-wants"))return r.device?list(r.now,hot):error("unauthorized",401);
     if(strcmp(r.route,"media")||(!get&&!put))return error("not_found",404);
@@ -91,7 +92,7 @@ struct MediaRelay {
     if(get){
       uint32_t screen=0,background=0;
       if(!queryNumber(r.query,"r",screen)||!queryNumber(r.query,"bg",background,true))return error("bad_request");
-      if(hot&&background)return waiting(true);
+      if(playing&&background)return waiting(true);
       if(!remember(sha,screen,offset,background!=0,r.now))return error("busy",503);
       touched=r.now;
       Piece *p=find(sha,offset);if(!p)return waiting(false);

@@ -563,6 +563,15 @@ uint8_t managedLocalRefusal(){return localRefusalReason();}
 #endif
 bool managedBusy(){return uploading||worker||fastRunning||waiting||activationPending||rebootAt||ManagedCheckpoint::held;}
 bool managedReserved(){return managedBusy()||cache.status().state;}
+// The slot still holds the button image after the last button took it. Ask the
+// loop to let it go for the game's pictures; false while a button waits for it.
+static std::atomic<bool> slotRequested{false};
+static bool buttonImageDone(){
+  if(managedBusy()||cache.status().state!=1||cache.status().role!=2)return false;
+  if(matchingButtonCache())for(auto &n:pendingNodes)if(n.pending==1)return false;
+  return true;
+}
+bool managedSlotForPictures(){if(!buttonImageDone())return false;slotRequested=true;return true;}
 static std::atomic<bool> resetDrain{false};
 bool managedHeld(){return resetDrain||ManagedCheckpoint::held;}
  // Boot admission verifies the runtime resources and whether a held game was
@@ -832,6 +841,7 @@ void managedLoop(uint32_t now){
   if(localActive)return;
 
   if(rebootAt&&int32_t(now-rebootAt)>=0){ESP.restart();return;}
+  if(slotRequested.exchange(false)&&buttonImageDone()&&cache.discard()){verifiedCache=false;state=MU_AVAILABLE;fastDiagnostic("button_image_released");}
   // Only after a boot, never while this process awaits its own restart: the
   // running image is still the old one then, and "reconciling" would cancel
   // the installation that was just confirmed.
