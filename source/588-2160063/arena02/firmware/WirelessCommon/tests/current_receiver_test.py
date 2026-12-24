@@ -82,7 +82,7 @@ bool managedGameplayAllowed(const uint8_t*){return true;}
 bool managedNewBinding(const uint8_t*){return true;}
 bool managedLocalWifi(){return false;}bool managedButtonWifi(){return false;}
 // Dropping spare game copies is what makes a refused write possible again.
-unsigned reclaimed=0;bool reclaimFrees=false;void afterReclaim();
+unsigned reclaimed=0;bool reclaimFrees=false;void (*afterReclaim)()=nullptr;
 bool scenarioReclaimStorage(){++reclaimed;if(reclaimFrees)afterReclaim();return reclaimFrees;}
 size_t settingsStorageAvailable(){return 0;}
 bool desktopAllowsButtonWake(){return true;}
@@ -109,7 +109,6 @@ using namespace BrainRadio;using namespace BrainRingRuntime;
 uint8_t mac[6]={2,2,3,4,5,6};uint8_t teams[128];int count;bool cancel;
 uint8_t poll(){return pollWireless(teams,count,cancel,clockMs);}
 void feed(Packet p){seal(p);cb(mac,(const uint8_t*)&p,sizeof(p));poll();}
-void BrainRingRuntime::afterReclaim(){radioPrefs.fail=false;}
 void expectEdge(bool down,unsigned role){InputEvent events[64];int n=wirelessEvents(events);assert(n==1&&events[0].down==down&&events[0].id==role);}
 int main(){
  blePeer.connect(7);initializeWiredPull();initializeWireless();poll();assert(cb);
@@ -128,7 +127,7 @@ int main(){
   radioPrefs.fail=true;inputMode=2;reclaimed=0;
   assert(ask(7,2)&&inputMode==2&&!reclaimed);
   assert(!ask(7,3)&&inputMode==2&&reclaimed==1);
-  reclaimFrees=true;assert(ask(7,3)&&inputMode==3&&radioPrefs.getUChar("input",0)==3);
+  afterReclaim=[]{radioPrefs.fail=false;};reclaimFrees=true;assert(ask(7,3)&&inputMode==3&&radioPrefs.getUChar("input",0)==3);
   radioPrefs.fail=true;ButtonRoster next=roster;assert(next.bind(5,mac,1)&&save(next));radioPrefs.fail=false;
   assert(save(roster)&&ask(7,2));reclaimFrees=false;
   puts("PASS full storage: input choice and pairing survive, a refused write changes nothing");
