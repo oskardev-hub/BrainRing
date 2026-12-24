@@ -28,7 +28,8 @@
     // A public-only import changes storage, not the show cue. Detaching
     // a good video to redraw the same scene restarts or pauses playback.
     if (document.querySelector('#screen .intro-scene video') || TV.node && TV.state !== 'error' ||
-        mediaEntry?.node.querySelector('audio,video')) return;
+        mediaEntry?.node.querySelector('audio,video') ||
+        (mediaEntry?.node.querySelector('img') && !mediaEntry.node.querySelector('.sub'))) return;
     if (TV.state === 'missing' || TV.state === 'error' || (TV.state === 'loading' && !TV.node)) tvStop();
     freeMedia(); lastKey = ''; rev = -1;
   }

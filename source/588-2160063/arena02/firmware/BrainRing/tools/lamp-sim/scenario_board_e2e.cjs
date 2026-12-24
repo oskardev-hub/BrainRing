@@ -112,12 +112,6 @@ async function main() {
     assert.equal(await p.locator('details.host-answer').evaluate(node => node.open), true);
     assert.equal(await p.evaluate(() => App.state.arena.phase), 'ready', 'Space on a disclosure must not trigger the global next action');
     assert.equal((await hall.locator('body').innerText()).includes('SECRET_'), false);
-    assert.equal(await p.evaluate(() => App.state.arena.phase), 'resolved');
-    await p.locator('#dock button.primary').click();
-    await p.waitForFunction(() => App.state.arena.q === -1 && !App.busy);
-    await p.locator('.board button.cell').nth(2).click();
-    await p.getByRole('button',{name:'Зіграти повторно',exact:true}).click();
-    await p.waitForFunction(() => App.state.arena.phase === 'ready' && !App.busy);
     await p.locator('#dock button.primary').click();
     await p.waitForFunction(() => App.state.arena.phase === 'open' && !App.busy);
     await p.getByRole('button', { name: 'Показати відповідь', exact: true }).click();

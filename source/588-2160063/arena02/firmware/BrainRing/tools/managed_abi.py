@@ -38,6 +38,8 @@ compatible_layouts["890c75c79039c8a1ad43a679b5ea0c72"]="a058f1e9363b90c1c5dea589
 # restarts on extend, the input round lapses after 60 s and the desktop reply
 # hides the session from non-owners. No Core/Arena member or BRGAME03 byte changes.
 compatible_layouts["ce633a2f8a6ce33b6481d492f7a130f9"]="a058f1e9363b90c1c5dea589271840a2"
+# 2160075 changes only the RGB output method. The stored layout and codec are unchanged.
+compatible_layouts["d35a0414f617d524b4fb021cefd77f31"]="a058f1e9363b90c1c5dea589271840a2"
 abi=compatible_layouts.get(abi,abi)
 header=root/'CheckpointAbi.h' 
 content='#pragma once\n#define BRAINRING_CHECKPOINT_ABI "'+abi+'"\n'
