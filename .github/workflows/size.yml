@@ -1,0 +1,13 @@
+name: Recovery image size
+on: {push: {branches: [claude/recovery-size]}}
+jobs:
+  size:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: python3 -m pip install -q platformio
+      - run: |
+          for e in https http unpack; do pio run -e $e 2>&1 | grep -E "error|Flash:|SUCCESS|FAILED" ; ls -l .pio/build/$e/firmware.bin | sed "s/^/SIZE $e /"; done
