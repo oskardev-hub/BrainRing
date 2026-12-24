@@ -29,8 +29,21 @@ final class KitArtwork extends View {
   path.quadTo(-.09f,.09f,-1,0);path.quadTo(-.09f,-.09f,0,-1);path.close();
   ink(color);c.drawPath(path,p);c.restore();
  }
+ /**
+  * The picture never changes, but it takes some seven hundred shapes under a rounded clip. Drawing
+  * them again in every frame of a page change is slow, so they are painted once per size.
+  */
+ private Bitmap picture;
  @Override protected void onDraw(Canvas c){
-  float w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
+  int w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
+  if(picture==null||picture.getWidth()!=w||picture.getHeight()!=h){
+   picture=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+   paint(new Canvas(picture),w,h);
+  }
+  c.drawBitmap(picture,0,0,null);
+ }
+ @Override protected void onDetachedFromWindow(){super.onDetachedFromWindow();picture=null;}
+ private void paint(Canvas c,float w,float h){
   c.save();
   path.reset();bounds.set(0,0,w,h);
   float corner=Math.min(w,h)*.105f;
