@@ -27,6 +27,8 @@ void scenarioCaptureLocked(Scenario::Game &,Scenario::CommandLedger &,uint32_t n
 void scenarioStoredLocked(const Scenario::Game &,bool ok);
 bool scenarioSave(const uint8_t *classic,const ControllerCore &captured,const Scenario::Game &,const Scenario::CommandLedger &);
 bool scenarioLoad(uint8_t *record,bool &exists);
+// Free settings space held by spare copies of a checkpoint proven on the filesystem.
+bool scenarioReclaimStorage();
 bool scenarioRestoreLocked(const Scenario::Game &,const Scenario::CommandLedger &,uint32_t now);
 Scenario::Response scenarioWeb(const Scenario::Request &,const char *token,bool brHeader,OperatorWeb::Peer peer,const char *origin,const char *host);
 // False when the access list is momentarily locked: not an answer about the browser.

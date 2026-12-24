@@ -13,7 +13,11 @@ struct Request {
   // Runtime-only boot guard. A Classic restart can clear this independently
   // of a damaged live scenario journal, which must remain latched.
   bool recoveryBlocked=false;
+  // False when the caller has not taken the files lock. A command that does
+  // need flash then answers NeedsFiles before it changes anything.
+  bool files=true;
 };
+constexpr int NeedsFiles=0;
 struct Response {
   int status=200;const char *type="application/json; charset=utf-8";
   TaskMemory::Buffer body;size_t length=0,total=Missing;
@@ -548,6 +552,7 @@ inline Response Service::commandRequest(const Request &request) {
   const bool fresh=!strcmp(op,"session.classic"),retry=!strcmp(op,"session.recover"),adjustClock=!strcmp(op,"timer.correct");
   const bool starting=!strcmp(op,"session.start"),closing=fresh||!strcmp(op,"session.close");
   const bool resume=!strcmp(op,"session.resume");
+  if(!request.files&&(starting||closing||retry||(!strcmp(op,"select")&&cmd["replay"].as<bool>())))return error("busy",NeedsFiles);
   TaskMemory::Object<Game> nextGame;TaskMemory::Object<ControllerCore> nextCore;
   TaskMemory::Object<Game> oldGame;TaskMemory::Object<ControllerCore> oldCore;
   uint32_t settings=0;

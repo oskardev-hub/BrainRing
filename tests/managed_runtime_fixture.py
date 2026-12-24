@@ -99,6 +99,8 @@ uint32_t managedCheckpointToken();bool managedBusy();bool managedReserved();bool
 '''
 MAIN=r'''
 #include <array>
+#include "ScenarioRuntime.h"
+bool BrainRingRuntime::scenarioReclaimStorage(){return false;}
 #define BRAINRING_UPDATE_ORIGIN "https://ota.fixture"
 #define BRAINRING_UPDATE_CA "test-root"
 #include "RuntimeContext.h"

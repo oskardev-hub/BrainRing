@@ -105,12 +105,14 @@ AuthRecovery authRecovery;
 bool finalizeTcp=false,stageChecked=false;uint32_t finalizeAt=0,verifyAt=0;
 uint32_t sentAt=0,stepAt=0;uint16_t authOffset=0;std::atomic<bool> waiting{false};bool verifyBoot=false,triedLegacy=false;
 
-bool storeNodes(){
+bool storeNodesOnce(){
   static NodeRecord next,check;next=NodeRecord();next.magic=0x324e5242;
   memcpy(next.entries,pendingNodes,sizeof(pendingNodes));next.crc=checksum(&next,offsetof(NodeRecord,crc));
   return nodes.putBytes("pending",&next,sizeof(next))==sizeof(next)&&
     nodes.getBytes("pending",&check,sizeof(check))==sizeof(check)&&!memcmp(&check,&next,sizeof(next));
 }
+// A full NVS refuses the record. Drop spare copies of the game and try again.
+bool storeNodes(){return storeNodesOnce()||(scenarioReclaimStorage()&&storeNodesOnce());}
 void loadNodes(){
   rosterRelease=nodes.getUInt("roster-rel",0);
   static NodeRecord saved;
@@ -163,13 +165,9 @@ bool localIdle(){
 // when NVS is nearly full instead of failing at the very end of a transfer.
 void reclaimSettingsStorage(){
 #if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
-  nvs_stats_t stats{};
-  if(nvs_get_stats(nullptr,&stats)!=ESP_OK||stats.free_entries>=SettingsStorageReserveEntries)return;
-  nvs_handle_t h;
-  if(nvs_open("brsession2",NVS_READWRITE,&h)!=ESP_OK)return;
-  const esp_err_t erased=nvs_erase_all(h);if(erased==ESP_OK)nvs_commit(h);nvs_close(h);
-  nvs_stats_t after{};nvs_get_stats(nullptr,&after);
-  quizLog("DBG OTA NVS reclaim free=%u->%u erase=%d",unsigned(stats.free_entries),unsigned(after.free_entries),int(erased));
+  const size_t before=settingsStorageAvailable();if(before>=SettingsStorageReserveEntries)return;
+  const bool erased=settingsStorageErase("brsession2");
+  quizLog("DBG OTA NVS reclaim available=%u->%u erase=%d",unsigned(before),unsigned(settingsStorageAvailable()),int(erased));
 #endif
 }
 // Why a phone transfer cannot start now. Sent in byte 19 of a busy (11)

@@ -130,6 +130,23 @@ struct CheckpointStore {
     }
     return selected;
   }
+  // True when the newest saved generation is readable from the filesystem, so
+  // every other copy of it is spare.
+  bool filesHoldLatest() {
+    auto memory=TaskMemory::buffer(Checkpoint::Size);if(!memory)return false;
+    auto *record=reinterpret_cast<uint8_t*>(memory.get());bool found=false;uint32_t newest=0;
+    for(unsigned slot=0;slot<2;++slot){
+      if(files.size(path(slot))!=Checkpoint::Size||!files.read(path(slot),0,record,Checkpoint::Size)||!Checkpoint::valid(record))continue;
+      const uint32_t generation=Checkpoint::Number::number(record+4);
+      if(!found||int32_t(generation-newest)>0)newest=generation;
+      found=true;
+    }
+    if(!found)return false;
+    for(unsigned slot=0;slot<2;++slot)
+      if(files.readReplica(path(slot),record,Checkpoint::Size)&&Checkpoint::valid(record)&&
+         int32_t(Checkpoint::Number::number(record+4)-newest)>0)return false;
+    return true;
+  }
   bool exists(){return files.exists(path(0))||files.exists(path(1))||files.hasReplica(path(0))||files.hasReplica(path(1));}
   bool load(uint8_t *out) {
     auto scratch=TaskMemory::buffer(Checkpoint::Size);return scratch&&latest(out,reinterpret_cast<uint8_t*>(scratch.get()))>=0;

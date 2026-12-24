@@ -167,6 +167,7 @@ void setup() {
   scenarioBegin();
   restoreClassicProgress(core.lamp.changedAt);
   restoreArenaProgress(core.lamp.changedAt);
+  scenarioReclaimStorage(); // before radio and pairing write their records
   // Power-on goes straight back to the game, no button press: a saved classic
   // game resumes where it stopped (scores, question, phase), otherwise a quiz
   // starts at READING. The ambient lamp stays available from the app or by

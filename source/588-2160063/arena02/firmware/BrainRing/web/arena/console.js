@@ -184,7 +184,13 @@ async function poll(now) {
               App.state && r.boot === App.state.boot && r.rev < App.state.rev) throw Error('bad state');
           // Elapsed timer values change on every snapshot. Rebuilding controls
           // for those alone loses keyboard focus and closes open selectors.
-          const visualState = value => JSON.stringify(value, (key, item) => key === 'left' || key === 'hardware' ? undefined : item);
+          // Each accepted press is saved a moment later. While that goes well and
+          // nothing on screen waits for it, it is not a reason to rebuild either.
+          const quietSave = value => value?.persist && (value.persist.pending || value.persist.ok) &&
+            value.arena?.state === 'running' && !value.arena.paused;
+          const hideSave = quietSave(App.state) && quietSave(r);
+          const visualState = value => JSON.stringify(value, (key, item) =>
+            key === 'left' || key === 'hardware' || hideSave && key === 'persist' ? undefined : item);
           const unchanged = !App.renderFailed && App.state && !App.state.hardware === !r.hardware && visualState(App.state) === visualState(r);
           if (App.state && r.boot !== App.state.boot) invalidateLibrary();
           if (scopeKey(r) !== scopeKey(App.state)) {

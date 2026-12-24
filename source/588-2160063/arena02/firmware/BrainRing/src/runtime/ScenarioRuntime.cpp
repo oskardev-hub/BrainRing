@@ -53,13 +53,20 @@ public:
     // replica must never starve Bluetooth/flash's internal allocation budget.
     if(packed>6500)return false;
     // The replica is optional; never let it fill NVS needed by OTA/settings.
-    if(!settingsStorageHeadroom(packed))return false;
+    // Without room the older copy goes too: it is worth less than a pairing.
+    if(!settingsStorageHeadroom(packed)){
+      if(hasReplica(path))settingsStorageErase("brsession2",slot?"slot1":"slot0");
+      if(!settingsStorageHeadroom(packed))return false;
+    }
     auto internal=TaskMemory::internalBuffer(packed);if(!internal)return false;
     memcpy(internal.get(),buffer.get(),packed);buffer.reset();SettingsNvs backend("brsession2");
     return backend.write(slot,reinterpret_cast<uint8_t*>(internal.get()),packed);
   }
 } scenarioFiles;
 SemaphoreHandle_t scenarioFilesLock=nullptr;
+// Web requests take turns here. A save holds only the files lock, for as long
+// as the flash needs; screens and presses must not wait for it.
+SemaphoreHandle_t scenarioTurnLock=nullptr;
 } // namespace
 // Once per boot, before any game starts: keep the score of a game the retired
 // «Покоління» mode of 588 left unfinished (see arena/LegacyOriginal.h).
@@ -76,8 +83,9 @@ bool resizeAllowed(void *,unsigned count,bool starting){
 bool sha(const uint8_t *in,size_t n,uint8_t *out){return mbedtls_sha256_ret(in,n,out,0)==0;}
 uint32_t randomSession(){return esp_random();}
 struct FilesGuard {
-  bool held=false;explicit FilesGuard(TickType_t wait=0){held=scenarioFilesLock&&xSemaphoreTake(scenarioFilesLock,wait)==pdTRUE;}
-  ~FilesGuard(){if(held)xSemaphoreGive(scenarioFilesLock);}
+  bool held=false;decltype(scenarioFilesLock) gate;
+  explicit FilesGuard(TickType_t wait=0,decltype(scenarioFilesLock) use=scenarioFilesLock):gate(use){held=gate&&xSemaphoreTake(gate,wait)==pdTRUE;}
+  ~FilesGuard(){if(held)xSemaphoreGive(gate);}
 };
 Scenario::HostGesture scenarioHost;
 int cueFor(Scenario::Result result,uint8_t phase,bool hold) {
@@ -100,6 +108,7 @@ bool sameOrigin(const char *origin,const char *host,bool tls) {
 }
 void scenarioBegin() {
   if(!scenarioFilesLock)scenarioFilesLock=xSemaphoreCreateMutex();
+  if(!scenarioTurnLock)scenarioTurnLock=xSemaphoreCreateMutex();
   if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->bindClassicHall();scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->devices=[](void *,Scenario::HardwareStatus &out){out=hardwareNow;};scenario->hash=sha;scenario->random=randomSession;}}
 }
 // Radio sessions belong to the loop task; web tasks only see this copy.
@@ -181,6 +190,14 @@ bool scenarioLoad(uint8_t *record,bool &exists) {
   Scenario::CheckpointStore storage(scenarioFiles);exists=!quizFilesystemReady()||storage.exists();
   return storage.load(record); // NVS can still supply a good checkpoint.
 }
+bool scenarioReclaimStorage() {
+  if(settingsStorageAvailable()>=SettingsStorageReserveEntries)return false;
+  FilesGuard guard(pdMS_TO_TICKS(2000));if(!guard.held)return false;
+  Scenario::CheckpointStore storage(scenarioFiles);if(!storage.filesHoldLatest())return false;
+  const size_t before=settingsStorageAvailable();settingsStorageReclaim();const size_t after=settingsStorageAvailable();
+  quizLog("SETTINGS NVS reclaim available=%u->%u",unsigned(before),unsigned(after));
+  return after>before;
+}
 bool scenarioRestoreLocked(const Scenario::Game &g,const Scenario::CommandLedger &ledger,uint32_t now) {
   FilesGuard guard(pdMS_TO_TICKS(2000));return guard.held&&scenario&&scenario->restore(g,ledger,now);
 }
@@ -189,8 +206,20 @@ Scenario::Response scenarioWeb(const Scenario::Request &original,const char *tok
   if(strcmp(request.method,"GET")&&(!brHeader||!sameOrigin(origin,host,peer.tls)))return Scenario::error("forbidden",403);
   const bool hall=!strcmp(request.route,"public")&&!strcmp(request.method,"GET"); // needs no login
   if(!hall&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
-  FilesGuard files(pdMS_TO_TICKS(20));if(!files.held)return Scenario::error("busy",503);
   if(!scenario)return Scenario::error("memory",503);
+  // The state of the game lives in memory under the game lock.
+  if(!strcmp(request.method,"GET")&&(hall||!strcmp(request.route,"state"))){
+    xSemaphoreTake(lock,portMAX_DELAY);request.recoveryBlocked=sessionRecoveryBlockedLocked();xSemaphoreGive(lock);
+    return scenario->handle(request);
+  }
+  FilesGuard turn(pdMS_TO_TICKS(20),scenarioTurnLock);if(!turn.held)return Scenario::error("busy",503);
+  if(!strcmp(request.route,"cmd")){
+    request.files=false;
+    xSemaphoreTake(lock,portMAX_DELAY);request.recoveryBlocked=sessionRecoveryBlockedLocked();xSemaphoreGive(lock);
+    auto quick=scenario->handle(request);if(quick.status!=Scenario::NeedsFiles)return quick;
+    request.files=true;
+  }
+  FilesGuard files(pdMS_TO_TICKS(20));if(!files.held)return Scenario::error("busy",503);
   xSemaphoreTake(lock,portMAX_DELAY);
   request.recoveryBlocked=sessionRecoveryBlockedLocked();
   const uint32_t oldSession=scenario->game?scenario->game->sessionId:0;
