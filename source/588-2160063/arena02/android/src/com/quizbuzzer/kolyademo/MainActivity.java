@@ -59,18 +59,27 @@ public class MainActivity extends Activity {
   // may only resume the same controller, never another lamp nearby.
   private Runnable afterLink;
   private String restorePeer="";
+  String linkTarget="";
   private long linkUntil;
   String currentPeer(){
     try{return mini!=null&&mini.connected()&&mini.gatt!=null?mini.gatt.getDevice().getAddress():"";}
     catch(SecurityException denied){return "";}
   }
-  void cancelDestination(){afterLink=null;restorePeer="";}
-  void withLamp(Runnable action){
+  private final Runnable expireDestination=this::cancelDestination;
+  TextView linkTargetLabel;
+  void cancelDestination(){
+    handler.removeCallbacks(expireDestination);
+    afterLink=null;restorePeer="";linkTarget="";
+    if(linkTargetLabel!=null){linkTargetLabel.setVisibility(View.GONE);linkTargetLabel=null;}
+  }
+  void withLamp(Runnable action){withLamp("",action);}
+  void withLamp(String destination,Runnable action){
     cancelDestination();
-    if(localMode)return;
+    if(localMode){messages.info("У локальній грі лампа недоступна");return;}
     if(mini.connected()){action.run();return;}
     linkUntil=android.os.SystemClock.elapsedRealtime()+90000;
-    afterLink=action;
+    afterLink=action;linkTarget=destination;
+    handler.postDelayed(expireDestination,90000);
     selectPage(0);
     if(!mini.active())startMiniScan();
   }
@@ -82,8 +91,13 @@ public class MainActivity extends Activity {
       if(same)afterLink=()->remote.show();
     }
     Runnable action=afterLink;
-    afterLink=null;
-    if(action!=null&&android.os.SystemClock.elapsedRealtime()<linkUntil&&!remote.visible()&&!UpdateCoordinator.busy(this)&&!controllerLampMode)action.run();
+    cancelDestination();
+    if(action==null)return;
+    if(android.os.SystemClock.elapsedRealtime()>=linkUntil||remote.visible()||UpdateCoordinator.busy(this)||controllerLampMode){
+      messages.info("Лампу підключено. Відкрийте потрібний розділ ще раз");
+      return;
+    }
+    action.run();
   }
 
   LedSettings led = new LedSettings();
@@ -314,6 +328,7 @@ public class MainActivity extends Activity {
           else put(miniStatus, value);
         }
         quizGameScreen.refreshReturnToQuiz();
+        quizGameScreen.transportChanged();
         if(mini!=null&&mini.connected()&&(afterLink!=null||!restorePeer.isEmpty()))handler.post(MainActivity.this::continueLink);
         if (!destroyed && root != null && mini != null && (shownConnection != mini.connected() || shownActivity != mini.active())) {
           shownConnection = mini.connected();
@@ -516,6 +531,7 @@ public class MainActivity extends Activity {
 
   final Runnable connectionRebuild=new Runnable(){public void run(){if(!destroyed&&root!=null){build();continueLink();}}};
   void build() {
+    messages.clear();
     final float preservedNav=navigationBackground!=null?navigationBackground.position:navIndex();
     if (mainScroll != null && builtPage >= 0)
       pageScroll[builtPage] = mainScroll.getScrollY();
@@ -578,17 +594,20 @@ public class MainActivity extends Activity {
     brandTitle.setHorizontallyScrolling(false);
     if (Build.VERSION.SDK_INT >= 26)
       brandTitle.setAutoSizeTextTypeUniformWithConfiguration(15,28,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-    brandTitle.setTypeface(UiType.display(this));
-    brandTitle.setLetterSpacing(-.02f);
+    brandTitle.setTypeface(UiType.heavy(this));
+    brandTitle.setLetterSpacing(-.04f);
     brandTitle.setMaxLines(Build.VERSION.SDK_INT >= 26 ? 1 : 2);
     brandTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
     if(android.os.Build.VERSION.SDK_INT>=28)brandTitle.setAccessibilityHeading(true);
     left.addView(brandTitle);
-    gap(left, 6);
+    gap(left, 2);
     left.addView(headerBadge = text("", 13, MUTED));
     headerBadge.setGravity(Gravity.CENTER_VERTICAL);
+    headerBadge.setTypeface(UiType.medium());
+    if(localMode)headerBadge.setVisibility(View.GONE);
     if (!localMode) {
       headerBadge.setOnClickListener(v -> miniOptions());
+      headerBadge.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x22ffffff),null,shape(0xffffffff,15,0)));
       headerBadge.setFocusable(true);
       headerBadge.setMinHeight(dp(48));
     }
@@ -597,6 +616,11 @@ public class MainActivity extends Activity {
       gameActions=iconButton(19,"Дії гри",null);
       header.addView(gameActions,new LinearLayout.LayoutParams(dp(48),dp(48)));
     }else{
+      if(page==0 && !mini.connected() && !localMode && !mini.active() && !compact()){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(48));
+        lp.rightMargin=dp(8);
+        header.addView(iconButton(14,"Оновлення",v->SoftwareUpdateScreen.show(this)),lp);
+      }
       header.addView(iconButton(15,"Довідка",v->HelpScreen.show(this)),new LinearLayout.LayoutParams(dp(48),dp(48)));
     }
 
@@ -614,7 +638,7 @@ public class MainActivity extends Activity {
     if(page==1)teamScreen.attachDropTarget(header);
     // The title (and settings tabs) scroll with the content; nothing is pinned to the screen top.
     body.addView(header);
-    gap(body, 16);
+    gap(body, 12);
     body.setPadding(0, 0, 0, dp(8));
     scroll.addView(body);
     // Restore before first paint; a posted restore shows the top before jumping back.
@@ -662,7 +686,7 @@ public class MainActivity extends Activity {
     FrameRatePolicy.view(nav);
     nav.setPadding(dp(5),dp(5),dp(5),dp(5));
     int selection=navIndex();
-    navigationBackground=new NavCapsuleDrawable(root,nav,dp(22),animateNextPage?navigationFrom:preservedNav,selection,NAV_LABELS.length);
+    navigationBackground=new NavCapsuleDrawable(root,nav,dp(15),animateNextPage?navigationFrom:preservedNav,selection,NAV_LABELS.length);
     nav.setBackground(navigationBackground);
     nav.setElevation(0);
     float tabTextSize = 0;
@@ -675,9 +699,9 @@ public class MainActivity extends Activity {
       item.setSelected(selected);
       Motion.press(item);
       ProductIcon icon = new ProductIcon(this, NAV_ICONS[i], selected ? ACC : MUTED);
-      item.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
-      gap(item, 4);
-      TextView label = text(NAV_LABELS[i], 11, selected ? INK : MUTED);
+      item.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+      gap(item, 5);
+      TextView label = text(NAV_LABELS[i], 11, selected ? ACC : MUTED);
       bold(label);
       // Keep all four full labels at the same size. At large font scales
       // only the fixed tab captions have to fit a finite width.
@@ -697,11 +721,11 @@ public class MainActivity extends Activity {
       item.setFocusable(true);
       item.setOnClickListener(new View.OnClickListener() {
         public void onClick(View v) {
-          selectTab(target);
+          if(v.isShown()&&v.isEnabled()){UiWidgets.tick(v);selectTab(target);}
         }
       });
       item.setMinimumHeight(dp(56));
-      item.setPadding(dp(2), dp(6), dp(2), dp(6));
+      item.setPadding(dp(2), dp(7), dp(2), dp(4));
       nav.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
     }
     final LinearLayout saveBar=col();
@@ -790,6 +814,7 @@ public class MainActivity extends Activity {
   void goPage(int target) { goTo(target, settingsSection); }
 
   void goTo(int target, int section) {
+    if(target!=0)cancelDestination();
     if(!game.externalControl)game.releaseAll(now());
     if (page == 2 && settingsSection == 0 && !(target == 2 && section == 0))
       draftLoaded = false;
@@ -1003,6 +1028,7 @@ public class MainActivity extends Activity {
   class TeamTile extends LinearLayout {
 
     final int i;
+    final boolean spacious;
 
     int pointerId = -1;
     private String pressedScope;
@@ -1010,7 +1036,7 @@ public class MainActivity extends Activity {
     private boolean currentTouch() {
       String before = pressedScope;
       pressedScope = null;
-      if (!isEnabled() || tiles[i] != this || destroyed || !ownsSession()) return false;
+      if (!isEnabled() || !isShown() || tiles[i] != this || destroyed || !foreground || !ownsSession()) return false;
       if (before != null && (before.isEmpty() || !before.equals(quizGameScreen.actionScope()))) {
         toast("Стан гри змінився. Перевірте питання та команду.");
         return false;
@@ -1026,46 +1052,58 @@ public class MainActivity extends Activity {
       super(MainActivity.this);
       i = id;
       setOrientation(VERTICAL);
-      setPadding(dp(14), dp(12), dp(14), dp(10));
+      android.content.res.Configuration layout=getResources().getConfiguration();
+      spacious=layout.screenHeightDp>=840 && layout.screenWidthDp>=390 && !compact() && game.teamCount<=4;
+      setPadding(dp(14),dp(spacious?16:12),dp(14),dp(spacious?14:10));
       setGravity(Gravity.START);
       setFocusable(true);
       setClickable(true);
       setElevation(0);
-      // Scoreboard tile: short team-colour bar, name, large score, optional state.
+      LinearLayout lane=row();
       dot = new View(MainActivity.this);
-      LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(dp(26), dp(4));
-      bar.bottomMargin = dp(8);
-      addView(dot, bar);
-      name = text("", 14, INK);
+      LinearLayout.LayoutParams swatch=new LinearLayout.LayoutParams(dp(10),dp(10));
+      swatch.rightMargin=dp(8);
+      lane.addView(dot,swatch);
+      name=text("",spacious?16:14,INK);
       bold(name);
       name.setMaxLines(2);
       name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-      addView(name);
-      score = text("", 32, INK);
-      score.setTypeface(UiType.display(MainActivity.this));
+      lane.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+      addView(lane,new LinearLayout.LayoutParams(-1,-2));
+      score=text("",32,INK);
+      score.setTypeface(UiType.heavy(MainActivity.this));
       score.setIncludeFontPadding(false);
-      score.setPadding(0, dp(2), 0, dp(2));
+      score.setPadding(0,dp(5),0,0);
       addView(score);
-      state = text("", 12, MUTED);
+      state=text("",12,INK);
       state.setMaxLines(2);
       state.setEllipsize(android.text.TextUtils.TruncateAt.END);
       addView(state);
       setOnClickListener(new OnClickListener() {
 
         public void onClick(View v) {
-          if (currentTouch()) tap(i);
+          if (currentTouch()) {UiWidgets.tick(v);tap(i);}
         }
+      });
+      setOnKeyListener((v,key,event)->{
+        if(key!=KeyEvent.KEYCODE_ENTER&&key!=KeyEvent.KEYCODE_NUMPAD_ENTER&&key!=KeyEvent.KEYCODE_DPAD_CENTER)return false;
+        if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)
+          pressedScope=quizGameScreen.actionScope();
+        if(event.getAction()==KeyEvent.ACTION_UP&&event.isCanceled()){
+          pressedScope=null;v.setPressed(false);return true;
+        }
+        return false;
       });
       setOnLongClickListener(new OnLongClickListener() {
 
         public boolean onLongClick(View v) {
-          if (!currentTouch()) return true;
+          if (!currentTouch() || !isShown()) return true;
           if (mini.connected() && remoteMode && led.pin == 48) {
-            if(dispatchGameCommand(2,i)!=SessionRepository.CommandResult.ACCEPTED)toast("Лампа зайнята. Повторіть дію");
+            quizGameScreen.sendGameCommand(2,i);
             return true;
           }
           if (mini.connected()) {
-            toast("Натисніть фізичну кнопку команди");
+            messages.info("Натисніть фізичну кнопку команди");
             return true;
           }
           boolean accepted = game.press(i, now());
@@ -1103,13 +1141,15 @@ public class MainActivity extends Activity {
       put(score, String.valueOf(game.scores[i]));if(changedScore)Motion.pulse(score);
       // While a team is answering the verdict buttons cover the lower grid: shrink the tiles.
       boolean answering = game.phase == Game.WON || game.phase == Game.EXPIRED;
-      score.setTextSize(compact() ? 26 : answering ? 24 : 32);
+      int size=compact()?26:spacious?(answering?32:38):answering?24:32;
+      if(score.getText().length()>4)size=Math.min(size,22);
+      score.setTextSize(size);
       setMinimumHeight(dp(compact() ? 64 : answering ? 74 : 92));
-      if(!Integer.valueOf(game.colors[i]).equals(dot.getTag())){dot.setBackground(shape(game.colors[i], 3, 0));dot.setTag(Integer.valueOf(game.colors[i]));}
+      if(!Integer.valueOf(game.colors[i]).equals(dot.getTag())){dot.setBackground(shape(game.colors[i], 6, 0x40ffffff));dot.setTag(Integer.valueOf(game.colors[i]));}
       boolean managed = gameHub.scenario();
       boolean selected = !managed && game.winner == i && (game.phase == Game.WON || game.phase == Game.EXPIRED || game.phase == Game.DONE);
       setSelected(selected);
-      style(this, selected ? blend(game.colors[i], WHITE, .9f) : WHITE, selected ? game.colors[i] : LINE);
+      ArenaPanel.score(MainActivity.this,this,game.colors[i],selected);
       if (managed) {
         // The scenario console owns input. These are scores, not failing buttons.
         setEnabled(false);
@@ -1175,6 +1215,7 @@ public class MainActivity extends Activity {
 
     float fraction;
     int tint=ACC;
+    boolean rail;
 
     Meter() {
       super(MainActivity.this);
@@ -1182,16 +1223,36 @@ public class MainActivity extends Activity {
 
     /** The timer is drawn as the lamp's own ring: a track and a lit arc that shrinks clockwise. */
     protected void onDraw(Canvas c) {
-      float stroke=dp(7),size=Math.min(getWidth(),getHeight())-stroke-dp(4);
+      if(rail){
+        float ratio=Math.max(0f,Math.min(1f,fraction));
+        int count=Math.max(16,Math.min(60,Math.round(getWidth()/(float)Math.max(1,dp(7)))));
+        float pitch=getWidth()/(float)count;
+        paint.setStyle(Paint.Style.FILL);
+        for(int i=0;i<count;i++){
+          float inset=(i%5==0)?0:getHeight()*.16f;
+          paint.setColor(i<ratio*count?UiPalette.ON_IRIS:0x3519162b);
+          c.drawRoundRect(i*pitch,inset,i*pitch+pitch*.62f,getHeight()-inset,dp(1),dp(1),paint);
+        }
+        return;
+      }
+      float stroke=dp(5),size=Math.min(getWidth(),getHeight())-stroke-dp(13);
       if(size<=0)return;
       float cx=getWidth()/2f,cy=getHeight()/2f,r=size/2f;
       paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeWidth(stroke);
-      paint.setColor(0xff262931);c.drawCircle(cx,cy,r,paint);
+      paint.setColor(LINE);c.drawCircle(cx,cy,r,paint);
       float progress=Math.max(0,Math.min(1,fraction));
+      int save=c.save();
+      paint.setStrokeWidth(Math.max(1,dp(1)));
+      for(int i=0;i<60;i++) {
+        paint.setColor(i<progress*60 ? tint : LINE);
+        c.drawLine(cx,cy-r-dp(5),cx,cy-r-dp(i%5==0?8:6),paint);
+        c.rotate(6,cx,cy);
+      }
+      c.restoreToCount(save);
       if(progress>0){
         paint.setColor((tint&0xffffff)|0x33000000);paint.setStrokeWidth(stroke*2.4f);
         c.drawArc(cx-r,cy-r,cx+r,cy+r,-90,360*progress,false,paint);
-        paint.setColor(tint);paint.setStrokeWidth(stroke);
+        paint.setColor(blend(tint,INK,.13f));paint.setStrokeWidth(stroke);
         c.drawArc(cx-r,cy-r,cx+r,cy+r,-90,360*progress,false,paint);
       }
     }
@@ -1328,8 +1389,10 @@ public class MainActivity extends Activity {
     }
   }
 
+  final ActionFeedback messages=new ActionFeedback(this);
+
   void toast(String value) {
-    Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
+    messages.system(value);
   }
 
   boolean save(boolean synchronous) { return save(synchronous,false); }
@@ -1494,6 +1557,7 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onPause() {
+    messages.clear();
     startupPaused = true;
     startupResumed = false;
     if (!startupReady) {
@@ -1544,6 +1608,7 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    messages.clear();
     if (!startupReady) {
       destroyed = true;
       if (startupHold != null) startupHold.abandon();
@@ -1656,7 +1721,7 @@ public class MainActivity extends Activity {
   private final TeamScreen teamScreen = new TeamScreen(this);
 
   void showDiagnostics(){settingsScreen.showDebug();}
-  private final SettingsScreen settingsScreen = new SettingsScreen(this);
+  final SettingsScreen settingsScreen = new SettingsScreen(this);
 
   final DeviceScreen deviceScreen = new DeviceScreen(this);
 

@@ -176,7 +176,7 @@ public class KnownKitEntryTest {
     SharedPreferences saved=a.getSharedPreferences("rehearsal",0);
     java.util.Map<String,?> before=saved.getAll();
     a.build();noPractice(a.root);
-    assertNotNull(find("Знайти іншу лампу"));
+    assertNotNull(find("Змінити лампу"));
     allow();
     find("Відновити зв’язок").performClick();
     Shadows.shadowOf(Looper.getMainLooper()).idle();
@@ -202,7 +202,7 @@ public class KnownKitEntryTest {
     a.miniOptions();
     AlertDialog menu=ShadowAlertDialog.getLatestAlertDialog();
     noPractice(menu.getWindow().getDecorView());
-    assertNotNull(ActivitySmokeTest.findText(menu.getWindow().getDecorView(),"Знайти іншу лампу"));
+    assertNotNull(ActivitySmokeTest.findText(menu.getWindow().getDecorView(),"Змінити лампу"));
     assertNotNull(ActivitySmokeTest.findText(menu.getWindow().getDecorView(),"Від’єднати й забути лампу"));
     menu.dismiss();
     assertTrue(a.mini.connected());
@@ -243,7 +243,7 @@ public class KnownKitEntryTest {
     Shadows.shadowOf(Looper.getMainLooper()).idle();
     assertFalse(a.mini.active());
     assertEquals(KIT,prefs.getString("controllerAddress",""));
-    assertTrue(find("Знайти іншу лампу").isEnabled());
+    assertTrue(find("Змінити лампу").isEnabled());
     assertTrue(find("Відновити зв’язок").isEnabled());
   }
 

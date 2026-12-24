@@ -4,9 +4,9 @@
   <path android:fillColor="@color/brainring_background"
       android:pathData="M10,1 H30 A9,9 0,0,1 39,10 V30 A9,9 0,0,1 30,39 H10 A9,9 0,0,1 1,30 V10 A9,9 0,0,1 10,1 Z"/>
   <group android:translateX="4" android:translateY="4">
-    <path android:strokeColor="#F5C976" android:strokeWidth="3" android:strokeLineCap="round"
+    <path android:strokeColor="#D7FA59" android:strokeWidth="3" android:strokeLineCap="round"
         android:pathData="M28.977,12.279 A13.5,13.5 0,1,1 19.721,3.023"/>
-    <path android:fillColor="#F5C976"
+    <path android:fillColor="#D7FA59"
         android:pathData="M16,8.5 A7.5,7.5 0,1,1 16,23.5 A7.5,7.5 0,1,1 16,8.5 Z"/>
   </group>
 </vector>

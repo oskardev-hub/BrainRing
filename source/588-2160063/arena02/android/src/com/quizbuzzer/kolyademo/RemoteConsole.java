@@ -423,7 +423,7 @@ final class RemoteConsole {
     boolean compact = host.compact();
     if (compact) scroll.setFadingEdgeLength(host.dp(16));
     phasePanel = host.col();
-    phasePanel.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));
+    phasePanel.setPadding(host.dp(16),host.dp(16),host.dp(16),host.dp(16));
     LinearLayout headline=host.row();
     phasePanel.addView(headline);
     LinearLayout cue = host.col();
@@ -471,10 +471,13 @@ final class RemoteConsole {
     if (!compact) body.addView(phasePanel,phaseLayout);
 
     questionPanel = host.card();
+    questionPanel.setBackground(host.shape(UiPalette.VIOLET,22,0));
     meta = host.text("", 13, host.MUTED);
     meta.setPadding(0, 0, 0, host.dp(8));
     questionPanel.addView(meta);
     questionText = host.text("", compact ? 17 : 21, host.INK);
+    questionText.setTypeface(UiType.medium());
+    questionText.setLineSpacing(host.dp(2),1.05f);
     questionPanel.addView(questionText);
     answerRow = host.col();
     host.gap(answerRow, 12);
@@ -1502,7 +1505,7 @@ final class RemoteConsole {
       showScore(score);
     } else if ("open".equals(phase)) setPhase("Відповіді відкрито", "",
         RemotePresentation.action(a) == RemotePresentation.Action.MANUAL ?
-            "Без кнопок · оберіть команду вручну" : "Команди тиснуть кнопки", 0xff1d2a20, UiPalette.SUCCESS);
+            "Без кнопок · оберіть команду вручну" : "Команди тиснуть кнопки", UiPalette.SUCCESS_SOFT, UiPalette.SUCCESS);
     else if ("ready".equals(phase)) setPhase(questionSealed ? "Почніть ставки" : "Прочитайте питання", "",
         questionSealed ? "Спочатку зберіть ставки команд." : "Прийом відповідей ще закритий", host.SOFT, host.INK);
     else if (entries!=null) setPhase(entries.title(),"",questionSealed ?
@@ -1913,7 +1916,7 @@ final class RemoteConsole {
       final int index = i; final String name = t.optString("name");
       LinearLayout chip = host.col(); chip.setPadding(host.dp(14), host.dp(10), host.dp(14), host.dp(10));
       int color = teamColor(t);
-      chip.setBackground(host.shape(i == answering ? blend(color) : host.WHITE, 16, 0));
+      chip.setBackground(new ArenaPanel(host,color,16,true,i==answering));
       LinearLayout teamLine=host.row();
       teamLine.setGravity(Gravity.CENTER_VERTICAL);
       View marker=new View(host);

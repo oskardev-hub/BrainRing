@@ -35,17 +35,10 @@ public final class ProductIcon extends View {
     path.reset();
     switch(symbol) {
       case 0:
-        path.moveTo(3, 11);
-        path.lineTo(12, 3);
-        path.lineTo(21, 11);
-        c.drawPath(path, p);
-        path.reset();
-        path.moveTo(5, 10);
-        path.lineTo(5, 21);
-        path.lineTo(19, 21);
-        path.lineTo(19, 10);
-        c.drawPath(path, p);
-        c.drawRect(10, 15, 14, 21, p);
+        p.setStrokeWidth(2);
+        c.drawArc(2.5f,2.5f,21.5f,21.5f,-16,302,false,p);
+        p.setStyle(Paint.Style.FILL);
+        c.drawCircle(12,12,5,p);
         break;
       case 1:
         c.drawCircle(9, 7, 3, p);
@@ -96,7 +89,13 @@ public final class ProductIcon extends View {
       case 13:
         c.drawRect(8,8,16,16,p);c.drawLine(12,3,12,8,p);c.drawLine(12,16,12,21,p);c.drawLine(3,12,8,12,p);c.drawLine(16,12,21,12,p);break;
       case 14:
-        c.drawArc(3,3,21,21,-75,305,false,p);path.moveTo(21,3);path.lineTo(21,9);path.lineTo(15,9);c.drawPath(path,p);break;
+        // A download into a tray distinguishes software updates from reconnect.
+        path.moveTo(12,3);path.lineTo(12,14);
+        path.moveTo(7.5f,9.5f);path.lineTo(12,14);path.lineTo(16.5f,9.5f);
+        path.moveTo(3.5f,15);path.lineTo(3.5f,18);
+        path.quadTo(3.5f,20.5f,6,20.5f);path.lineTo(18,20.5f);
+        path.quadTo(20.5f,20.5f,20.5f,18);path.lineTo(20.5f,15);
+        c.drawPath(path,p);break;
       case 15: // help
         c.drawCircle(12,12,9.5f,p);path.moveTo(9.2f,9.4f);path.cubicTo(9.4f,6.2f,14.8f,6.2f,14.8f,9.4f);path.cubicTo(14.8f,11.6f,12,11.8f,12,14.2f);c.drawPath(path,p);
         p.setStyle(Paint.Style.FILL);c.drawCircle(12,17.4f,1.1f,p);break;
@@ -116,6 +115,18 @@ public final class ProductIcon extends View {
         path.moveTo(9,5);path.lineTo(16,12);path.lineTo(9,19);c.drawPath(path,p);break;
       case 22: // browser / cast to hall screen
         c.drawRoundRect(2.5f,4,21.5f,17,2.5f,2.5f,p);c.drawLine(2.5f,8,21.5f,8,p);c.drawLine(9,20.5f,15,20.5f,p);break;
+      case 23: // skip question
+        path.moveTo(5,5);path.lineTo(15,12);path.lineTo(5,19);path.close();
+        c.drawPath(path,p);c.drawLine(19,5,19,19,p);break;
+      case 24: // edit
+        path.moveTo(4,16);path.lineTo(16,4);path.lineTo(20,8);path.lineTo(8,20);
+        path.lineTo(4,20);path.close();c.drawPath(path,p);c.drawLine(13,7,17,11,p);break;
+      case 25: // stop
+        c.drawRoundRect(4,4,20,20,4,4,p);p.setStyle(Paint.Style.FILL);c.drawRoundRect(9,9,15,15,1,1,p);break;
+      case 26: // new
+        c.drawCircle(12,12,9,p);c.drawLine(8,12,16,12,p);c.drawLine(12,8,12,16,p);break;
+      case 27: // disconnect
+        c.drawArc(3,3,21,21,-55,290,false,p);c.drawLine(12,2,12,12,p);break;
       case TRASH:
         c.drawLine(4, 6, 20, 6, p);
         c.drawLine(9, 3, 15, 3, p);

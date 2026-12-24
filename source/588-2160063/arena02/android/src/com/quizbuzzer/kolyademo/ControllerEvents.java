@@ -80,6 +80,12 @@ final class ControllerEvents {
           host.ruleFieldsSeen |= 2;
         if (host.ruleFieldsSeen == 3) {
           if (!host.mini.pendingChanges() && ControllerRulesDraft.observed(host)) {
+            final int generation=host.mini.connectionGeneration;
+            host.handler.post(()->{
+              if(host.foreground&&!host.destroyed&&host.ownsSession()&&host.mini.connected()
+                  &&generation==host.mini.connectionGeneration&&!ControllerRulesDraft.pending(host))
+                host.messages.done("Лампа підтвердила правила");
+            });
             if (host.page == 2 && !host.draftDirty())
               host.draftLoaded = false;
           }

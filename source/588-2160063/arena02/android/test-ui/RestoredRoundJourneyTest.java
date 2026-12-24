@@ -485,4 +485,22 @@ public class RestoredRoundJourneyTest {
     assertFalse("late confirmation must never clear a newer game's scores",dialog.isShowing());
     assertTrue(a.mini.commands.isEmpty());
   }
+
+  @Test public void duplicateTeamTapIsNotRequeuedAndOtherTeamsAreIndependent() {
+    configure(1);status(Game.OPEN,1,15,582);team(0,Game.OPEN,0x83);team(1,Game.OPEN,0x83);
+    a.led.pin=48;a.render();
+    a.tiles[0].performClick();a.tiles[0].performClick();a.tiles[1].performClick();
+    assertEquals(2,a.mini.commands.size());
+    assertEquals(0,a.mini.commands.peekFirst()[3]);assertEquals(1,a.mini.commands.peekLast()[3]);
+  }
+  @Test public void waitingLabelTracksQueueWithoutChangingGame() {
+    configure(1);status(Game.READING,0,15,583);team(0,Game.READING,0x83);a.render();
+    a.primary.performClick();
+    assertEquals(1,a.mini.commands.size());assertFalse(a.primary.isEnabled());
+    assertEquals(Game.READING,a.game.phase);
+    assertTrue(a.primary.getText().toString().contains("Очікуємо"));
+    a.primary.performClick();assertEquals(1,a.mini.commands.size());
+    a.mini.commands.clear();a.render();
+    assertTrue(a.primary.isEnabled());assertEquals("Відкрити кнопки",a.primary.getText().toString());
+  }
 }

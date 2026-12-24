@@ -48,13 +48,47 @@ final class UiWidgets {
     return host.theme.shape(fill,host.dp(radius),border,host.dp(1));
   }
 
+  static void tick(View v){
+    // Native touch preferences (including global haptics off) are respected.
+    if(v.isInTouchMode() && v.isHapticFeedbackEnabled())
+      v.performHapticFeedback(Build.VERSION.SDK_INT>=27?HapticFeedbackConstants.VIRTUAL_KEY_RELEASE:HapticFeedbackConstants.VIRTUAL_KEY);
+  }
+
+  static View.OnClickListener activate(View.OnClickListener action){
+    if(action==null)return null;
+    return v->{
+      if(!v.isEnabled()||!v.isShown())return;
+      tick(v);
+      action.onClick(v);
+    };
+  }
+
+  static void interactive(View item,View.OnClickListener action){
+    item.setFocusable(true);
+    item.setAccessibilityDelegate(BUTTON_ROLE);
+    item.setOnClickListener(activate(action));
+    Motion.press(item);
+  }
+
   void style(View v, int fill, int border) {
     long key = ((long) fill << 32) | (border & 0xffffffffL);
     Object old = v.getTag();
     if (old instanceof Long && ((Long) old).longValue() == key)
       return;
     v.setTag(Long.valueOf(key));
-    v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff), host.shape(fill, 18, border), null));
+    int radius=fill==host.ACC?28:15;
+    boolean bright=fill==host.ACC||fill==UiPalette.SUCCESS||fill==UiPalette.IRIS||fill==UiPalette.DANGER;
+    int press=bright?0x30000000:0x35c6bcff;
+    StateListDrawable layers=new StateListDrawable();
+    layers.addState(new int[]{-android.R.attr.state_enabled},host.shape(fill,radius,border));
+    int down=Color.alpha(fill)<128?0x4119162b:host.blend(fill,bright?Color.BLACK:UiPalette.IRIS,.17f);
+    layers.addState(new int[]{android.R.attr.state_pressed},host.shape(down,radius,border));
+    GradientDrawable focus=host.shape(fill,radius,border);
+    focus.setStroke(host.dp(2),bright?host.INK:UiPalette.IRIS);
+    layers.addState(new int[]{android.R.attr.state_focused},focus);
+    layers.addState(new int[]{},host.shape(fill,radius,border));
+    v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(press),
+        layers,host.shape(Color.WHITE,radius,0)));
   }
 
   TextView text(String value, int size, int color) {
@@ -113,11 +147,11 @@ final class UiWidgets {
     v.setGravity(Gravity.CENTER);
     v.setMinHeight(host.dp(52));
     v.setPadding(host.dp(16), host.dp(12), host.dp(16), host.dp(12));
-    if (fill == host.ACC) {host.theme.text.remove(v);v.setTextColor(host.ON_ACC);}
+    if (fill == host.ACC) {host.theme.text.remove(v);v.setTextColor(host.ON_ACC);v.setTypeface(Typeface.DEFAULT_BOLD);}
     host.style(v, fill, fill == host.WHITE ? host.LINE : 0);
     v.setFocusable(true);
     v.setAccessibilityDelegate(BUTTON_ROLE);
-    v.setOnClickListener(listener);
+    v.setOnClickListener(activate(listener));
     Motion.press(v);
     return v;
   }
@@ -130,7 +164,7 @@ final class UiWidgets {
     box.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x30ffffff),host.shape(host.SOFT,24,0),null));
     box.setContentDescription(description);box.setFocusable(true);box.setClickable(true);
     box.setAccessibilityDelegate(BUTTON_ROLE);
-    box.setOnClickListener(listener);Motion.press(box);
+    box.setOnClickListener(activate(listener));Motion.press(box);
     return box;
   }
 
@@ -143,7 +177,7 @@ final class UiWidgets {
     LinearLayout l = host.col();
     int padding=host.dp(UiSpacing.card(host));
     l.setPadding(padding,padding,padding,padding);
-    l.setBackground(host.shape(host.WHITE, 24, host.LINE));l.setElevation(0);
+    l.setBackground(host.shape(host.WHITE, 18, 0));l.setElevation(0);
     return l;
   }
 
@@ -169,7 +203,7 @@ final class UiWidgets {
   }
 
   TextView tab(String label,boolean selected,View.OnClickListener listener) {
-    TextView v=button(label,selected?0xff394338:android.graphics.Color.TRANSPARENT,selected?host.INK:host.MUTED,listener);
+    TextView v=button(label,selected?UiPalette.IRIS:host.SOFT,selected?UiPalette.ON_IRIS:host.MUTED,listener);
     v.setMinHeight(host.dp(48));v.setPadding(host.dp(6),host.dp(10),host.dp(6),host.dp(10));
     v.setSelected(selected);return v;
   }
@@ -180,7 +214,7 @@ final class UiWidgets {
 
   void heading(LinearLayout parent, String title, String description) {
     TextView h = host.text(title, 17, host.INK);
-    host.bold(h);
+    h.setTypeface(UiType.display(host));h.setTextSize(15);
     if(android.os.Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);
     parent.addView(h);
     if (description.length() > 0) {
@@ -198,14 +232,19 @@ final class UiWidgets {
 
   void actionRow(LinearLayout target, int symbol, String title, String note, View.OnClickListener action) {
     LinearLayout item = host.row();
-    item.setPadding(0, host.dp(8), 0, host.dp(8));
+    item.setPadding(0, host.dp(10), 0, host.dp(10));
     item.setMinimumHeight(host.dp(52));
-    item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x1880e3c4), null,host.shape(0xffffffff,12,0)));
-    ProductIcon icon = new ProductIcon(host, symbol, host.ACC);
-    icon.setPadding(0,0,0,0);
-    item.addView(icon, new LinearLayout.LayoutParams(host.dp(26), host.dp(26)));
+    item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x18c6bcff), null,host.shape(0xffffffff,12,0)));
+    int tint=symbol==ProductIcon.TRASH?UiPalette.DANGER:symbol==10||symbol==11?0xffffcb79:symbol==12||symbol==22?0xffbdaaff:
+        symbol==14||symbol==7||symbol==3?UiPalette.INFO:host.ACC;
+    FrameLayout well=new FrameLayout(host);
+    well.setBackground(host.shape(StageTheme.alpha(tint,29),12,0));
+    well.addView(new ProductIcon(host,symbol,tint),
+        new FrameLayout.LayoutParams(host.dp(21),host.dp(21),Gravity.CENTER));
+    int side=host.dp(host.compact()?32:38);
+    item.addView(well,new LinearLayout.LayoutParams(side,side));
     LinearLayout copy = host.col();
-    TextView h = host.text(title, 15, host.INK);
+    TextView h = host.text(title, 15, symbol==ProductIcon.TRASH?UiPalette.DANGER:host.INK);
     host.bold(h);
     copy.addView(h);
     if (!note.isEmpty()) {
@@ -219,7 +258,7 @@ final class UiWidgets {
     item.setFocusable(true);
     item.setAccessibilityDelegate(BUTTON_ROLE);
     item.setContentDescription(note.isEmpty() ? title : title + ". " + note);
-    item.setOnClickListener(action);
+    item.setOnClickListener(activate(action));
     Motion.press(item);
     target.addView(item);
   }

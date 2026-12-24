@@ -30,7 +30,7 @@ final class HelpScreen {
  static KnowledgeBase cached;
  final MainActivity host;final KnowledgeBase kb;
  Dialog dialog;LinearLayout content;ScrollView scroll;EditText search;TextView back,title;
- final ArrayDeque<Runnable> stack=new ArrayDeque<>();Runnable current;
+ final ArrayDeque<Location> stack=new ArrayDeque<>();Runnable current;
 
  private HelpScreen(MainActivity h,KnowledgeBase k){host=h;kb=k;}
 
@@ -73,12 +73,12 @@ final class HelpScreen {
   title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
   if(android.os.Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
   bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-  TextView close=host.text("Готово",15,host.ACC);host.bold(close);close.setPadding(host.dp(12),host.dp(12),host.dp(4),host.dp(12));
+  TextView close=host.text("Готово",15,host.ACC);host.bold(close);close.setPadding(host.dp(12),host.dp(12),host.dp(0),host.dp(12));
   close.setMinHeight(host.dp(48));close.setFocusable(true);
   close.setOnClickListener(v->dialog.dismiss());Motion.press(close);bar.addView(close);
   root.addView(bar);
   search=new EditText(host);
-  search.setHint("Пошук у довідці");search.setHintTextColor(0xff8c9188);search.setTextColor(host.INK);search.setTextSize(16);
+  search.setHint("Пошук у довідці");search.setHintTextColor(UiPalette.MUTED);search.setTextColor(host.INK);search.setTextSize(16);
   search.setSingleLine(true);search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
   search.setBackground(host.shape(UiPalette.SURFACE,16,UiPalette.LINE));
   search.setPadding(host.dp(16),host.dp(12),host.dp(16),host.dp(12));search.setMinHeight(host.dp(50));
@@ -89,8 +89,12 @@ final class HelpScreen {
    public void afterTextChanged(Editable e){render();scroll.scrollTo(0,0);}
   });
   search.setOnEditorActionListener((v,id,e)->{if(id==EditorInfo.IME_ACTION_SEARCH){hideKeyboard();return true;}return false;});
-  LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.bottomMargin=host.dp(8);root.addView(search,sp);
-  scroll=new ScrollView(host);scroll.setClipToPadding(false);scroll.setPadding(0,host.dp(4),0,host.dp(32));
+  LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.bottomMargin=host.dp(8);LinearLayout field=host.row();field.setBackground(search.getBackground());search.setBackground(null);
+  field.addView(search,new LinearLayout.LayoutParams(0,-2,1));
+  clear=host.text("×",22,host.MUTED);clear.setGravity(Gravity.CENTER);clear.setContentDescription("Очистити пошук");
+  clear.setFocusable(true);clear.setOnClickListener(v->search.setText(""));
+  field.addView(clear,new LinearLayout.LayoutParams(host.dp(48),-1));root.addView(field,sp);
+  scroll=new ScrollView(host);scroll.setVerticalScrollBarEnabled(false);scroll.setPadding(0,host.dp(4),0,host.dp(32));
   content=host.col();scroll.addView(content);
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   dialog.setContentView(root);
@@ -103,87 +107,67 @@ final class HelpScreen {
   dialog.show();render();
  }
  void hideKeyboard(){InputMethodManager m=(InputMethodManager)host.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);if(m!=null)m.hideSoftInputFromWindow(search.getWindowToken(),0);search.clearFocus();}
- boolean forward=true;
- void go(Runnable page){stack.push(current);current=page;forward=true;if(search.length()>0)search.setText("");else render();scroll.scrollTo(0,0);}
+ TextView clear;
+ static final class Location {
+  final Runnable page; final String query; final int offset;
+  Location(Runnable p,String q,int y){page=p;query=q;offset=y;}
+ }
+ void go(Runnable page){
+  stack.push(new Location(current,search.getText().toString(),scroll.getScrollY()));
+  hideKeyboard();current=page;
+  if(search.length()>0)search.setText("");else render();
+  scroll.scrollTo(0,0);
+ }
  void up(){
+  hideKeyboard();
   if(search.length()>0){search.setText("");return;}
   if(stack.isEmpty()){dialog.dismiss();return;}
-  current=stack.pop();forward=false;render();scroll.scrollTo(0,0);
+  Location prev=stack.pop();current=prev.page;
+  if(prev.query.isEmpty())render();else {search.setText(prev.query);search.setSelection(search.length());}
+  scroll.scrollTo(0,0);
+  if(prev.offset>0){
+   int token=revision;
+   content.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+    public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob){
+     v.removeOnLayoutChangeListener(this);
+     if(token==revision)scroll.scrollTo(0,prev.offset);
+    }
+   });
+  }
  }
- private String lastKey="";
+ int revision;
  void render(){
+  revision++;
   content.removeAllViews();
   String q=search.getText().toString().trim();
-  if(q.length()>=2)results(q);else current.run();
-  boolean showBack=!stack.isEmpty()||q.length()>=2;
-  if(back.getVisibility()!=(showBack?View.VISIBLE:View.INVISIBLE)){back.setVisibility(showBack?View.VISIBLE:View.INVISIBLE);if(showBack)Motion.appear(back);}
-  // entrance animation only when the page itself changed, not on every keystroke
-  String key=(q.length()>=2?"search":String.valueOf(System.identityHashCode(current)))+":"+stack.size();
-  if(!key.equals(lastKey)){lastKey=key;enter();}
+  clear.setVisibility(search.length()>0?View.VISIBLE:View.GONE);
+  back.setVisibility(!stack.isEmpty()||search.length()>0?View.VISIBLE:View.GONE);
+  if(q.length()>=2)results(q);else if(q.length()==1){
+   title.setText("Пошук");content.addView(body("Введіть ще одну літеру для пошуку."));
+  }else current.run();
  }
- /** Cards rise and fade in one after another; going back slides them in from the left. */
- void enter(){
-  if(!Motion.enabled(host))return;
-  float d=host.getResources().getDisplayMetrics().density;
-  float dx=(forward?28:-28)*d;
-  int n=content.getChildCount();
-  for(int i=0;i<n;i++){
-   View v=content.getChildAt(i);
-   v.setAlpha(0f);v.setTranslationY(14*d);v.setTranslationX(dx*.5f);
-   v.animate().alpha(1f).translationY(0f).translationX(0f).setStartDelay(Math.min(i,9)*38L).setDuration(340).setInterpolator(Motion.EASE).start();
-  }
-  title.setAlpha(0f);title.animate().alpha(1f).setDuration(220).start();
+ LinearLayout group(){
+  LinearLayout box=host.col();
+  box.setPadding(host.dp(14),host.dp(2),host.dp(14),host.dp(2));
+  box.setBackground(host.shape(UiPalette.SURFACE,18,UiPalette.LINE));content.addView(box);
+  return box;
  }
-
- // ------------------------------------------------------------------ pages
  void home(){
   title.setText("Довідка");
-  LinearLayout hero=host.col();hero.setPadding(host.dp(18),host.dp(18),host.dp(18),host.dp(16));
-  hero.setBackground(host.shape(0x26f5c976,24,0x55f5c976));
-  TextView h=host.text("Чим допомогти?",host.compact()?18:22,host.INK);h.setTypeface(UiType.display(host));hero.addView(h);host.gap(hero,6);
-  hero.addView(host.text("Усі підказки доступні без інтернету.",14,host.MUTED));
-  content.addView(hero);host.gap(content,16);
-  section("Часто шукають");
-  int columns=host.compact()?1:2;
-  LinearLayout row=null;int n=0;
+  section("Чим допомогти?");
+  LinearLayout quick=group();
   for(String t:KnowledgeBase.POPULAR){
    final KnowledgeBase.Article a=kb.find(t);if(a==null)continue;
-   if(n%columns==0){row=host.row();row.setBaselineAligned(false);content.addView(row);host.gap(content,8);}
-   tile(row,a.category.icon,a.title,"",n%columns==0,v->go(()->article(a)));n++;
+   if(quick.getChildCount()>0)host.divider(quick);
+   host.actionRow(quick,a.category.icon,a.title,"",v->go(()->article(a)));
   }
-  if(n%columns==1)row.addView(new View(host),new LinearLayout.LayoutParams(0,1,1));
-  host.gap(content,10);
-  section("Розділи");
-  for(int i=0;i<kb.categories.size();i+=columns){
-   LinearLayout r=host.row();r.setBaselineAligned(false);
-   for(int j=i;j<Math.min(i+columns,kb.categories.size());j++){
-    final KnowledgeBase.Category c=kb.categories.get(j);
-    int cnt=c.articles.size();
-    tile(r,c.icon,c.title,cnt+(cnt%10==1&&cnt!=11?" стаття":cnt%10>=2&&cnt%10<=4&&(cnt<10||cnt>20)?" статті":" статей"),j==i,v->go(()->category(c)));
-   }
-   if(columns>1&&kb.categories.size()-i==1)r.addView(new View(host),new LinearLayout.LayoutParams(0,1,1));
-   content.addView(r);host.gap(content,8);
+  host.gap(content,22);section("Усі розділи");
+  LinearLayout topics=group();
+  for(KnowledgeBase.Category c:kb.categories){
+   if(topics.getChildCount()>0)host.divider(topics);
+   host.actionRow(topics,c.icon,c.title,c.note,v->go(()->category(c)));
   }
- }
- void tile(LinearLayout row,int icon,String name,String note,boolean first,View.OnClickListener click){
-  if(host.compact()){
-   LinearLayout compact=host.col();
-   compact.setBackground(host.shape(UiPalette.SURFACE,18,UiPalette.LINE));
-   compact.setPadding(host.dp(12),0,host.dp(12),0);
-   host.actionRow(compact,icon,name,note,click);
-   row.addView(compact,new LinearLayout.LayoutParams(-1,-2));
-   return;
-  }
-  LinearLayout t=host.col();t.setPadding(host.dp(14),host.dp(14),host.dp(14),host.dp(14));
-  t.setBackground(host.shape(UiPalette.SURFACE,20,UiPalette.LINE));
-  FrameLayout badge=new FrameLayout(host);badge.setBackground(host.shape(host.SOFT,14,0));
-  badge.addView(new ProductIcon(host,icon,host.ACC),new FrameLayout.LayoutParams(host.dp(22),host.dp(22),Gravity.CENTER));
-  t.addView(badge,new LinearLayout.LayoutParams(host.dp(40),host.dp(40)));host.gap(t,10);
-  TextView tt=host.text(name,15,host.INK);host.bold(tt);tt.setMinLines(2);t.addView(tt);
-  if(!note.isEmpty()){host.gap(t,2);t.addView(host.text(note,12,host.MUTED));}
-  t.setFocusable(true);t.setClickable(true);t.setContentDescription(name);t.setOnClickListener(click);Motion.press(t);
-  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);if(!first)lp.leftMargin=host.dp(8);
-  row.addView(t,lp);
+  host.gap(content,16);content.addView(host.text("Довідка працює без інтернету.",13,host.MUTED));
  }
  void category(KnowledgeBase.Category c){
   title.setText(c.title);
@@ -198,8 +182,8 @@ final class HelpScreen {
  }
  void article(KnowledgeBase.Article a){
   title.setText(a.category.title);
-  TextView h=host.text(a.title,host.compact()?18:a.title.length()>24?22:26,host.INK);
-  h.setTypeface(UiType.display(host));h.setLineSpacing(host.dp(2),1f);
+  TextView h=host.text(a.title,host.compact()?20:23,host.INK);
+  host.bold(h);h.setLineSpacing(host.dp(2),1f);
   if(android.os.Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);
   content.addView(h);host.gap(content,6);
   int words=0,steps=0;for(KnowledgeBase.Block b:a.blocks){if(b.kind==KnowledgeBase.LINK)continue;if(b.kind==KnowledgeBase.STEP)steps++;words+=b.text.split("\\s+").length;}
@@ -208,17 +192,17 @@ final class HelpScreen {
   int step=0;java.util.ArrayList<KnowledgeBase.Article> links=new java.util.ArrayList<>();
   for(KnowledgeBase.Block b:a.blocks){
    switch(b.kind){
-    case KnowledgeBase.BULLET:{LinearLayout r=line("•",host.ACC,b.text);content.addView(r);host.gap(content,8);step=0;break;}
+    case KnowledgeBase.BULLET:{LinearLayout r=line("•",host.ACC,b.text);content.addView(r);host.gap(content,8);break;}
     case KnowledgeBase.STEP:{
      LinearLayout r=host.row();r.setGravity(Gravity.TOP);
      r.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));r.setBackground(host.shape(UiPalette.SURFACE,18,UiPalette.LINE));
      TextView n=host.text(String.valueOf(++step),14,host.ON_ACC);host.bold(n);n.setGravity(Gravity.CENTER);n.setBackground(host.shape(host.ACC,14,0));
-     LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(host.dp(28),host.dp(28));np.rightMargin=host.dp(12);r.addView(n,np);
+     LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-2,-2);n.setMinWidth(host.dp(28));n.setMinHeight(host.dp(28));np.rightMargin=host.dp(12);r.addView(n,np);
      r.addView(body(b.text),new LinearLayout.LayoutParams(0,-2,1));content.addView(r);host.gap(content,8);break;}
-    case KnowledgeBase.TIP:content.addView(callout("Порада",host.ACC,0x1ff5c976,0x55f5c976,b.text));host.gap(content,12);step=0;break;
-    case KnowledgeBase.WARNING:content.addView(callout("Обережно",UiPalette.DANGER,0x26ff6b74,0x88ff8a93,b.text));host.gap(content,12);step=0;break;
+    case KnowledgeBase.TIP:content.addView(callout("Порада",host.ACC,UiPalette.ACC_SOFT,0,b.text));host.gap(content,12);break;
+    case KnowledgeBase.WARNING:content.addView(callout("Обережно",UiPalette.DANGER,UiPalette.DANGER_SOFT,0,b.text));host.gap(content,12);break;
     case KnowledgeBase.LINK:{KnowledgeBase.Article to=kb.find(b.text);if(to!=null)links.add(to);break;}
-    default:content.addView(body(b.text));host.gap(content,12);step=0;
+    default:content.addView(body(b.text));host.gap(content,12);
    }
   }
   if(!links.isEmpty()){
@@ -247,17 +231,17 @@ final class HelpScreen {
    TextView t=host.text("",16,host.INK);host.bold(t);t.setText(mark(a.title,words));item.addView(t);
    String sn=hits.get(i).snippet;
    if(!sn.isEmpty()){host.gap(item,4);TextView s=host.text("",13,host.MUTED);s.setText(mark(sn,words));item.addView(s);}
-   item.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1880e3c4),null,host.shape(0xffffffff,12,0)));
+   item.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x18c6bcff),null,host.shape(0xffffffff,12,0)));
    item.setFocusable(true);item.setContentDescription(a.title);
-   item.setOnClickListener(v->{hideKeyboard();go(()->article(a));});Motion.press(item);
+   item.setOnClickListener(v->go(()->article(a)));Motion.press(item);
    list.addView(item);if(i+1<hits.size())host.divider(list);
   }
   content.addView(list);
  }
 
  // ------------------------------------------------------------------ pieces
- void section(String text){TextView t=host.text(text,14,host.MUTED);host.bold(t);t.setPadding(host.dp(4),0,0,host.dp(8));content.addView(t);}
- TextView body(String text){TextView t=host.text(text,15,host.INK);t.setLineSpacing(host.dp(4),1f);t.setTextIsSelectable(true);return t;}
+ void section(String text){TextView t=host.text(text,17,host.INK);host.bold(t);t.setPadding(0,0,0,host.dp(10));content.addView(t);}
+ TextView body(String text){TextView t=host.text(text,16,host.INK);t.setLineSpacing(host.dp(4),1f);t.setTextIsSelectable(true);return t;}
  LinearLayout line(String mark,int color,String text){
   LinearLayout r=host.row();r.setGravity(Gravity.TOP);
   TextView m=host.text(mark,18,color);m.setGravity(Gravity.CENTER_HORIZONTAL);r.addView(m,new LinearLayout.LayoutParams(host.dp(22),-2));

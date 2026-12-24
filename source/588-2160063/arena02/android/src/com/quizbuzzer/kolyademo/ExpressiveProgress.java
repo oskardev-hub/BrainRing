@@ -10,11 +10,17 @@ final class ExpressiveProgress extends View {
  void sync(){if(!animateNow()){stop();invalidate();return;}if(animator!=null)return;animator=ValueAnimator.ofFloat(0,1);animator.setDuration(1050);animator.setRepeatCount(ValueAnimator.INFINITE);animator.setInterpolator(new android.view.animation.LinearInterpolator());animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener(){public void onAnimationUpdate(ValueAnimator a){phase=(Float)a.getAnimatedValue();invalidate();}});scheduled=true;animator.start();}
  void stop(){if(animator!=null){animator.cancel();animator=null;}scheduled=false;phase=0;}
  @Override protected void onDraw(Canvas c){
-  super.onDraw(c);float d=getResources().getDisplayMetrics().density,w=Math.min(getWidth(),80*d),x=(getWidth()-w)/2,y=getHeight()/2f,h=3*d;
-  StageTheme theme=StageTheme.of(getContext());paint.setColor(theme==null?UiPalette.LINE:theme.line);c.drawRoundRect(x,y-h/2,x+w,y+h/2,h/2,h/2,paint);
-  paint.setColor(theme==null?UiPalette.ACC:theme.accent);float span=w*.33f,offset=scheduled?(w+span)*phase-span:(w-span)/2;
-  float left=Math.max(x,x+offset),right=Math.min(x+w,x+offset+span);
-  if(right>left)c.drawRoundRect(left,y-h/2,right,y+h/2,h/2,h/2,paint);
+  super.onDraw(c);
+  float d=getResources().getDisplayMetrics().density,w=Math.min(getWidth(),128*d);
+  float start=(getWidth()-w)/2f,y=getHeight()/2f;
+  for(int i=0;i<16;i++){
+    float x=start+i*w/16;
+    float clock=scheduled?phase:.5f;
+    float distance=Math.abs(clock-(i+.5f)/16f);
+    float delta=Math.min(distance,1-distance);
+    paint.setColor(delta<.16f?UiPalette.IRIS:UiPalette.LINE);
+    c.drawRoundRect(x,y-2*d,x+w/20,y+2*d,d,d,paint);
+  }
  }
  @Override protected void onAttachedToWindow(){super.onAttachedToWindow();sync();}
  @Override protected void onWindowVisibilityChanged(int v){super.onWindowVisibilityChanged(v);sync();}

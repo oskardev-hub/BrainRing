@@ -46,6 +46,10 @@ public class HelpPreviewTest {
   final KnowledgeBase.Article steps=s.kb.find("Гра на ноутбуці");s.go(()->s.article(steps));shadowIdle();assertTrue(shows(w,"Розширити"));capture(w,"04-article-steps",360,800);
   s.search.setText("заряд");shadowIdle();
   assertTrue(shows(w,"Заряд кнопки"));capture(w,"05-search",360,800);
+  s.go(()->s.article(s.kb.find("Заряд кнопки")));shadowIdle();
+  assertEquals("",s.search.getText().toString());s.up();shadowIdle();
+  assertEquals("заряд",s.search.getText().toString());assertTrue(shows(w,"Заряд кнопки"));
+  assertTrue(s.clear.performClick());shadowIdle();assertTrue(shows(w,"Розширити"));
   s.search.setText("щщщщщ");shadowIdle();assertTrue(shows(w,"Нічого не знайдено"));capture(w,"06-search-empty",360,800);
   s.up();shadowIdle();assertEquals("",s.search.getText().toString());
   s.up();s.up();s.up();shadowIdle();assertTrue("back returns home",shows(w,"Чим допомогти?"));

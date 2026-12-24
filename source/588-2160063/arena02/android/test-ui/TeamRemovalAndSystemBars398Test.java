@@ -120,7 +120,7 @@ public class TeamRemovalAndSystemBars398Test {
   a.mini.ready=true;a.build();
   ActivitySmokeTest.findText(a.body,"Технічні налаштування").performClick();
   labels.clear();collect(a.body,labels);
-  String[] expected={"Кнопки команд і ведучого","Світло гри","Звуки","Wi‑Fi лампи","Історія гри","Оновлення","Індикатори команд","MagicQ / Art‑Net"};
+  String[] expected={"Пульт ведучого на телефоні","Гра на ноутбуці","Кнопки команд і ведучого","Оновлення","Світло гри","Звуки","Wi‑Fi лампи","Історія гри","Індикатори команд","MagicQ / Art‑Net"};
   int previous=-1;for(String name:expected){int at=labels.indexOf(name);assertTrue(name,at>previous);previous=at;}
   assertFalse(labels.contains("BrainRing "+BuildInfo.VERSION));
  }

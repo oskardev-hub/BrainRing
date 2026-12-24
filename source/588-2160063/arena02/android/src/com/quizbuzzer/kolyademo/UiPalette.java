@@ -1,22 +1,12 @@
 package com.quizbuzzer.kolyademo;
-/**
- * BrainRing "Stage" palette: a dark, quiet stage where only the signal light is warm.
- * One fixed identity shared with the lamp web console and the hall screen (web/shared tokens).
- */
+/** Android palette independent of the physical LED values. */
 final class UiPalette {
- /** Window and page background. */
- static final int BG=0xff0c0d10;
- /** Cards and grouped panels. */
- static final int SURFACE=0xff16181d;
- /** Wells: inputs, track backgrounds. */
- static final int DARK=0xff101216;
- /** Raised secondary controls, chips, selected tabs. */
- static final int SOFT=0xff22252c;
- static final int LINE=0xff2a2e36;
- static final int INK=0xfffff8ec, MUTED=0xff9ba0ab, FAINT=0xff666b76;
- /** The signal colour of the ring lamp: primary actions and live state only. */
- static final int ACC=0xfff5c976, ON_ACC=0xff101312, ACC_SOFT=0x29f5c976;
- static final int SUCCESS=0xff3ddc97, DANGER=0xffff6b6b, INFO=0xff7cb8ff;
- static final int SUCCESS_SOFT=0xff10291f, DANGER_SOFT=0xff2e1517;
+ static final int BG=0xff101014, DARK=0xff15151c, SURFACE=0xff1d1d25;
+ static final int SOFT=0xff2c2c37, LINE=0xff383841;
+ static final int INK=0xfff9f8fb, MUTED=0xffb6b5c3, FAINT=0xff92929f;
+ static final int ACC=0xffd7fa59, ON_ACC=0xff171b08, ACC_SOFT=0xff303721;
+ static final int IRIS=0xffc6bcff, ON_IRIS=0xff19162b, VIOLET=0xff302a47;
+ static final int SUCCESS=0xff63e6a0, DANGER=0xffff8191, INFO=0xffaba2ff;
+ static final int SUCCESS_SOFT=0xff14352b, DANGER_SOFT=0xff41252f;
  private UiPalette(){}
 }

@@ -9,14 +9,14 @@ final class ConnectionArtwork extends View {
  private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
  private static final float UNIT=34f/13.5f;
  private final Shader disc=new LinearGradient(50,50-7.5f*UNIT,50,50+7.5f*UNIT,
-    0xffffe3a6,0xffeca744,Shader.TileMode.CLAMP);
+    0xfff2ff9c,0xffb5e73c,Shader.TileMode.CLAMP);
  private final Shader halo=new RadialGradient(50,50,50,
     new int[]{UiPalette.ACC,UiPalette.ACC,UiPalette.ACC&0xffffff},
     new float[]{0f,.66f,1f},Shader.TileMode.CLAMP);
  private final Shader sweep=new SweepGradient(50,50,
     new int[]{UiPalette.ACC&0xffffff,UiPalette.ACC,UiPalette.ACC&0xffffff},
     new float[]{0f,112f/360f,113f/360f});
- private final Shader glint=new RadialGradient(84,50,9,0xffffe3a6,0x00ffe3a6,Shader.TileMode.CLAMP);
+ private final Shader glint=new RadialGradient(84,50,9,0xfff2ff9c,0x00f2ff9c,Shader.TileMode.CLAMP);
  private float angle=-90,t,phase;
  // Time-driven model: every frame derives its look from the clock, so there is no animator that
  // can restart, stall or be cancelled by a screen rebuild and make the ring jump.
@@ -68,7 +68,7 @@ final class ConnectionArtwork extends View {
   // The kit, launcher and web use the same 32-unit button symbol.
   paint.setStyle(Paint.Style.STROKE);
   paint.setStrokeCap(Paint.Cap.ROUND);
-  paint.setStrokeWidth(3*UNIT);
+  paint.setStrokeWidth(2.55f*UNIT);
   paint.setColor(UiPalette.ACC);
   paint.setAlpha(Math.round(255-156*t));
   c.drawArc(16,16,84,84,-16-29*t,302+58*t,false,paint);
@@ -85,7 +85,7 @@ final class ConnectionArtwork extends View {
    paint.setShader(glint);
    c.drawCircle(84,50,9,paint);
    paint.setShader(null);
-   paint.setColor(0xfffff8ec);
+   paint.setColor(0xffefffff);
    paint.setAlpha(Math.round(255*t));
    c.drawCircle(84,50,2.6f,paint);
    c.restore();
@@ -95,11 +95,13 @@ final class ConnectionArtwork extends View {
   c.scale(scale,scale,50,50);
   paint.setStyle(Paint.Style.FILL);
   paint.setAlpha(255);
+  paint.setColor(0xff0b776f);
+  c.drawCircle(50,52,7.5f*UNIT,paint);
   paint.setShader(disc);
   c.drawCircle(50,50,7.5f*UNIT,paint);
   paint.setShader(null);
   c.restore();
-  if(animate && isAttachedToWindow() && isShown() && getWindowVisibility()==VISIBLE)
+  if(animate && (toT>0||t>0) && isAttachedToWindow() && isShown() && getWindowVisibility()==VISIBLE)
    postInvalidateOnAnimation();
  }
 }

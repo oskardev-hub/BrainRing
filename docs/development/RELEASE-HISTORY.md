@@ -6,12 +6,16 @@
 
 ## Текущий выпуск
 
+[Android 0.7.25 (625)](https://github.com/oskardev-hub/BrainRing/releases/tag/build-625) · [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-625/BrainRing.apk) · [Комплект ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-625/BrainRing-625.zip). Обновлены экран подключения, меню игры и справка. В комплекте сохранены образы и подписанный пакет 2160070.
+
 **[Открыть GitHub Latest](https://github.com/oskardev-hub/BrainRing/releases/latest).** Номер версии и установочные файлы находятся на странице выпуска, в разделе **Assets**. Ссылка всегда ведёт на последний выпуск.
 
 ## Предыдущие опубликованные выпуски
 
 | Выпуск | Android | Другие файлы |
 | --- | --- | --- |
+| [620](https://github.com/oskardev-hub/BrainRing/releases/tag/build-620-f2da6313) | 0.7.20 | Прошивки 2160070 |
+| [619](https://github.com/oskardev-hub/BrainRing/releases/tag/build-619-73014bbe) | 0.7.19 | Предыдущий выпуск |
 | [618](https://github.com/oskardev-hub/BrainRing/releases/tag/build-618-c87dad9a) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-618-c87dad9a/BrainRing.apk) | [Комплект ZIP](https://github.com/oskardev-hub/BrainRing/releases/download/build-618-c87dad9a/BrainRing.zip) |
 | [615](https://github.com/oskardev-hub/BrainRing/releases/tag/build-615-e230a47e) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-615-e230a47e/BrainRing-615.apk) | [Образы лампы](https://github.com/oskardev-hub/BrainRing/releases/tag/build-615-e230a47e) |
 | [614](https://github.com/oskardev-hub/BrainRing/releases/tag/build-614-cd74f713) | [APK](https://github.com/oskardev-hub/BrainRing/releases/download/build-614-cd74f713/BrainRing-614.apk) | Только APK |

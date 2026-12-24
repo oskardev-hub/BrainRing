@@ -43,6 +43,27 @@ public final class ProductDialog {
       super(context, theme);
     }
 
+    // List choices auto-dismiss. Ignore an already queued second click after
+    // the sheet has handed control to another screen or confirmation.
+    private DialogInterface.OnClickListener once(DialogInterface.OnClickListener action){
+      if(action==null)return null;
+      return (dialog,index)->{
+        AlertDialog owner=(AlertDialog)dialog;
+        if(!owner.isShowing())return;
+        ListView list=owner.getListView();
+        if(list==null||!list.isEnabled()||index<0||index>=list.getCount())return;
+        list.setEnabled(false);
+        UiWidgets.tick(list);
+        action.onClick(dialog,index);
+      };
+    }
+    @Override public Builder setItems(CharSequence[] items,DialogInterface.OnClickListener action){
+      super.setItems(items,once(action));return this;
+    }
+    @Override public Builder setAdapter(ListAdapter items,DialogInterface.OnClickListener action){
+      super.setAdapter(items,once(action));return this;
+    }
+
     @Override
     public AlertDialog create() {
       final AlertDialog dialog = super.create();
@@ -137,7 +158,7 @@ public final class ProductDialog {
     window.setWindowAnimations(Motion.enabled(dialog.getContext())?R.style.ProductDialogMotion:0);
     window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
     if(android.os.Build.VERSION.SDK_INT>=29)window.setNavigationBarContrastEnforced(false);
-    window.setDimAmount(.24f);
+    window.setDimAmount(.42f);
     StageTheme theme=StageTheme.of(dialog.getContext());
     if(theme!=null)window.setBackgroundDrawable(theme.dialog(22*density,Math.max(1,(int)density)));
   }
@@ -151,10 +172,11 @@ public final class ProductDialog {
     View heading=titleId==0?null:window.findViewById(titleId);
     if(heading instanceof TextView){
       TextView title=(TextView)heading;
-      title.setTextSize(22);
+      title.setTextSize(20);
       title.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
       title.setLetterSpacing(-.025f);
-      if(title.length()<=20)title.setTypeface(UiType.display(dialog.getContext()));
+      if(title.length()<=20)title.setTypeface(UiType.heavy(dialog.getContext()));
+      else{title.setTextSize(17);title.setTypeface(UiType.display(dialog.getContext()));title.setMaxLines(3);}
       title.setPadding(title.getPaddingLeft(),Math.max(title.getPaddingTop(),(int)(6*density)),title.getPaddingRight(),(int)(4*density));
     }
     android.widget.ListView list=null;
@@ -162,6 +184,8 @@ public final class ProductDialog {
     if(list!=null){
       list.setDivider(new android.graphics.drawable.ColorDrawable(UiPalette.LINE));list.setDividerHeight(Math.max(1,(int)density));
       list.setOverScrollMode(View.OVER_SCROLL_NEVER);
+      list.setSelector(new android.graphics.drawable.RippleDrawable(
+          ColorStateList.valueOf(0x49c6bcff),null,new android.graphics.drawable.ColorDrawable(0xffffffff)));
       final float scale=density;
       list.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener(){
         private boolean pending;
@@ -195,7 +219,7 @@ public final class ProductDialog {
         if(id==AlertDialog.BUTTON_POSITIVE&&!java.util.Arrays.asList("Закрити","Готово","OK","ОК","Назад").contains(b.getText().toString())){
           GradientDrawable fill=theme==null?new GradientDrawable():theme.shape(UiPalette.ACC,14*density,0,Math.max(1,(int)density));if(theme==null){fill.setColor(UiPalette.ACC);fill.setCornerRadius(14*density);}
           b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x20000000),fill,null));
-          if(theme!=null)theme.text.remove(b);b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{0xffa0a59c,0xff281e0c}));
+          if(theme!=null)theme.text.remove(b);b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{UiPalette.FAINT,UiPalette.ON_ACC}));
           b.setPadding((int)(14*density),0,(int)(14*density),0);
         }
       }
@@ -207,7 +231,10 @@ public final class ProductDialog {
     if(!(child instanceof TextView))return;
     TextView t=(TextView)child;
     t.setTextSize(16);t.setMinHeight((int)(54*d));t.setGravity(android.view.Gravity.CENTER_VERTICAL);
-    t.setPadding((int)(24*d),0,(int)(24*d),0);
+    t.setSingleLine(false);t.setHorizontallyScrolling(false);
+    t.setMaxLines(Integer.MAX_VALUE);t.setEllipsize(null);
+    if(t.getLayoutParams()!=null&&t.getLayoutParams().height>0)t.getLayoutParams().height=ViewGroup.LayoutParams.WRAP_CONTENT;
+    t.setPadding((int)(22*d),(int)(10*d),(int)(22*d),(int)(10*d));
     String text=String.valueOf(t.getText());
     boolean danger=text.startsWith("Завершити гру")||text.startsWith("Нова гра");
     t.setTextColor(danger?UiPalette.DANGER:UiPalette.INK);
@@ -248,10 +275,10 @@ public final class ProductDialog {
       s.setMinHeight((int) (56 * d));
       s.setSwitchPadding((int) (14 * d));
       s.setSwitchMinWidth((int)(52*d));
-      GradientDrawable thumb=new GradientDrawable();thumb.setShape(GradientDrawable.OVAL);thumb.setColor(0xffffffff);thumb.setSize((int)(28*d),(int)(28*d));s.setThumbDrawable(thumb);
+      GradientDrawable thumb=new GradientDrawable();thumb.setShape(GradientDrawable.OVAL);thumb.setColor(0xffffffff);thumb.setSize((int)(24*d),(int)(24*d));s.setThumbDrawable(thumb);
       GradientDrawable track=new GradientDrawable();track.setColor(0xff55555d);track.setCornerRadius(18*d);track.setSize((int)(52*d),(int)(32*d));s.setTrackDrawable(track);
-      s.setThumbTintList(ColorStateList.valueOf(0xffffffff));
-      s.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{0xff73c9a4,0xff505952}));
+      s.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{UiPalette.ON_ACC,UiPalette.INK}));
+      s.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{UiPalette.ACC,0xff545461}));
     } else if (view instanceof CheckBox) {
       CheckBox c=(CheckBox)view;c.setButtonTintList(tint);c.setMinHeight((int)(52*d));c.setTextColor(UiPalette.INK);
     } else if (view instanceof RadioButton) {

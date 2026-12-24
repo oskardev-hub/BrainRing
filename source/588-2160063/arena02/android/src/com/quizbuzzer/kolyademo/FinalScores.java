@@ -41,6 +41,22 @@ final class FinalScores extends LinearLayout {
     render(host, rows, active);
   }
 
+  static void scoreBar(MainActivity host,LinearLayout parent,int score,int maximum,int color){
+    if(maximum<=0||score<0)return;
+    LinearLayout line=host.row();
+    line.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    line.setBackground(host.shape(host.SOFT,3,0));
+    line.setWeightSum(1f);
+    if(score>0){
+      View amount=new View(host);
+      amount.setBackground(host.shape(color,3,0));
+      line.addView(amount,new LayoutParams(0,-1,(float)score/maximum));
+    }
+    LayoutParams inset=new LayoutParams(-1,host.dp(5));
+    inset.setMargins(host.dp(6),host.dp(4),host.dp(6),host.dp(8));
+    parent.addView(line,inset);
+  }
+
   static final class Entry {
     final String name;
     final int score, color;
@@ -75,10 +91,13 @@ final class FinalScores extends LinearLayout {
       marker.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       row.addView(marker, new LayoutParams(host.dp(5), host.dp(24)));
       TextView team = host.text(rank + ". " + item.name, 16, host.INK);
-      if (rank == 1) host.bold(team);
-      TextView points = host.text(String.valueOf(score), 21, rank == 1 ? host.ACC : host.INK);
+      if (rank == 1) {
+        host.bold(team);
+        row.setBackground(host.shape(UiPalette.VIOLET,14,0));
+      }
+      TextView points = host.text(String.valueOf(score), 21, rank == 1 ? UiPalette.IRIS : host.INK);
       points.setGravity(Gravity.END);
-      points.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+      points.setTypeface(UiType.display(host));
       points.setFontFeatureSettings("tnum");
       int width = host.dp(host.getResources().getConfiguration().screenWidthDp);
       boolean stack = points.getPaint().measureText(points.getText().toString()) > width * .27f;
@@ -94,6 +113,8 @@ final class FinalScores extends LinearLayout {
       if (Build.VERSION.SDK_INT >= 28) row.setScreenReaderFocusable(true);
       row.setContentDescription(rank + " місце. " + item.name + ". Рахунок: " + score);
       rows.addView(row);
+      scoreBar(host,rows,score,active.get(0).score,item.color);
+
     }
   }
 }

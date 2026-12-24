@@ -44,30 +44,41 @@ final class DeviceScreen {
     LinearLayout welcome = host.col();
     LinearLayout intro = host.col();
     welcome.addView(intro);
-    ConnectionArtwork ring = new ConnectionArtwork(host);
-    ring.scanning(connecting);
-    int size = host.dp(pinned && shortScreen ? 58 : split ? Math.min(140,config.screenWidthDp/7) : Math.min(132,(config.screenWidthDp-32)/3));
-    FrameLayout picture = new FrameLayout(host);
-    if (!connecting) picture.addView(new KitArtwork(host),new FrameLayout.LayoutParams(-1,-1));
-    picture.addView(ring,new FrameLayout.LayoutParams(size,size,Gravity.CENTER));
+    int height=split?Math.min(300,config.screenWidthDp/3):shortScreen?128:
+        Math.min(326,Math.min(config.screenWidthDp*4/5,config.screenHeightDp/3));
+    int size=host.dp(height);
+    FrameLayout picture=new FrameLayout(host);
+    if(connecting){
+      picture.setBackground(host.shape(UiPalette.VIOLET,24,0));
+      ConnectionArtwork ring=new ConnectionArtwork(host);
+      ring.scanning(true);
+      picture.addView(ring,new FrameLayout.LayoutParams(size*3/4,size*3/4,Gravity.CENTER));
+    }else picture.addView(new KitArtwork(host),new FrameLayout.LayoutParams(-1,-1));
     if (!split) {
       intro.addView(picture,new LinearLayout.LayoutParams(-1,size));
-      host.gap(intro,shortScreen ? 6 : 18);
+      host.gap(intro,shortScreen ? 12 : 24);
+    }
+    if(!host.linkTarget.isEmpty()){
+      TextView destination=host.text("Після підключення · "+host.linkTarget,14,UiPalette.IRIS);
+      host.linkTargetLabel=destination;
+      destination.setGravity(connecting?Gravity.CENTER_HORIZONTAL:Gravity.START);
+      destination.setPadding(0,0,0,host.dp(8));
+      host.bold(destination);intro.addView(destination);
     }
     String heading = restoring ? "Відновлюємо зв’язок" : connecting ? "Шукаємо лампу"
         : paired ? "Лампу збережено" : "Підключіть лампу";
-    // Keep the status block on the same axis as the ring and the actions.
+    // Align the setup instructions to the left edge of the illustration.
     // The tablet's two-column layout and the numbered help steps stay left aligned.
-    int copyGravity = split ? Gravity.START : Gravity.CENTER_HORIZONTAL;
-    TextView connectionTitle = title(heading,shortScreen ? 20 : 23);
+    int copyGravity = connecting ? Gravity.CENTER_HORIZONTAL : Gravity.START;
+    TextView connectionTitle = title(heading,shortScreen ? 20 : config.screenWidthDp>=400 ? 27 : 23);
     connectionTitle.setGravity(copyGravity);
     intro.addView(connectionTitle,new LinearLayout.LayoutParams(-1,-2));
     host.gap(intro,8);
     String instructions = connecting
         ? "Тримайте телефон поруч із увімкненою лампою."
-        : paired ? "Увімкніть лампу й Bluetooth. Налаштовувати комплект знову не потрібно."
-        : "Увімкніть лампу й Bluetooth на телефоні. Далі оберіть гру з ноутбуком або лише з кнопками.";
-    TextView instruction = host.text(instructions,15,host.MUTED);
+        : paired ? "Увімкніть лампу та Bluetooth на телефоні."
+        : "Увімкніть лампу та Bluetooth на телефоні. Виберіть свою лампу зі списку поруч.";
+    TextView instruction = host.text(instructions,16,host.MUTED);
     instruction.setGravity(copyGravity);
     intro.addView(instruction,new LinearLayout.LayoutParams(-1,-2));
     host.miniStatus = host.text("",14,host.INK);
@@ -79,21 +90,33 @@ final class DeviceScreen {
     host.connectionProgress = new ExpressiveProgress(host,"Підключення лампи");
     welcome.addView(host.connectionProgress,new LinearLayout.LayoutParams(-1,host.dp(22)));
     host.connectionProgress.busy(connecting && !host.mini.connected());
-    host.gap(welcome,shortScreen ? 6 : 16);
+    host.gap(welcome,shortScreen ? 8 : 24);
 
     host.primary = connecting
         ? host.button("Скасувати пошук",host.SOFT,host.INK,v -> cancelSearch())
         : host.button(paired ? "Відновити зв’язок" : "Знайти лампу",host.ACC,host.ON_ACC,v -> {
           if (!v.isShown() || host.mini.active() || host.mini.connected()) return;
-          host.cancelDestination();
+          if(host.linkTarget.isEmpty())host.cancelDestination();
           startMiniScan(peer);
         });
-    host.primary.setMinHeight(host.dp(56));
+    host.primary.setMinHeight(host.dp(60));
+    if (!connecting && !host.compact()) {
+      host.primary.setTextSize(16);
+      host.primary.setCompoundDrawablePadding(host.dp(9));
+      host.primary.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.radio_link,0,0,0);
+      host.primary.setPadding(host.dp(18),host.dp(12),host.dp(49),host.dp(12));
+    }
     if (!pinned) welcome.addView(host.primary);
     if (paired && (!connecting || restoring)) {
-      welcome.addView(host.textAction("Знайти іншу лампу", v -> {
+      if (!pinned) host.gap(welcome,10);
+      TextView change=host.button("Змінити лампу",host.WHITE,host.INK,v -> {
         if (v.isShown() && !host.mini.connected()) chooseAnother();
-      }));
+      });
+      change.setMinHeight(host.dp(48));
+      change.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.switch_lamp,0,0,0);
+      change.setCompoundDrawablePadding(host.dp(8));
+      change.setPadding(host.dp(18),host.dp(10),host.dp(46),host.dp(10));
+      welcome.addView(change,new LinearLayout.LayoutParams(-1,-2));
     }
     connectionHelp(welcome, intro, paired);
     welcome.setGravity(Gravity.CENTER_VERTICAL);
@@ -126,7 +149,7 @@ final class DeviceScreen {
     }
     host.gap(steps,12);
     connectionStep(steps,"3","Оберіть лампу",paired
-        ? "Якщо лампа не відповідає, натисніть «Знайти іншу лампу» й виберіть свою зі списку."
+        ? "Якщо лампа не відповідає, натисніть «Змінити лампу» й виберіть свою зі списку."
         : "Торкніться своєї лампи у списку. Якщо Android попросить PIN для Bluetooth, введіть 6 цифр цієї лампи.");
     steps.addView(host.textAction("PIN лампи через USB",v ->
         host.startActivity(new Intent(host,UsbOwnerActivity.class))));
@@ -140,15 +163,16 @@ final class DeviceScreen {
       if (Build.VERSION.SDK_INT >= 30) v.setStateDescription(open ? "Розгорнуто" : "Згорнуто");
     });
     if (Build.VERSION.SDK_INT >= 30) help.setStateDescription("Згорнуто");
-    if (paired) help.setTextColor(host.MUTED);
+    help.setTextColor(UiPalette.IRIS);
+    host.gap(welcome,6);
     welcome.addView(help);
     welcome.addView(steps,new LinearLayout.LayoutParams(-1,-2));
   }
 
   private TextView title(String text, int size) {
     TextView heading = host.text(text, size, host.INK);
-    heading.setTypeface(UiType.display(host));
-    heading.setLetterSpacing(-.015f);
+    heading.setTypeface(UiType.heavy(host));
+    heading.setLetterSpacing(-.04f);
     if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
     return heading;
   }
@@ -157,7 +181,7 @@ final class DeviceScreen {
     LinearLayout row=host.row(),copy=host.col();
     row.setGravity(Gravity.TOP);
     TextView index=host.text(number,13,host.ACC);host.bold(index);index.setGravity(Gravity.CENTER);
-    index.setBackground(host.shape(host.SOFT,14,0));
+    index.setBackground(host.shape(UiPalette.VIOLET,9,0));
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(host.dp(28),host.dp(28));lp.rightMargin=host.dp(12);row.addView(index,lp);
     TextView heading=host.text(title,15,host.INK);host.bold(heading);copy.addView(heading);host.gap(copy,4);copy.addView(host.text(note,14,host.MUTED));
     row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row);
@@ -194,7 +218,7 @@ final class DeviceScreen {
     LinearLayout box = host.col();
     box.setPadding(host.dp(12),host.dp(8),host.dp(12),host.dp(12));
     host.heading(box, host.mini.connected() ? "Лампа на зв’язку" : "Підключення", host.mini.label());
-    box.addView(host.button(linked ? "Знайти іншу лампу" : searching ? "Повторити підключення" : connectLabel(), host.ACC, host.ON_ACC, new View.OnClickListener() {
+    box.addView(host.button(linked ? "Змінити лампу" : searching ? "Повторити підключення" : connectLabel(), host.ACC, host.ON_ACC, new View.OnClickListener() {
 
       public void onClick(View v) {
         holder[0].dismiss();
@@ -370,9 +394,9 @@ final class DeviceScreen {
       SessionRepository.Lease lease=host.updateSessionLease();
       if(peer!=null) {
         if(!lease.repository.retrySaved(lease,peer))host.toast("Не вдалося відновити зв’язок. Виберіть лампу зі списку.");
-      } else if(!lease.repository.scan(lease))host.toast("Інше оновлення триває. Повторіть після завершення.");
+      } else if(!lease.repository.scan(lease)){host.cancelDestination();host.toast("Інше оновлення триває. Повторіть після завершення.");}
     } catch (Exception e) {
-      host.toast("Не вдалося запустити Bluetooth. Перевірте дозволи");
+      host.cancelDestination();host.toast("Не вдалося запустити Bluetooth. Перевірте дозволи");
     }
   }
 }

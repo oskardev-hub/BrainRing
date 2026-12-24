@@ -226,8 +226,9 @@ final class GameHub {
   }
 
   private void highlight(TextView view, boolean on) {
-    host.style(view, on ? host.ACC : host.SOFT, 0);
-    view.setTextColor(on ? host.ON_ACC : host.INK);
+    host.style(view, on ? (view==liveAction?UiPalette.ON_IRIS:host.ACC) : host.SOFT, 0);
+    view.setTypeface(on?android.graphics.Typeface.DEFAULT_BOLD:UiType.medium());
+    view.setTextColor(on ? (view==liveAction?host.ACC:host.ON_ACC) : host.INK);
   }
 
   private View.OnClickListener whileChoosing(Runnable action) {
@@ -249,17 +250,21 @@ final class GameHub {
     // was loaded on the laptop, nor permission to contact that address here.
     usedRemote = host.remote.remembered();
     resumeHighlight = false;
-    LinearLayout buttons = host.col();
+    LinearLayout buttons = host.card();
+    buttons.setBackground(host.shape(UiPalette.IRIS,24,0));
     title(buttons, 7, "Лише кнопки");
-    liveHint = host.text("", 15, host.MUTED);
+    liveHint = host.text("", 15, UiPalette.ON_IRIS);
     liveHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     buttons.addView(liveHint);
     host.gap(buttons,14);
     liveAction = host.button("",host.SOFT,host.INK,whileChoosing(this::chooseButtons));
     buttons.addView(liveAction);
-    buttons.addView(host.textAction("Кнопки й заряд", whileChoosing(host.wirelessScreen::show)));
+    TextView charge=host.textAction("Кнопки й заряд", whileChoosing(host.wirelessScreen::show));
+    charge.setTextColor(UiPalette.ON_IRIS);
+    buttons.addView(charge);
 
     LinearLayout questions = host.card();
+    questions.setBackground(host.shape(host.WHITE,24,0));
     title(questions,17,"Гра з питаннями");
     questions.addView(host.text("Відкрийте гру на ноутбуці. Коли питання готові, керуйте грою з телефона.",15,host.INK));
     host.gap(questions,14);
@@ -279,8 +284,8 @@ final class GameHub {
     if (screen.screenWidthDp >= 700 && screen.fontScale <= 1.25f) {
       LinearLayout columns = host.row();
       columns.setGravity(Gravity.TOP);
-      buttons.setPadding(host.dp(12),host.dp(16),host.dp(24),0);
-      columns.addView(buttons,new LinearLayout.LayoutParams(0,-2,1));
+      buttons.setPadding(host.dp(12),host.dp(16),host.dp(12),host.dp(8));
+      LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-2,1);left.rightMargin=host.dp(12);columns.addView(buttons,left);
       columns.addView(questions,new LinearLayout.LayoutParams(0,-2,1));
       host.body.addView(columns);
     } else {
@@ -295,8 +300,8 @@ final class GameHub {
     LinearLayout line = host.row();
     line.setGravity(Gravity.CENTER_VERTICAL);
     int size = host.dp(host.compact() ? 23 : 27);
-    line.addView(new ProductIcon(host,icon,host.ACC),new LinearLayout.LayoutParams(size,size));
-    TextView name = host.text(title,host.compact() ? 17 : 19,host.INK);
+    line.addView(new ProductIcon(host,icon,icon==7?UiPalette.ON_IRIS:UiPalette.IRIS),new LinearLayout.LayoutParams(size,size));
+    TextView name = host.text(title,host.compact() ? 17 : 19,icon==7?UiPalette.ON_IRIS:host.INK);
     name.setTypeface(UiType.display(host));
     name.setLetterSpacing(-.015f);
     if (Build.VERSION.SDK_INT >= 28) name.setAccessibilityHeading(true);

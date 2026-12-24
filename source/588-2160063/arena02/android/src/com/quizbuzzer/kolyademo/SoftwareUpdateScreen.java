@@ -61,20 +61,21 @@ final class SoftwareUpdateScreen {
   box.setPadding(host.dp(16),host.dp(4),host.dp(16),host.dp(8));
   LinearLayout hero=host.col();
   hero.setPadding(host.dp(14),host.dp(14),host.dp(14),host.dp(14));
-  hero.setBackground(host.shape(UiPalette.DARK,24,UiPalette.LINE));
+  hero.setBackground(host.shape(UiPalette.VIOLET,20,0));
   box.addView(hero,new LinearLayout.LayoutParams(-1,-2));
 
   mark=new FrameLayout(host);
   mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
   LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(host.dp(46),host.dp(46));
-  badge.gravity=Gravity.CENTER_HORIZONTAL;
-  hero.addView(mark,badge);host.gap(hero,10);
-  status=host.text("",20,host.INK);host.bold(status);status.setGravity(Gravity.CENTER);
+  badge.rightMargin=host.dp(10);
+  LinearLayout head=host.row();
+  head.addView(mark,badge);hero.addView(head);
+  status=host.text("",18,host.INK);status.setTypeface(UiType.display(host));status.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
   if(android.os.Build.VERSION.SDK_INT>=28)status.setAccessibilityHeading(true);
   status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  hero.addView(status,new LinearLayout.LayoutParams(-1,-2));
+  head.addView(status,new LinearLayout.LayoutParams(0,-2,1));
   statusHint=host.text("",14,host.MUTED);
-  statusHint.setGravity(Gravity.CENTER);statusHint.setPadding(0,host.dp(4),0,0);
+  statusHint.setGravity(Gravity.START);statusHint.setPadding(0,host.dp(10),0,0);
   hero.addView(statusHint,new LinearLayout.LayoutParams(-1,-2));
   host.gap(hero,14);
   progress=new ExpressiveProgress(host,"Триває оновлення або перевірка");
@@ -148,8 +149,8 @@ final class SoftwareUpdateScreen {
   if(style==markStyle)return;
   markStyle=style;mark.removeAllViews();
   boolean good=style==1,issue=style==2;
-  mark.setBackground(host.shape(good?UiPalette.SUCCESS_SOFT:issue?UiPalette.DANGER_SOFT:0xff362b1d,15,0));
-  mark.addView(new ProductIcon(host,good?4:issue?18:14,good?UiPalette.SUCCESS:issue?UiPalette.DANGER:host.ACC),
+  mark.setBackground(host.shape(good?UiPalette.SUCCESS_SOFT:issue?UiPalette.DANGER_SOFT:UiPalette.IRIS,15,0));
+  mark.addView(new ProductIcon(host,good?4:issue?18:14,good?UiPalette.SUCCESS:issue?UiPalette.DANGER:UiPalette.ON_IRIS),
       new FrameLayout.LayoutParams(host.dp(28),host.dp(28),Gravity.CENTER));
  }
  void close(){

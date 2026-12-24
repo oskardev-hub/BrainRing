@@ -25,7 +25,41 @@ final class TeamScreen {
     Row(View panel, TextView swatch, TextView score) { this.panel=panel; this.swatch=swatch; this.score=score; }
   }
   private final Row[] visibleRows=new Row[Game.MAX_TEAMS];
-  void detachRows(){java.util.Arrays.fill(visibleRows,null);}
+  private TextView emptySearch;
+  private String query="";
+  private static String normal(String name){return name.trim().toLowerCase(java.util.Locale.ROOT);}
+  void detachRows(){java.util.Arrays.fill(visibleRows,null);emptySearch=null;query="";}
+  private void filterTeams(){
+    if(emptySearch==null)return;
+    int matches=0;
+    for(Row row:visibleRows){
+      if(row==null)continue;
+      boolean show=query.isEmpty()||normal(row.name).contains(query);
+      if(show)matches++;
+      row.panel.setVisibility(show?View.VISIBLE:View.GONE);
+    }
+    emptySearch.setVisibility(matches>0?View.GONE:View.VISIBLE);
+  }
+
+  private void searchField(){
+    EditText search=new EditText(host);
+    search.setHint("Знайти команду");search.setHintTextColor(host.MUTED);
+    search.setTextSize(16);search.setTextColor(host.INK);
+    search.setSingleLine();search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+    search.setPadding(host.dp(16),host.dp(8),host.dp(16),host.dp(8));
+    search.setBackground(host.shape(host.WHITE,16,host.LINE));search.setMinHeight(host.dp(52));
+    emptySearch=host.text("Команд із такою назвою немає",14,host.MUTED);
+    emptySearch.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    emptySearch.setVisibility(View.GONE);
+    search.addTextChangedListener(new android.text.TextWatcher(){
+      public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+      public void onTextChanged(CharSequence s,int a,int b,int c){}
+      public void afterTextChanged(android.text.Editable text){
+        query=normal(text.toString());filterTeams();
+      }
+    });
+    host.body.addView(search);host.gap(host.body,8);host.body.addView(emptySearch);
+  }
   private void bindRow(int i){
     Row row=visibleRows[i];if(row==null)return;
     Game game=host.game;String name=game.names[i];boolean renamed=!name.equals(row.name);
@@ -33,11 +67,24 @@ final class TeamScreen {
       row.points=game.scores[i];row.active=game.active[i];
       row.panel.setContentDescription("Команда "+name+", рахунок "+row.points+(row.active?"":", не бере участі"));
     }
-    if(renamed){row.name=name;row.swatch.setContentDescription("Колір команди "+name);
+    if(renamed){row.name=name;if(!query.isEmpty())filterTeams();row.swatch.setContentDescription("Колір команди "+name);
       if(host.localMode)row.score.setContentDescription("Змінити рахунок "+name);}
     if(row.color!=game.colors[i]){row.color=game.colors[i];row.swatch.setTextColor(row.color);
-      row.swatch.setBackground(host.shape((row.color&0xffffff)|0x26000000,14,row.color));}
+      int backing=swatchBackground(row.color);
+      row.swatch.setBackground(host.shape(backing,14,row.color));}
   }
+  private static double linear(int channel){
+    double s=channel/255.0;
+    return s<=.04045 ? s/12.92 : Math.pow((s+.055)/1.055,2.4);
+  }
+
+  // The number uses the actual LED colour. Choose the higher-contrast backing,
+  // including when a custom colour is almost black or almost white.
+  static int swatchBackground(int rgb){
+    double y=.2126*linear(Color.red(rgb))+.7152*linear(Color.green(rgb))+.0722*linear(Color.blue(rgb));
+    return y<.179 ? 0xffffffff : y<.22 ? 0xff000000 : UiPalette.DARK;
+  }
+
   void refreshRows(){for(int i=0;i<host.game.teamCount;i++)bindRow(i);}
   private LinearLayout trash;
   private DraggedTeam dragging;
@@ -252,25 +299,28 @@ final class TeamScreen {
     LinearLayout summary = host.col();
     host.heading(summary, activeCount + " / " + host.game.teamCount + " у грі", "");
     host.teamCountSummary=(TextView)summary.getChildAt(0);
-    host.teamCountSummary.setTextSize(22);
+    summary.setPadding(host.dp(18),host.dp(16),host.dp(18),host.dp(16));
+    summary.setBackground(host.shape(UiPalette.VIOLET,22,0));
+    host.teamCountSummary.setTextSize(24);host.teamCountSummary.setTextColor(UiPalette.IRIS);
     host.body.addView(summary);
     if(!host.localMode) {
-      host.body.addView(host.textAction("Кнопки команд · підключити або перевірити",v->host.withLamp(()->host.wirelessScreen.show())));
+      summary.addView(host.textAction("Кнопки команд · підключити або перевірити",v->host.settingsScreen.openTool(7,"Кнопки команд і ведучого","Додати кнопки, перевірити заряд і ролі",host.wirelessScreen::show)));
     }
-    host.gap(host.body,4);
+    host.gap(host.body,12);
     if (host.teamEditable() && host.game.teamCount > 1) {
       host.body.addView(host.text("Торкніться назви для змін, кольору для палітри. Утримуйте команду для видалення.", 12, host.MUTED));
       host.gap(host.body, 8);
     }
+    if(host.game.teamCount>6)searchField();
     LinearLayout teamList=host.col();teamList.setPadding(0,host.dp(4),0,host.dp(4));teamList.setBackgroundColor(android.graphics.Color.TRANSPARENT);
     for(int i=0;i<host.game.teamCount;i++){
-      final int n=i;LinearLayout panel=host.row();panel.setMinimumHeight(host.dp(68));panel.setPadding(host.dp(14),host.dp(8),host.dp(14),host.dp(8));
-      panel.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1880e3c4),host.shape(host.WHITE,18,host.LINE),null));
+      final int n=i;LinearLayout panel=host.row();panel.setMinimumHeight(host.dp(74));panel.setPadding(host.dp(12),host.dp(12),host.dp(14),host.dp(12));
+      panel.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x20c6bcff),host.shape(host.WHITE,18,0),null));
       TextView color=host.text(String.format(java.util.Locale.ROOT,"%02d",i+1),14,host.game.colors[i]);host.bold(color);color.setGravity(Gravity.CENTER);color.setFocusable(true);color.setOnClickListener(new View.OnClickListener(){public void onClick(View v){host.colorPicker(n);}});
       LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(host.dp(48),host.dp(48));cp.rightMargin=host.dp(12);panel.addView(color,cp);
       LinearLayout copy=host.col();TextView name=host.liveTeamNames[i]=host.text(host.game.names[i],17,host.INK);host.bold(name);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);copy.addView(name);
       host.liveTeamStates[i]=host.text(!host.mini.connected()&&!host.localMode?"Збережена команда":!host.game.active[i]?"Не бере участі":"У грі",12,host.MUTED);host.liveTeamStates[i].setPadding(0,host.dp(3),0,0);copy.addView(host.liveTeamStates[i]);panel.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-      LinearLayout result=host.col();result.setGravity(Gravity.CENTER);final TextView score=host.liveScores[i]=host.text(String.valueOf(host.game.scores[i]),28,host.INK);host.bold(score);score.setGravity(Gravity.CENTER);score.setMinWidth(host.dp(48));score.setMinHeight(host.dp(48));result.addView(score);panel.addView(result);
+      LinearLayout result=host.col();result.setGravity(Gravity.CENTER);final TextView score=host.liveScores[i]=host.text(String.valueOf(host.game.scores[i]),28,host.INK);score.setTypeface(UiType.display(host));score.setTextSize(24);score.setGravity(Gravity.CENTER);score.setMinWidth(host.dp(48));score.setMinHeight(host.dp(48));result.addView(score);panel.addView(result);
       if(host.localMode){score.setFocusable(true);score.setOnClickListener(new View.OnClickListener(){public void onClick(View anchor){new ProductDialog.Builder(host,R.style.ProductDialog).setTitle("Рахунок · "+host.game.names[n]).setItems(new String[]{"+1 бал","−1 бал"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int choice){host.game.adjustScore(n,choice==0?1:-1,host.now());host.save(false);host.build();}}).show();}});}
       TextView arrow=host.text("›",24,host.MUTED);LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-2,-2);ap.leftMargin=host.dp(8);panel.addView(arrow,ap);
       panel.setFocusable(true);
@@ -282,17 +332,11 @@ final class TeamScreen {
       });
       enableRemoval(panel, color, score, n);
       Motion.press(panel);
-      teamList.addView(panel);
-      if (i + 1 < host.game.teamCount) {
-        View line = new View(host);
-        line.setBackgroundColor(host.LINE);
-        LinearLayout.LayoutParams divider = new LinearLayout.LayoutParams(-1, host.dp(1));
-        divider.leftMargin = host.dp(76);
-        host.gap(teamList,8);
-      }
+      LinearLayout.LayoutParams item=new LinearLayout.LayoutParams(-1,-2);
+      item.bottomMargin=host.dp(8);
+      teamList.addView(panel,item);
     }
-    
-    TextView add=host.button("+ Додати команду",host.SOFT,host.ACC,new View.OnClickListener(){public void onClick(View v){
+    TextView add=host.button("+ Додати команду",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){
       if(!host.mini.connected()&&!host.localMode){host.toast("Підключіть лампу, щоб додати команду");return;}
       if(host.game.teamCount>=Game.MAX_TEAMS){host.toast("Досягнуто межу 32 команд");return;}
       if(!host.teamEditable()){host.toast("Додайте команду між питаннями");return;}
@@ -403,17 +447,22 @@ final class TeamScreen {
       clearPending();host.toast("Команду не видалено. Перевірте прив’язки кнопок і спробуйте між питаннями.");
     }
   }
+  private CharSequence waitingButtonLabel;
   private void waitForEdit(AlertDialog dialog,EditConfirmation confirmation){
     editDialog=dialog;editConfirmation=confirmation;editGeneration=host.mini.connectionGeneration;
     editDeadline=SystemClock.elapsedRealtime()+20000;dialog.getButton(-1).setEnabled(false);
     View content=dialog.findViewById(android.R.id.custom);if(content!=null)EffectEditor.setEnabled(content,false);if(dialog.getListView()!=null)dialog.getListView().setEnabled(false);
-    host.toast("Очікуємо підтвердження команди від лампи");host.handler.post(editPoll);
+    waitingButtonLabel=dialog.getButton(-1).getText();
+    dialog.getButton(-1).setText("Зберігаємо…");
+    host.handler.post(editPoll);
   }
   private void finishEdit(boolean success,String message){
     AlertDialog dialog=editDialog;editDialog=null;editConfirmation=null;host.handler.removeCallbacks(editPoll);
-    if(dialog!=null&&dialog.isShowing()){dialog.getButton(-1).setEnabled(true);View content=dialog.findViewById(android.R.id.custom);if(content!=null)EffectEditor.setEnabled(content,true);if(dialog.getListView()!=null)dialog.getListView().setEnabled(true);if(success)dialog.dismiss();}
-    if(message!=null)host.toast(message);
-    if(success){host.save(false);host.build();}
+    if(dialog!=null&&dialog.isShowing()){dialog.getButton(-1).setText(waitingButtonLabel);dialog.getButton(-1).setEnabled(true);View content=dialog.findViewById(android.R.id.custom);if(content!=null)EffectEditor.setEnabled(content,true);if(dialog.getListView()!=null)dialog.getListView().setEnabled(true);if(success)dialog.dismiss();}
+    if(success){
+      boolean saved=host.save(false);host.build();
+      if(saved&&message!=null)host.messages.done(message);
+    }else if(message!=null)host.toast(message);
   }
   private final Runnable editPoll=new Runnable(){public void run(){
     if(editDialog==null)return;

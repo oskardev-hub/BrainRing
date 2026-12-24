@@ -92,8 +92,9 @@ public class OperatorUi618Test {
    if(!AppUpdateCatalog.ROUTE.equals(route))throw new java.io.IOException("Only the test app catalogue is available");
    reads.incrementAndGet();
    if(offline)throw new java.io.IOException("Offline fixture");
-   final byte[] json=("{\"schema\":1,\"package\":\""+LegacyBrainRing.CURRENT_PACKAGE+"\",\"versionCode\":619,\"versionName\":\"0.7.19\","
-     +"\"path\":\"/bootstrap/BrainRing_0.7.19_Android619.apk\",\"sha256\":\""+new String(new char[64]).replace('\0','0')+"\"}")
+   int next=AppUpdateCatalog.installed(org.robolectric.RuntimeEnvironment.getApplication())+1;
+   final byte[] json=("{\"schema\":1,\"package\":\""+LegacyBrainRing.CURRENT_PACKAGE+"\",\"versionCode\":"+next+",\"versionName\":\"0.8.0\","
+     +"\"path\":\"/bootstrap/BrainRing_0.8.0_Android"+next+".apk\",\"sha256\":\""+new String(new char[64]).replace('\0','0')+"\"}")
      .getBytes(java.nio.charset.StandardCharsets.UTF_8);
    return new javax.net.ssl.HttpsURLConnection(new java.net.URL("https://fixture.invalid/catalogue")) {
     @Override public int getResponseCode(){return 200;}

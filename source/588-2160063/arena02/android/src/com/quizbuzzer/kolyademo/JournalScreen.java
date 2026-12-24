@@ -46,14 +46,18 @@ final class JournalScreen {
     back.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     host.body.addView(back);
     LinearLayout summary = host.card();
+    summary.setBackground(host.shape(host.WHITE,22,0));
     boolean fromLamp = !host.localMode && host.mini.supportsScoreHistory();
     host.heading(summary, fromLamp ? "Рахунок лампи" : "Рахунок",
         fromLamp ? "" : "Записів у журналі: " + host.game.history.size());
+    int topScore=0;
+    for(int i=0;i<host.game.teamCount;i++)topScore=Math.max(topScore,host.game.scores[i]);
     for (int i = 0; i < host.game.teamCount; i++) {
       LinearLayout row=host.row();row.setMinimumHeight(host.dp(36));
       View dot=new View(host);dot.setBackground(host.shape(host.game.colors[i],8,0));
       LinearLayout.LayoutParams marker=new LinearLayout.LayoutParams(host.dp(10),host.dp(10));marker.rightMargin=host.dp(10);row.addView(dot,marker);
-      row.addView(host.text(host.game.names[i],15,host.INK),new LinearLayout.LayoutParams(0,-2,1));TextView points=host.text(String.valueOf(host.game.scores[i]),19,host.INK);host.bold(points);row.addView(points);summary.addView(row);
+      row.addView(host.text(host.game.names[i],15,host.INK),new LinearLayout.LayoutParams(0,-2,1));TextView points=host.text(String.valueOf(host.game.scores[i]),19,host.INK);points.setTypeface(UiType.display(host));row.addView(points);summary.addView(row);
+      FinalScores.scoreBar(host,summary,host.game.scores[i],topScore,host.game.colors[i]);
     }
     if (!host.localMode && !fromLamp) {
       host.gap(summary, 8);

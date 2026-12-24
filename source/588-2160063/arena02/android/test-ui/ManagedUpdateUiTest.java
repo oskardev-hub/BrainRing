@@ -25,7 +25,9 @@ public class ManagedUpdateUiTest {
   assertTrue(screen.committed);assertFalse(screen.installing);
   assertTrue(screen.dialog.getButton(-2).isEnabled());
   assertEquals("Зрозуміло",screen.dialog.getButton(-2).getText().toString());
-  assertTrue(screen.label.getText().toString().contains("перезапускається"));
+  // A command acknowledgement does not prove the new firmware booted.
+  assertEquals("Перезапуск прийнято.\nПісля підключення перевірте версію лампи.",
+      screen.label.getText().toString());
   screen.refresh();assertTrue(screen.dialog.getButton(-2).isEnabled());
  }
  @Test public void lostRestartAckIsClosableAndNotSuccess(){

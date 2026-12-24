@@ -38,7 +38,14 @@ final class ResponderCue extends GradientDrawable {
     ResponderCue cue = new ResponderCue(background, team, color, radius);
     int width = host.dp(1);
     int line = host.blend(color, UiPalette.LINE, .60f);
-    cue.setColor(host.blend(color, UiPalette.DARK, .94f));
+    if(panel==host.hero){
+      cue.setColor(host.blend(color,0xfff4f1ff,.76f));
+      line=host.blend(color,UiPalette.IRIS,.24f);
+
+    }else{
+      cue.setOrientation(Orientation.TOP_BOTTOM);
+      cue.setColors(new int[]{host.blend(color,UiPalette.SURFACE,.82f),UiPalette.DARK});
+    }
     cue.setStroke(width, line);
     panel.setBackground(cue);
     if (!panel.isAttachedToWindow() || !panel.isShown() || !Motion.enabled(host)) return;
