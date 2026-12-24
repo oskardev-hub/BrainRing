@@ -10,4 +10,4 @@ jobs:
         with: {python-version: "3.12"}
       - run: python3 -m pip install -q platformio
       - run: |
-          for e in https http unpack; do pio run -e $e 2>&1 | grep -E "error|Flash:|SUCCESS|FAILED" ; ls -l .pio/build/$e/firmware.bin | sed "s/^/SIZE $e /"; done
+          for e in https http unpack ble; do pio run -e $e 2>&1 | grep -E "error|undefined|Flash:|SUCCESS|FAILED" ; ls -l .pio/build/$e/firmware.bin | sed "s/^/SIZE $e /"; done

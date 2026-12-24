@@ -32,9 +32,16 @@ static WiFiClientSecure client;
 static WiFiClient client;
 #endif
 static WebServer web(80);
+#ifdef BLE
+#include <NimBLEDevice.h>
+#endif
 void setup(){
   app=esp_partition_find_first(ESP_PARTITION_TYPE_APP,ESP_PARTITION_SUBTYPE_APP_OTA_0,nullptr);
   Preferences p;p.begin("wifi");String ssid=p.getString("s"),pass=p.getString("p"),url=p.getString("u");
+#ifdef BLE
+  NimBLEDevice::init("BrainRing-Recovery");auto *srv=NimBLEDevice::createServer();auto *svc=srv->createService("abcd");
+  svc->createCharacteristic("1234",NIMBLE_PROPERTY::WRITE);svc->start();NimBLEDevice::startAdvertising();
+#endif
   WiFi.mode(WIFI_AP_STA);WiFi.softAP("BrainRing-Recovery","12345678");WiFi.begin(ssid.c_str(),pass.c_str());
 #ifdef TLS
   client.setCACert(p.getString("ca").c_str());
