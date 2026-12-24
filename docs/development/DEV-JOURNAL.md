@@ -1,4 +1,8 @@
 # Журнал разработки BrainRing
+
+## Android 630 · 2026-12-24
+Show the signed firmware catalogue while disconnected without enabling installation. Read mutable pointers from OTA with GitHub fallback. Acknowledge the release card on app entry and on opening Updates. Keep the ordinary Bluetooth foreground service for background use and retain transfer leases. SoftwareUpdateUiTest and AccessNotificationsIsolationTest cover offline display and selective cancellation. Physical device testing pending.
+
 ## 2160074 · 24.12.2026 · USB candidate
 
 Combined the save/roster and media work. Polling uses a request-local relay

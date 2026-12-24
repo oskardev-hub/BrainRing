@@ -22,6 +22,11 @@ public class SoftwareUpdateUiTest {
   a.otaNotice.stop();OtaCommandJournalTest.connect(a);
   a.mini.firmwareVersion="OTA2_LOCAL_"+release;s.connectionKey=s.key();s.installed=release;
  }
+ @Test public void disconnectedCatalogIsVisibleButCannotInstall(){
+  s.mode=SoftwareUpdateScreen.DISCONNECTED;s.latest=2160075;s.render();
+  assertTrue(s.version.getText().toString().contains("2160075"));
+  assertEquals(0,s.plannedLamp());assertEquals(0,s.plannedButtons());
+ }
  @Test public void disconnectedState(){assertEquals("Не підключено",s.version.getText().toString());assertEquals("Лампу не підключено",s.status.getText().toString());assertEquals("Перевірити оновлення",s.primary.getText().toString());}
  @Test public void emptyQueueDoesNotClaimButtonsHaveInstalledTheCachedImage(){connectLamp(2160036);s.mode=SoftwareUpdateScreen.CURRENT;s.appChecked=true;s.buttonPending=0;s.buttonCachePresent=true;s.render();assertEquals("Лампа і застосунок актуальні",s.status.getText().toString());assertFalse(s.buttonVersion.getText().toString().contains("Актуальні"));assertEquals("Перевірити оновлення",s.primary.getText().toString());}
  @Test public void networkErrorNeverClaimsUpToDate(){s.mode=SoftwareUpdateScreen.ERROR;s.render();assertEquals("Не вдалося перевірити",s.status.getText().toString());}

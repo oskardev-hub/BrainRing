@@ -6,8 +6,8 @@ import javax.net.ssl.HttpsURLConnection;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** One transport for APK and signed firmware. GitHub Latest comes first (ADR-11);
- * the earlier server answers when Latest lacks the file or GitHub is unreachable.
+/** One transport for APK and signed firmware. Current pointers use the live OTA origin
+ * to avoid cached Latest redirects. Versioned files still prefer GitHub.
  * Neither origin is trusted: signatures, digests and the APK certificate decide.
  * No GitHub credentials are accepted or stored on the device. */
 final class ReleaseAssetSource {
@@ -63,6 +63,15 @@ final class ReleaseAssetSource {
   return next;
  }
  static HttpsURLConnection open(String route,int connect,int read)throws IOException{
+  if(route.startsWith("/v2/current/")||BRAINRING_ANDROID_CATALOG_ROUTE.equals(route)){
+   HttpsURLConnection live=null;
+   try{
+    live=request(initial("",route),Math.min(connect,4000),read);
+    live.setRequestProperty("Cache-Control","no-cache");
+    if(live.getResponseCode()==200&&live.getContentLength()>0)return live;
+   }catch(IOException unavailable){}
+   if(live!=null)live.disconnect();
+  }
   if(!PUBLIC_REPOSITORY.isEmpty()){
    try{
     HttpsURLConnection c=follow(initial(PUBLIC_REPOSITORY,route),connect,read);

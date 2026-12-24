@@ -70,6 +70,9 @@ final class OtaNotice {
    reportRestart(gatt);
    String version=gatt==null?"":host.mini.firmwareVersion;
    if(gatt!=checkedGatt||!version.equals(checkedVersion)){
+    if(gatt!=null&&PhoneOtaCatalog.installed(version)>0&&
+       PhoneOtaCatalog.installed(version)>=host.getSharedPreferences("demo",0).getInt("noticedLamp",Integer.MAX_VALUE))
+      UpdateAlerts.clear(host);
     checkedGatt=gatt;
     checkedVersion=version;
     firmware=0;firmwareCatalogueChecked=false;
@@ -131,7 +134,7 @@ final class OtaNotice {
    int latest=0;
    AppUpdateCatalog candidate=null;
    try{candidate=AppUpdateCatalog.latest();}catch(Exception ignored){}
-   if(candidate!=null&&installed>0)try{latest=PhoneOtaCatalog.latest();}catch(Exception ignored){}
+   if(installed>0)try{latest=PhoneOtaCatalog.latest();}catch(Exception ignored){}
    final int found=latest;
    final AppUpdateCatalog foundApp=candidate;
    host.handler.post(new Runnable(){public void run(){
@@ -139,8 +142,9 @@ final class OtaNotice {
     if(host.destroyed||!host.foreground||request!=epoch)return;
     firmwareCatalogueChecked=found>0&&installed>0;
     if(firmwareCatalogueChecked)firmware=found>installed?found:0;
+    if(firmwareCatalogueChecked&&firmware==0&&foundApp!=null&&foundApp.code<=AppUpdateCatalog.installed(host))UpdateAlerts.clear(host);
     observeApp(foundApp);
-    if(!deferred&&canRemind())UpdateAlerts.offer(host,foundApp,firmware);
+    if(!deferred&&canRemind())UpdateAlerts.offer(host,foundApp,firmwareCatalogueChecked?firmware:0);
     nextCheck=host.now()+CHECK_INTERVAL_MS;
    }});
   }},"br-update-catalogues").start();

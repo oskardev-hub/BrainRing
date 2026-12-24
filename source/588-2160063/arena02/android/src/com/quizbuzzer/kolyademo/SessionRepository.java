@@ -44,7 +44,7 @@ final class SessionRepository {
  static String linkLabel(){
   MiniBle t=instance==null?null:instance.transport;
   if(t==null)return "Запускаємо Bluetooth";
-  if(t.connected())return "Лампу підключено";
+  if(t.connected())return "Bluetooth у фоні";
   if(t.linkEstablished())return "Синхронізуємо лампу";
   return t.gatt!=null?"Підключаємо лампу":"Шукаємо лампу";
  }
@@ -162,6 +162,17 @@ final class SessionRepository {
  private boolean liveLink(){return transport!=null&&transport.keepGatt();}
  private boolean retainable(){return liveLink()&&transport.connected()&&!transport.busy&&!transport.awaitingAck&&!transport.pendingChanges()&&transport.ota==null;}
  private boolean canHandoff(){return backgroundHeld()||retainable()||liveLink()&&service!=null;}
+ // onPause requests a service before the UI gives up its transport lease.
+ void releaseVisibleLink(Lease lease){
+  if(!owns(lease)||!LampWatch.appVisible||transport.serviceBackground||stagePinned()||
+      transport.ota!=null||UpdateCoordinator.firmwareBusy(context)||AppInstaller.needsService())return;
+  if(service!=null){
+   ConnectionService running=service;
+   service=null;
+   running.stopForeground(true);
+   running.stopSelf();
+  }
+ }
  void ensureLinkService(Lease lease,MainActivity activity){
   if(!owns(lease)||!activity.foreground)return;
   if(!liveLink()&&!manualWork()){stopUnusedService();return;}
@@ -429,6 +440,12 @@ final class SessionRepository {
   r.serviceRequested=false;
   if(!r.keepService())return false;
   r.service=s;r.main.removeCallbacks(r.expire);return true;
+ }
+ static boolean releaseVisibleService(ConnectionService running){
+  SessionRepository r=instance;
+  if(r==null||r.service!=running||r.owner==null)return false;
+  r.releaseVisibleLink(r.owner);
+  return r.service!=running;
  }
  static void serviceStopped(ConnectionService s){
   SessionRepository r=instance;if(r==null||r.service!=s)return;

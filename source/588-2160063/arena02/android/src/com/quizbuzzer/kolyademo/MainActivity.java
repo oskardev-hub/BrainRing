@@ -318,7 +318,7 @@ public class MainActivity extends Activity {
         if (mini != null && mini.connected() && !shownConnection) {
           getSharedPreferences("demo", 0).edit().putString("ledSettings", led.encode()).putString("lampSettings", lamp.encode()).apply();
           sessionLease.repository.rememberConnected(sessionLease);
-          sessionLease.repository.ensureLinkService(sessionLease,MainActivity.this);
+          sessionLease.repository.releaseVisibleLink(sessionLease);
           save(false);
         }
         if (mini != null && !mini.linkEstablished()) {
@@ -1545,6 +1545,7 @@ public class MainActivity extends Activity {
     handler.post(()->FactoryResetScreen.receipt(this));
     startFrameDiagnostics();
     arenaScreen.foregrounded();
+    UpdateAlerts.clear(this);
     UpdateAlerts.consume(this);
     if(getIntent()!=null&&AccessNotifications.OPEN.equals(getIntent().getAction())){
       getIntent().setAction(null);
@@ -1562,7 +1563,7 @@ public class MainActivity extends Activity {
     boolean reused=!sessionResumed&&sessionLease.reused&&mini.linkEstablished();
     if(mini.pickerUntil>0)resumeAddress=null;
     sessionLease.repository.resume(sessionLease,!sessionResumed);sessionResumed=true;
-    sessionLease.repository.ensureLinkService(sessionLease,this);
+    sessionLease.repository.releaseVisibleLink(sessionLease);
     if(reused||mini.active()||mini.pickerUntil>0||LocalWifiUpdater.retained(this)||ManagedUpdateScreen.retained(this)||SignedFirmwareUploader.retained(this))resumeAddress=null;
     if (resumeAddress != null) {
       String address = resumeAddress;

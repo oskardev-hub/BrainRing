@@ -54,6 +54,7 @@ final class SoftwareUpdateScreen {
  void open(){open(true);}
  void open(boolean auto){
   if(host.root==null||host.softwareUpdates!=null)return;
+  UpdateAlerts.clear(host);
   host.softwareUpdates=this;
   ScrollView scroll=new ProductScrollView(host);
   LinearLayout box=host.col();
@@ -156,7 +157,7 @@ final class SoftwareUpdateScreen {
  }
  String key(){return host.mini.connected()?host.mini.reconnectAddress()+"|"+host.mini.firmwareVersion:"";}
  boolean active(int check){return !closed&&!host.destroyed&&check==generation;}
- final Runnable tick=new Runnable(){public void run(){if(closed||host.destroyed)return;String now=key();if(!now.equals(connectionKey)){generation++;connectionKey=now;installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);latest=0;buttonPending=-1;buttonState=-1;buttonPhase=0;buttonLatest=0;cachedButtonRelease=-1;nextLampButton=0;buttonCachePresent=false;retryRequested=false;checkingState=false;mode=now.isEmpty()?DISCONNECTED:UNCHECKED;render();if(!now.isEmpty()&&host.foreground)check();}render();if(host.now()>=nextActivity)readActivity();host.handler.postDelayed(this,700);}};
+ final Runnable tick=new Runnable(){public void run(){if(closed||host.destroyed)return;String now=key();if(!now.equals(connectionKey)){generation++;connectionKey=now;installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);latest=0;buttonPending=-1;buttonState=-1;buttonPhase=0;buttonLatest=0;cachedButtonRelease=-1;nextLampButton=0;buttonCachePresent=false;retryRequested=false;checkingState=false;mode=now.isEmpty()?DISCONNECTED:UNCHECKED;render();if(host.foreground)check();}render();if(host.now()>=nextActivity)readActivity();host.handler.postDelayed(this,700);}};
  boolean appNew(){return appLatest!=null&&appLatest.code>AppUpdateCatalog.installed(host)||host.otaNotice.appRequired();}
  void render(){
   if(closed||status==null)return;
@@ -174,7 +175,7 @@ final class SoftwareUpdateScreen {
   else if(buttonTransfer){heading="Кнопки · "+transfer.percent+"% · "+transfer.stageText;action="Очікуємо…";}
   else if(planned){heading=host.otaNotice.manual.message;action="Оновлення…";}
   else if(buttonState==6&&buttonPending>0&&mode!=CURRENT){heading="Оновлення кнопок триває";action="Оновлення…";}
-  else if(working){heading=host.mini.connected()?"Шукаємо нові версії застосунку, лампи й кнопок":"Шукаємо нову версію застосунку";action="Зачекайте…";}
+  else if(working){heading=host.mini.connected()?"Шукаємо нові версії застосунку, лампи й кнопок":"Перевіряємо каталог застосунку та прошивки";action="Зачекайте…";}
   else if(mode==RECOVER){heading="Потрібно відновити лампу";action="Відновити роботу";}
   else if(appNew()){
    boolean suite=plannedLamp()>0||plannedButtons()>0;
@@ -222,7 +223,7 @@ final class SoftwareUpdateScreen {
       mode==USB?"Застосунок оновлюється окремо, без кабелю.":
       buttonState==5?buttonHint(buttonState,buttonPhase):
       mode==AVAILABLE?"Покажемо, що оновиться, перед встановленням.":
-      mode==UNKNOWN?"Підключіться до лампи знову, щоб прочитати її версію.":
+      mode==UNKNOWN?(latest>0?catalogVersion(latest)+". ":"")+"Підключіться до лампи знову, щоб прочитати її версію.":
       mode==UNCHECKED||!appChecked&&!appNew()?"Перевірте, чи є нова версія застосунку або прошивки.":"";
   if(preparationIssue&&!recentMessage)hint="Спробуйте ще раз, коли лампа буде підключена.";
   host.put(statusHint,hint);statusHint.setVisibility(hint.isEmpty()?View.GONE:View.VISIBLE);
@@ -231,7 +232,7 @@ final class SoftwareUpdateScreen {
       &&buttonPending<=0&&!buttonUpdateAvailable()&&buttonState!=6;
   showMark(issue?2:current?1:0);
 
-  showComponent(version,!host.mini.connected()?"Не підключено":mode==AVAILABLE?
+  showComponent(version,!host.mini.connected()?(mode==DISCONNECTED&&latest>0?"На сервері · "+catalogVersion(latest):"Не підключено"):mode==AVAILABLE?
       installedVersion(host.mini.firmwareVersion)+" → "+catalogVersion(latest):
       installedVersion(host.mini.firmwareVersion)+(mode==CURRENT?" · актуально":mode==USB?" · через USB":mode==ERROR?" · не перевірено":""));
   AppUpdateCatalog shown=appOffer();
@@ -334,16 +335,17 @@ final class SoftwareUpdateScreen {
  boolean buttonUpdateAvailable(){return PhoneOtaCatalog.independentButtons(installed)&&cachedButtonRelease>=0&&buttonLatest>cachedButtonRelease&&buttonState!=6;}
  void check(){
   if(closed)return;installMessage="";final int run=++generation;connectionKey=key();installed=PhoneOtaCatalog.installed(host.mini.firmwareVersion);
-  if(!host.mini.connected()){mode=DISCONNECTED;render();return;}
-  if(FirmwareVersion.usb(host.mini.firmwareVersion)){mode=USB;latest=buttonLatest=0;render();nextActivity=0;return;}
+  final boolean linked=host.mini.connected();
+  if(linked&&FirmwareVersion.usb(host.mini.firmwareVersion)){mode=USB;latest=buttonLatest=0;render();nextActivity=0;return;}
+  final int connectedRelease=linked?installed:0;
   mode=CHECKING;render();
   new Thread(new Runnable(){public void run(){
-   int found=0,buttons=0,newLampButtons=0;boolean success=false;int connectedRelease=installed;
+   int found=0,buttons=0,newLampButtons=0;boolean success=false;
    try{found=PhoneOtaCatalog.latest();success=true;}catch(Exception ignored){}
    try{if(PhoneOtaCatalog.independentButtons(connectedRelease))buttons=PhoneOtaCatalog.buttonRelease(connectedRelease);}catch(Exception ignored){}
-   try{if(found>connectedRelease&&PhoneOtaCatalog.independentButtons(found))newLampButtons=PhoneOtaCatalog.buttonRelease(found);}catch(Exception ignored){}
+   try{if(linked&&found>connectedRelease&&PhoneOtaCatalog.independentButtons(found))newLampButtons=PhoneOtaCatalog.buttonRelease(found);}catch(Exception ignored){}
    final int value=found,buttonValue=buttons,nextButtons=newLampButtons;final boolean ok=success;
-   host.handler.post(new Runnable(){public void run(){if(!active(run))return;if(!connectionKey.equals(key())){mode=DISCONNECTED;render();return;}latest=value;buttonLatest=buttonValue;nextLampButton=nextButtons;mode=result(installed,value,ok);render();nextActivity=0;if(!activityReading)readActivity();}});
+   host.handler.post(new Runnable(){public void run(){if(!active(run))return;if(!connectionKey.equals(key())){mode=DISCONNECTED;render();return;}latest=value;buttonLatest=buttonValue;nextLampButton=nextButtons;mode=!linked&&ok?DISCONNECTED:result(installed,value,ok);render();nextActivity=0;if(!activityReading)readActivity();}});
   }},"br-software-check").start();
  }
  void installApp(){
@@ -398,10 +400,10 @@ final class SoftwareUpdateScreen {
   if(lamp&&!selectedController.equals(key())){host.toast("Лампа змінилася. Повторіть перевірку.");return;}
   int target=lamp?latest:offer==null?0:offer.code;
   boolean available=lamp?plannedLamp()>0&&!appNew():appNew()&&offer!=null;
-  String current=lamp?installedVersion(host.mini.firmwareVersion):AppUpdateCatalog.installedLabel(host);
+  String current=lamp?(!host.mini.connected()?"Не підключено":installedVersion(host.mini.firmwareVersion)):AppUpdateCatalog.installedLabel(host);
   String next=lamp?catalogVersion(target)+"\n\nЛампа перезапуститься. Кнопки не оновлюватимуться. Не вимикайте живлення.":offer==null?"Невідома":offer.version+" ("+offer.code+")";
   AlertDialog.Builder b=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(lamp?"Лампа":"Застосунок")
-   .setMessage("Встановлено: "+current+(available?"\nДоступно: "+next:"\n"+(lamp&&FirmwareVersion.usb(host.mini.firmwareVersion)?"Ця прошивка лампи оновлюється через USB. Ігрові функції доступні.":lamp&&appNew()?"Спочатку оновіть застосунок":mode==CHECKING||appChecking?"Перевіряємо оновлення…":(lamp?mode==CURRENT:appChecked&&!appError&&offer!=null)?"Встановлено актуальну версію":(lamp?mode==ERROR:appError)?"Не вдалося перевірити версію":"Версію ще не перевірено")))
+   .setMessage("Встановлено: "+current+(available?"\nДоступно: "+next:"\n"+(lamp&&mode==DISCONNECTED&&latest>0?"На сервері · "+catalogVersion(latest)+". Підключіть лампу для порівняння.":lamp&&FirmwareVersion.usb(host.mini.firmwareVersion)?"Ця прошивка лампи оновлюється через USB. Ігрові функції доступні.":lamp&&appNew()?"Спочатку оновіть застосунок":mode==CHECKING||appChecking?"Перевіряємо оновлення…":(lamp?mode==CURRENT:appChecked&&!appError&&offer!=null)?"Встановлено актуальну версію":(lamp?mode==ERROR:appError)?"Не вдалося перевірити версію":"Версію ще не перевірено")))
    .setNegativeButton("Закрити",null);
   if(available)b.setPositiveButton("Оновити",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){
    if(!canApprove(d))return;

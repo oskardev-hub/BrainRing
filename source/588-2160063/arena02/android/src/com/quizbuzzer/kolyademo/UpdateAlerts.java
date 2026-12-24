@@ -9,12 +9,17 @@ final class UpdateAlerts {
  private static final String CHANNEL="brainring_releases";
  private static final int ID=433;
 
+ // Only the release card is acknowledged. Browser access and transfers have separate IDs.
+ static void clear(Context context){
+  NotificationManager nm=context.getSystemService(NotificationManager.class);
+  if(nm!=null)nm.cancel(ID);
+ }
  static void offer(MainActivity h,AppUpdateCatalog app,int firmware){
-  if(app==null||h.softwareUpdates!=null)return;
+  if(h.softwareUpdates!=null)return;
   int installed=AppUpdateCatalog.installed(h);
   if(installed<=0)return;
   SharedPreferences prefs=h.getSharedPreferences("demo",0);
-  boolean apk=app.code>installed&&app.code>prefs.getInt("noticedApk",0);
+  boolean apk=app!=null&&app.code>installed&&app.code>prefs.getInt("noticedApk",0);
   boolean lamp=firmware>prefs.getInt("noticedLamp",0);
   if(!apk&&!lamp)return;
   NotificationManager nm=h.getSystemService(NotificationManager.class);

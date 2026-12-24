@@ -29,6 +29,10 @@ public final class AccessNotificationsIsolationTest {
   requests.pending(7);
   StatusBarNotification[] active=manager.getActiveNotifications();
   assertEquals("beacon and connected request must coexist",2,active.length);
+  manager.notify(433,new Notification.Builder(app,beacon).setSmallIcon(android.R.drawable.ic_dialog_info).build());
+  assertEquals(3,manager.getActiveNotifications().length);
+  UpdateAlerts.clear(app);
+  assertEquals(2,manager.getActiveNotifications().length);
   requests.clear();
   active=manager.getActiveNotifications();
   assertEquals(1,active.length);

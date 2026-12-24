@@ -28,6 +28,8 @@ public final class ConnectionService extends Service {
   return SessionRepository.linkLabel();
  }
  private final Runnable refresh=new Runnable(){public void run(){
+  if(LampWatch.appVisible&&!AppInstaller.needsService()&&!UpdateCoordinator.firmwareBusy(ConnectionService.this)
+      &&SessionRepository.releaseVisibleService(ConnectionService.this))return;
   String next=label();
   if(!next.equals(last)){
    last=next;
@@ -49,6 +51,7 @@ public final class ConnectionService extends Service {
       !AppInstaller.needsService()&&!UpdateCoordinator.firmwareBusy(this);
   builder=b;last=label();
   if(Build.VERSION.SDK_INT>=31)b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED);
+  if(Build.VERSION.SDK_INT>=26)b.setBadgeIconType(Notification.BADGE_ICON_NONE);
   Notification notification=b.setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
       .setContentTitle(last).setOnlyAlertOnce(true).setShowWhen(false)
       .setPriority(Notification.PRIORITY_LOW).setCategory(Notification.CATEGORY_SERVICE)
