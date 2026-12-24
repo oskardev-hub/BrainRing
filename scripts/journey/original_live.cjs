@@ -340,7 +340,6 @@ async function play(p,hall,sim,questions,direct) {
       assert.equal(await p.locator('details.host-answer').count(),0,'no early reveal on the updated pult');
       await hall.getByRole('heading',{name:'Готуємо ставки',exact:true}).waitFor();
     } else {
-      await p.locator('details.host-answer summary').click();
       assert.equal(await p.locator('details.host-answer').evaluate(n=>n.open),true);
     }
     if (source.clues) {

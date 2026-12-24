@@ -1,6 +1,7 @@
 #include "RuntimeContext.h"
 #include "Lighting.h"
 #include "LightingProjection.h"
+#include "ScenarioRuntime.h"
 namespace BrainRingRuntime {
 static uint32_t lastGeneration=UINT32_MAX,lastAnimation=UINT32_MAX;static int lastScene=-1,lastMode=-1;
 void configure(const MiniState&s,bool){
@@ -23,6 +24,7 @@ void overlay(){
  lastCheck=check;
  lastAnimation=view.frame.animationKey;lastGeneration=view.generation;lastScene=view.scene;lastMode=view.lamp;
  Lighting::render({view.profile,view.effect,view.color,view.on,reset,artNetFixtureCount()});
+ scenarioStageLight(now);
 }
 
 void drawMarkers(){

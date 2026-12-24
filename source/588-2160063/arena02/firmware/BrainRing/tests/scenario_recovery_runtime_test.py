@@ -46,6 +46,7 @@ platform = r'''
 #include "../arena/MediaShelf.h"
 #include "../arena/ScenarioHostGesture.h"
 #include <cassert>
+namespace Lighting{uint32_t fixtureColor(unsigned i){return 0x010000u*(i+1);}}
 using TickType_t=unsigned;
 constexpr int lock=1, portMAX_DELAY=0, pdTRUE=1;
 using SemaphoreHandle_t=int;
@@ -83,6 +84,7 @@ struct ButtonHealth {uint8_t role;bool linked,sleeping;int8_t percent;};
 ButtonHealth fakeButtons[3]={{0,true,false,80},{1,false,true,-1},{0,false,false,20}};
 unsigned buttonHealth(ButtonHealth *out,unsigned capacity,uint32_t){assert(capacity>=3);std::copy(fakeButtons,fakeButtons+3,out);return 3;}
 uint8_t inputSourceMode(){return 2;}
+unsigned artNetFixtureCount(){return 48;}
 '''
 roster = r'''
 namespace BrainRingRuntime {
@@ -204,10 +206,18 @@ int main(int argc,char **argv){
     };
     busyFlash=true;
     assert(call("GET","state","").status==200&&call("GET","public","").status==200);
+    // Choosing a question starts a save; its text for the host must not wait for it.
+    assert(call("GET","question","").status!=503);
     ok(R"({"op":"score.adjust","team":0,"delta":10,"q":-1})");ok(R"({"op":"score.adjust","team":0,"delta":-10,"q":-1})");
     assert(call("GET","library","").status==503);
     assert(request(R"({"op":"session.close"})")["err"]=="busy");
     busyFlash=false;assert(request()["mode"]!="classic");
+  }
+  { // Colours of the stage lights are sampled only while a hall asks for them.
+    const auto poll=[&]{Scenario::Request r;r.now=clockMs;r.route="public";r.query="px=1";auto a=scenarioWeb(r,"",false,OperatorWeb::Peer(),nullptr,nullptr);assert(a.status==200);return std::string(a.text());};
+    clockMs+=5000;scenarioStageLight(clockMs);assert(poll().find("\"px\"")==std::string::npos);
+    scenarioStageLight(clockMs+=50);const std::string row=poll();
+    assert(row.find("\"px\":\"010000030000050000")!=std::string::npos&&row.find("\"light\":{")!=std::string::npos);
   }
   { // Spare copies go only when the files hold the newest checkpoint.
     commit();nvsAvailable=20;assert(scenarioReclaimStorage()&&nvsReclaims==1);

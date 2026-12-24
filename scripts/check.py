@@ -89,7 +89,7 @@ if 'web' in groups:
     checks.append(('web', 'arena-assets-up-to-date', 'cmd', py(FW / 'tools/arena_web_build.py', '--check'), False))
     sim = FW / 'tools/lamp-sim'
     for name in ('operator_keyboard_test.cjs', 'operator_preflight_test.cjs', 'scenario_client_test.cjs', 'public_sync_test.cjs',
-                 'original_import_test.cjs', 'auction_entry_render_test.cjs'):
+                 'original_import_test.cjs', 'auction_entry_render_test.cjs', 'stage_light_test.cjs'):
         checks.append(('web', Path(name).stem, 'cmd', node(sim / name), False))
     checks.append(('web', 'stage_popup.test', 'cmd', ['node', '--test', str(sim / 'stage_popup.test.cjs')], False))
     checks.append(('web', 'package_integrity', 'cmd', node(ROOT / 'scripts/journey/package_integrity.cjs', FW), False))
@@ -124,7 +124,7 @@ if 'browser' in groups:
     # The one web app (web/arena): laptop console, hall screen, editor.
     for name in ('web_shelf_e2e.cjs', 'web_relay_e2e.cjs', 'web_quick_e2e.cjs', 'web_bible_e2e.cjs', 'web_editor_e2e.cjs', 'web_team_video_e2e.cjs', 'web_buttons_e2e.cjs',
                  'web_each_auction_e2e.cjs', 'web_live_e2e.cjs', 'web_director_e2e.cjs', 'web_show_e2e.cjs', 'web_resume_e2e.cjs',
-                 'web_handoff_focus_e2e.cjs', 'web_team_settings_e2e.cjs', 'scenario_board_e2e.cjs', 'scenario_e2e.cjs'):
+                 'web_handoff_focus_e2e.cjs', 'web_team_settings_e2e.cjs', 'scenario_board_e2e.cjs', 'web_host_flow_e2e.cjs', 'scenario_e2e.cjs'):
         checks.append(('browser', Path(name).stem, 'cmd', node(sim / name, simulator, FW, out / 'screens' / Path(name).stem), True))
     checks.append(('browser', 'web_final_interrupt_e2e', 'cmd', node(sim / 'web_final_interrupt_e2e.cjs', simulator, FW), True))
     checks.append(('browser', 'web_closed_final_e2e', 'cmd', node(sim / 'web_closed_final_e2e.cjs', simulator,

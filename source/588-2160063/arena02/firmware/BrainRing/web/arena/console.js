@@ -10,7 +10,7 @@ const PHASE_UA = { idle: 'Вибір питання', ready: 'Питання о�
 const CLASSIC_UA = { reading: 'Читання питання', open: 'Прийом натискань', answer: 'Відповідає команда', resolved: 'Питання завершено', results: 'Підсумки' };
 const KIND_UA = { award: 'Нараховано', penalty: 'Штраф', falseStart: 'Фальстарт', adjust: 'Корекція', purchase: 'Купівля карти', ability: 'Карта', grant: 'Видано карту', undo: 'Скасування', void: 'Анулювання', reset: 'Скидання', stake: 'Ставка' };
 const EFFECT_UA = { block: 'блокування суперників', multiplier: 'множник балів', shield: 'захист від штрафу', extraAttempt: 'додаткова спроба', extraTime: 'додатковий час', consult: 'допомога наставника', bonus: 'бонус', manual: 'ручна дія' };
-const App = { state: null, rev: -1, tab: 'game', questionCache: {}, questionErrors: {}, questionPending: new Set(), drafts: new Map(), selections: new Map(), disclosures: new Map(), media: new Map(), library: null, lastOk: 0, pollTimer: null, polling: null, pollAgain: false, epoch: 0, hello: null, primary: null, keys: {}, busy: false };
+const App = { state: null, rev: -1, tab: 'game', questionCache: {}, questionErrors: {}, questionPending: new Map(), drafts: new Map(), selections: new Map(), disclosures: new Map(), media: new Map(), library: null, lastOk: 0, pollTimer: null, polling: null, pollAgain: false, epoch: 0, hello: null, primary: null, keys: {}, busy: false };
 function scopeOf(s) { return { boot: s && s.boot, session: s && s.arena ? s.arena.session : 0, expectedRev: s && s.rev }; }
 function scopeKey(s) { const x = scopeOf(s); return `${x.boot}:${x.session}`; }
 function newPlay(old, next, offline) {
@@ -59,6 +59,7 @@ async function boot() {
     if (d.media) { App.program = null; clearHostMedia(); if (App.state) render(); }
     poll(true);
   };
+  document.addEventListener('click', releaseFocus, true);
   document.addEventListener('keydown', hotkey);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(true); });
   showTab(location.hash.slice(1) || 'game');
@@ -94,7 +95,7 @@ function pairing() {
   // Do not discard the operator's unsaved editor work on this computer.
   App.state = App.pkgInfo = App.tv = App.program = App.classic = App.signal = null;
   invalidateLibrary(); App.homeTeams = App.preferred = null; App.homeTeamsEdited = false; App.usePackageTeams = true;
-  App.questionCache = {}; App.questionErrors = {}; App.questionPending.clear();
+  App.questionCache = {}; App.questionErrors = {}; App.questionPending = new Map();
   App.selections.clear(); App.disclosures.clear();
   for (const n of document.querySelectorAll('#banners,#tab-history,#tab-library,#settings-content')) n.replaceChildren();
   for (const m of document.querySelectorAll('.modal')) { m.dispatchEvent(new Event('dismiss')); m.remove(); }
@@ -197,7 +198,7 @@ async function poll(now) {
           if (App.state && r.boot !== App.state.boot) invalidateLibrary();
           if (scopeKey(r) !== scopeKey(App.state)) {
             for (const note of document.querySelectorAll('#toasts .library-added')) note.remove();
-            App.questionCache = {}; App.questionErrors = {}; App.questionPending.clear(); App.drafts.clear(); App.selections.clear(); App.disclosures.clear(); clearHostMedia();
+            App.questionCache = {}; App.questionErrors = {}; App.questionPending = new Map(); App.drafts.clear(); App.selections.clear(); App.disclosures.clear(); clearHostMedia();
           } else if (r.arena && App.state?.arena && newPlay(App.state, r, document.getElementById('conn').dataset.connection !== 'online')) {
             let discarded = false;
             for (const map of [App.drafts, App.selections]) for (const key of map.keys()) {
@@ -209,7 +210,7 @@ async function poll(now) {
           }
           App.receipt = observedAward(App.state, r);
           if (App.state && r.rev !== App.state.rev) BR.channel?.postMessage({ hallRev: r.rev });
-          App.state = r; App.rev = r.rev; App.fetchedAt = performance.now();
+          App.state = r; App.rev = r.rev; App.fetchedAt = (started + performance.now()) / 2; // when the lamp read its clock
           App.lastOk = Date.now();
           try {
             if (unchanged) { refreshClock(r); refreshButtons(r); } else render();
@@ -317,6 +318,14 @@ function showTab(t) {
 // ------------------------------------------------------------------ keyboard
 // Space/Enter advances, but is NEVER a judgement. An active native button
 // keeps its own Space/Enter semantics. Ignore auto-repeat across phase changes.
+// A mouse or finger leaves the focus on the button it pressed, and Space would
+// press that button again instead of the one labelled «Пробіл». Keyboard and
+// screen-reader activation (detail 0) keeps its place.
+function releaseFocus(e) {
+  if (!e.detail) return;
+  const control = e.target.closest?.('button,summary,a[href]');
+  if (control?.closest('#tab-game,#dock,#banners,header,#tabs') && document.activeElement === control) control.blur();
+}
 function hotkey(e) {
   if (App.pairing || Date.now() - App.lastOk >= 3500 || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || App.tab !== 'game' || document.querySelector('.modal')) return;
   const advance = e.key === ' ' || e.key === 'Enter';
@@ -325,7 +334,7 @@ function hotkey(e) {
   const inside = selector => path.some(t => t && t.closest && t.closest(selector));
   if (path.some(t => t && t.isContentEditable) || inside('input,textarea,select,video,audio,[role="textbox"],[role="combobox"]')) return;
   const k = e.key.toLowerCase();
-  // A clicked button keeps the focus. It owns Space and Enter, but the verdict
+  // A button reached with Tab owns Space and Enter, but the verdict
   // digits and P must keep working. Near a score, digits could mean the score.
   if (inside('button,summary,a[href],label,[role="button"]') && (advance || k === '+' || k === '-' || inside('.score-panel'))) return;
   // The next buzz may arrive before the operator releases Space. In the
@@ -1407,8 +1416,8 @@ function renderClassic(s) {
 }
 
 // ---------------------------------------------------------------- arena game
-function rememberedDetails(key, className, label, children, forceOpen) {
-  const details = el('details', { class: className, open: forceOpen || App.disclosures.get(key) === true },
+function rememberedDetails(key, className, label, children, forceOpen, openFirst = false) {
+  const details = el('details', { class: className, open: forceOpen || (App.disclosures.get(key) ?? openFirst) },
     el('summary', { 'data-focus': key + ':summary' }, label), children);
   details.addEventListener('toggle', () => {
     if (!details.isConnected) return;
@@ -1852,7 +1861,7 @@ function revealControls(s) {
   const media = data.media || [], controls = [];
   if (data.text || data.clues?.length || media.some(m => !m.show || m.show === 'question')) {
     controls.push(el('button', { class: a.textShown ? 'on' : '', 'aria-pressed': String(!!a.textShown), 'data-focus': key + ':text',
-      onclick: () => act('reveal', { text: !a.textShown }), title: 'Текст і медіа питання на екрані залу' }, a.textShown ? 'Текст показано' : 'Показати текст'));
+      onclick: () => act('reveal', { text: !a.textShown }), title: 'Текст і медіа питання на екрані залу. Діє для цього й наступних питань гри' }, a.textShown ? 'Текст показано' : 'Показати текст'));
   }
   const answer = answerButton(s, false);
   if (answer) controls.push(answer);
@@ -2275,6 +2284,32 @@ function correctionTools(s) {
     el('div', {class:'row'}, el('button', {onclick:() => confirm(false)}, 'Анулювати питання'),
       el('button', {onclick:() => confirm(true)}, 'Скинути')));
 }
+// Reading is safe to repeat, and the host is about to read the question aloud.
+// Keep asking while it is on the pult: a busy lamp or a lost packet right after
+// the choice must not become the host's job. The button only skips the wait.
+async function loadQuestion(s, q, cacheKey) {
+  if (App.questionPending.has(cacheKey)) return;
+  let wake = null;
+  const pending = App.questionPending; // replaced when another game or login takes over
+  pending.set(cacheKey, () => wake?.());
+  const wanted = () => !App.pairing && scopeKey(s) === scopeKey(App.state) && App.state.arena?.q === q;
+  try {
+    for (let attempt = 0; wanted(); attempt++) {
+      let r = null;
+      try { r = await BR.json('GET', `question?q=${q}&session=${encodeURIComponent(s.arena.session)}&boot=${encodeURIComponent(s.boot)}`); }
+      catch (e) { /* no answer: ask again */ }
+      if (r?.status === 200 && r.data && scopeKey(s) === scopeKey(App.state)) {
+        App.questionCache[cacheKey] = r.data; delete App.questionErrors[cacheKey];
+        if (wanted() && App.tab === 'game') render();
+        return;
+      }
+      if (!wanted()) return;
+      if (r?.status === 401) return pairing();
+      if (attempt === 5) { App.questionErrors[cacheKey] = true; if (App.tab === 'game') render(); }
+      await new Promise(resolve => { wake = resolve; setTimeout(resolve, Math.min(2000, 120 * 2 ** attempt)); });
+    }
+  } finally { pending.delete(cacheKey); if (!App.questionCache[cacheKey]) delete App.questionErrors[cacheKey]; }
+}
 function questionPanel(s) {
   const act = actionFor(s);
   const a = s.arena, q = a.q, sealed = a.questionSealed === true;
@@ -2296,14 +2331,8 @@ function questionPanel(s) {
     el('span', { class: 'eyebrow' }, `Питання ${number}`)
   ] : el('span', { class: 'eyebrow' }, `Питання ${a.qid || ref[0] || ''} (№${q + 1})`)));
   if (!data) {
-    if (!App.questionPending.has(cacheKey) && !App.questionErrors[cacheKey]) {
-      App.questionPending.add(cacheKey);
-      BR.json('GET', `question?q=${q}&session=${encodeURIComponent(a.session)}&boot=${encodeURIComponent(s.boot)}`).then(r => {
-        if (r.status !== 200 || !r.data) throw Error(explain(r));
-        if (r.status === 200 && r.data && scopeKey(s) === scopeKey(App.state)) { App.questionCache[cacheKey] = r.data; if (App.tab === 'game') render(); }
-      }).catch(() => { if (scopeKey(s) === scopeKey(App.state)) { App.questionErrors[cacheKey] = true; if (App.tab === 'game') render(); } }).finally(() => App.questionPending.delete(cacheKey));
-    }
-    panel.append(App.questionErrors[cacheKey] ? el('p', { class: 'row muted' }, 'Не вдалося прочитати питання. ', el('button', { onclick: () => { delete App.questionErrors[cacheKey]; render(); } }, 'Повторити')) :
+    loadQuestion(s, q, cacheKey);
+    panel.append(App.questionErrors[cacheKey] ? el('p', { class: 'row muted' }, 'Лампа поки не віддала питання. Повторюємо самі. ', el('button', { onclick: () => { App.questionPending.get(cacheKey)?.(); } }, 'Повторити')) :
       el('p', { class: 'row muted' }, el('span', { class: 'spinner' }), 'Завантаження питання…'));
   } else if (!sealed) {
     if (boardMode) { if (data.title && ![category, `${category} · ${number}`, `Питання ${number}`].includes(data.title)) panel.append(el('h3', {}, data.title)); }
@@ -2322,8 +2351,8 @@ function questionPanel(s) {
     if (answer.length) panel.append(rememberedDetails(cacheKey + ':answer', 'host-answer', 'Відповідь для ведучого', [
       el('span',{class:'private-note'}, !a.paused && projectsAnswer(a) ? 'Відповідь також відкрита для залу.' :
         a.paused && projectsAnswer(a) ? 'На паузі відповідь приховано. Після продовження зал знову її побачить.' :
-        'Лише для ведучого. Розгортання не показує відповідь у залі.'), ...answer
-    ], a.answerShown));
+        'Лише для ведучого. У залі її не видно.'), ...answer
+    ], a.answerShown, true)); // the host needs it at once and may fold it for this question
   }
   if (a.paused) return panel;
   if (['written', 'numeric', 'manual'].includes(a.type) && ['writing', 'entry'].includes(a.phase)) panel.append(entriesPanel(s));

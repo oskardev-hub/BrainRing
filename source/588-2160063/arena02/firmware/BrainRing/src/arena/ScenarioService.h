@@ -3,6 +3,7 @@
 #include "ScenarioJournal.h"
 #include "ScenarioProjection.h"
 #include "HardwareStatus.h"
+#include "HallLight.h"
 #include "LegacyOriginal.h"
 #include "../runtime/OperatorApi.h"
 
@@ -63,6 +64,7 @@ struct Service {
   using Acquire=bool(*)(void*);using Release=void(*)(void*);using Busy=bool(*)(void*);
   using Teams=bool(*)(void*,unsigned,bool);using Hash=bool(*)(const uint8_t*,size_t,uint8_t*);
   using Random=uint32_t(*)();using Devices=void(*)(void*,HardwareStatus&);
+  using Pixels=bool(*)(void*,uint32_t*);
   Files &files;ControllerCore &core;Library library;Journal journal;
   TaskMemory::Object<Game> game;TaskMemory::Object<Package> package;
   CommandLedger ledger;
@@ -91,6 +93,7 @@ struct Service {
   } clipCue;
   bool storageOK=true,recoveryFailed=false,committedRehearsal=false;size_t freeBytes=0;
   Acquire acquire=nullptr;Release release=nullptr;Busy busy=nullptr,quiet=nullptr;Teams teamsAllowed=nullptr;Devices devices=nullptr;
+  Pixels pixels=nullptr; // the colours last sent to the stage lights
   Hash hash=nullptr;Random random=nullptr;void *context=nullptr;
   Service(Files &f,ControllerCore &c,uint32_t b):files(f),core(c),library(f),journal(f),game(TaskMemory::make<Game>()),boot(b?b:1){freeBytes=f.free();observe();}
   struct Guard {
@@ -447,13 +450,29 @@ struct Service {
       const uint32_t hardwareSig=hardware.input?hardware.signature():0;
       uint32_t knownHardware=hardwareSig;
       const bool sameHardware=publicRead||(queryNumber(r.query,"hw",knownHardware,true)&&knownHardware==hardwareSig);
-      if(knownRev&&knownRev==game->rev&&knownBoot==boot&&sameSave&&sameTimer&&sameHardware){Response out;out.length=size_t(snprintf(out.fallback,sizeof(out.fallback),
+      // The strip can change without the game: a verdict flash runs out, or the
+      // phone picks another effect. Halls which follow the lights echo `light`.
+      const uint32_t lightSig=publicRead&&active()?HallLight::signature(core,r.now):0;
+      uint32_t knownLight=lightSig,wantPixels=0;
+      const bool sameLight=!publicRead||(queryNumber(r.query,"light",knownLight,true)&&knownLight==lightSig);
+      if(!publicRead||!active()||!queryNumber(r.query,"px",wantPixels,true))wantPixels=0;
+      uint32_t stage[HallLight::Pixels]={};
+      const bool havePixels=wantPixels==1&&pixels&&pixels(context,stage);
+      const bool unchanged=knownRev&&knownRev==game->rev&&knownBoot==boot&&sameSave&&sameTimer&&sameHardware&&sameLight;
+      if(unchanged&&havePixels){
+        Document d(1024);d["same"]=true;d["rev"]=game->rev;d["boot"]=boot;HallLight::pixels(d.as<JsonObject>(),stage);return response(d);
+      }
+      if(unchanged){Response out;out.length=size_t(snprintf(out.fallback,sizeof(out.fallback),
         "{\"same\":true,\"rev\":%lu,\"boot\":%lu%s}",static_cast<unsigned long>(game->rev),static_cast<unsigned long>(boot),!publicRead&&r.relayWanted?",\"relay\":true":""));return out;}
       Document d(192*1024);
       const uint32_t cueId=failed?0:clipCue.id(*game);
       bool ok=publicRead?publicState(d,*game,package.get(),core,boot,r.now,cueId):
                          privateState(d,*game,package.get(),core,boot,r.now,persisted,freeBytes,pending,failed,timerPending!=0,cueId);
       if(!ok)return error("memory",503);
+      if(lightSig&&measureJson(d)+HallLight::MaxJson<=MaxProjection){
+        HallLight::write(d.createNestedObject("light"),core,r.now,lightSig);
+        if(havePixels)HallLight::pixels(d.as<JsonObject>(),stage);
+      }
       if(!publicRead&&!failed&&sourceRetry()&&measureJson(d)+24<=MaxProjection)d["arena"]["canRecoverSource"]=true;
       if(!publicRead&&!failed&&classicReady()&&measureJson(d)+24<=MaxProjection)d["arena"]["canStartClassic"]=true;
       if(!publicRead&&r.relayWanted&&measureJson(d)+16<=MaxProjection)d["relay"]=true;

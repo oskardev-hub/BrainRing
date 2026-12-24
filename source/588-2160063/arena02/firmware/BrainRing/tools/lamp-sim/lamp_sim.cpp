@@ -18,6 +18,7 @@
 //   POST /sim/storage      body: fail=0|1              make every flash write of the game engine fail (full or worn flash)
 //   POST /sim/buttons  role=N [link=0|1|2] [percent=N]   set what the lamp reports for a team button
 //                                                    (the tournament is restored from its saved record)
+//   POST /sim/effect       body: scene=N fx=N          the effect chosen in the app for a scene
 //   POST /sim/host         body: long=0|1             the physical host button
 //   Login: by default the old 4-digit code (lamps up to 588). With BR_SIM_ACCESS=browser
 //   in the environment the sim runs the lamp's real request/claim code (BrowserAccess.h):
@@ -163,7 +164,10 @@ static bool startScenarios(uint32_t t) {
   // The device generates distinct boot ids in scenarioBegin / operatorBegin.
   // Keep the two namespaces disjoint even in deterministic test runs.
   scenarios=std::make_unique<Scenario::Service>(scenarioFiles,core,boot^2u);
-  scenarios->bindClassicHall();scenarios->devices=[](void *,Scenario::HardwareStatus &out){out=simHardware;};scenarios->hash=digest;scenarios->random=random32;scenarios->busy=fixedArenaBusy;
+  scenarios->bindClassicHall();scenarios->devices=[](void *,Scenario::HardwareStatus &out){out=simHardware;};// No WLED here: a red dot at the fixture chosen by the clock stands for the
+  // strip of an effect which only the lamp can draw.
+  scenarios->pixels=[](void *,uint32_t *out){for(unsigned i=0;i<Scenario::HallLight::Pixels;++i)out[i]=i==now()/1000%Scenario::HallLight::Pixels?0xff0000u:0u;return true;};
+  scenarios->hash=digest;scenarios->random=random32;scenarios->busy=fixedArenaBusy;
   if(restoreScenario(t)){
     // recover() advances the revision even for an already finished show.
     // Match the lamp's SettingsRuntime autosave after a healthy restore:
@@ -267,7 +271,7 @@ static void handle(int fd, const Request &r) {
     std::string name=r.path.substr(strlen("/arena/scenarios"));
     if(name.empty()||name=="/")name="/index.html";
     if(name=="/public"||name=="/public/")name="/public.html";
-    static const char *allowed[]={"/index.html","/public.html","/api.js","/pack.js","/zip.js","/original.js","/console.js","/editor.js","/public.js","/app.css","/public.css","/theme.css","/theme.js","/scenery.js","/spec.md","/scenario.schema.json","/examples/quick-quiz.json","/examples/arena-template.json","/examples/bible-arena.json"};
+    static const char *allowed[]={"/index.html","/public.html","/api.js","/pack.js","/zip.js","/original.js","/console.js","/editor.js","/public.js","/light.js","/app.css","/public.css","/theme.css","/theme.js","/scenery.js","/spec.md","/scenario.schema.json","/examples/quick-quiz.json","/examples/arena-template.json","/examples/bible-arena.json"};
     bool found=false;for(const char *candidate:allowed)if(name==candidate)found=true;
     if(!found)return send(fd,404,"text/plain","not found");
     std::ifstream in(scenarioWeb+name,std::ios::binary);if(!in)return send(fd,404,"text/plain","not found");
@@ -388,6 +392,10 @@ static void handle(int fd, const Request &r) {
     const int result = core.button(field(r.body, "long") == "1", t);
     arenaSync(api, core, t);
     return send(fd, 200, "application/json", "{\"result\":" + std::to_string(result) + "}");
+  }
+  if (r.method == "POST" && r.path == "/sim/effect") { // scene=0..9 fx=N, as chosen in the app
+    core.effects[atoi(field(r.body,"scene").c_str())%10]=uint8_t(atoi(field(r.body,"fx").c_str()));
+    return send(fd,200,"application/json","{\"ok\":true}");
   }
   if (r.method == "POST" && r.path == "/sim/storage") {
     scenarioFiles.failWrites = field(r.body, "fail") == "1";

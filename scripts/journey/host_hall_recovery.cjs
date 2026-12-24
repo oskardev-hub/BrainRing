@@ -177,7 +177,6 @@ async function play(sim, p, hall, peer) {
   await next.click();
   await phase(p, 0, 'ready');
   await hall.getByText(hint, { exact: true }).waitFor();
-  await p.locator('details.host-answer summary').click();
   await p.getByText(note, { exact: true }).waitFor();
   const before = await projection(sim);
   assert.deepEqual(before.question.media.map(m => m.sha256), [digest(hint)]);
@@ -405,7 +404,6 @@ async function relocate(sim, peer, file, errors) {
   await peer.locator('#dock button.primary').click();
   await phase(peer, 0, 'ready');
   await hall.getByText(hint, { exact: true }).waitFor();
-  await peer.locator('details.host-answer summary').click();
   await peer.getByText(note, { exact: true }).waitFor();
   assert.doesNotMatch(await hall.locator('#screen').innerText(), /Для судді|розсіюється|Блакитне/);
   await peer.locator('#toasts .toast').first().waitFor({ state: 'detached' });

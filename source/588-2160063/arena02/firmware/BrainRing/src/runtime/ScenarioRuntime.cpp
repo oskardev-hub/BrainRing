@@ -1,6 +1,7 @@
 #include "RuntimeContext.h"
 #include "ScenarioRuntime.h"
 #include "OriginalRuntime.h"
+#include "Lighting.h"
 #include "../arena/ScenarioService.h"
 #include "../arena/MediaShelf.h"
 #include "../../../WirelessCommon/OtaFlash.h"
@@ -111,6 +112,14 @@ bool takeGame(void *){return lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(30))==pdTRU
 void releaseGame(void *){xSemaphoreGive(lock);}
 bool unavailable(void *){return suiteActive()||managedBusy()||desktopActive()||operatorFixedArenaActive()||originalActiveLocked();}
 Scenario::HardwareStatus hardwareNow; // guarded by the game lock
+// A copy of what the stage lights show, made only while a hall asks for it.
+uint32_t stageNow[Scenario::HallLight::Pixels]={},stageAt=0; // guarded by the game lock
+std::atomic<uint32_t> stageAsked{0};
+bool stagePixels(void *,uint32_t *out){
+  const uint32_t now=millis();stageAsked=now|1u;
+  if(!stageAt||int32_t(now-stageAt)>500)return false; // |1 may be 1 ms ahead
+  memcpy(out,stageNow,sizeof stageNow);return true;
+}
 bool resizeAllowed(void *,unsigned count,bool starting){
   return starting?canStartScenarioRoster(count):canResizeTeams(count);
 }
@@ -146,7 +155,7 @@ void scenarioBegin() {
   if(!relayLock)relayLock=xSemaphoreCreateMutex();
   if(!relay)relay=TaskMemory::make<Scenario::MediaRelay>();
   if(!shelf)shelf=TaskMemory::make<Scenario::MediaShelf>(idleSlot,shelfBlocked);
-  if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->bindClassicHall();scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->devices=[](void *,Scenario::HardwareStatus &out){out=hardwareNow;};scenario->hash=sha;scenario->random=randomSession;}}
+  if(!scenario){scenario=TaskMemory::make<Scenario::Service>(scenarioFiles,core,esp_random()|1u);if(scenario){scenario->bindClassicHall();scenario->acquire=takeGame;scenario->release=releaseGame;scenario->busy=unavailable;scenario->quiet=[](void *){return originalActiveLocked();};scenario->teamsAllowed=resizeAllowed;scenario->pixels=stagePixels;scenario->devices=[](void *,Scenario::HardwareStatus &out){out=hardwareNow;};scenario->hash=sha;scenario->random=randomSession;}}
 }
 // Radio sessions belong to the loop task; web tasks only see this copy.
 void scenarioHardware(uint32_t now) {
@@ -159,6 +168,14 @@ void scenarioHardware(uint32_t now) {
   xSemaphoreTake(lock,portMAX_DELAY);hardwareNow=next;xSemaphoreGive(lock);
 }
 bool scenarioActiveLocked(){return scenario&&scenario->active();}
+void scenarioStageLight(uint32_t now) {
+  static uint32_t last=0;const uint32_t asked=stageAsked;
+  if(!asked||int32_t(now-asked)>3000||uint32_t(now-last)<40)return;
+  const unsigned fixtures=artNetFixtureCount();if(!fixtures)return;
+  last=now;uint32_t colors[Scenario::HallLight::Pixels];
+  for(unsigned i=0;i<Scenario::HallLight::Pixels;++i)colors[i]=Lighting::fixtureColor(i*fixtures/Scenario::HallLight::Pixels);
+  xSemaphoreTake(lock,portMAX_DELAY);memcpy(stageNow,colors,sizeof stageNow);stageAt=now|1u;xSemaphoreGive(lock);
+}
 // BLE 0x70 byte 4 (Android TeamRosterState): 0x80 says the high nibble
 // is authoritative. 80=Classic, A0=fixed tournament, 90=Scenario,
 // B0=paused Scenario, F0=technical pause, C0=checkpoint unreadable
@@ -266,8 +283,9 @@ Scenario::Response scenarioWeb(const Scenario::Request &original,const char *tok
     }
   }
   if(!scenario)return Scenario::error("memory",503);
-  // The state of the game lives in memory under the game lock.
-  if(!strcmp(request.method,"GET")&&(hall||!strcmp(request.route,"state"))){
+  // The state of the game and its questions live in memory under the game lock.
+  // Selecting a question starts a save: reading it must not wait for the flash.
+  if(!strcmp(request.method,"GET")&&(hall||!strcmp(request.route,"state")||!strcmp(request.route,"question"))){
     xSemaphoreTake(lock,portMAX_DELAY);request.recoveryBlocked=sessionRecoveryBlockedLocked();xSemaphoreGive(lock);
     return scenario->handle(request);
   }

@@ -156,7 +156,6 @@ async function begin(){
   await button(host.locator('#dock'),'Наступна підказка').click();
   await host.waitForFunction(()=>!App.busy&&App.state.arena.clue===1);
   await hall.getByText(HINT,{exact:false}).waitFor();
-  await host.locator('details.host-answer summary').click();
   await host.locator('details.host-answer .notes').filter({hasText:NOTE}).waitFor();
   await expectSecretAbsent();
   await host.locator('details.host-answer summary').click();

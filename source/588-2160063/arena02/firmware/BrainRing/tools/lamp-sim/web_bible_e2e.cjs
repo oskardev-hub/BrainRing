@@ -80,7 +80,7 @@ const errors = [];
     await pult.locator('details.host-answer summary').waitFor();
     await hall.locator('.q-wrap').waitFor();
     await shot(pult, '05_pult_selected');
-    await pult.locator('details.host-answer summary').click();
+    assert.equal(await pult.locator('details.host-answer').evaluate(n => n.open), true, 'the host has the answer at once');
     assert.equal(await hall.locator('.answer').count(), 0, 'host disclosure is private');
     const current = () => hall.evaluate(() => BR.json('GET', 'public'));
     assert.equal((await current()).question.answer, undefined);
@@ -95,6 +95,12 @@ const errors = [];
     await hall.locator('.answer').waitFor({ timeout: 3000 });
     await pult.getByRole('button', { name: 'Відповідь показано', exact: true }).click();
     await hall.locator('.answer').waitFor({ state: 'detached', timeout: 3000 });
+
+    // Since 2160075 a revealed question is finished: cards belong to the next one.
+    await pult.locator('#dock button.primary').click();
+    await hall.locator('.board .cell').first().waitFor({ timeout: 8000 });
+    await pult.locator('.arena-board button.cell').nth(1).click();
+    await pult.locator('#dock button.primary', { hasText: 'Відкрити кнопки' }).waitFor();
 
     const cards = pult.locator('div.panel', { has: pult.locator('h2', { hasText: 'Карти' }) });
     await cards.locator('select').first().selectOption({ index: 1 });

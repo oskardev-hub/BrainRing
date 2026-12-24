@@ -101,7 +101,6 @@ async function rounds(p,other,h,sim) {
   const show = button(p.locator('.question-tools'),'Показати відповідь');
   const rect = await hint.evaluate(b => b.getBoundingClientRect().top);
   assert.ok(rect < (await show.boundingBox()).y && rect < 590, 'the private reading control precedes public reveal on a phone');
-  await hint.click();
   assert.ok(await p.locator('.host-answer .answer').isVisible());
   assert.doesNotMatch(await h.locator('body').innerText(),/ДУЖЕ_ПРИВАТНО/);
   await award(2);

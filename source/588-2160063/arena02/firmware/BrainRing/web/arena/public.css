@@ -243,6 +243,7 @@ h1{font:900 10vh/1.02 var(--display);margin:0;letter-spacing:-.015em;color:var(-
 .die i{border-radius:50%}.die i.pip{background:radial-gradient(circle at 35% 35%,#3a3a44,#0c0c10);box-shadow:inset 0 .3vh .5vh #0008}
 .die b{grid-area:1/1/4/4;place-self:center;font:900 12vh/1 var(--display);color:#111}
 .dice-sum{font:700 4vh/1 var(--display);color:var(--muted);letter-spacing:.1em;text-transform:uppercase}.dice-sum b{color:var(--gold2);font:900 7vh/1 var(--display);text-shadow:0 0 3vh #ffb62788;margin-left:1vw}
+.dice-scene.settled,.dice-scene.settled .die{animation:none}
 @keyframes roll{0%{transform:translateY(-40vh) rotate(-540deg) scale(.6);opacity:0}60%{opacity:1}80%{transform:translateY(2vh) rotate(12deg)}100%{transform:none}}
 
 /* ---- final: places revealed one by one */
@@ -585,6 +586,14 @@ body:is([data-view=board],[data-view=question]) #screen{padding:5vh 5vw}
 body[data-view=question] #screen:after{content:"";pointer-events:none;position:fixed;inset:0;box-shadow:inset 0 0 5vw 0 var(--live);opacity:0;transition:opacity .2s}
 body:is([data-lamp=team],[data-lamp=rainbow],[data-pulse])[data-view=question] #screen:after{opacity:.73}
 body[data-lamp=rainbow]:not([data-pulse]) #screen:after{box-shadow:inset 0 0 5vw #fd557b,inset 3vw 0 5vw -2vw #15efae,inset -3vw 0 5vw -2vw #459cff,inset 0 -3vw 5vw -2vw #ffb627;animation:lampHue 3s linear infinite}
+/* The same colours and motion as the stage lights (light.js). One row of the
+   strip is stretched over the screen; the mask leaves only its edges. */
+.stage-light{position:fixed;inset:0;width:100vw;height:100vh;z-index:7;pointer-events:none;opacity:0;transition:opacity .2s;
+  --edge:#000c 0,#0008 1.2vw,#0005 2.8vw,#0002 5vw,#0001 6.8vw,#0000 9vw;
+  -webkit-mask-image:linear-gradient(to right,var(--edge)),linear-gradient(to left,var(--edge)),linear-gradient(to bottom,var(--edge)),linear-gradient(to top,var(--edge));
+  mask-image:linear-gradient(to right,var(--edge)),linear-gradient(to left,var(--edge)),linear-gradient(to bottom,var(--edge)),linear-gradient(to top,var(--edge))}
+.stage-light.on{opacity:.62}
+body.lit #screen:after{display:none}
 body[data-pulse=yes] #screen:after{--live:#2ceba5}
 body[data-pulse=no] #screen:after{--live:#ff4054}
 .chosen-cell{position:fixed;z-index:8;pointer-events:none;display:grid;place-items:center;font:bold 5vh var(--display);background:#ffcf65;color:#061228;border-radius:1vh;animation:chosen .36s ease-out both}

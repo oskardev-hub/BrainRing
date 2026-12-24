@@ -109,7 +109,10 @@ struct Game {
     uint8_t closedHall=0,checkpointClosedHallRev[4]={};
     // Revision at the last successful select. Keep the extension byte-aligned:
     // the 588 prefix and the size of BRS2 records must not change.
-    uint8_t selectedAt[4]={},reserved[7]={};
+    uint8_t selectedAt[4]={};
+    // The host's own choice to project question text, for the whole game.
+    // Zero (also in every older checkpoint) follows the package's reveal rule.
+    uint8_t textChoice=0,reserved[6]={};
   } show;
 };
 static_assert(sizeof(Game::Show)==80,"show persistence layout changed");
@@ -279,6 +282,14 @@ inline bool blockOpen(const Game &g,const Package &p,unsigned b) {return b<p.blo
 // A show scene (team, intro, dice, final, prize) is a moment, not a mode:
 // moving on in the game returns the screens to the automatic view.
 inline void endScene(Game &g) {if(g.view>=TeamView)g.view=AutoView;}
+// Progress inside a question also ends a show scene, or the hall would keep the
+// dice while the lamp already waits for a buzzer. A staged final stays: only
+// the host may leave it.
+inline void returnToPlay(Game &g) {if(g.view!=FinalView)endScene(g);}
+enum TextChoice : uint8_t {TextByRules,TextOn,TextOff};
+inline bool showsText(const Game &g,bool byRules) {
+  return g.show.textChoice==TextOn||(g.show.textChoice!=TextOff&&byRules);
+}
 inline void enterBlock(Game &g,unsigned b) {g.block=uint8_t(b);if(b<32)g.show.entered|=1u<<b;endScene(g);}
 inline uint32_t blockAffected(const Game &g,const ControllerCore &c,const Ability &def,int user,int victim) {
   if(def.target==BlockChosen)return victim!=user&&team(g,c,victim)?1u<<victim:0;
@@ -353,7 +364,7 @@ inline Result select(Game &g,ControllerCore &c,const Package &p,int q,bool repla
   g.show.sitOut=g.show.consumed=g.show.carried;g.rules=ref.rules;g.price=ref.price;
   g.player=-1;g.circle=1;g.clue=0;g.clues=ref.type==Cascade?uint8_t(p.question(q)["clues"].size()):0;
   if(g.clues&&p.question(q)["clues"][0].containsKey("price"))g.price=p.question(q)["clues"][0]["price"];
-  g.textShown=g.rules.reveal==0&&!blindAuction(p,q);g.answerShown=false;g.answerExpired=g.bidsClosed=g.entriesCommitted=g.touched=false;
+  g.textShown=showsText(g,g.rules.reveal==0)&&!blindAuction(p,q);g.answerShown=false;g.answerExpired=g.bidsClosed=g.entriesCommitted=g.touched=false;
   g.falseStartSeen=g.falseStartBlocked=0;g.queueCount=0;stopTimers(g,now);
   // Ready and manual questions have no clock of their own yet. Don't show
   // the last team's frozen answer or carry it into a later clue.
@@ -443,7 +454,8 @@ inline Result open(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;if(g.phase!=Ready||g.q<0)return BadPhase;
   const Kind k=currentType(g,p);
   if(isBuzzer(k)&&!eligibleMask(g,c))return Waiting;
-  if(g.rules.reveal==1&&!questionSealed(g,p))g.textShown=true;
+  if(g.rules.reveal==1&&showsText(g,true)&&!questionSealed(g,p))g.textShown=true;
+  returnToPlay(g);
   g.touched=true;g.answerExpired=false;c.cueActive=false;
   if(isBuzzer(k)){g.phase=Open;replaceClock(g,p,uint32_t(g.rules.captureSeconds)*1000u,now);}
   else if(k==Written||k==Numeric){g.phase=Writing;replaceClock(g,p,uint32_t(g.rules.writeSeconds)*1000u,now);}
@@ -455,7 +467,7 @@ inline Result open(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
 inline Result next(Game &g,ControllerCore &c,const Package &p,uint32_t now) {
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;
   if(g.phase==Ready)return open(g,c,p,now);
-  if(g.phase==Writing){stopTimers(g,now);g.phase=Entry;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;}
+  if(g.phase==Writing){returnToPlay(g);stopTimers(g,now);g.phase=Entry;boundary(c,now);touch(g,c);project(g,c,now);return Accepted;}
   if(g.phase!=Idle&&g.phase!=Resolved)return BadPhase;
   const char *kind=p.block(g.block)["kind"]|"sequence";
   if(strcmp(kind,"info")){
@@ -482,7 +494,7 @@ inline int press(Game &g,ControllerCore &c,const Package &p,int t,uint32_t at) {
   }
   if(g.phase==Open){
     if(g.timer.running&&!timerLeft(g.timer,at))return -1;
-    g.touched=true;answer(g,c,p,t,at);touch(g,c);project(g,c,at);return 1;
+    g.touched=true;returnToPlay(g);answer(g,c,p,t,at);touch(g,c);project(g,c,at);return 1;
   }
   if(g.phase==Answer&&g.rules.queue&&t!=g.player){
     for(unsigned i=0;i<g.queueCount;++i)if(g.queue[i]==t)return -1;
@@ -551,7 +563,7 @@ inline Result judge(Game &g,ControllerCore &c,const Package &p,int q,int t,bool 
   if(delta<ControllerCore::ScoreMin||delta>ControllerCore::ScoreMax||!canScore(c,unsigned(t),delta)||!journalRoom(g,1))return Limit;
   score(g,c,ok?Award:Penalty,unsigned(t),g.q,int32_t(delta));useAwardEffects(g,p,unsigned(t),base,ok);
   if(isBuzzer(k)&&g.rules.attempts&&g.attempts[t]>=g.rules.attempts)consumeEffect(g,p,unsigned(t),ExtraAttempt);
-  g.touched=true;
+  g.touched=true;returnToPlay(g);
   if(ok){resolve(g,c,t,3,now);}
   else {
     if(g.attempts[t]<255)++g.attempts[t];
@@ -572,6 +584,7 @@ inline Result clueNext(Game &g,ControllerCore &c,const Package &p,uint32_t now) 
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;
   if(currentType(g,p)!=Cascade||(g.phase!=Ready&&g.phase!=Open&&g.phase!=Answer)||g.clue+1>=g.clues)return BadPhase;
   const bool wasOpen=g.phase!=Ready,wasAnswer=g.phase==Answer;
+  returnToPlay(g);
   ++g.clue;const auto nextClue=p.question(g.q)["clues"][g.clue].as<JsonObjectConst>();
   g.price=nextClue.containsKey("price")?nextClue["price"].as<int32_t>():p.questions[g.q].price;
   retireInterruptedAttempt(g,p);
@@ -670,7 +683,7 @@ inline Result entriesCommit(Game &g,ControllerCore &c,const Package &p,int q,uin
     if(delta[t]>best){best=delta[t];winner=int(t);tied=false;}else if(delta[t]==best&&best>0)tied=true;
   }
   if(!logs)append(g,Award,-1,q,0); // all submitted numeric answers tied with no award
-  g.entriesCommitted=g.touched=true;resolve(g,c,tied?-1:winner,3,now);touch(g,c);project(g,c,now);return Accepted;
+  returnToPlay(g);g.entriesCommitted=g.touched=true;resolve(g,c,tied?-1:winner,3,now);touch(g,c);project(g,c,now);return Accepted;
 }
 inline Result bid(Game &g,ControllerCore &c,const Package &p,int q,int t,bool clear,int32_t value,uint32_t now) {
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;if(q!=g.q)return Stale;
@@ -685,11 +698,11 @@ inline Result bid(Game &g,ControllerCore &c,const Package &p,int q,int t,bool cl
   g.entries[t].hasBid=!clear;g.entries[t].bid=clear?0:value;g.touched=true;touch(g,c);project(g,c,now);return Accepted;
 }
 inline void commitBidReveal(Game &g,const Package &p) {
-  g.bidsClosed=g.touched=true;
+  returnToPlay(g);g.bidsClosed=g.touched=true;
   if(blindAuction(p,g.q)){
     // The automatic selection/open cues both become valid only at a
     // successful close; manual stays hidden until the host explicitly cues.
-    g.textShown=g.rules.reveal!=2;
+    g.textShown=showsText(g,g.rules.reveal!=2);
     g.answerShown=false;
   }
 }
@@ -873,7 +886,7 @@ inline Result compensateQuestion(Game &g,ControllerCore &c,int q,bool reset,uint
     g.effects[t]=EffectState();
   }
   append(g,reset?Reset:Void,-1,q);g.status[q]=reset?0:2;g.player=-1;stopTimers(g,now);g.queueCount=0;
-  if(reset){g.q=-1;g.phase=Idle;g.textShown=g.answerShown=false;restoreConsumedBlocks(g);}
+  if(reset){returnToPlay(g);g.q=-1;g.phase=Idle;g.textShown=g.answerShown=false;restoreConsumedBlocks(g);}
   boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
 }
 inline bool argumentInt(JsonObjectConst a,const char *key,int32_t &out,int32_t lo=INT32_MIN,int32_t hi=INT32_MAX) {
@@ -971,7 +984,7 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
   }
   if(!strcmp(op,"unselect")){
     if(g.phase!=Ready)return BadPhase;if(g.touched)return Locked;
-    restoreConsumedBlocks(g);g.q=-1;g.phase=Idle;g.textShown=g.answerShown=false;stopTimers(g,now);boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
+    restoreConsumedBlocks(g);returnToPlay(g);g.q=-1;g.phase=Idle;g.textShown=g.answerShown=false;stopTimers(g,now);boundary(c,now);touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"block")){
     if(!argumentInt(args,"block",value,0,int32_t(p.blocks)-1))return BadArg;
@@ -984,7 +997,7 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
     g.chooser=int8_t(t);touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"capture.close")){
-    if(g.phase!=Open)return BadPhase;captureEnded(g,c,p,now);touch(g,c);project(g,c,now);return Accepted;
+    if(g.phase!=Open)return BadPhase;returnToPlay(g);captureEnded(g,c,p,now);touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"clue.next"))return clueNext(g,c,p,now);
   if(!strcmp(op,"timer.add")){if(!argumentInt(args,"seconds",value,1,3600))return BadArg;return timerAdd(g,c,unsigned(value),now);}
@@ -995,7 +1008,7 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
     if((args["answer"]|false)&&isBuzzer(currentType(g,p))&&g.phase!=Resolved){
       retireInterruptedAttempt(g,p);resolve(g,c,-1,9,now);g.answerExpired=false;
     }
-    if(args.containsKey("text"))g.textShown=args["text"];if(args.containsKey("answer"))g.answerShown=args["answer"];
+    if(args.containsKey("text")){g.textShown=args["text"];g.show.textChoice=g.textShown?TextOn:TextOff;}if(args.containsKey("answer"))g.answerShown=args["answer"];
     touch(g,c);project(g,c,now);return Accepted;
   }
   if(!strcmp(op,"judge")){
@@ -1008,7 +1021,7 @@ inline Result command(Game &g,ControllerCore &c,const Package &p,JsonObjectConst
     if(g.phase==Resolved||g.phase==Idle)return BadPhase;
     const bool back=args.containsKey("board");
     if(back&&(!argumentInt(args,"board",value,0,int32_t(p.blocks)-1)||!blockOpen(g,p,unsigned(value))))return Locked;
-    retireInterruptedAttempt(g,p);resolve(g,c,-1,9,now);g.answerExpired=false;
+    returnToPlay(g);retireInterruptedAttempt(g,p);resolve(g,c,-1,9,now);g.answerExpired=false;
     if(back){
       enterBlock(g,unsigned(value));g.q=-1;g.phase=Idle;g.textShown=g.answerShown=false;
       g.falseStartBlocked=g.falseStartSeen=0;
@@ -1092,9 +1105,9 @@ inline Result host(Game &g,ControllerCore &c,const Package &p,bool hold,uint32_t
   if(g.state!=Running)return NotRunning;if(g.paused)return Paused;
   if(g.phase==Answer)return judge(g,c,p,g.q,g.player,!hold,now);
   if(!hold)return next(g,c,p,now);
-  if(g.phase==Open){captureEnded(g,c,p,now);touch(g,c);project(g,c,now);return Accepted;}
+  if(g.phase==Open){returnToPlay(g);captureEnded(g,c,p,now);touch(g,c);project(g,c,now);return Accepted;}
   if(g.q<0||g.phase==Idle||g.phase==Resolved)return BadPhase;
-  resolve(g,c,-1,9,now);touch(g,c);project(g,c,now);return Accepted;
+  returnToPlay(g);resolve(g,c,-1,9,now);touch(g,c);project(g,c,now);return Accepted;
 }
 
 } // namespace Scenario

@@ -70,8 +70,8 @@ async function main() {
     assert.equal(hidden.question.price, undefined);
     assert.doesNotMatch(JSON.stringify(hidden), /SECRET_/);
     await p.locator('details.host-answer > summary').waitFor();
-    assert.equal(await p.locator('details.host-answer').evaluate(node => node.open), false);
-    assert.equal(await p.locator('details.host-answer .answer').isVisible(), false);
+    assert.equal(await p.locator('details.host-answer').evaluate(node => node.open), true);
+    assert.equal(await p.locator('details.host-answer .answer').isVisible(), true);
     assert.equal((await hall.locator('body').innerText()).includes('SECRET_'), false);
     const beforeUntouchedBack = commands.length;
     await p.locator('.question-tools').getByRole('button', { name: 'Назад на поле', exact: true }).click();
@@ -103,13 +103,13 @@ async function main() {
     assert.equal(await p.evaluate(() => App.state.arena.status[1] & 3), 1);
 
     // Host-only answer disclosure is separate from the audience's explicit
-    // reveal. It remains open across ordinary controller polling.
+    // reveal. Folded by the host, it stays folded across ordinary polling.
     await p.locator('.board button.cell').nth(2).click();
     await p.waitForFunction(() => App.state.arena.q === 2 && !App.busy);
     await p.locator('details.host-answer > summary').focus();
     await p.keyboard.press('Space');
     await p.waitForTimeout(900);
-    assert.equal(await p.locator('details.host-answer').evaluate(node => node.open), true);
+    assert.equal(await p.locator('details.host-answer').evaluate(node => node.open), false);
     assert.equal(await p.evaluate(() => App.state.arena.phase), 'ready', 'Space on a disclosure must not trigger the global next action');
     assert.equal((await hall.locator('body').innerText()).includes('SECRET_'), false);
     await p.locator('#dock button.primary').click();
@@ -171,7 +171,6 @@ async function main() {
     assert.ok(await p.locator('.board button.cell').first().evaluate(node => node.getBoundingClientRect().height) >= 44, 'touch cells must remain usable');
     await p.locator('.board button.cell').nth(2).click();
     await p.waitForFunction(() => App.state.arena.q === 22 && !App.busy);
-    await p.locator('details.host-answer > summary').click();
     await shot(p, 'board-phone-notes');
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'expanded host notes must wrap on phone');
     await p.locator('.question-tools').getByRole('button', { name: 'Назад на поле', exact: true }).click();

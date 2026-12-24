@@ -45,6 +45,7 @@ HDMI, radio timing, production signing or OTA validation claimed.
 | Порядок нажатий, дедлайны, радио | `input_arbitration_test`, `wired_ingress_runtime_test`, набор `radio` |
 | Самоотмена OTA, запуск готового раздела | `tests/run_native.py` (`slot_switch_accept`, `slot_switch_accepts_stage`) |
 | Связь и заряд кнопок на пульте, цифры после клика, итог в зале, занятая лампа | `web_buttons_e2e` |
+| Вечер ведущего: занятая лампа при выборе вопроса, кубики посреди вопроса, пробел, текст на всю игру, рамка зала и таймеры по часам лампы | `web_host_flow_e2e`, `scenario_hall_follow_test`, `stage_light_test` |
 
 Не проверялось: лампа, кнопки, Pixel, обновление по воздуху.
 

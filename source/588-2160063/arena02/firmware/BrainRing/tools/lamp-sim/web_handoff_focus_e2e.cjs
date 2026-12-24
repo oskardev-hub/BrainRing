@@ -127,7 +127,7 @@ async function main() {
       assert.match(await p.locator('#dock .score-now').innerText(), /Сині\s+300 балів/);
       await shot(p,'answer-' + width);
     }
-    await p.locator('.host-answer summary').click(); await hall('question');
+    assert.ok(await p.locator('.host-answer .notes, .host-answer .answer').first().isVisible()); await hall('question');
     await btn(p,'Пауза').first().click();
     await p.waitForFunction(() => App.state.arena.paused && !App.busy);
     await hall('pause'); await signal(p,'пауза');

@@ -122,7 +122,7 @@
     const started = performance.now();
     let ok = false;
     try {
-      const known = !stale && rev > 0 && state ? `?rev=${rev}&boot=${state.boot}` : '';
+      const known = !stale && rev > 0 && state ? `?rev=${rev}&boot=${state.boot}${StageLight.query()}` : '';
       const r = await BR.json('GET', 'public' + known);
       if (r.status !== 200 && r.status !== 204) return;
       const same = r.status === 204 || r.same === true;
@@ -150,6 +150,8 @@
       // A reply from before a disconnect can contain the previous question
       // or even a previously revealed answer. Require a fresh full snapshot.
       if (performance.now() - started >= freshMs || known && (stale || rev < 0)) return;
+      // Half the round trip is the best guess of when the lamp read its clock.
+      StageLight.update(same ? undefined : next.light, r.px, (started + performance.now()) / 2);
       if (!same || classic && JSON.stringify(classic) !== JSON.stringify(state.classic)) {
         if (state && (state.boot !== next.boot || state.session !== next.session || state.mode !== next.mode)) {
           introHold = null;
@@ -162,12 +164,15 @@
         }
         if (!stale && !same) lampChange(state, next);
         state = classic ? { ...next, classic, teams: classic.teams } : next;
-        fetchedAt = performance.now(); stale = false;
+        // The lamp read its clock in the middle of the trip. Counting from there keeps
+        // the hall, the pult and the lamp's own signal on the same second.
+        fetchedAt = classic ? performance.now() : (started + performance.now()) / 2; stale = false;
         // Do not acknowledge an unrendered snapshot: retry it on the next poll.
         try { render(); } catch (error) { rev = -1; lastKey = ''; throw error; }
         rev = next.rev;
       }
       lastOk = Date.now(); ok = true;
+      followLight();
     } catch (e) { /* keep the last picture through a short Wi-Fi gap */ }
     finally {
       polling = false; checkNetwork();
@@ -184,6 +189,7 @@
     net.setAttribute('aria-hidden', String(!lost));
     if (lost && !stale) {
       stale = true; rev = -1; lastKey = '';
+      followLight();
       rememberIntro(state);
       tvRemember(true); tvStop(); freeScene(); freeMedia();
       timerEl = barEl = null;
@@ -1022,6 +1028,12 @@
   }
   document.addEventListener('pointerdown', allowSound, true);
   let pulseTimer;
+  // Every scene of a running game except full-screen clips and portraits. The
+  // host's blackout stays black.
+  function followLight() {
+    const on = !stale && state?.mode === 'arena' && !['blank', 'intro', 'team', 'card'].includes(state.view);
+    document.body.classList.toggle('lit', StageLight.show(on));
+  }
   function lampChange(prev, next) {
     if (!prev || prev.boot !== next.boot || prev.session !== next.session || next.mode !== 'arena') return;
     if (next.view === 'question' && prev.view === 'board') {
@@ -1092,11 +1104,15 @@
     else face.append(h('b', {}, String(value)));
     return face;
   }
+  let rolled = '';
   function diceScene(s, head) {
     const d = (s.stage && s.stage.dice) || { values: [], sides: 6 };
     const values = d.values || [];
     const sum = values.reduce((a, b) => a + b, 0);
-    return [head, center('dice-scene', h('div', { class: 'dice' }, values.map((v, i) => die(v, d.sides, i))),
+    // A score change redraws the scene. Only a new roll may throw the dice.
+    const roll = [s.boot, s.session, d.seq].join(':'), again = roll === rolled;
+    rolled = roll;
+    return [head, center('dice-scene' + (again ? ' settled' : ''), h('div', { class: 'dice' }, values.map((v, i) => die(v, d.sides, i))),
       values.length > 1 ? h('div', { class: 'dice-sum' }, 'Разом: ', h('b', {}, String(sum))) : null), scores(s)];
   }
   function finalScene(s) {

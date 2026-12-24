@@ -33,6 +33,7 @@ bool scenarioRestoreLocked(const Scenario::Game &,const Scenario::CommandLedger 
 Scenario::Response scenarioWeb(const Scenario::Request &,const char *token,bool brHeader,OperatorWeb::Peer peer,const char *origin,const char *host);
 // False when the access list is momentarily locked: not an answer about the browser.
 bool operatorAuthorizedDevice(const char *token,OperatorWeb::Peer peer,uint32_t &device);
+void scenarioStageLight(uint32_t now); // loop task: colours for halls that follow the stage lights
 void scenarioHardware(uint32_t now); // loop task: refresh the console's button summary
 bool operatorFixedArenaActive();
 }
