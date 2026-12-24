@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [as-is, main-626, no-artwork, main-device-screen, no-draw-hooks]
+        variant: [try-1, try-2, try-3, try-4, try-5]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -48,24 +48,15 @@ jobs:
           keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -alias ci -storepass cipass1 -keypass cipass1 -keyalg RSA -keysize 2048 -validity 30 -dname "CN=BrainRing CI preview" > /dev/null
           BR_BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0" BR_SIGNING_KEYSTORE="$RUNNER_TEMP/ci.jks" BR_SIGNING_ALIAS=ci BR_SIGNING_STOREPASS=cipass1 ./build-arena-apk.sh
           cp build/BrainRing_Android_*_LOCAL_KEY.apk "$RUNNER_TEMP/app.apk"
-          cat > "$RUNNER_TEMP/look.sh" <<'L'
-          P=com.quizbuzzer.kolyademo.brainring
-          adb install -r -g "$RUNNER_TEMP/app.apk"
-          adb shell settings put global hide_error_dialogs 1
-          sleep 20; adb logcat -c
-          (adb logcat -v time > "$RUNNER_TEMP/logcat.txt" 2>&1 &)
-          adb shell am start -W -n $P/com.quizbuzzer.kolyademo.MainActivity
-          for i in $(seq 1 12); do
-            t=$(date +%s%N)
-            adb exec-out screencap -p > "$RUNNER_TEMP/s.png"; n=$(stat -c %s "$RUNNER_TEMP/s.png")
-            m=$(date +%s%N); x=$(timeout 60 adb shell uiautomator dump /sdcard/u.xml 2>&1 | tr -d '\r' | cut -c1-80); e=$(date +%s%N)
-            echo "LOOK $i png=$n shot_ms=$(( (m-t)/1000000 )) dump_ms=$(( (e-m)/1000000 )) $x"
-            pgrep -f qemu-system > /dev/null || { echo "LOOK emulator process is gone"; break; }
-            sleep 2
-          done
-          adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky|percentile|Number" | head -14
-          grep -E "$P|kolyademo|FATAL|ANR|lowmemory|watchdog|Watchdog|gralloc|OpenGL|vulkan|goldfish|Davey" "$RUNNER_TEMP/logcat.txt" | tail -60 | cut -c1-220
-          free -m; dmesg 2>/dev/null | tail -5; sudo dmesg | grep -iE "oom|killed|segfault|trap" | tail
+          python3 -m pip install --quiet pillow
+          cat > "$RUNNER_TEMP/tour.json" <<'L'
+          [{"launch":true},{"wait":1500},{"shot":"a-connect"},
+           {"tap":"Команди"},{"shot":"b-teams"},{"tap":"Правила"},{"shot":"c-rules"},{"tap":"Пристрої"},{"shot":"d-devices"},
+           {"tap":"Історія гри"},{"shot":"e-history"},{"tap":"До пристроїв"},{"shot":"f-devices-again"},
+           {"tap":"Технічні налаштування"},{"shot":"g-technical"},
+           {"tap":"Гра"},{"tap":"Як підключити лампу"},{"shot":"h-help"},{"tap":"Згорнути підказки"},{"shot":"i-help-closed"},
+           {"tap":"Команди"},{"tap":"Підключити лампу"},{"shot":"j-search"},
+           {"shell":"dumpsys gfxinfo com.quizbuzzer.kolyademo.brainring"}]
           L
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
@@ -75,6 +66,6 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -verbose
-          script: bash "$RUNNER_TEMP/look.sh"
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 "$APP/tools/ui_tour.py" "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/tour.json"
