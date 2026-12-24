@@ -10,7 +10,7 @@ const [bin, fw, dir, gameFile] = process.argv.slice(2), shot = shots(dir);
 const errors = [];
 const stored = p => p.evaluate(async () => {
   const db = await Media.open();
-  return new Promise(ok => { const r = db.transaction('files').objectStore('files').getAllKeys(); r.onsuccess = () => ok(r.result.filter(k => !k.startsWith('name:')).sort()); });
+  return new Promise(ok => { const r = db.transaction('files').objectStore('files').getAllKeys(); r.onsuccess = () => ok(r.result.filter(k => !/^(name|copy):/.test(k)).sort()); });
 });
 // A question picture, an answer picture, a host-only one, a team photo and a file nobody has.
 const install = p => p.evaluate(async () => {
@@ -40,6 +40,7 @@ const install = p => p.evaluate(async () => {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage(); watch(page, errors, name); return page;
   };
   try {
+    await sim.post('/sim/slot', 'state=unconfirmed'); // no small copies on the lamp: see web_shelf_e2e.cjs
     const owner = await computer('owner'); await login(owner, sim);
     let expected, ids;
     if (gameFile) {
@@ -55,7 +56,7 @@ const install = p => p.evaluate(async () => {
     // A second pult: everything arrives without a file or a click.
     const second = await computer('second'); await login(second, sim);
     const at = Date.now();
-    await second.waitForFunction(() => /Отримуємо|надходять/.test(document.body.textContent) || Relay.done > 0, null, { timeout: 15000 });
+    await second.waitForFunction(() => /Завантажуємо|надходять/.test(document.body.textContent) || Relay.done > 0, null, { timeout: 15000 });
     await shot(second, 'second-copying');
     while ((await stored(second)).length < expected.length) { assert.ok(Date.now() - at < 90000, `copied ${(await stored(second)).length} of ${expected.length}`); await sleep(100); }
     assert.deepEqual(await stored(second), expected);
@@ -75,7 +76,7 @@ const install = p => p.evaluate(async () => {
     const third = await computer('third'); await third.goto(sim.base + '/arena/scenarios');
     await third.locator('#code input').first().waitFor(); for (const [i, d] of [...sim.code].entries()) await third.locator('#code input').nth(i).fill(d);
     await third.waitForFunction(() => App.state?.arena, null, { timeout: 10000 });
-    const until = Date.now() + 30000; while ((await stored(third)).length < 4) { assert.ok(Date.now() < until, 'copy from the second computer'); await sleep(100); }
+    const until = Date.now() + 30000; while ((await stored(third)).length < 3) { assert.ok(Date.now() < until, 'the question on stage comes from the second computer'); await sleep(100); }
     // Nobody left: a new hall says so, and fills in by itself once a pult is back.
     await second.context().close(); await third.goto('about:blank');
     await sleep(6500); // the lamp forgets the last pieces

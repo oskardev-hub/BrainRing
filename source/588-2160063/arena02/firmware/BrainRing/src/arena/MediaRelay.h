@@ -105,7 +105,7 @@ struct MediaRelay {
       return out;
     }
     uint32_t total=0;
-    if(!queryNumber(r.query,"total",total)||!total||total>MaxFile||offset>=total||!r.body||r.length!=std::min<size_t>(Chunk,total-offset))return error("bad_request");
+    if(!queryNumber(r.query,"total",total)||!total||total>MaxFile||offset>=total||!r.body||r.length!=std::min(size_t(Chunk),size_t(total-offset)))return error("bad_request");
     if(find(sha,offset))return stored(false);
     const unsigned window=ahead(hot);
     Piece probe;memcpy(probe.sha,sha,32);probe.offset=offset;if(!needed(probe,window))return stored(false);

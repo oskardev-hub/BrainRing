@@ -88,7 +88,7 @@ struct MediaShelf {
     if(!queryText(r.query,"sha",text,sizeof text)||!MediaRelay::digest(text,sha))return error("bad_request");
     if(!queryText(r.query,"copy",text,sizeof text)||!MediaRelay::digest(text,copy))return error("bad_request");
     if(!queryNumber(r.query,"offset",offset)||!queryNumber(r.query,"total",total)||!total||total>flash.size()||offset>=total||offset%Chunk||
-       !r.body||r.length!=std::min<size_t>(Chunk,total-offset))return error("bad_request");
+       !r.body||r.length!=std::min(size_t(Chunk),size_t(total-offset)))return error("bad_request");
     if(const char *why=blocked(true))return refuse(why);
     if(!mount())return error("conflict",409);
     if(find(sha))return MediaRelay::stored(true);
@@ -102,7 +102,7 @@ struct MediaShelf {
     for(size_t at=0;at<r.length;at+=Sector){
       if(const char *why=blocked(true)){upload.live=false;return refuse(why);}
       const size_t place=upload.start+offset+at;
-      if(!flash.erase(place,Sector)||!flash.write(place,r.body+at,std::min(Sector,r.length-at))){upload.live=false;return error("storage",500);}
+      if(!flash.erase(place,Sector)||!flash.write(place,r.body+at,std::min(size_t(Sector),r.length-at))){upload.live=false;return error("storage",500);}
     }
     upload.next+=r.length;
     if(upload.next<total)return MediaRelay::stored(false);
@@ -121,7 +121,7 @@ struct MediaShelf {
     const Entry *e=blocked(false)||!mount()?nullptr:find(sha);
     if(!e||offset>=e->size)return error("no_copy",404);
     if(!strcmp(r.route,"media-copy")){Document d(256);d["ok"]=true;d["size"]=e->size;char digest[33];hex(e->copy,16,digest);d["digest"]=digest;return response(d);}
-    Response out;out.length=std::min<size_t>(Chunk,e->size-offset);out.body=TaskMemory::buffer(out.length);if(!out.body)return error("memory",503);
+    Response out;out.length=std::min(size_t(Chunk),size_t(e->size-offset));out.body=TaskMemory::buffer(out.length);if(!out.body)return error("memory",503);
     if(!flash.read(e->at+offset,out.body.get(),out.length))return error("storage",500);
     out.total=e->size;out.type="application/octet-stream";return out;
   }

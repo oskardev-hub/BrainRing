@@ -363,8 +363,22 @@ const Media = {
     const db = await this.open();
     return new Promise(ok => { const t = db.transaction('files').objectStore('files').get(hash); t.onsuccess = () => ok(t.result || null); t.onerror = () => ok(null); });
   },
+  // A small copy from the lamp stands in until the original arrives. It has
+  // its own key: only the original answers for the digest itself.
+  async best(m) {
+    const original = await this.resolve(m).catch(() => null);
+    if (original || !m.sha256) return original;
+    const copy = await this.get('copy:' + m.sha256).catch(() => null);
+    if (!(copy instanceof Blob) || !copy.size) return null;
+    Relay.get(m, true);
+    return copy;
+  },
+  async keep(key, blob) {
+    const db = await this.open();
+    await new Promise((ok, fail) => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').put(blob, key); t.oncomplete = ok; t.onerror = t.onabort = () => fail(t.error); });
+  },
   async url(m) {
-    const blob = await this.resolve(m).catch(() => null);
+    const blob = await this.best(m).catch(() => null);
     if (blob) return URL.createObjectURL(blob);
     return null;
   },
@@ -382,7 +396,7 @@ const Media = {
     return alias && typeof alias.sha256 === 'string' ? this.get(alias.sha256) : null;
   },
   async text(m) {
-    const blob = await this.resolve(m);
+    const blob = await this.best(m);
     if (!blob) return null;
     if (blob.size > 1024 * 1024) throw Error('Текстовий медіафайл більший за 1 МБ');
     return blob.text();
@@ -556,8 +570,9 @@ async function saveText(name, text, type) {
   return true;
 }
 
-// Pictures travel from the computer that has them to every other one through
-// the lamp's memory (MediaRelay.h). The game is loaded once, on one computer.
+// The lamp keeps a small copy of each picture (MediaShelf.h). Originals travel
+// from the computer that has them to every other one through the lamp's memory
+// (MediaRelay.h). The game is loaded once, on one computer.
 // This file is both ends: get() copies a missing file into this browser's own
 // store, serve() answers other screens while a pult is open here.
 const Relay = {
@@ -575,7 +590,7 @@ const Relay = {
     let job = this.jobs.get(m.sha256);
     if (!job) {
       job = { sha: m.sha256, kind: m.type, rank: { image: 0, text: 1, audio: 2 }[m.type] ?? 3, name: Media.filename(m.src), background,
-        parts: [], offset: 0, total: 0, retryAt: 0, pause: 15000, since: 0, seq: ++this.seq, at: now };
+        parts: [], offset: 0, total: 0, copied: false, retryAt: 0, pause: 15000, since: 0, seq: ++this.seq, at: now };
       job.promise = new Promise(ok => { job.ok = ok; });
       this.jobs.set(job.sha, job);
     }
@@ -587,11 +602,12 @@ const Relay = {
     this.pump();
     return job.promise;
   },
+  late(job) { return job.copied || job.kind === 'video' ? 1 : 0; }, // small copies of everything come first
   pick(now) {
     let best = null;
     for (const job of this.jobs.values()) {
       if (job.retryAt > now) continue;
-      if (!best || (best.background - job.background || best.rank - job.rank || (job.background ? best.seq - job.seq : job.seq - best.seq)) > 0) best = job;
+      if (!best || (best.background - job.background || this.late(best) - this.late(job) || best.rank - job.rank || (job.background ? best.seq - job.seq : job.seq - best.seq)) > 0) best = job;
     }
     return best;
   },
@@ -607,6 +623,12 @@ const Relay = {
           // The file may have been added by hand or by another window meanwhile.
           const local = await Media.get(job.sha).catch(() => null);
           if (local instanceof Blob && local.size) { this.finish(job, local); continue; }
+          if (!job.copied && job.kind !== 'video') {
+            const copy = await this.copy(job).catch(() => null);
+            if (copy === 'hold') { await sleep(4000); continue; }
+            // Good enough for the screen; the original follows in the background.
+            if (copy) { Object.assign(job, { copied: true, background: true, offset: 0, total: 0, waiting: false }); job.ok(copy); this.onfile?.(job.sha); continue; }
+          }
           job.since = performance.now(); wait = 60;
         }
         let r;
@@ -623,7 +645,7 @@ const Relay = {
         }
         if (r.status === 202) {
           const reply = await r.json().catch(() => ({}));
-          if (reply.hold) { job.since = performance.now(); await sleep(1500); continue; }
+          if (reply.hold) { job.since = 0; await sleep(4000); continue; }
           if (performance.now() - job.since > this.STALL) {
             job.waiting = true; job.since = 0;
             job.retryAt = performance.now() + (job.background ? job.pause : 2000);
@@ -641,6 +663,36 @@ const Relay = {
       }
     } finally { this.pumping = false; }
   },
+  async copy(job) {
+    const kept = await Media.get('copy:' + job.sha).catch(() => null);
+    if (kept instanceof Blob && kept.size) return kept;
+    const bg = job.background ? '&bg=1' : '';
+    const info = await BR.patient(() => BR.json('GET', `media-copy?sha=${job.sha}${bg}`));
+    if (info.status === 202) return 'hold';
+    if (info.status !== 200 || !(info.size > 0) || info.size > 2 * 1024 * 1024) return null;
+    const parts = [];
+    for (let at = 0; at < info.size;) {
+      const r = await BR.patient(() => BR.request('GET', `media?copy=1&sha=${job.sha}&offset=${at}${bg}`));
+      if (r.status === 202) return 'hold';
+      if (r.status !== 200) return null;
+      const data = new Uint8Array(await r.arrayBuffer()); if (!data.length) return null;
+      parts.push(data); at += data.length; Object.assign(job, { offset: at, total: info.size, waiting: false }); this.paint(job);
+    }
+    const blob = new Blob(parts, { type: job.kind === 'text' ? 'text/plain' : job.kind === 'audio' && job.name ? mimeOf(job.name) : '' });
+    Object.assign(job, { offset: 0, total: 0 });
+    if ((await hashBlob(blob)).slice(0, 32) !== info.digest) return null;
+    await Media.keep('copy:' + job.sha, blob).catch(() => {});
+    if (BR.channel) BR.channel.postMessage({ media: Date.now() });
+    return blob;
+  },
+  // Swap the small copy on screen for the original without a blank moment.
+  upgrade(job, blob) {
+    if (!job.copied || job.kind !== 'image') return;
+    for (const node of document.querySelectorAll(`img[data-media="${job.sha}"]`)) {
+      const url = URL.createObjectURL(blob), next = new Image();
+      next.onload = () => { node.src = url; }; next.src = url;
+    }
+  },
   restart(job) { Object.assign(job, { parts: [], offset: 0, total: 0, since: 0, retryAt: performance.now() + 8000 }); },
   async verify(job) {
     let type = job.name ? mimeOf(job.name) : ''; if (type === 'application/octet-stream') type = job.kind === 'text' ? 'text/plain' : '';
@@ -653,14 +705,14 @@ const Relay = {
   },
   finish(job, blob) {
     this.jobs.delete(job.sha); job.parts = []; this.done++;
-    job.ok(blob); this.onfile?.(job.sha);
+    job.ok(blob); this.upgrade(job, blob); this.onfile?.(job.sha);
   },
   // Placeholders carry data-relay=<digest>; their text follows the copy.
   label(sha) {
     const job = this.jobs.get(sha);
-    if (!job || this.off) return '';
+    if (!job || this.off || job.copied) return '';
     if (job.waiting) return 'Чекаємо на файл. Відкрийте пульт на комп’ютері, де завантажено гру.';
-    return job.total ? `Отримуємо з іншого комп’ютера: ${Math.floor(100 * job.offset / job.total)}%` : 'Отримуємо з іншого комп’ютера…';
+    return job.total ? `Завантажуємо: ${Math.floor(100 * job.offset / job.total)}%` : 'Завантажуємо…';
   },
   paint(job) {
     for (const node of document.querySelectorAll(`[data-relay="${job.sha}"]`)) node.textContent = this.label(job.sha) || 'Медіафайл не підготовлено на цьому пристрої';

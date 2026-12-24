@@ -222,12 +222,12 @@ bool scenarioRestoreLocked(const Scenario::Game &g,const Scenario::CommandLedger
   FilesGuard guard(pdMS_TO_TICKS(2000));return guard.held&&scenario&&scenario->restore(g,ledger,now);
 }
 // Buttons can be pressed right now: pictures must leave the air to them.
-struct Play {bool running=false,open=false;};
+struct Play {bool running,open;};
 static Play playState() {
   static std::atomic<uint8_t> last{0};
   if(lock&&xSemaphoreTake(lock,pdMS_TO_TICKS(5))==pdTRUE){
-    const auto *g=scenario?scenario->game.get():nullptr;const bool running=g&&g->state==Scenario::Running&&!g->paused;
-    last=uint8_t(running)|(running&&g->phase==Scenario::Open?2:0);
+    const bool running=scenario&&scenario->game&&scenario->game->state==Scenario::Running&&!scenario->game->paused;
+    last=uint8_t(running?scenario->game->phase==Scenario::Open?3:1:0);
     xSemaphoreGive(lock);
   }
   const uint8_t now=last;return {(now&1)!=0,(now&2)!=0};

@@ -415,7 +415,7 @@
         if (!u || !['image', 'video', 'audio'].includes(m.type)) { placeholder.textContent = 'Медіафайл не підготовлено на цьому пристрої'; return; }
         if (u.startsWith('blob:')) entry.urls.push(u);
         if (m.type === 'video') { questionVideo(entry, placeholder, u); return; }
-        const element = h(m.type === 'image' ? 'img' : m.type, { src: u, alt: m.alt || '', controls: m.type !== 'image', preload: 'metadata' });
+        const element = h(m.type === 'image' ? 'img' : m.type, { src: u, 'data-media': m.sha256, alt: m.alt || '', controls: m.type !== 'image', preload: 'metadata' });
         element.addEventListener('error', () => { if (entry.active) { placeholder.textContent = 'Не вдалося відкрити медіафайл'; element.replaceWith(placeholder); } });
         placeholder.replaceWith(element);
         if (m.type !== 'image') element.play().catch(() => {
@@ -770,7 +770,7 @@
       if (urls !== sceneUrls || !box.isConnected) { URL.revokeObjectURL(u); return; }
       urls.push(u);
       if (m.type !== 'video') {
-        const img = h('img', { src: u, alt: m.alt || '' });
+        const img = h('img', { src: u, alt: m.alt || '', 'data-media': m.sha256 });
         img.addEventListener('error', () => {
           if (urls !== sceneUrls) return;
           box.replaceChildren(...(fallback ? [fallback] : [])); box.classList.remove('ready');
