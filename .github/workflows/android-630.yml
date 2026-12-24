@@ -1,0 +1,50 @@
+name: Publish signed BrainRing Android 630
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-630.yml']
+permissions:
+  contents: write
+concurrency: official-brainring-release
+jobs:
+  ota:
+    if: github.repository == 'oskardev-hub/BrainRing' && github.event.before == '7a57863a6f9342921e7bf5e34ce7e12336df26d1'
+    runs-on: ubuntu-24.04
+    env:
+      REV: 7a57863a6f9342921e7bf5e34ce7e12336df26d1
+      TAG: build-630-7a57863a
+      OLD: build-629-7342e44e
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 7a57863a6f9342921e7bf5e34ce7e12336df26d1
+          persist-credentials: false
+      - name: Verify signed package and signed Android 630
+        run: |
+          set -euo pipefail
+          base=https://brainring-ota.oskarpp.pp.ua/v2
+          curl --retry 3 -fsSL "$base/current/package.brota" -o suite.brota
+          for role in lamp button; do curl --retry 3 -fsSL "$base/releases/2160075/$role.bin" -o "$role.bin"; done
+          curl --retry 3 -fsSL "https://brainring-ota.oskarpp.pp.ua/bootstrap/BrainRing_0.7.30_Android630.apk" -o BrainRing-630.apk
+          sha256sum -c <<'SUM'
+          6c163df0e10ffe8eff296ce376690488fa8f3b032b43142550d819bf659b9980  suite.brota
+          b87fca2528e766b9961318c7af28197d72aa0ac2a0aa54fcfeb5a74b0d33bc63  lamp.bin
+          fe3d2cd93c6e6ed6d730bc5ba797cc588742d1421c94e3bc3c41964870d6a121  button.bin
+          b4ba760f81164db56cebaaaaef0857af1cff3864a689ee8936ac2f2f351d669c  BrainRing-630.apk
+          SUM
+          /usr/bin/python3 tools/release/latest_assets.py --package suite.brota --apk BrainRing-630.apk --lamp lamp.bin --button button.bin --version 0.7.30 --code 630 --output assets
+          cp BrainRing-630.apk assets/
+          cd assets
+          sha256sum -- * > SHA256SUMS.txt
+      - name: Publish Android update after verifying the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh release view --json tagName -q .tagName)" == "$OLD" ]]
+          gh release create "$TAG" --draft --target "$REV" --title 'BrainRing Android 630 · OTA 2160075' --notes 'Застосунок показує випуск на сервері навіть без підключеної лампи. Сповіщення про оновлення прибирається при вході, а звичайне з’єднання Bluetooth потребує службового сповіщення лише у фоні. Прошивки лампи та кнопок 2160075 без змін. На обладнанні не перевірено.' assets/*
+          gh release download "$TAG" --dir verify
+          diff -qr assets verify
+          [[ "$(gh release view --json tagName -q .tagName)" == "$OLD" ]]
+          gh release edit "$TAG" --draft=false --latest
+
