@@ -318,7 +318,7 @@ void serviceSettings(bool allowSave) {
   if (allowSave && classic && (dirty || changed || arena || scenarioChanged || sessionNeedsMigration)) {
     if (!settingsWorkerAvailable() || (gameRetry && int32_t(millis() - retryGameAt) < 0)) {
       xSemaphoreGive(lock);
-      if (gameRetry && failedSince && uint32_t(millis() - failedSince) >= SaveVerdictMs) sendResult(key, false);
+      if (gameRetry && failedSince && int32_t(millis() - failedSince) >= int32_t(SaveVerdictMs)) sendResult(key, false);
       return;
     }
     // Capture all fields under the same lock, even a label-only edit. No

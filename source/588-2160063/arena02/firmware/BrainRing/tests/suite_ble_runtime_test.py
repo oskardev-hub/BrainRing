@@ -24,10 +24,12 @@ support = r'''
 #include "BlePeer.h"
 namespace BrainRadio {constexpr int BUTTON_CAPACITY=128;}
 namespace BrainOta {
-struct BootHealth {bool ready=false; void poll(bool ok,uint32_t){ready=ok;}};
+struct BootHealth {bool ready=false,trial=false; void poll(bool ok,uint32_t){ready=ok;} bool pending(){return trial;}};
 struct Packet {};
 bool decode(const uint8_t*,int,Packet&){return false;}
 }
+struct Chip {unsigned restarts=0;void restart(){++restarts;}} ESP;
+void delay(uint32_t){}
 struct App {uint8_t app_elf_sha256[32]={42};} app;
 const App* esp_ota_get_app_description(){return &app;}
 using portMUX_TYPE=int;

@@ -22,7 +22,8 @@ uint32_t esp_random() { return 42; }
 uint32_t millis() { return 100; }
 namespace BrainRingRuntime {
 ControllerCore core;
-bool desktop = false, maintenance = false, tournament = false;
+bool desktop = false, maintenance = false, tournament = false, unreadable = false;
+bool sessionRecoveryBlockedLocked() { assert(held); return unreadable; }
 uint32_t managedSnapshotTime(uint32_t t) { assert(held); return t; }
 bool desktopActive() { assert(held); return desktop; }
 bool suiteActive() { assert(held); return maintenance; }
