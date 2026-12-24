@@ -19,7 +19,7 @@
   {"shot": "14-remote-open"},
   {"sim": ["press", 2]}, {"wait": 1500},
   {"shot": "15-remote-answering"},
-  {"tap": "Правильно"}, {"wait": 2000},
+  {"tapat": [0.26, 0.926], "label": "Правильно"}, {"wait": 2000},
   {"shot": "16-remote-after-correct"},
   {"tap": "Лиси"}, {"wait": 1000}, {"shot": "17-remote-score-menu"}, {"tap": "Закрити"},
   {"tap": "Інші дії"}, {"wait": 1000}, {"shot": "18-remote-more"}, {"back": true}

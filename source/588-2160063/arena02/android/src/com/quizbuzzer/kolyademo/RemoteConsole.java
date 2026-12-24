@@ -501,6 +501,7 @@ final class RemoteConsole {
       tool.setPadding(host.dp(8),host.dp(8),host.dp(8),host.dp(8));
       tool.setMinHeight(host.dp(52));
       LinearLayout.LayoutParams lp = compact ? new LinearLayout.LayoutParams(-1,-2) : new LinearLayout.LayoutParams(0,-2,1);
+      lp.bottomMargin = host.dp(8); // hidden buttons leave no gap
       tools.addView(tool,lp);
     }
     nextClue = host.textAction("Наступна підказка", null);

@@ -6,6 +6,7 @@ Each tour step is one of:
   {"shot": "name"}                      screenshot, printed as BRSHOT lines
   {"tap": "visible text or content-desc"} tap the first matching element
   {"tapxy": [x, y]}                     tap raw pixels
+  {"tapat": [0.5, 0.9]}                 tap at shares of the screen (labels cannot be read while a clock runs)
   {"back": true} / {"wait": ms} / {"launch": true} / {"shell": "adb shell args"}
   {"intent": {"key": "value"}}          relaunch with --es extras ($SIM = simulated lamp)
   {"text": "typed text"}                 type into the focused field
@@ -183,6 +184,10 @@ def main():
         elif 'back' in step: adb('shell', 'input', 'keyevent', '4'); time.sleep(1.2)
         elif 'shell' in step: print(adb('shell', *step['shell'].split()).decode(errors='replace'))
         elif 'tapxy' in step: adb('shell', 'input', 'tap', *map(str, step['tapxy'])); time.sleep(1.5)
+        elif 'tapat' in step:
+            # A running clock never lets uiautomator find a label: shares of the screen instead.
+            w, h = map(int, re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size').decode())[-1])
+            adb('shell', 'input', 'tap', str(int(w * step['tapat'][0])), str(int(h * step['tapat'][1]))); time.sleep(1.5)
         elif 'tap' in step:
             hit = find(step['tap'])
             if hit is None:
