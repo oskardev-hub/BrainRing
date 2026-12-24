@@ -30,7 +30,7 @@ async function boot() {
   clearTimeout(App.offlineTimer);
   let hello = null;
   for (let attempt = 0; attempt < 3 && !hello; attempt++) {
-    try { const r = await BR.json('GET', 'hello'); if (r.status === 200) hello = r; else if (r.status === 401) return pairing(); } catch (e) { await sleep(800); }
+    try { const r = await BR.json('GET', 'hello'); if (r.status === 200) hello = r; else if (r.status === 401) return pairing(); else await sleep(800); } catch (e) { await sleep(800); }
   }
   if (!hello) { offline(); return; }
   App.hello = hello;
@@ -165,7 +165,8 @@ async function poll(now) {
         const save = App.state?.persist;
         const known = App.rev >= 0 && App.state ? `?rev=${App.rev}&boot=${App.state.boot}` +
           (save ? '&persist=' + (save.pending ? 2 : save.ok ? 1 : 0) : '') +
-          '&timerGate=' + (App.state.arena?.timerCorrectionPending === true ? 1 : 0) : '';
+          '&timerGate=' + (App.state.arena?.timerCorrectionPending === true ? 1 : 0) +
+          (App.state.hardware?.sig ? '&hw=' + App.state.hardware.sig : '') : '';
         const r = await BR.json('GET', 'state' + known);
         // A GET started before command completion cannot confirm its result.
         if (epoch !== App.epoch) continue;
@@ -183,8 +184,8 @@ async function poll(now) {
               App.state && r.boot === App.state.boot && r.rev < App.state.rev) throw Error('bad state');
           // Elapsed timer values change on every snapshot. Rebuilding controls
           // for those alone loses keyboard focus and closes open selectors.
-          const visualState = value => JSON.stringify(value, (key, item) => key === 'left' ? undefined : item);
-          const unchanged = !App.renderFailed && App.state && visualState(App.state) === visualState(r);
+          const visualState = value => JSON.stringify(value, (key, item) => key === 'left' || key === 'hardware' ? undefined : item);
+          const unchanged = !App.renderFailed && App.state && !App.state.hardware === !r.hardware && visualState(App.state) === visualState(r);
           if (App.state && r.boot !== App.state.boot) invalidateLibrary();
           if (scopeKey(r) !== scopeKey(App.state)) {
             for (const note of document.querySelectorAll('#toasts .library-added')) note.remove();
@@ -202,7 +203,7 @@ async function poll(now) {
           App.state = r; App.rev = r.rev; App.fetchedAt = performance.now();
           App.lastOk = Date.now();
           try {
-            if (unchanged) refreshClock(r); else render();
+            if (unchanged) { refreshClock(r); refreshButtons(r); } else render();
             App.renderFailed = false;
           } catch (error) {
             App.renderFailed = true; App.rev = -1; App.lastOk = 0;
@@ -254,7 +255,11 @@ async function confirmState() {
   if (App.rev < 0 && epoch === App.epoch && !App.pairing) { App.lastOk = 0; setConn(false); }
 }
 async function act(op, args, okText, context) {
-  if (App.busy) return { ok: false, err: 'busy' };
+  if (App.busy) {
+    const note = document.getElementById('sending');
+    if (note) note.textContent = 'Зачекайте: попередня дія ще виконується.';
+    return { ok: false, err: 'busy' };
+  }
   if (App.pairing || App.rev < 0 || !App.state || Date.now() - App.lastOk >= 3500) { toast('Немає свіжого стану лампи. Зачекайте відновлення зв\'язку.', 3500, 'bad'); return { ok: false, err: 'network' }; }
   if (App.state.persist && App.state.persist.recoveryFailed && op !== 'session.start') { toast('Збережену гру не вдалося відновити. Почніть нову лише після перевірки підсумків.', 5000, 'bad'); return { ok: false, err: 'recovery' }; }
   context = context || scopeOf(App.state);
@@ -307,8 +312,12 @@ function hotkey(e) {
   const advance = e.key === ' ' || e.key === 'Enter';
   if (advance && e.repeat && e.target.closest?.('#tab-game button, #dock button')) { e.preventDefault(); return; }
   const path = e.composedPath ? e.composedPath() : [e.target];
-  if (path.some(t => t && (t.isContentEditable || t.closest && t.closest('input,textarea,select,button,summary,video,audio,a[href],label,[role="button"],[role="textbox"],[role="combobox"]')))) return;
+  const inside = selector => path.some(t => t && t.closest && t.closest(selector));
+  if (path.some(t => t && t.isContentEditable) || inside('input,textarea,select,video,audio,[role="textbox"],[role="combobox"]')) return;
   const k = e.key.toLowerCase();
+  // A clicked button keeps the focus. It owns Space and Enter, but the verdict
+  // digits and P must keep working. Near a score, digits could mean the score.
+  if (inside('button,summary,a[href],label,[role="button"]') && (advance || k === '+' || k === '-' || inside('.score-panel'))) return;
   // The next buzz may arrive before the operator releases Space. In the
   // verdict phase the neutral keys should neither score nor scroll a timer away.
   if (advance && (App.keys.ok || App.keys.explicit)) { e.preventDefault(); return; }
@@ -539,42 +548,48 @@ function renderBanners(s) {
       'Зберігаємо стан на лампі…' : 'Лампа не підтвердила запис. Гра на паузі. Спробуйте ще раз скоригувати залишок; не вимикайте лампу.') : null));
 }
 
-// Paired buttons by team, from the lamp's readiness summary.
+// The lamp reports one row per role, [role, state, percent?], with the best of
+// its buttons: 0 none, 1 offline, 2 asleep, 3 linked. Role 32 is the host.
 function buttonsByTeam(s) {
-  const map = {}; const hw = s.hardware || {};
-  for (const b of hw.buttons || []) if (b.role < 32) (map[b.role] = map[b.role] || []).push(b);
+  const map = {};
+  for (const row of s.hardware?.buttons || []) if (Array.isArray(row) && row[1]) map[row[0]] = { state: row[1], percent: row[2] ?? -1 };
   return map;
 }
-function batteryPercent(mv) {
-  if (!mv || mv < 2500 || mv > 4500) return -1;
-  const v = [3000, 3300, 3500, 3600, 3700, 3800, 3900, 4000, 4100, 4200], p = [0, 5, 10, 20, 40, 60, 75, 85, 93, 100];
-  if (mv <= v[0]) return 0;
-  for (let i = 1; i < v.length; i++) if (mv <= v[i]) return Math.round(p[i - 1] + (mv - v[i - 1]) * (p[i] - p[i - 1]) / (v[i] - v[i - 1]));
-  return 100;
+// With both inputs on, the first four teams may simply use the lamp's own wires.
+function buttonState(b, role, input) {
+  if (!b) return { cls: '', text: input === 3 && role < 4 ? 'дротовий вхід' : 'без кнопки', level: 0 };
+  if (b.state === 3) return b.percent >= 0 && b.percent < 15 ? { cls: 'warn', text: `кнопка · ${b.percent}% — зарядіть`, level: 1 } : { cls: 'ok', text: b.percent >= 0 ? `кнопка · ${b.percent}%` : 'кнопка на зв’язку', level: 0 };
+  return b.state === 2 ? { cls: 'warn', text: 'кнопка спить — натисніть її', level: 1 } : { cls: 'bad', text: 'кнопка не на зв’язку', level: 2 };
 }
-function buttonState(list) {
-  if (!list || !list.length) return { cls: '', text: 'без кнопки', level: 0 };
-  const b = list.find(x => x.linked) || list[0];
-  const pct = batteryPercent(b.mv);
-  if (b.linked) return pct >= 0 && pct < 15 ? { cls: 'warn', text: `кнопка · ${pct}% — зарядіть`, level: 1 } : { cls: 'ok', text: pct >= 0 ? `кнопка · ${pct}%` : 'кнопка на зв\'язку', level: 0 };
-  return b.asleep ? { cls: 'warn', text: 'кнопка спить — натисніть її', level: 1 } : { cls: 'bad', text: 'кнопка не на зв\'язку', level: 2 };
+// Several polls a minute change only a charge or a link. Touch those labels
+// alone: a rebuild would close open selectors and move the focus.
+function refreshButtons(s) {
+  if (!s.hardware) return;
+  const map = buttonsByTeam(s);
+  for (const node of document.querySelectorAll('.btn-state[data-role]')) {
+    const st = buttonState(map[node.dataset.role], Number(node.dataset.role), s.hardware.input), cls = 'btn-state ' + st.cls;
+    if (node.textContent !== st.text) node.textContent = st.text;
+    if (node.className !== cls) node.className = cls;
+  }
+  const old = document.querySelector('.readiness');
+  if (old && old._teams) old.replaceWith(readinessPanel(s, old._teams));
 }
 function teamCards(s, opts) {
   opts = opts || {};
   const floor = opts.floor, btn = buttonsByTeam(s), wireless = !!s.hardware && s.hardware.input !== 1;
   return el('div', { class: 'teams' }, s.teams.map((t, i) => {
-    const st = wireless ? buttonState(btn[i]) : null;
+    const st = wireless ? buttonState(btn[i], i, s.hardware.input) : null;
     const cardRows = Array.isArray(t.cards) ? t.cards.map(c => [((s.arena.header.abilities || [])[c[0]] || {}).id || String(c[0]), { have: c[1], used: c[2] }]) : Object.entries(t.cards || {});
     const blocked = t.blocked ? 'Пропускає це питання' + (t.blockedFor ? ` і ще ${plural(t.blockedFor, 'питання', 'питання', 'питань')}` : '') : t.blockedFor ? `Пропустить ${plural(t.blockedFor, 'наступне питання', 'наступні питання', 'наступних питань').replace(/^1 /, '')}` : '';
     return el('div', { class: 'team' + (i === floor ? ' floor' : '') + (t.active ? '' : ' off') + (t.blocked ? ' blocked' : ''), style: { '--c': t.color } },
       el('div', {}, el('div', { class: 'name' }, el('span', {}, t.name)),
         blocked ? el('div', { class: 'blocked-note' }, '🔒 ' + blocked) : null,
-        st ? el('div', { class: 'btn-state ' + st.cls }, st.text) : null,
+        st ? el('div', { class: 'btn-state ' + st.cls, 'data-role': i }, st.text) : null,
         cardRows.length ? el('div', { class: 'cards' }, cardRows.map(([id, c]) => `${abilityTitle(s, id)}: ${c.have}${c.used ? ` (вик. ${c.used})` : ''}`).join(' · ')) : null),
       el('div', { class: 'score' }, String(t.score)),
       opts.adjust ? el('div', { class: 'adj' },
-        el('button', { class: 'small', title: `Відняти бали: ${t.name}`, 'aria-label': `Відняти бали: ${t.name}`, onclick: () => { const step = opts.step(); if (step !== null) opts.adjust(i, -step); } }, '−'),
-        el('button', { class: 'small', title: `Додати бали: ${t.name}`, 'aria-label': `Додати бали: ${t.name}`, onclick: () => { const step = opts.step(); if (step !== null) opts.adjust(i, step); } }, '+')) : null);
+        el('button', { class: 'small', title: `Відняти бали: ${t.name}`, 'aria-label': `Відняти бали: ${t.name}`, 'data-focus': `${scopeKey(s)}:score:${i}:minus`, onclick: () => { const step = opts.step(); if (step !== null) opts.adjust(i, -step); } }, '−'),
+        el('button', { class: 'small', title: `Додати бали: ${t.name}`, 'aria-label': `Додати бали: ${t.name}`, 'data-focus': `${scopeKey(s)}:score:${i}:plus`, onclick: () => { const step = opts.step(); if (step !== null) opts.adjust(i, step); } }, '+')) : null);
   }));
 }
 function abilityTitle(s, id) {
@@ -2318,20 +2333,22 @@ function readinessPanel(s, teams) {
   const rows = [];
   let problems = 0, manual = 0;
   list.forEach((t, i) => {
-    const st = wireless ? buttonState(btn[i]) : { cls: '', text: 'дротові входи', level: 0 };
-    if (wireless && !btn[i]) manual++;
+    const st = wireless ? buttonState(btn[i], i, hw.input) : { cls: '', text: 'дротові входи', level: 0 };
+    if (wireless && !(hw.input === 3 && i < 4) && !btn[i]) manual++;
     if (st.level) problems++;
     rows.push(el('div', {}, el('i', { class: 'dot', style: { background: t.color } }), el('div', { class: 'grow' }, el('div', {}, t.name), el('div', { class: 'btn-state ' + st.cls }, st.text))));
   });
-  const host = (hw.buttons || []).find(b => b.role === 32);
-  const extra = (hw.buttons || []).filter(b => b.role < 32 && b.role >= list.length).length;
-  return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Готовність обладнання'),
+  const host = btn[32];
+  const extra = Object.keys(btn).filter(role => role < 32 && role >= list.length).length;
+  const panel = el('div', { class: 'panel readiness' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Готовність обладнання'),
     el('span', { class: 'pill ' + (problems ? 'warn' : manual || !wireless ? '' : 'ok') }, problems ? `потрібна увага: ${problems}` : manual ? `без кнопки: ${manual}` : wireless ? 'на зв’язку' : 'дротові входи')),
     el('div', { class: 'ready' }, rows),
     el('p', { class: 'muted', style: { fontSize: '.86em', margin: '10px 0 0' } },
-      [host ? `Кнопка ведучого ${host.linked ? 'на зв\'язку' : 'не на зв\'язку'}.` : 'Кнопку ведучого не прив\'язано (необов\'язково).',
-        extra ? `Ще ${extra} кнопок прив'язано до команд, яких немає в цій грі — вони не заважають.` : '',
+      [host ? `Кнопка ведучого ${host.state === 3 ? 'на зв’язку' : host.state === 2 ? 'спить' : 'не на зв’язку'}.` : 'Кнопку ведучого не прив\'язано (необов\'язково).',
+        extra ? `Є кнопки для команд, яких немає в цій грі (${extra}). Вони не заважають.` : '',
         'Кнопки, що сплять, прокидаються від натискання. Команда без кнопки може грати з ручним зарахуванням.'].filter(Boolean).join(' ')));
+  panel._teams = list;
+  return panel;
 }
 
 // ------------------------------------------------------------------ library & start

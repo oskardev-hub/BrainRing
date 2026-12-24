@@ -214,8 +214,19 @@
   function hasQuestionContent(q) {
     return !!(q && !q.sealed && (q.text || q.media?.length || q.clues?.length || q.answer));
   }
+  // The room asks one thing after a verdict: who took it, and how much. The
+  // lamp clears the player on a resolved question, so remember who answered.
+  let answered = null;
+  function award(s, floor) {
+    const key = [s.boot, s.session, s.question?.index].join(':'), phase = s.question?.phase ?? s.phase;
+    if (floor >= 0 && Number.isFinite(s.teams[floor]?.score)) { answered = { key, team: floor, score: s.teams[floor].score }; return null; }
+    if (answered && (answered.key !== key || phase !== 'resolved')) answered = null;
+    const gain = answered ? s.teams[answered.team]?.score - answered.score : 0;
+    return gain > 0 ? { team: answered.team, gain } : null;
+  }
   function scores(s, opts) {
     const floor = opts && opts.floor;
+    const won = award(s, Number.isInteger(floor) ? floor : -1);
     const shown = visibleTeams(s);
     if (!shown.length) return null;
     // Rank only a complete public field. A tied score is not a sole lead.
@@ -229,15 +240,16 @@
       const id = t.i ?? i;
       const before = lastScores[id], delta = before !== undefined ? t.score - before : 0;
       lastScores[id] = t.score;
-      const live = i === floor, timeUp = !!opts?.timeUp;
-      return h('div', { class: 'team' + (live ? ' on floor' : '') + (delta ? ' bump' : '') + (leader === t ? ' lead' : '') + (t.blocked ? ' blocked' : ''), style: { '--c': t.color } },
+      const live = i === floor, timeUp = !!opts?.timeUp, winner = won?.team === i;
+      return h('div', { class: 'team' + (live ? ' on floor' : '') + (winner ? ' won' : '') + (delta ? ' bump' : '') + (leader === t ? ' lead' : '') + (t.blocked ? ' blocked' : ''), style: { '--c': t.color } },
         h('b', {}, t.name), points(t.score),
         live ? h('small', { class: 'role', role: 'status',
           'aria-label': (timeUp ? 'Час вийшов: ' + t.name : t.name + ' відповідає') + (leader === t ? ', лідер' : '') },
           timeUp ? 'Час вийшов' : 'Відповідає') :
+          winner ? h('small', { class: 'role', role: 'status', 'aria-label': `${t.name}: плюс ${won.gain}` }, 'Вірно +' + won.gain) :
           t.blocked ? h('small', { class: 'lock' }, shown.length > 5 ? 'Пропуск' : 'Пропускає питання') :
           shown.length <= 5 && leader === t ? h('small', { class: 'role' }, 'Лідер') : null,
-        delta ? h('em', { class: 'delta' + (delta < 0 ? ' neg' : '') }, (delta > 0 ? '+' : '') + delta) : null);
+        delta && !winner ? h('em', { class: 'delta' + (delta < 0 ? ' neg' : '') }, (delta > 0 ? '+' : '') + delta) : null);
     }));
   }
   function points(score, cls = '') {

@@ -45,6 +45,17 @@ const BR = {
       return new Response(r.status === 204 ? null : data, { status: r.status, headers: r.headers });
     } finally { clearTimeout(deadline); if (external) external.removeEventListener('abort', abort); }
   },
+  // The lamp was busy with something else and did nothing. Only that answer is
+  // repeated, never a request whose outcome is unknown.
+  async patient(send, errors = ['busy']) {
+    for (let attempt = 0; ; attempt++) {
+      const r = await send();
+      if (r.status !== 503 || attempt >= 3) return r;
+      const reply = r instanceof Response ? await r.clone().json().catch(() => null) : r;
+      if (!errors.includes(reply?.err)) return r;
+      await sleep(250 * (attempt + 1));
+    }
+  },
   async json(method, path, body) {
     const r = await this.request(method, path, body);
     if (r.status === 204) return { status: 204 };
@@ -56,7 +67,7 @@ const BR = {
   async scenarios() {
     const rows = new Map(); let offset = 0, storage = {};
     for (let guard = 0; guard < 256; guard++) {
-      const page = await this.json('GET', `scenarios?offset=${offset}&limit=16`);
+      const page = await this.patient(() => this.json('GET', `scenarios?offset=${offset}&limit=16`));
       if (page.status !== 200 || !Array.isArray(page.scenarios)) return page;
       for (const row of page.scenarios) rows.set(row.id, row);
       storage = page.storage || storage;
@@ -95,7 +106,7 @@ const BR = {
     let complete = false, expected = null;
     for (let guard = 0; guard < Math.ceil(limit / 1024) + 2; guard++) {
       const sep = path.includes('?') ? '&' : '?';
-      const r = await this.request('GET', `${path}${sep}offset=${offset}`);
+      const r = await this.patient(() => this.request('GET', `${path}${sep}offset=${offset}`));
       if (!r.ok) {
         let reason = '';
         try { reason = (await r.json()).err; } catch (e) { /* non-JSON error */ }
@@ -130,13 +141,13 @@ const BR = {
         const last = offset + chunk >= bytes.length;
         let q = `scenario?id=${encodeURIComponent(id)}&upload=${upload}&offset=${offset}${last ? '&final=1' : ''}`;
         q += `&base=${base === undefined || base === null ? 0 : base}`;
-        const r = await this.json('PUT', q, bytes.slice(offset, offset + chunk));
+        const r = await this.patient(() => this.json('PUT', q, bytes.slice(offset, offset + chunk)));
         if (last && r.ok) committed = true;
         if (!r.ok || last) return r;
       }
       return { ok: false, err: 'empty' };
     } finally {
-      if (!committed) try { await this.json('POST', `scenario?upload=${upload}&cancel=1`); } catch (e) { /* bounded controller expiry remains the fallback */ }
+      if (!committed) try { await this.patient(() => this.json('POST', `scenario?upload=${upload}&cancel=1`), ['busy', 'memory']); } catch (e) { /* bounded controller expiry remains the fallback */ }
     }
   }
 };
@@ -268,8 +279,14 @@ function toast(text, ms, kind) {
 function ask(title, text, okLabel, opts) {
   opts = opts || {};
   return new Promise(done => {
-    const prev = document.activeElement;
-    const close = v => { m.remove(); document.removeEventListener('keydown', key, true); if (prev && prev.focus) prev.focus(); done(v); };
+    const prev = document.activeElement, prevKey = prev?.dataset?.focus;
+    const close = v => {
+      m.remove(); document.removeEventListener('keydown', key, true);
+      // The screen behind may have been rebuilt meanwhile: find the same control.
+      const back = prev?.isConnected ? prev : prevKey && [...document.querySelectorAll('[data-focus]')].find(e => e.dataset.focus === prevKey);
+      if (back && back.focus) back.focus();
+      done(v);
+    };
     const key = e => {
       if ([...document.querySelectorAll('.modal')].pop() !== m) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); }
@@ -296,11 +313,15 @@ const ERR = {
   source_unavailable: 'Рахунок не змінився. Перевірте вільне місце й оригінал гри в розділі «Ігри». Інша версія не підійде.',
   stale: 'Стан змінився (інший оператор або кнопка вже діяли). Дія не виконана.',
   bad_phase: 'Зараз ця дія недоступна.', paused: 'Гра на паузі.', not_running: 'Сценарій не запущено.',
-  locked: 'Неможливо: запис уже скасовано.', limit: 'Ліміт досягнуто.', bad_arg: 'Невірні дані.', funds: 'Недостатньо балів.', waiting: 'Очікування дії гравців.', bad_request: 'Невірний запит.', forbidden: 'Заборонено.', storage: 'Помилка сховища лампи.', conflict: 'Сценарій змінено на іншому пристрої.', invalid: 'Сценарій не пройшов перевірку.', tie: 'Нічия: оберіть команду.',
+  locked: 'Зараз ця дія недоступна: її вже виконано або скасовано.', limit: 'Ліміт досягнуто.', bad_arg: 'Невірні дані.', funds: 'Недостатньо балів.', waiting: 'Очікування дії гравців.', bad_request: 'Невірний запит.', forbidden: 'Заборонено.', storage: 'Помилка сховища лампи.', conflict: 'Сценарій змінено на іншому пристрої.', invalid: 'Сценарій не пройшов перевірку.', tie: 'Нічия: оберіть команду.',
   other_mode_active: 'На лампі триває інша гра. Дочекайтеся її завершення.',
   network: 'Немає зв\'язку з лампою.', busy: 'Лампа зайнята, повторіть.', unauthorized: 'Цей комп\'ютер не авторизовано.', upload_conflict: 'Завантаження перервано або замінено іншою спробою. Чернетка збережена — повторіть збереження.'
 };
-function explain(r) { return (r && (r.message || ERR[r.err])) || (r && r.err) || 'Помилка'; }
+const WHY = {
+  other_mode: 'На лампі зараз інший режим. Завершіть його й повторіть.',
+  buttons: 'Кількість команд змінює прив’язані кнопки. Перевірте кнопки в застосунку BrainRing.'
+};
+function explain(r) { return (r && (r.message || WHY[r.why] || ERR[r.err])) || (r && r.err) || 'Помилка'; }
 
 // Media live only on computers (IndexedDB by SHA-256), never on the controller.
 const Media = {
