@@ -33,7 +33,7 @@ const hallState = p => p.evaluate(() => BR.json('GET', 'public'));
 const history = p => p.evaluate(async () => (await BR.json('GET', 'history?offset=0')).games);
 const phase = (p, q, phase) => p.waitForFunction(([q, phase]) =>
   !App.busy && App.state?.arena?.q === q && App.state.arena.phase === phase, [q, phase]);
-const match = p => p.locator('.game-card:not(.quick):not(.add):not(.muted-card)').first();
+const match = p => p.locator('.game-card:not(.add):not(.muted-card)').first();
 
 async function fixture(directory) {
   const bytes = fs.readFileSync(source);

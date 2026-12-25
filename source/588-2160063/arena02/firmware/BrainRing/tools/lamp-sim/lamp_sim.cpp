@@ -369,6 +369,7 @@ static void handle(int fd, const Request &r) {
   if (r.method == "POST" && r.path == "/sim/press") {
     const int team = atoi(field(r.body, "team").c_str());
     if(scenarios->active()){
+      if(team>=1)scenarios->tap(uint8_t(team-1));
       const int result=scenarios->package&&scenarios->room()?Scenario::press(*scenarios->game,core,*scenarios->package,team-1,t):-1;
       saveScenario();return send(fd,200,"application/json","{\"result\":"+std::to_string(result)+"}");
     }
@@ -381,6 +382,7 @@ static void handle(int fd, const Request &r) {
   }
   if (r.method == "POST" && r.path == "/sim/host") {
     if(scenarios->active()){
+      if(scenarios->tap(field(r.body,"long")=="1"?33:32))return send(fd,200,"application/json","{\"result\":\"page\"}");
       const auto result=scenarios->package&&scenarios->room()?Scenario::host(*scenarios->game,core,*scenarios->package,field(r.body,"long")=="1",t):Scenario::BadPhase;
       saveScenario();return send(fd,200,"application/json","{\"result\":\""+std::string(Scenario::resultName(result))+"\"}");
     }

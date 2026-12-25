@@ -649,7 +649,8 @@ final class RemoteConsole {
     poll();
     renderIfChanged();
     continueEnding();
-    host.handler.postDelayed(this, 700);
+    // A page on the laptop answers a choice at once; look for it more often.
+    host.handler.postDelayed(this, choosing() ? 150 : RemotePresentation.pageGame(arena()) ? 350 : 700);
   }};
 
   private String stateSig = "";
@@ -847,8 +848,119 @@ final class RemoteConsole {
         body == null ? "application/octet-stream" : "application/json", body == null ? new byte[0] : body, "");
   }
 
+  // ---- a game made by AI: its page on the laptop, its controls here
+  private RemotePagePanel page;
+  private String pageKey = "", pageFetch = "";
+  private JSONObject sheet;
+  private long chosenAt = 0, chosenRev = -1;
+
+  private boolean choosing() { return chosenAt > 0; }
+
+  /** The page's current controls. A new number in the state means they changed. */
+  private void fetchPage(JSONObject a) {
+    if (chosenAt > 0 && state.optLong("panel") != chosenRev) chosenAt = 0;
+    else if (chosenAt > 0 && SystemClock.elapsedRealtime() - chosenAt > 5000) {
+      chosenAt = 0;
+      host.toast("Ноутбук не відповів. Перевірте, чи відкрита гра на ноутбуці.");
+    }
+    final String key = state.optLong("boot") + ":" + a.optLong("session") + ":" + state.optLong("panel");
+    if (state.optLong("panel") <= 0 || key.equals(pageFetch)) return;
+    pageFetch = key;
+    final Link l = lamp;
+    final long session = a.optLong("session");
+    try {
+      io.execute(() -> {
+        JSONObject got = null;
+        try {
+          ArenaOperatorLan.Reply r = call(l, "GET", "panel", null);
+          if (r.status == 200) got = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
+        } catch (IOException | org.json.JSONException ignored) {}
+        final JSONObject result = got;
+        host.runOnUiThread(() -> {
+          if (l != lamp || dialog == null || !key.equals(pageFetch)) return;
+          if (result == null) { pageFetch = ""; return; }
+          sheet = result.optLong("session") == session ? result : null;
+          render();
+        });
+      });
+    } catch (java.util.concurrent.RejectedExecutionException e) { pageFetch = ""; }
+  }
+
+  /** Presses one control of the page. The laptop answers by sending its panel again. */
+  private void choose(JSONObject choice) {
+    if (busy || choosing() || dialog == null || !host.foreground || viewer() || state == null
+        || SystemClock.elapsedRealtime() - lastOk >= STATE_FRESH_MS) return;
+    chosenAt = SystemClock.elapsedRealtime(); chosenRev = state.optLong("panel");
+    final Link l = lamp;
+    final byte[] bytes = choice.toString().getBytes(StandardCharsets.UTF_8);
+    render();
+    try {
+      io.execute(() -> {
+        int status = 0;
+        try { status = call(l, "POST", "panel", bytes).status; } catch (IOException ignored) {}
+        final int code = status;
+        host.runOnUiThread(() -> {
+          if (l != lamp || dialog == null) return;
+          if (code == 401) { chosenAt = 0; accessExpired(l); return; }
+          // Without a reply the choice may still have arrived: wait for the laptop, never repeat it.
+          if (code != 0 && code != 200) { chosenAt = 0; host.toast("Лампа не прийняла дію. Повторіть."); render(); }
+          host.handler.removeCallbacks(pollTick); host.handler.post(pollTick);
+        });
+      });
+    } catch (java.util.concurrent.RejectedExecutionException e) { chosenAt = 0; render(); }
+  }
+
+  private static CharSequence headed(String name, String said) {
+    android.text.SpannableString line = new android.text.SpannableString(name + "\n" + said);
+    line.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, name.length(), 0);
+    line.setSpan(new android.text.style.RelativeSizeSpan(.74f), name.length(), line.length(), 0);
+    line.setSpan(new android.text.style.ForegroundColorSpan(UiPalette.MUTED), name.length(), line.length(), 0);
+    return line;
+  }
+
+  private void renderPage(JSONObject a, boolean fresh, boolean ready, boolean reconnect) {
+    boolean paused = a.optBoolean("paused"), old = !state.has("panel");
+    showTimeStrip(false);
+    clearQuestionTools();
+    meta.setVisibility(View.GONE);
+    adjustTimer.setVisibility(View.GONE);
+    verdictRow.setVisibility(View.GONE);
+    secondaryRow.removeAllViews();
+    if (paused || reconnect) pause.setVisibility(View.GONE); else offer(pause, ready);
+    boolean there = sheet != null && sheet.optLong("session") == a.optLong("session") && !old;
+    String said = !there ? "" : sheet.optString("text"), name = !there ? "" : sheet.optString("title");
+    questionText.setTextSize(host.compact() ? 17 : 21);
+    questionText.setTextColor(host.INK);
+    questionText.setTypeface(android.graphics.Typeface.DEFAULT);
+    CharSequence shownText = old ? "Щоб керувати цією грою з телефона, оновіть прошивку лампи." :
+        !there ? "Чекаємо пульт гри з ноутбука. Не закривайте там сторінку гри." :
+        said.isEmpty() ? name : name.isEmpty() ? said : headed(name, said);
+    if (!shownText.toString().contentEquals(questionText.getText())) questionText.setText(shownText);
+    String answer = there ? sheet.optString("answer") : "";
+    answerRow.setVisibility(answer.isEmpty() ? View.GONE : View.VISIBLE);
+    host.put(answerLabel, "Лише для ведучого");
+    host.put(answerText, answer);
+    if (paused && !reconnect) setPhase("Пауза", "", "Гра на ноутбуці зупинена.", UiPalette.ACC_SOFT, host.ACC);
+    else phasePanel.setVisibility(View.GONE);
+    primary.setVisibility(paused && !reconnect ? View.VISIBLE : View.GONE);
+    primary.setText("Продовжити гру");
+    primary.setEnabled(ready); primary.setAlpha(ready ? 1f : .5f);
+    if (!reconnect) secondary("Завершити гру", ready, this::confirmFinish);
+    secondaryRow.setVisibility(reconnect ? View.GONE : View.VISIBLE);
+    // Typed text and the keyboard survive scores and presses: rebuild only for a new panel.
+    boolean live = there && ready && !paused && !reconnect && !choosing();
+    String key = !there ? "" : sheet.optLong("v") + ":" + state.optLong("panel") + ":" + live;
+    if (!key.isEmpty() && key.equals(pageKey) && picker.getChildCount() > 0) return;
+    picker.removeAllViews();
+    pageKey = key;
+    if (!there) return;
+    if (page == null) page = new RemotePagePanel(host, this::choose);
+    page.show(picker, sheet, live, columns(96, 6));
+  }
+
   private void fetchQuestion() {
     JSONObject a = arena(); if (a == null) return;
+    if (RemotePresentation.pageGame(a) && RemotePresentation.running(a)) { question = null; questionKey = ""; fetchPage(a); return; }
     if (a.optBoolean("packageMissing") || "finished".equals(a.optString("state"))) {
       question = null;
       questionKey = "";
@@ -1326,7 +1438,7 @@ final class RemoteConsole {
     boolean fresh = state != null && now - lastOk < STATE_FRESH_MS;
     boolean trouble = !fresh && now - (lastOk == 0 ? openedAt : lastOk) >= 8000;
     return System.identityHashCode(state) + ":" + System.identityHashCode(question) + ":" +
-        busy + ":" + fresh + ":" + trouble + ":" + problem + ":" + lamp.access + ":" + lamp.token.isEmpty() + ":" + (lastOk == 0);
+        busy + ":" + fresh + ":" + trouble + ":" + problem + ":" + chosenAt + ":" + System.identityHashCode(sheet) + ":" + lamp.access + ":" + lamp.token.isEmpty() + ":" + (lastOk == 0);
   }
 
   private void renderIfChanged() {
@@ -1413,6 +1525,8 @@ final class RemoteConsole {
     String phase = a.optString("phase"); int q = a.optInt("q", -1);
     boolean questionSealed=RemotePresentation.questionSealed(a);
     boolean paused = a.optBoolean("paused"), finished = "finished".equals(a.optString("state"));
+
+    if (RemotePresentation.pageGame(a) && !finished) { renderPage(a, fresh, ready, reconnect); return; }
 
     // At large text sizes, put the private answer first during play, but
     // keep the frozen clock and the answering team in sight on recovery.
@@ -1995,13 +2109,21 @@ final class RemoteConsole {
     if (decided == null || !decided.same(scopeNow()) || !RemotePresentation.running(a)
         || a.optBoolean("paused") || busy || SystemClock.elapsedRealtime() - lastOk >= STATE_FRESH_MS
         || !"arena".equals(state.optString("mode"))) return;
-    int step = Math.max(1, Math.abs(a.optInt("price", 1)));
+    // A page keeps its own prices, so offer the usual steps.
+    boolean page = RemotePresentation.pageGame(a);
+    int step = page ? 1 : Math.max(1, Math.abs(a.optInt("price", 1)));
     String[] items = step == 1 ? new String[]{"+1 бал", "−1 бал"} : new String[]{"+" + step + " " + GameScreen.points(step), "−" + step + " " + GameScreen.points(step), "+1 бал", "−1 бал"};
     int[] deltas = step == 1 ? new int[]{1, -1} : new int[]{step, -step, 1, -1};
+    if (page) {
+      deltas = new int[]{1, -1, 10, -10, 50, -50, 100, -100};
+      items = new String[deltas.length];
+      for (int i = 0; i < items.length; i++) items[i] = (deltas[i] > 0 ? "+" : "−") + Math.abs(deltas[i]) + " " + GameScreen.points(deltas[i]);
+    }
+    final int[] steps = deltas;
     final int q = a.optInt("q", -1);
     confirm(decided, new ProductDialog.Builder(host, R.style.ProductDialog).setTitle(name)
         .setItems(items, (d, w) -> {
-          try { command(decided, "score.adjust", new JSONObject().put("team", team).put("delta", deltas[w]).put("q", q), "Рахунок змінено"); }
+          try { command(decided, "score.adjust", new JSONObject().put("team", team).put("delta", steps[w]).put("q", q), "Рахунок змінено"); }
           catch (org.json.JSONException ignored) {}
         }).setNegativeButton("Закрити", null));
   }
@@ -2105,7 +2227,7 @@ final class RemoteConsole {
           labels.add("Скасувати зміну · " + correction.team);
           actions.add(() -> confirmCorrection(decided, correction));
         }
-        if (decided.question >= 0 && !"resolved".equals(a.optString("phase"))) {
+        if (decided.question >= 0 && !RemotePresentation.pageGame(a) && !"resolved".equals(a.optString("phase"))) {
           labels.add("Закрити питання");
           actions.add(() -> confirm(decided, new ProductDialog.Builder(host, R.style.ProductDialog)
               .setTitle("Закрити питання " + (decided.question + 1) + "?")

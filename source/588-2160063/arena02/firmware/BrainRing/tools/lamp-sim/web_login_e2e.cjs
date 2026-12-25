@@ -9,7 +9,7 @@
 // (no new approval), revocation from the phone, a full request queue, sign-out.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { startSim, watch, login, approveShown, shots, sleep } = require('./web_sim.cjs');
+const { startSim, watch, login, approveShown, shots, sleep, startButtons } = require('./web_sim.cjs');
 (async () => {
   const [bin, fw, out] = process.argv.slice(2);
   const sim = await startSim(bin, fw, 'teams=3&n1=Леви&n2=Сокіл&n3=Ковчег', 'browser');
@@ -115,7 +115,7 @@ const { startSim, watch, login, approveShown, shots, sleep } = require('./web_si
     await a.page.locator('.game-card').first().waitFor({ timeout: 8000 });
     assert.equal(await a.page.locator('#accessRequest').count(), 0);
     // Start a game from A: real commands work after the restart.
-    await a.page.locator('.game-card.quick button.primary').click();
+    await startButtons(a.page);
     await a.page.locator('#dock button.primary').waitFor({ timeout: 8000 });
     await c.page.locator('#dock button.primary').waitFor({ timeout: 8000 });
     // A request that was waiting when the lamp restarted is gone: the computer asks again.

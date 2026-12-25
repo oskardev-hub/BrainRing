@@ -3,7 +3,7 @@
 // node web_director_e2e.cjs SIM_BIN FW_DIR [screens]
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { startSim, watch, login, sleep, shots } = require('./web_sim.cjs');
+const { startSim, watch, login, sleep, shots, startButtons } = require('./web_sim.cjs');
 const [bin, fw, dir] = process.argv.slice(2);
 process.env.BR_SIM_EMBEDDED_WEB = '1';
 const shot = shots(dir), errors = [];
@@ -30,7 +30,7 @@ async function checkFit(p, label) {
 }
 async function prepare(p, sim) {
   const source = 'Реквізит 1', file = 'host.txt';
-  const start = p.locator('.game-card.program'), fast = p.locator('.game-card.quick');
+  const start = p.locator('.game-card.program');
   const install = await p.evaluate(async ({ source, file }) => {
     const a = BRPack.newPackage('night-a', 'Гра для залу');
     const b = BRPack.newPackage('night-b', 'Розминка');
@@ -97,7 +97,7 @@ async function prepare(p, sim) {
   await finish(p);
   assert.equal(await count(), n, 'rehearsal does not create a match record');
   await p.locator('.file-teams', {hasText:'Промінь'}).waitFor();
-  await button(fast,'Репетиція').click();
+  await startButtons(p, { rehearsal: true });
   await active(p,'ready');
   assert.ok(await p.evaluate(() => App.state.arena.rehearsal && App.state.arena.scenario === QUICK_ID));
   await finish(p);
@@ -107,7 +107,7 @@ async function prepare(p, sim) {
 
 async function keyboard(p, sim) {
   const requests = sent(p);
-  await p.locator('.game-card.quick button.primary').click();
+  await startButtons(p);
   await active(p, 'ready');
   await releaseFocus(p);
   await p.keyboard.press('Space');
@@ -215,7 +215,7 @@ async function classicResume(browser) {
     await button(p.getByRole('dialog'),'Завершити').click();
     await current.locator('.standings').waitFor();
     await button(current,'До вибору гри').click();
-    await p.locator('.game-card.quick').waitFor();
+    await p.locator('.maker').waitFor();
     assert.equal(await join.count(), 0, 'a completed game cannot be resumed');
     assert.deepEqual(writes.map(w=>w.op), ['open','correct','next','finish']);
     assert.ok(writes.every(w => ['g','ph','tm','tk','q'].every(k => /^\d+$/.test(w[k]))), 'every action binds the exact controller snapshot');

@@ -53,6 +53,9 @@ def check(root):
                 if r.returncode: bad.append(f'{name}: ' + ' '.join(r.stderr.split('\n')[:5]))
     if 'BR.ready' not in code: bad.append('гра не викликає BR.ready')
     if 'BR.host' not in code: bad.append('гра не дає дій ведучому через BR.host')
+    own = ''.join(p.read_text('utf-8', 'ignore') for n, p in files.items() if n.endswith(('.js', '.mjs', '.html')) and p.name not in ('scena.js', 'sezon.js'))
+    if re.search(r'Scena\.show\([^;]*board\s*:', own) and not re.search(r'Scena\.onpick\s*=', own): bad.append('поле є, а натиснути клітинку не можна: додай Scena.onpick і BR.host({ board })')
+    if re.search(r'Scena\.show\([^;]*board\s*:', own) and not re.search(r'BR\.host\([^;]*board\s*:', own): warn.append('дай поле й на пульті: BR.host({ board }), а не список')
     if 'BR.save' not in code: warn.append('без BR.save гра почнеться спочатку після перезапуску')
     if 'BR.finish' not in code: warn.append('гра ніколи не викликає BR.finish')
     return files, meta, list(dict.fromkeys(bad)), warn

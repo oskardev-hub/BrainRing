@@ -74,8 +74,24 @@ async function login(page, sim, ready = '.game-card') {
   for (const [i, d] of [...sim.code].entries()) await page.locator('#code input').nth(i).fill(d);
   await page.locator(ready).first().waitFor({ timeout: 10000 });
 }
+// The shortest real game for tests: 200 plain button questions, no content.
+// The pult no longer offers it, but still runs one that is on the lamp.
+const BUTTONS = { format: 'brainring.arena', version: 1, id: 'knopky', title: 'Гра на кнопках',
+  rules: { captureSeconds: 0, answerSeconds: 60, falseStart: 'block', wrong: 'none' },
+  blocks: [{ id: 'free', title: 'Гра на кнопках', kind: 'sequence', questions: Array.from({ length: 200 }, (_, i) => ({ id: 'k' + (i + 1), type: 'buzzer', price: 1 })) }],
+  ext: { brainring: { builtin: 'buttons' } } };
+async function startButtons(page, { rehearsal = false, rules = {}, twice = false } = {}) {
+  await page.waitForFunction(() => App.state && App.library && !App.libraryLoading);
+  await page.evaluate(async ([pkg, rehearsal, twice]) => {
+    const old = (await BR.scenarios()).scenarios.find(g => g.id === pkg.id);
+    const saved = old ? { ok: true, rev: old.meta.rev } : await BR.upload(pkg.id, BRPack.toJsonl(pkg), 0);
+    if (!saved.ok) throw Error(JSON.stringify(saved));
+    await loadLibrary(true);
+    window.__started = Promise.all((twice ? [1, 2] : [1]).map(() => startScenario(pkg.id, rehearsal, saved.rev)));
+  }, [{ ...BUTTONS, rules: { ...BUTTONS.rules, ...rules } }, rehearsal, twice]);
+}
 function shots(dir) {
   if (dir) fs.mkdirSync(dir, { recursive: true });
   return async (page, name) => { if (dir) { await sleep(+(process.env.SHOT_WAIT || 450)); await page.screenshot({ path: path.join(dir, name + '.png') }); } };
 }
-module.exports = { startSim, watch, login, approveShown, shots, sleep };
+module.exports = { startSim, watch, login, approveShown, shots, sleep, startButtons };

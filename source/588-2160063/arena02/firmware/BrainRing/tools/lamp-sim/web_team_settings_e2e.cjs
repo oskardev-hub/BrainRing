@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const [bin,fw] = process.argv.slice(2);
-const { startSim, login, watch } = require('./web_sim.cjs');
+const { startSim, login, watch, startButtons } = require('./web_sim.cjs');
 async function test() {
   const sim = await startSim(bin,fw,'teams=4','browser');
   const browser = await chromium.launch({executablePath: process.env.BR_CHROMIUM});
@@ -20,7 +20,7 @@ async function test() {
     App.state.teams[0].name===n && (!c || App.state.teams[0].color.toLowerCase()===c),[n,c]);
   try {
     await login(p,sim);
-    await p.locator('.game-card.quick button.primary').first().click();
+    await startButtons(p);
     await p.waitForFunction(() => App.state?.mode==='arena' && !App.busy);
     await tab('settings');
     await name.waitFor();

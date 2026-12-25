@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const [bin, fw] = process.argv.slice(2);
-const { startSim, watch, login } = require(path.resolve(fw, 'tools/lamp-sim/web_sim.cjs'));
+const { startSim, watch, login, startButtons } = require(path.resolve(fw, 'tools/lamp-sim/web_sim.cjs'));
 
 (async () => {
   const sim = await startSim(bin, fw, 'teams=2&n1=Леви&n2=Сокіл', 'browser');
@@ -19,7 +19,7 @@ const { startSim, watch, login } = require(path.resolve(fw, 'tools/lamp-sim/web_
     pult.setDefaultTimeout(8000); hall.setDefaultTimeout(8000);
     await login(pult, sim);
     await hall.goto(sim.base + '/arena/scenarios/public');
-    await pult.locator('.game-card.quick button.primary').click();
+    await startButtons(pult);
     const open = pult.locator('#dock button.primary', { hasText: 'Відкрити кнопки' });
     await open.click();
     await hall.locator('.call', { hasText: 'Тисніть' }).waitFor();

@@ -74,6 +74,29 @@ struct Service {
   // Set by the web adapter: another screen waits for a picture (MediaRelay.h).
   // Rides on the state poll, so an idle pult sends no extra requests.
 
+  // A page game (web/arena/aigame.js) hears every contact, also those the
+  // rules ignore, and decides itself what the host button does. Volatile: the
+  // last eight contacts since boot, team index, 32 host, 33 host held.
+  struct Taps{uint32_t count=0;uint8_t last[8]={};}taps;
+  bool pageGame()const{return game&&Scenario::active(*game)&&game->state==Running&&!strcmp(game->scenario,"hra-vid-shi");}
+  // The page's own controls for the phone remote: [0] what the page offers
+  // (PUT), [1] what the phone chose (POST, contact code 34). Both opaque here.
+  struct Panel{TaskMemory::Buffer body;size_t size=0;}panel[2];
+  uint32_t panelRev=0;
+  Response panelRequest(const Request &r,bool get) {
+    Guard guard(*this);if(!guard.held)return error("busy",503);
+    if(!pageGame())return error("bad_phase",409);
+    auto &slot=panel[get?!strncmp(r.query,"choice",6):!strcmp(r.method,"POST")];
+    if(get&&!slot.body)return error("not_found",404);
+    if(!get&&(!r.length||r.length>ChunkSize))return error("bad_arg");
+    auto copy=TaskMemory::buffer((get?slot.size:r.length)+1);if(!copy)return error("memory",503);
+    const size_t n=get?slot.size:r.length;memcpy(copy.get(),get?slot.body.get():r.body,n);copy.get()[n]=0;
+    if(get){Response out;out.length=n;out.body=std::move(copy);return out;}
+    slot.body=std::move(copy);slot.size=n;if(&slot==panel)++panelRev;else tap(34);
+    return success(panelRev);
+  }
+  bool tap(uint8_t code){if(!pageGame())return false;if(!game->paused)taps.last[taps.count++%8]=code;return true;}
+
   // Explicit audience clip intent, not clock/config/roster generation. It
   // lives for this boot only; a recovered scene must not replay audio.
   struct ClipCue {
@@ -412,6 +435,7 @@ struct Service {
     const bool get=!strcmp(r.method,"GET"),put=!strcmp(r.method,"PUT"),del=!strcmp(r.method,"DELETE");
     if(get&&!strcmp(r.route,"hello")){Document d(1024);d["authorized"]=r.device!=0;d["boot"]=boot;auto caps=d.createNestedObject("caps");caps["scenarios"]=1;caps["maxPackage"]=MaxPackage;caps["maxQuestions"]=MaxQuestions;return response(d);}
     const bool publicRead=get&&!strcmp(r.route,"public");if(!r.device&&!publicRead)return error("unauthorized",401);
+    if(!strcmp(r.route,"panel"))return panelRequest(r,get);
     if(get&&(publicRead||!strcmp(r.route,"state"))){
       Guard guard(*this);if(!guard.held)return error("busy",503);
       // The inactive generic mode normally projects the shared core. Do not
@@ -447,7 +471,11 @@ struct Service {
       const uint32_t hardwareSig=hardware.input?hardware.signature():0;
       uint32_t knownHardware=hardwareSig;
       const bool sameHardware=publicRead||(queryNumber(r.query,"hw",knownHardware,true)&&knownHardware==hardwareSig);
-      if(knownRev&&knownRev==game->rev&&knownBoot==boot&&sameSave&&sameTimer&&sameHardware){Response out;out.length=size_t(snprintf(out.fallback,sizeof(out.fallback),
+      uint32_t knownTaps=taps.count;
+      uint32_t knownPanel=panelRev;
+      const bool sameTaps=publicRead||(queryNumber(r.query,"taps",knownTaps,true)&&knownTaps==taps.count&&
+        queryNumber(r.query,"panel",knownPanel,true)&&knownPanel==panelRev);
+      if(knownRev&&knownRev==game->rev&&knownBoot==boot&&sameSave&&sameTimer&&sameHardware&&sameTaps){Response out;out.length=size_t(snprintf(out.fallback,sizeof(out.fallback),
         "{\"same\":true,\"rev\":%lu,\"boot\":%lu%s}",static_cast<unsigned long>(game->rev),static_cast<unsigned long>(boot),!publicRead&&r.relayWanted?",\"relay\":true":""));return out;}
       Document d(192*1024);
       const uint32_t cueId=failed?0:clipCue.id(*game);
@@ -457,6 +485,10 @@ struct Service {
       if(!publicRead&&!failed&&sourceRetry()&&measureJson(d)+24<=MaxProjection)d["arena"]["canRecoverSource"]=true;
       if(!publicRead&&!failed&&classicReady()&&measureJson(d)+24<=MaxProjection)d["arena"]["canStartClassic"]=true;
       if(!publicRead&&r.relayWanted&&measureJson(d)+16<=MaxProjection)d["relay"]=true;
+      if(!publicRead&&pageGame()&&measureJson(d)+64<=MaxProjection){
+        d["panel"]=panelRev;auto out=d.createNestedArray("taps");out.add(taps.count);
+        for(uint32_t i=taps.count>8?taps.count-8:0;i<taps.count;++i)out.add(taps.last[i%8]);
+      }
       if(hardware.input&&measureJson(d)+HardwareStatus::MaxJson<=MaxProjection)hardware.write(d.createNestedObject("hardware"));
       return response(d);
     }

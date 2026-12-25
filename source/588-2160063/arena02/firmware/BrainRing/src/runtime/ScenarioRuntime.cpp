@@ -124,6 +124,7 @@ struct FilesGuard {
   ~FilesGuard(){if(held)xSemaphoreGive(gate);}
 };
 Scenario::HostGesture scenarioHost;
+uint32_t pageHostAt=0;bool pageHostDown=false;
 int cueFor(Scenario::Result result,uint8_t phase,bool hold) {
   if(result!=Scenario::Accepted)return -1;
   return phase==Scenario::Answer?(hold?7:6):phase==Scenario::Ready?1:phase==Scenario::Open?4:2;
@@ -184,6 +185,7 @@ void scenarioSyncLocked(uint32_t now){if(scenario)scenario->sync(now);}
 void scenarioClassicRulesLocked(ControllerCore &copy){if(scenarioActiveLocked())Scenario::restoreClassic(*scenario->game,copy);}
 int scenarioPressLocked(unsigned t,uint32_t now) {
   if(!scenarioActiveLocked()||!scenario->package||!canRecord(now))return -1;
+  scenario->tap(uint8_t(t));
   return Scenario::press(*scenario->game,core,*scenario->package,t,now);
 }
 int scenarioTickLocked(uint32_t now) {
@@ -202,16 +204,22 @@ int applyHostIntent(Scenario::HostGesture::Intent intent,uint32_t now) {
 }
 }
 int scenarioHostTapLocked(uint32_t now) {
+  if(scenario&&scenario->tap(32))return -1;
   if(!scenarioActiveLocked()||!scenario->package||!scenarioHost.begin(*scenario->game,core,now))return -1;
   return applyHostIntent(scenarioHost.release(*scenario->game,core,now),now);
 }
-void scenarioCancelHostLocked(){scenarioHost.cancel();}
+void scenarioCancelHostLocked(){scenarioHost.cancel();pageHostDown=false;}
 int scenarioHostPollLocked(uint32_t now) {
   if(!scenarioActiveLocked()||!scenario->package){scenarioHost.cancel();return -1;}
   return applyHostIntent(scenarioHost.poll(*scenario->game,core,now),now);
 }
 int scenarioHostEdgeLocked(bool down,uint32_t now) {
   if(!scenarioActiveLocked()||!scenario->package){scenarioHost.cancel();return -1;}
+  if(scenario->pageGame()){ // the page decides; the engine must not open or judge
+    scenarioHost.cancel();
+    if(down)pageHostAt=now;else if(pageHostDown)scenario->tap(uint32_t(now-pageHostAt)>=800?33:32);
+    pageHostDown=down;return -1;
+  }
   if(down){scenarioHost.begin(*scenario->game,core,now);return -1;}
   return applyHostIntent(scenarioHost.release(*scenario->game,core,now),now);
 }
@@ -255,7 +263,7 @@ static Play playState() {
 static Scenario::Response answer(Scenario::Request &request,bool hall) {
   if(!scenario)return Scenario::error("memory",503);
   // The state of the game lives in memory under the game lock.
-  if(!strcmp(request.method,"GET")&&(hall||!strcmp(request.route,"state"))){
+  if(!strcmp(request.route,"panel")||(!strcmp(request.method,"GET")&&(hall||!strcmp(request.route,"state")))){
     xSemaphoreTake(lock,portMAX_DELAY);request.recoveryBlocked=sessionRecoveryBlockedLocked();xSemaphoreGive(lock);
     return scenario->handle(request);
   }

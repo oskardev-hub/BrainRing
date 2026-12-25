@@ -266,7 +266,7 @@ final class GameHub {
     LinearLayout questions = host.card();
     questions.setBackground(host.shape(host.WHITE,28,0));
     title(questions,17,"Гра з питаннями");
-    questions.addView(host.text("Відкрийте гру на ноутбуці. Коли питання готові, керуйте грою з телефона.",15,host.INK));
+    questions.addView(host.text("Запустіть гру на ноутбуці, зокрема гру від ШІ. Телефон покаже її кнопки.",15,host.INK));
     host.gap(questions,14);
     guide = host.button("Ноутбук і проєктор",usedRemote ? host.SOFT : host.ACC,
         usedRemote ? host.INK : host.ON_ACC,whileChoosing(host.arenaScreen::show));
@@ -285,13 +285,13 @@ final class GameHub {
       LinearLayout columns = host.row();
       columns.setGravity(Gravity.TOP);
       buttons.setPadding(host.dp(12),host.dp(16),host.dp(12),host.dp(8));
-      LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-2,1);left.rightMargin=host.dp(12);columns.addView(buttons,left);
-      columns.addView(questions,new LinearLayout.LayoutParams(0,-2,1));
+      LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-2,1);left.rightMargin=host.dp(12);columns.addView(questions,left);
+      columns.addView(buttons,new LinearLayout.LayoutParams(0,-2,1));
       host.body.addView(columns);
     } else {
-      host.body.addView(buttons);
-      host.gap(host.body,12);
       host.body.addView(questions);
+      host.gap(host.body,12);
+      host.body.addView(buttons);
     }
     refreshNetwork();
   }

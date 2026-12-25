@@ -37,7 +37,7 @@ defaults = 'AuditLayoutTest,ActivitySmokeTest,WirelessScreenTest,ArtNetScreenTes
 defaults += ',StageJourneyTest,RehearsalScreenTest,StrictDesignTest,FloatingPage521Test,HelpPreviewTest,UsbOwnerManualTest'
 defaults += ',RestoredRoundJourneyTest,KnownKitEntryTest,HostEntryScreensTest,ClassicCarryoverTest'
 defaults += ',VerdictKeyScopeTest,PageFlow627Test,ExpressiveStyleTest,ManagedUpdateUiTest'
-defaults += ',DuringGameTest,HostAccessibilityTest,TimerEditorAccessibilityTest,TeamConcurrentEditTest'
+defaults += ',RemotePageGameTest,DuringGameTest,HostAccessibilityTest,TimerEditorAccessibilityTest,TeamConcurrentEditTest'
 selection = os.environ.get('BR_TESTS', defaults)
 names = sorted(runnable) if args.all or selection == 'all' else selection.split(',')
 if any(not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', n) or n not in runnable for n in names):

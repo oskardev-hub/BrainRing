@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 import os
 import sys
+import zipfile
 from web_gzip import compress
 from web_minify import minify
 
@@ -77,7 +78,12 @@ def build_kit(samples=False):
     if samples:  # a complete kit; the pult adds this file itself, see aigame.js
         kit["gra/sezon.js"] = minify(Path(WEB, "scenery.js").read_bytes(), ".js")
     out = io.BytesIO()
-    pack.pack(kit, out)
+    if samples:
+        pack.pack(kit, out)
+    else:  # stored: the asset itself is gzip, and one stream over similar files is much smaller
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+            for name in sorted(kit):
+                z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), kit[name])
     return out.getvalue(), kit["proba.html"]
 
 

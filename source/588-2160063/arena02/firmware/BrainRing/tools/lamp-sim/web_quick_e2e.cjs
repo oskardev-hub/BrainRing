@@ -1,9 +1,9 @@
 'use strict';
-// «Гра на кнопках» from first start to the winners, on the pult and the hall screen.
+// The new home and its seasons, then a plain button game to the winners on the pult and the hall.
 //   node tools/lamp-sim/web_quick_e2e.cjs SIM_BIN FW_DIR [SCREENSHOT_DIR]
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
+const { startSim, watch, login, shots, sleep, startButtons } = require('./web_sim.cjs');
 (async () => {
   const [bin, fw, out] = process.argv.slice(2);
   const sim = await startSim(bin, fw, 'teams=4&n1=Леви&n2=Сокіл&n3=Ковчег&n4=Світло');
@@ -31,8 +31,9 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const hall = await ctx.newPage(); watch(hall, errors, 'hall');
     await hall.setViewportSize({ width: 1920, height: 1080 });
     await hall.goto(sim.base + '/arena/scenarios/public');
-    await pult.locator('.game-card.quick button.ghost').click();
-    await pult.locator('#quick-rules').waitFor();
+    assert.equal(await pult.getByText('Гра на кнопках').count(), 0, 'the old button game is no longer offered');
+    assert.equal(await pult.locator('#scenery').count(), 1, 'the season scene is behind the home');
+    await pult.locator('[data-tab="settings"]').click();
     await pult.locator('#still').check();
     await hall.waitForFunction(() => document.documentElement.hasAttribute('data-still'));
     const theme = pult.locator('#theme');
@@ -45,19 +46,6 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     await hall.waitForFunction(() => !document.documentElement.hasAttribute('data-still'));
     await shot(pult, 'quick-theme');
     await pult.waitForFunction(() => App.library && !App.libraryLoading);
-    assert.ok(await pult.evaluate(() => saveQuickRules({...quickRules(), answerSeconds:20})));
-    await pult.waitForFunction(() => !App.libraryLoading);
-    const second = await browser.newContext();
-    const peer = await second.newPage();
-    await login(peer, sim);
-    await peer.waitForFunction(() => App.library && !App.libraryLoading);
-    assert.equal(await peer.evaluate(() => quickRules().answerSeconds),20);
-    assert.ok(await peer.evaluate(() => saveQuickRules({...quickRules(), wrong:1})));
-    assert.equal(await pult.evaluate(() => saveQuickRules({...quickRules(), answerSeconds:30})),false);
-    const stored = await peer.evaluate(async () => BRPack.fromJsonl(await BR.download('scenario?id=knopky')).rules);
-    assert.equal(stored.answerSeconds,20);
-    assert.equal(stored.wrong,1);
-    await second.close();
     await pult.reload();
     await pult.waitForFunction(() => document.documentElement.dataset.season === 'snow');
     await pult.locator('[data-tab="settings"]').click();
@@ -65,14 +53,9 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const season = await pult.evaluate(() => ['snow','snow','spring','spring','spring','summer','summer','summer','autumn','autumn','autumn','snow'][new Date().getMonth()]);
     await hall.waitForFunction(n => document.documentElement.dataset.season === n, season);
     await pult.locator('[data-tab="game"]').click();
-    // The raised buzzer is a real target of the same accessible Play button.
-    const buzzer = await pult.locator('.game-card.quick').evaluate(card => {
-      const r = card.getBoundingClientRect(), x = r.x + r.width * .82, y = r.y + r.height * .48;
-      return { x, y, play: document.elementFromPoint(x, y) === card.querySelector('.primary') };
-    });
-    assert.ok(buzzer.play);
-    await pult.mouse.click(buzzer.x, buzzer.y);
+    await startButtons(pult);
     await pult.locator('#dock button.primary').waitFor();
+    assert.equal(await pult.locator('#scenery').count(), 0, 'no background animation during a game');
     // A second controller can replace the game while a confirmation remains open.
     const previousSession = await pult.evaluate(() => App.state.arena.session);
     await pult.locator('.hall-panel').getByRole('button', { name: 'Завершити гру', exact: true }).click();
@@ -136,7 +119,7 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     }, null, {timeout: 6000});
     await shot(hall, 'quick-05-hall-winners'); await shot(pult, 'quick-06-pult-finished');
     await pult.getByRole('button', { name: 'Закрити гру' }).first().click();
-    await pult.locator('.game-card.quick').waitFor({ timeout: 5000 });
+    await pult.locator('.maker').waitFor({ timeout: 5000 });
     // The same lamp from a phone: one login, the home screen fits.
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const pp = await phone.newPage(); watch(pp, errors, 'phone');
@@ -148,19 +131,20 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     for (const width of [320,360,412,768,1024]) {
       await pp.setViewportSize({ width, height: 800 });
       assert.ok(await pp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'home overflow at ' + width);
-      assert.ok(await pp.locator('.game-card.quick button.primary').evaluate(b => b.offsetHeight >= 44));
+      assert.ok(await pp.locator('.steps button.primary').evaluate(b => b.offsetHeight >= 44));
     }
-    const collision = await pp.evaluate(async () => {
+    // The old built-in game stays hidden. A host's own game under that name does not.
+    assert.deepEqual(await pp.evaluate(async () => { await loadLibrary(true);
+      return [App.library.scenarios.some(g => g.id === 'knopky'), userGames().some(g => g.id === 'knopky')]; }), [true, false]);
+    assert.ok(await pp.evaluate(async () => {
       const pkg = BRPack.newPackage(BRPack.slug('Кнопки'), 'Кнопки');
       pkg.blocks[0].questions.push({id:'q1',type:'buzzer',price:10});
       const lib = await loadLibrary(true);
       const r = await BR.upload(pkg.id, BRPack.toJsonl(pkg), lib.scenarios.find(x => x.id === pkg.id)?.meta.rev || 0);
       if (!r.ok) throw Error(JSON.stringify(r));
       await loadLibrary(true);
-      return [userGames().some(g=>g.id===pkg.id),await saveQuickRules(quickRules()),
-        (await BR.scenarios()).scenarios.find(g=>g.id===pkg.id).meta.rev===r.rev];
-    });
-    assert.deepEqual(collision,[true,false,true]);
+      return userGames().some(g => g.id === pkg.id);
+    }));
     assert.deepEqual(errors, []);
     console.log('PASS web quick game: login, open, press, judge, finish, winners on the hall screen, phone layout');
   } finally { await browser.close(); sim.stop(); }

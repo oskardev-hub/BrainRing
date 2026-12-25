@@ -4,7 +4,7 @@
 // Usage: node web_live_e2e.cjs SIM_BIN FW_DIR [shots]
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { startSim, watch, login, sleep, shots } = require('./web_sim.cjs');
+const { startSim, watch, login, sleep, shots, startButtons } = require('./web_sim.cjs');
 const [bin, fw, out] = process.argv.slice(2);
 const shot = shots(out);
 
@@ -40,7 +40,7 @@ async function testPult(p, sim) {
   await p.evaluate(() => render());
   assert.ok(await name.evaluate(n => n === document.activeElement), 'draft keeps focus across a background update');
   await p.locator('#usePackageTeams').check();
-  await p.evaluate(() => Promise.all([startQuick(), startQuick()]));
+  await startButtons(p, { twice: true });
   await p.locator('#dock button.primary', { hasText: 'Відкрити кнопки' }).waitFor();
   assert.deepEqual(posts, ['session.start', 'next'], 'double start issues a single session and selects exactly one question');
   assert.equal(starts[0].scenarioRev, await p.evaluate(() => App.library.scenarios.find(g => g.id === QUICK_ID).meta.rev), 'start uses the rules revision just checked');

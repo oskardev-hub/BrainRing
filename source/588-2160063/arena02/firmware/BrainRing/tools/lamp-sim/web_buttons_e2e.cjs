@@ -4,7 +4,7 @@
 // Usage: node web_buttons_e2e.cjs SIM_BIN FW_DIR [shots]
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { startSim, watch, login, shots } = require('./web_sim.cjs');
+const { startSim, watch, login, shots, startButtons } = require('./web_sim.cjs');
 const [bin, fw, out] = process.argv.slice(2);
 const shot = shots(out);
 (async () => {
@@ -23,7 +23,7 @@ const shot = shots(out);
       ['кнопка · 80%', 'кнопка · 9% — зарядіть', 'кнопка спить — натисніть її', 'без кнопки']);
     assert.match(await pult.locator('.readiness').innerText(), /Кнопка ведучого на зв’язку/);
     await shot(pult, '01-ready');
-    await pult.evaluate(() => startQuick());
+    await startButtons(pult);
     await pult.locator('#dock button.primary', { hasText: 'Відкрити кнопки' }).waitFor();
     const hall = await ctx.newPage(); watch(hall, errors, 'hall');
     await hall.setViewportSize({ width: 1920, height: 1080 });

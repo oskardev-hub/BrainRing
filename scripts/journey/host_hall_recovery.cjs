@@ -7,7 +7,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { chromium } = require('playwright');
 const [binary, firmware, output] = process.argv.slice(2);
-const { startSim, login, watch, shots } = require(path.resolve(firmware, 'tools/lamp-sim/web_sim.cjs'));
+const { startSim, login, watch, shots, startButtons } = require(path.resolve(firmware, 'tools/lamp-sim/web_sim.cjs'));
 const zip = require(path.resolve(firmware, 'web/arena/zip.js'));
 const shot = shots(output);
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -145,7 +145,7 @@ async function play(sim, p, hall, peer) {
   p.on('request', r => {
     if (r.url().endsWith('/api/v1/cmd') && r.postDataJSON().op === 'session.start') starts.push(r.postDataJSON());
   });
-  await button(p.locator('.game-card.quick'), 'Грати').click();
+  await startButtons(p);
   await replace.waitFor({ timeout: 4000 });
   assert.match(await replace.innerText(), /обнулиться/);
   await button(replace, 'Скасувати').click();

@@ -9,7 +9,7 @@
 // Simulator timing only (loopback, no Wi‑Fi, no ESP32 CPU): not a hardware measurement.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { startSim, watch, login, sleep } = require('./web_sim.cjs');
+const { startSim, watch, login, sleep, startButtons } = require('./web_sim.cjs');
 const stats = list => {
   const s = [...list].sort((a, b) => a - b), at = p => s[Math.min(s.length - 1, Math.floor(p * s.length))];
   return s.length ? `median ${at(0.5).toFixed(0)} ms, p95 ${at(0.95).toFixed(0)} ms, max ${s[s.length - 1].toFixed(0)} ms, count ${s.length}` : 'none';
@@ -37,7 +37,7 @@ const stats = list => {
       const original = BR.cmd.bind(BR);
       BR.cmd = async (op, args) => { const t = performance.now(); const r = await original(op, args); window.__cmd.push({ op, ms: performance.now() - t, ok: !!r.ok, err: r.err || '' }); return r; };
     });
-    await pult.locator('.game-card.quick button.primary').click();
+    await startButtons(pult);
     await pult.locator('#dock button.primary', { hasText: 'Відкрити кнопки' }).waitFor({ timeout: 8000 });
 
     const expected = [0, 0, 0, 0], pressToPult = [], pressToHall = [];

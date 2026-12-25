@@ -166,6 +166,7 @@ async function poll(now) {
         const known = App.rev >= 0 && App.state ? `?rev=${App.rev}&boot=${App.state.boot}` +
           (save ? '&persist=' + (save.pending ? 2 : save.ok ? 1 : 0) : '') +
           '&timerGate=' + (App.state.arena?.timerCorrectionPending === true ? 1 : 0) +
+          (App.state.taps ? '&taps=' + App.state.taps[0] : '') +
           (App.state.hardware?.sig ? '&hw=' + App.state.hardware.sig : '') : '';
         const r = await BR.json('GET', 'state' + known);
         // A GET started before command completion cannot confirm its result.
@@ -192,7 +193,7 @@ async function poll(now) {
             value.arena?.state === 'running' && !value.arena.paused;
           const hideSave = quietSave(App.state) && quietSave(r);
           const visualState = value => JSON.stringify(value, (key, item) =>
-            key === 'left' || key === 'hardware' || hideSave && key === 'persist' ? undefined : item);
+            key === 'left' || key === 'hardware' || key === 'taps' || hideSave && key === 'persist' ? undefined : item);
           const unchanged = !App.renderFailed && App.state && !App.state.hardware === !r.hardware && visualState(App.state) === visualState(r);
           if (App.state && r.boot !== App.state.boot) invalidateLibrary();
           if (scopeKey(r) !== scopeKey(App.state)) {
@@ -228,7 +229,11 @@ async function poll(now) {
     } while (App.pollAgain);
   })();
   try { await App.polling; }
-  finally { App.polling = null; if (!App.pairing) App.pollTimer = setTimeout(poll, BR.pollDelay(App.tab === 'game' && App.state?.arena, ok, performance.now() - started, false, document.hidden)); }
+  finally { App.polling = null; if (!App.pairing) {
+    const delay = BR.pollDelay(App.tab === 'game' && App.state?.arena, ok, performance.now() - started, false, document.hidden);
+    // A page that listens to every contact should answer at once, also between questions.
+    App.pollTimer = setTimeout(poll, ok && AiGame.run ? Math.min(delay, AiGame.run.listens && !document.hidden ? 130 : 250) : delay);
+  } }
 }
 function setConn(ok) {
   const c = document.getElementById('conn');
@@ -265,6 +270,14 @@ async function confirmState() {
   if (App.rev < 0 && epoch === App.epoch && !App.pairing) { App.lastOk = 0; setConn(false); }
 }
 async function act(op, args, okText, context) {
+  // An AI-made game talks to the lamp by itself. The host's pause, finish or
+  // score fix waits for its turn instead of being lost, and is not outdated by it.
+  if (AiGame.run && AiGame.owns(App.state) && ['session.pause', 'session.resume', 'session.finish', 'score.adjust'].includes(op)) {
+    const before = context || scopeOf(App.state);
+    for (let i = 0; App.busy && i < 400; i++) await sleep(60);
+    const now = scopeOf(App.state);
+    if (!App.busy && now.boot === before.boot && now.session === before.session) context = now;
+  }
   if (App.busy) {
     const note = document.getElementById('sending');
     if (note) note.textContent = 'Зачекайте: попередня дія ще виконується.';
@@ -307,7 +320,6 @@ function showTab(t) {
     if (b.dataset.tab === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   for (const s of document.querySelectorAll('main > section')) s.classList.toggle('hidden', s.id !== 'tab-' + t);
-  if (t === 'settings' && !writingRules) loadLibrary(true);
   if (t === 'library') renderLibrary();
   if (t === 'history') renderHistory();
   if (t === 'editor' && window.Editor) Editor.show();
@@ -325,6 +337,8 @@ function hotkey(e) {
   const path = e.composedPath ? e.composedPath() : [e.target];
   const inside = selector => path.some(t => t && t.closest && t.closest(selector));
   if (path.some(t => t && t.isContentEditable) || inside('input,textarea,select,video,audio,[role="textbox"],[role="combobox"]')) return;
+  // An AI-made game may take a key for itself, even while a pult button has the focus.
+  if (AiGame.owns(App.state) && AiGame.run && !e.repeat && AiGame.run.key(e.key === ' ' ? 'Space' : e.key, e.code)) { e.preventDefault(); return; }
   const k = e.key.toLowerCase();
   // A clicked button keeps the focus. It owns Space and Enter, but the verdict
   // digits and P must keep working. Near a score, digits could mean the score.
@@ -834,14 +848,8 @@ function hostMedia(key, list) {
 // "buttons only" game needs no preparation at all.
 const QUICK_ID = 'knopky';
 const SCENES = ['team', 'intro', 'dice', 'card', 'lineup'];
-function quickPackage(rules = quickRules()) {
-  const questions = [];
-  for (let i = 1; i <= 200; i++) questions.push({ id: 'k' + i, type: 'buzzer', price: 1 });
-  return { format: 'brainring.arena', version: 1, id: QUICK_ID, title: 'Гра на кнопках',
-    description: 'Без підготовлених питань: ведучий читає питання, лампа визначає, хто натиснув першим, і веде рахунок.',
-    rules,
-    blocks: [{ id: 'free', title: 'Гра на кнопках', kind: 'sequence', questions }], ext: { brainring: { builtin: 'buttons' } } };
-}
+// The old «Гра на кнопках» may still be on the lamp. It is no longer offered.
+function isQuick(g) { return g.id === QUICK_ID && g.meta?.title === 'Гра на кнопках'; }
 function invalidateLibrary() {
   App.libraryGeneration = (App.libraryGeneration || 0) + 1;
   App.libraryRequest = (App.libraryRequest || 0) + 1;
@@ -856,25 +864,17 @@ async function loadLibrary(force) {
       const lib = await BR.scenarios();
       if (lib.status !== 200) throw Error(explain(lib));
       if (App.libraryGeneration !== generation) return null;
-      const item = lib.scenarios.find(g => g.id === QUICK_ID);
-      if (item) {
-        const pkg = BRPack.parse(await BR.scenario(QUICK_ID, { rev: item.meta?.rev }));
-        item.builtin = isQuickPackage(pkg);
-        if (item.builtin) item.quick = pkg;
-      }
-      if (App.libraryGeneration !== generation) return null;
       App.library = lib; App.libraryAt = Date.now(); App.libraryError = null;
     } catch (e) {
       if (App.libraryGeneration !== generation) return null;
       App.libraryError = e.message || 'Помилка';
     } finally { if (App.libraryGeneration === generation) App.libraryLoading = null; }
-    if (App.tab === 'settings' && App.state) renderSettings(App.state);
     if (App.tab === 'game' && App.state && App.state.mode !== 'arena') render();
     return App.library;
   })();
   return App.libraryLoading;
 }
-function userGames() { return ((App.library && App.library.scenarios) || []).filter(g => g.id !== AiGame.ID && (g.id !== QUICK_ID || !g.builtin)); }
+function userGames() { return ((App.library && App.library.scenarios) || []).filter(g => g.id !== AiGame.ID && !isQuick(g)); }
 function homeTeams(s) {
   const lamp = s.teams.map(t => ({ name: t.name, color: t.color }));
   const key = JSON.stringify(lamp);
@@ -1077,14 +1077,14 @@ function launchActions(id, play, extra) {
 function programCard(g, info, roster) {
   const m = g.meta || {};
   const useFile = App.usePackageTeams !== false && info?.teams?.length;
-  return el('section', { class: 'game-card program', 'aria-label': 'Обраний сценарій' },
+  return el('section', { class: 'game-card program', 'aria-label': 'Обрана гра' },
     el('div', { class: 'game-card-body' },
-      el('span', { class: 'eyebrow' }, 'Сценарій на лампі'),
-      el('h1', {}, m.title || g.id),
+      el('span', { class: 'eyebrow' }, 'Гра на лампі'),
+      el('h2', {}, m.title || g.id),
       info?.subtitle ? el('p', { class: 'program-sub' }, info.subtitle) : null,
       el('div', { class: 'credits' }, el('strong', {}, plural(m.questions || 0, 'питання', 'питання', 'питань')),
         info && !info.failed ? el('button', { class: 'roster-link', 'data-focus': 'roster', onclick: () => focusHomeCheck('home-teams') },
-          plural(roster.length, 'команда', 'команди', 'команд') + (useFile ? ' зі сценарію' : ' на пульті')) : null),
+          plural(roster.length, 'команда', 'команди', 'команд') + (useFile ? ' з гри' : ' на пульті')) : null),
       localFiles(info)),
     launchActions('show.' + g.id, rehearsal => startScenario(g.id, rehearsal, m.rev),
       el('button', { class: 'ghost small', 'data-focus': g.id + ':edit', onclick: () => Editor.openRemote(g.id, m.rev) }, 'Змінити')),
@@ -1105,34 +1105,29 @@ function renderHome(s) {
       const g = games.find(item => item.id === e.target.value);
       if (g) { preferGame(g.id, g.meta?.rev); render(); }
     } }, games.map(g => el('option', { value: g.id, selected: g.id === selected.id }, g.meta?.title || g.id)))) : null;
-  const quick = el('section', { class: 'game-card quick' + (selected ? ' secondary' : '') },
-    el('div', { class: 'game-card-body' }, el('span', { class: 'eyebrow' }, selected ? 'Без сценарію' : 'Швидкий старт'),
-      el(selected ? 'h2' : 'h1', {}, 'Гра на кнопках'),
-      el('small', {}, selected ? 'Свої питання й команди з пульта.' : 'Читайте питання вголос. Лампа визначить, хто натиснув першим, і підрахує бали.')),
-    launchActions('quick', startQuick,
-      el('button', { class: 'ghost small', 'data-focus': 'quick-rules', onclick: () => {
-        showTab('settings'); document.getElementById('quick-rules').scrollIntoView({ block: 'center' });
-      } }, 'Правила')));
   return el('div', { class: 'home' },
     running ? classicChoice(s) : null,
     s.mode === 'lamp' ? el('div', { class: 'banner' }, 'Лампа зараз світить як світильник. Почніть гру — і вона повернеться в режим гри.') : null,
-    el('div', { class: 'layout' }, el('div', { id: 'home-start', tabindex: '-1' },
-      el('nav', { class: 'home-setup-links', 'aria-label': 'Перевірка перед грою' },
-        el('button', { onclick: () => focusHomeCheck('home-button-check') }, 'Перевірка кнопок'),
-        el('button', { onclick: () => focusHomeCheck('home-hall-check') }, 'Екран залу та звук')),
+    el('nav', { class: 'home-setup-links', 'aria-label': 'Перевірка перед грою' },
+      el('button', { onclick: () => focusHomeCheck('home-start') }, 'Мої ігри'),
+      el('button', { onclick: () => focusHomeCheck('home-button-check') }, 'Перевірка кнопок'),
+      el('button', { onclick: () => focusHomeCheck('home-hall-check') }, 'Екран залу та звук')),
+    AiGame.maker(),
+    el('div', { id: 'home-start', tabindex: '-1' },
+      el('div', { class: 'game-card add' },
+        el('div', { class: 'game-card-body' }, el('h2', {}, 'Мої ігри'), el('small', {}, 'Готову гру від ШІ або файл .brainring відкрийте тут чи перетягніть на сторінку.')),
+        el('div', { class: 'game-card-actions' }, gameFileButton('Відкрити гру', 'primary'),
+          el('button', { class: 'ghost', onclick: createGame }, 'Створити вручну'))),
+      AiGame.list(),
       picker,
       el('div', { class: 'game-grid' },
         selected ? programCard(selected, info, roster) : null,
-        quick,
-        App.library && !App.libraryError ? null : el('div', { class: 'game-card muted-card', role: 'status' }, App.libraryError ? ['Не вдалося прочитати ігри з лампи. ', el('button', { class: 'small', onclick: () => loadLibrary(true) }, 'Повторити')] : [el('span', { class: 'spinner' }), 'Читаємо ігри з лампи…']),
-        el('div', { class: 'game-card add' },
-          el('div', { class: 'game-card-body' }, el('b', {}, 'Додати сценарій'), el('small', {}, 'Файл .brainring, ZIP, JSON або JSONL.')),
-          el('div', { class: 'game-card-actions' }, gameFileButton('Відкрити файл', 'primary'),
-            el('button', { class: 'ghost small', onclick: createGame }, 'Створити нову')))), AiGame.list(), AiGame.kitPanel()),
-      el('div', { class: 'side' }, teamsPanel(s, info), buttonCheckPanel(s, roster),
-        el('div', { class: 'panel', id: 'home-hall-check', tabindex: '-1' }, el('h2', {}, 'Екран залу'), el('p', { class: 'muted small-text' }, 'Відкрийте «Екран залу ↗» у вікні проєктора. На іншому пристрої додайте медіа й перевірте звук окремо.'), hallSoundRow()),
-        readinessPanel(s, roster),
-        el('button', { class: 'back-start', onclick: () => focusHomeCheck('home-start') }, 'До вибору гри ↑'))));
+        App.library && !App.libraryError ? null : el('div', { class: 'game-card muted-card', role: 'status' }, App.libraryError ? ['Не вдалося прочитати ігри з лампи. ', el('button', { class: 'small', onclick: () => loadLibrary(true) }, 'Повторити')] : [el('span', { class: 'spinner' }), 'Читаємо ігри з лампи…']))),
+    el('h2', { class: 'home-title' }, 'Перед грою'),
+    el('div', { class: 'home-checks' }, teamsPanel(s, info), buttonCheckPanel(s, roster),
+      el('div', { class: 'panel', id: 'home-hall-check', tabindex: '-1' }, el('h2', {}, 'Екран залу'), el('p', { class: 'muted small-text' }, 'Натисніть «Екран залу ↗» угорі й перетягніть вікно на проєктор або телевізор. Перевірте звук.'), hallSoundRow()),
+      readinessPanel(s, roster)),
+    el('button', { class: 'back-start', onclick: () => focusHomeCheck('home-start') }, 'До вибору гри ↑'));
 }
 function focusHomeCheck(id) {
   const panel = document.getElementById(id);
@@ -1149,7 +1144,7 @@ function teamsPanel(s, info) {
   const file = App.usePackageTeams !== false && info?.teams?.length ? info.teams : null;
   const edited = () => {
     App.homeTeamsEdited = true;
-    if (!file) { App.usePackageTeams = false; packageTeams.checked = false; }
+    App.usePackageTeams = false; packageTeams.checked = false;
     reset.classList.remove('hidden');
   };
   const reset = el('button', { class: 'ghost small' + (App.homeTeamsEdited ? '' : ' hidden'), onclick: () => { App.homeTeamsEdited = false; App.homeTeams = null; render(); } }, 'Як на лампі');
@@ -1172,8 +1167,7 @@ function teamsPanel(s, info) {
   return el('div', { class: 'panel', id: 'home-teams', tabindex: '-1' },
     el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Команди'), el('span', { class: 'pill' }, String((file || teams).length))),
     file ? el('ul', { class: 'file-teams' }, file.map(t => el('li', {}, el('i', { style: { backgroundColor: t.color } }), t.name))) : editor,
-    el('label', { class: 'inline check-line' }, packageTeams, info?.teams?.length ? 'Для сценарію взяти команди з файлу' : 'Якщо в сценарії є команди, грають вони'),
-    file ? rememberedDetails('home:local-roster', 'quick-roster', 'Склад для гри на кнопках', editor) : null);
+    el('label', { class: 'inline check-line' }, packageTeams, 'Якщо в грі є свої команди, грають вони'));
 }
 // Button check: press every button, see which team lit up. Uses the classic
 // controller check, so presses never score and the lamp flashes the colour.
@@ -1181,7 +1175,7 @@ function buttonCheckPanel(s, roster) {
   const c = App.check;
   if (!c) return el('div', { class: 'panel', id: 'home-button-check', tabindex: '-1' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Перевірка кнопок'),
     el('button', { class: 'small', onclick: startButtonCheck }, 'Почати')),
-    el('p', { class: 'muted small-text' }, 'Натисніть кожну кнопку по черзі — тут засвітиться її команда. Бали не нараховуються.'));
+    el('p', { class: 'muted small-text' }, 'Почніть перевірку й натисніть кожну кнопку. Тут засвітиться її команда.'));
   const file = App.program?.data?.teams;
   const teams = roster || (App.usePackageTeams !== false && file?.length ? file : homeTeams(s));
   const checked = teams.filter((_, i) => c.seen.includes(i + 1)).length;
@@ -1242,35 +1236,17 @@ async function stopButtonCheck() {
   clearTimeout(App.checkTimer); App.check = null; render();
   try { await Classic.cmd('check_off'); } catch (e) { /* the lamp ends the check by itself on the next game action */ }
 }
-async function startQuick(rehearsal = false) {
-  if (App.preparingQuick || App.starting) return;
-  App.preparingQuick = true;
-  try { await prepareQuick(scopeKey(App.state), App.state?.rev, rehearsal === true); }
-  finally { App.preparingQuick = false; }
-}
-async function prepareQuick(scope, revision, rehearsal) {
-  if (writingRules && !(await writingRules)) return;
-  const lib = await loadLibrary(true);
-  if (!lib || App.libraryError) return toast('Не вдалося перевірити правила. Повторіть.', 3500, 'bad');
-  const item = lib.scenarios.find(g => g.id === QUICK_ID);
-  if (item && !item.builtin) return toast(quickConflict, 6000, 'bad');
-  let rev = item?.meta?.rev;
-  if (!item) {
-    try {
-      const r = await BR.upload(QUICK_ID, BRPack.toJsonl(quickPackage()), 0);
-      if (!r.ok) return notify('Не вдалося підготувати гру', explain(r));
-      rev = r.rev;
-      await loadLibrary(true);
-    } catch (e) { return toast(e.message, 3500, 'bad'); }
-  }
-  if (scope !== scopeKey(App.state) || revision !== App.state?.rev || App.tab !== 'game' || App.pairing)
-    return toast(ERR.stale, 3500, 'bad');
-  await startScenario(QUICK_ID, rehearsal, rev);
-}
 async function createGame() {
   // An untouched new game is not «unsaved changes»: the first edit makes it so.
   if (await Editor.load(BRPack.newPackage(Editor.freshId(), 'Нова гра'), null, null)) showTab('editor');
 }
+// A game file may be dropped anywhere on the pages where games are chosen.
+for (const type of ['dragover', 'drop']) addEventListener(type, e => {
+  if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (type === 'drop' && file && !App.pairing && (App.tab === 'library' || document.querySelector('#tab-game:not(.hidden) .home'))) fileAction(() => importGameFile(file));
+});
 // One button that opens any game file: .brainring (zip with media), JSON, JSONL.
 function gameFileButton(label, cls) {
   const input = el('input', { type: 'file', class: 'visually-hidden', accept: '.brainring,.zip,.json,.jsonl,application/zip,application/json' });
@@ -2557,14 +2533,14 @@ async function renderLibrary() {
           if (await ask(`Видалити «${m.title || g.id}»?`, 'Гру буде видалено з лампи. Історія вже зіграних ігор залишиться.', 'Видалити', { danger: true })) removeFile('scenario', g.id, renderLibrary, m.rev);
         } }, 'Видалити'))));
   }
-  if (!userGames().length) list.append(el('div', { class: 'empty' }, 'На лампі ще немає ігор. Відкрийте файл гри або створіть нову.'));
+  if (!userGames().length) list.append(el('div', { class: 'empty' }, 'Тут будуть ігри, створені вручну, та файли .brainring.'));
   const free = (lib.storage || {}).free || 0;
   root.replaceChildren(el('div', { class: 'layout' }, el('div', {}, AiGame.list(),
     el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Ігри на лампі'),
-      gameFileButton('Відкрити файл гри', 'primary small'), el('button', { class: 'small', onclick: createGame }, 'Створити нову')), list,
+      gameFileButton('Відкрити гру', 'primary small'), el('button', { class: 'small', onclick: createGame }, 'Створити вручну')), list,
       el('p', { class: 'muted small-text' }, `Вільне місце на лампі: ${Math.round(free / 1024)} КБ (≈ ${Math.max(0, Math.floor(free / 20000))} ігор середнього розміру).`))),
     el('div', { class: 'side' },
-      AiGame.kitPanel(),
+      el('div', { class: 'panel' }, el('h2', {}, 'Нова гра зі ШІ'), el('p', { class: 'muted small-text' }, 'Кілька слів, і ШІ зробить усю гру.'), el('button', { class: 'primary', onclick: () => { showTab('game'); document.getElementById('idea')?.focus(); } }, 'Придумати гру')),
       mediaPreparation())));
 }
 // Download the lamp's copy, add this device's media files, save one .brainring file.
@@ -2971,24 +2947,7 @@ function renderSettings(s) {
         el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: t.active, onchange: e => action('team.active', { team: i, on: e.target.checked }) }), 'грає'));
     })), el('p', { class: 'muted small-text' }, 'Команда, яку вимкнули, зберігає свій рахунок. Нову команду можна додати під час гри.'),
     el('button', { class: 'small', disabled: s.teams.length >= 32, onclick: () => action('team.add', { name: `Команда ${s.teams.length + 1}` }) }, '+ команда')) : null;
-  const rules = quickRules(), source = quickItem();
-  const blocked = !App.library || App.libraryError || App.libraryLoading || (source && !source.builtin);
-  const rule = (key, label, options) => el('label', {}, label, el('select', { disabled: !!blocked, onchange: e => {
-    const value = options[e.target.selectedIndex][0];
-    saveQuickRules(Object.assign(quickRules(), { [key]: value }), source);
-  } },
-    options.map(([v, t]) => el('option', { selected: JSON.stringify(rules[key]) === JSON.stringify(v) }, t))));
-  const quick = el('div', { class: 'panel', id: 'quick-rules' }, el('h2', {}, 'Гра на кнопках'),
-    el('p', { class: 'muted small-text' }, 'Ці правила діють для «Гри на кнопках». Для власних ігор правила задаються в редакторі.'),
-    el('div', { class: 'grid2' },
-      rule('answerSeconds', 'Час на відповідь', [[0, 'без обмеження'], [10, '10 секунд'], [20, '20 секунд'], [30, '30 секунд'], [60, '1 хвилина'], [120, '2 хвилини']]),
-      rule('captureSeconds', 'Час, щоб натиснути', [[0, 'без обмеження'], [5, '5 секунд'], [10, '10 секунд'], [20, '20 секунд'], [30, '30 секунд']]),
-      rule('falseStart', 'Натиснули до сигналу', [['ignore', 'не зважати'], ['block', 'команда пропускає питання'], ['penalty', 'мінус бал'], ['block+penalty', 'пропуск і мінус бал']]),
-      rule('wrong', 'За неправильну відповідь', [['none', 'нічого'], [1, 'мінус бал']])));
-  if (blocked) quick.append(el('p', { role: 'status' }, App.libraryError ? 'Помилка читання правил' :
-    source && !source.builtin ? quickConflict : 'Читаємо правила з лампи…'),
-    el('button', { onclick: () => loadLibrary(true) }, 'Оновити'));
-  root.replaceChildren(el('div', { class: 'layout' }, el('div', {}, teamsPanel, quick,
+  root.replaceChildren(el('div', { class: 'layout' }, el('div', {}, teamsPanel,
     el('div', { class: 'panel' }, el('h2', {}, 'Екран залу'), screensHelp())),
     el('div', { class: 'side' }, readinessPanel(s, null),
       el('div', { class: 'panel' }, el('h2', {}, 'Цей пристрій'),
@@ -2999,53 +2958,7 @@ function renderSettings(s) {
           location.reload();
         } }, 'Вийти з пульта')))));
 }
-// Keep edits in memory until the lamp confirms them. Coalesce rapid changes
-// into one pending snapshot so parallel uploads never reuse a stale revision.
-let queuedRules, writingRules;
 const quickConflict = 'Ідентифікатор knopky зайнятий. Експортуйте гру й імпортуйте копію з іншим ID.';
-function isQuickPackage(pkg) {
-  const block = pkg.blocks && pkg.blocks[0];
-  return pkg.id === QUICK_ID && pkg.ext?.brainring?.builtin === 'buttons' &&
-    pkg.blocks.length === 1 && block.id === 'free' && block.questions.length === 200;
-}
-function quickItem() { return App.library?.scenarios.find(g => g.id === QUICK_ID); }
-function quickRules() {
-  return Object.assign({ captureSeconds: 0, answerSeconds: 60, falseStart: 'block', wrong: 'none' },
-    queuedRules || quickItem()?.quick?.rules);
-}
-function saveQuickRules(rules, source = quickItem()) {
-  if (!App.library || App.libraryError || (source && !source.builtin)) {
-    toast(source && !source.builtin ? quickConflict : 'Спочатку оновіть правила', 4500, 'bad');
-    return Promise.resolve(false);
-  }
-  queuedRules = rules;
-  if (!writingRules) writingRules = flushRules(source);
-  return writingRules;
-}
-async function flushRules(source) {
-  // Bind the edit to the revision actually displayed, never a newer list.
-  let rev = source ? source.meta.rev : 0;
-  try {
-    while (queuedRules) {
-      const draft = queuedRules;
-      const pkg = source ? { ...source.quick, rules: draft } : quickPackage(draft);
-      const r = await BR.upload(QUICK_ID, BRPack.toJsonl(pkg), rev);
-      if (!r.ok) throw Error(explain(r));
-      rev = r.rev;
-      if (queuedRules === draft) queuedRules = null;
-    }
-    toast('Правила збережено');
-    return true;
-  } catch (e) {
-    queuedRules = null;
-    toast('Зміни не записано. Перевірте оновлені правила. ' + e.message, 5000, 'bad');
-    return false;
-  } finally {
-    writingRules = null;
-    loadLibrary(true);
-    if (App.tab === 'settings') renderSettings(App.state);
-  }
-}
 
 // ------------------------------------------------------------------ public screen & monitors
 async function openPublicScreen() {

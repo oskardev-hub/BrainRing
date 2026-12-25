@@ -10,15 +10,22 @@ function openButtons() {
   go({ step: 'open', player: 0, full: false }); Scena.sound('open');
   BR.buttons.open({ seconds: SHOW.pressSeconds, teams: alive() });
 }
-function resolve(winner) { // показати відповідь, winner обирає наступне питання
+function resolve(winner) { // показати відповідь
   BR.timer.stop(); BR.buttons.close(); Scena.hide();
-  go({ step: 'answer', done: [...S.done, S.q], player: winner || 0, chooser: winner || S.chooser, full: false });
+  go({ step: 'answer', done: [...S.done, S.q], player: winner || 0, full: false });
 }
+function board() { // нове поле: хто обирає, вирішує жереб або остання правильна відповідь
+  const ids = BR.teams.filter(t => t.active).map(t => t.id), lot = SHOW.chooser !== 'winner' || !S.player;
+  go({ step: 'board', q: -1, out: [], player: 0, chooser: lot ? ids[Math.floor(Math.random() * ids.length)] : S.player });
+  if (lot) Scena.lot(ids);
+}
+// Питання обрано: підсвітка гасне, далі світиться лише команда, що натиснула кнопку.
 function pick(i) { if (S.step === 'board' && QUESTIONS[i] && !S.done.includes(i)) { Scena.music(''); go({ step: 'question', q: i, out: [], player: 0 }); } }
 
 Scena.theme(SHOW.theme);
 Scena.photos(Object.fromEntries(Object.entries(SHOW.press).filter(([, m]) => m.photo).map(([id, m]) => [id, m.photo])));
 Scena.onpick = id => pick(Number(id));
+Scena.onteam = id => { if (S.step === 'board' && BR.team(id)?.active) go({ chooser: id }); }; // ведучий сам вказує, хто обирає
 
 BR.ready(saved => {
   if (saved) S = saved;
@@ -39,8 +46,9 @@ BR.on('score', () => draw());
 
 BR.on('action', ({ id }) => {
   const q = QUESTIONS[S.q];
-  if (id === 'start') { Scena.music(SHOW.music); go({ step: 'board' }); }
-  else if (/^q\d+$/.test(id)) pick(Number(id.slice(1)));
+  if (id === 'start') { Scena.music(SHOW.music); board(); }
+  else if (/^\d+$/.test(id)) pick(Number(id)); // клітинка поля на пульті
+  else if (/^t\d+$/.test(id)) Scena.onteam(Number(id.slice(1)));
   else if (id === 'open') openButtons();
   else if (id === 'nobody') resolve();
   else if (id === 'full') go({ full: !S.full });
@@ -48,26 +56,28 @@ BR.on('action', ({ id }) => {
   else if (id === 'yes' && S.step === 'reply') { Scena.sound('ok'); Scena.flash(true); BR.right(S.player, q.price, q.topic + ' за ' + q.price); resolve(S.player); }
   else if (id === 'no' && S.step === 'reply') { Scena.sound('bad'); Scena.flash(false); BR.wrong(S.player); BR.timer.stop(); S.out.push(S.player); openButtons(); }
   else if (id === 'back') {
-    if (S.done.length < QUESTIONS.length) { Scena.music(SHOW.music); go({ step: 'board', q: -1, out: [] }); }
+    if (S.done.length < QUESTIONS.length) { Scena.music(SHOW.music); board(); }
     else { go({ step: 'final', q: -1 }); Scena.sound('win'); Scena.confetti(); }
   } else if (id === 'end') BR.finish();
 });
 
 function draw() {
   const teams = BR.teams, q = QUESTIONS[S.q], name = id => (teams.find(t => t.id === id) || {}).name || '';
-  const replies = S.step === 'reply', board = S.step === 'board', notes = {};
-  if (board) notes[S.chooser] = 'Обирає питання';
+  const replies = S.step === 'reply', field = S.step === 'board', notes = {};
+  if (field) notes[S.chooser] = 'Обирає питання';
   if (S.q >= 0 && S.step !== 'answer') for (const id of S.out) notes[id] = 'Пропускає';
   if (replies) notes[S.player] = late ? 'Час вийшов' : 'Відповідає';
-  Scena.teams(teams, { hot: replies ? S.player : board ? S.chooser : 0, off: S.q >= 0 && S.step !== 'answer' ? S.out : [], notes });
+  Scena.teams(teams, { hot: replies ? S.player : 0, pick: field ? S.chooser : 0, off: S.q >= 0 && S.step !== 'answer' ? S.out : [], notes });
 
   if (S.step === 'intro') {
     Scena.show({ title: SHOW.title, text: SHOW.subtitle, video: SHOW.introVideo, image: SHOW.introImage, full: true });
     BR.host({ title: 'Усе готово', text: 'Представте команди й починайте.', actions: [{ id: 'start', label: 'Почати гру', style: 'main' }] });
-  } else if (board) {
+  } else if (field) {
     const topics = [...new Set(QUESTIONS.map(x => x.topic))];
-    Scena.show({ board: topics.map(t => ({ title: t, cells: QUESTIONS.map((x, i) => ({ id: i, label: x.price, done: S.done.includes(i), topic: x.topic })).filter(x => x.topic === t) })) });
-    BR.host({ title: 'Обирає: ' + name(S.chooser), text: 'Натисніть питання тут або на екрані гри.', actions: QUESTIONS.map((x, i) => ({ id: 'q' + i, label: x.topic + ' ' + x.price, disabled: S.done.includes(i) })) });
+    const cells = topics.map(t => ({ title: t, cells: QUESTIONS.map((x, i) => ({ id: i, label: x.price, done: S.done.includes(i), topic: x.topic })).filter(x => x.topic === t) }));
+    Scena.show({ board: cells });
+    BR.host({ title: 'Обирає: ' + name(S.chooser), text: 'Натисніть питання тут або на екрані гри.', board: cells,
+      actions: teams.filter(t => t.active && t.id !== S.chooser).map(t => ({ id: 't' + t.id, label: 'Обирає ' + t.name })) });
   } else if (S.step === 'final') {
     const top = Math.max(...teams.map(t => t.score)), best = teams.filter(t => t.score === top);
     Scena.show({ kicker: best.length > 1 ? 'Нічия' : 'Перемога', title: best.map(t => t.name).join(' та '), podium: teams });

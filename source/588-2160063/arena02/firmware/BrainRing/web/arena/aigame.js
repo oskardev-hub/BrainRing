@@ -46,13 +46,12 @@ const AiGame = {
       if (lib.status !== 200 || !Array.isArray(lib.scenarios)) throw Error(explain(lib));
       const r = await BR.upload(this.ID, BRPack.toJsonl(pkg), lib.scenarios.find(g => g.id === this.ID)?.meta.rev || 0);
       if (!r.ok) throw Error('Лампа не прийняла гру: ' + explain(r));
-      const before = App.state?.arena?.session, own = App.usePackageTeams;
-      App.usePackageTeams = true;
-      try { await startScenario(this.ID, rehearsal, r.rev); } finally { App.usePackageTeams = own; }
+      const before = App.state?.arena?.session;
+      await startScenario(this.ID, rehearsal, r.rev);
       if (!this.owns(App.state) || App.state.arena.session === before) return;
       this.memory(m => { m.run = { session: App.state.arena.session, sha: game.sha, active: {}, state: null }; });
       this.stop(); this.busy = null; await this.attach(App.state);
-      for (const t of def.teams) if (t.score) this.score(t.id, t.score, 'Стартовий рахунок');
+      for (const t of def.teams) if (t.score && t.id <= App.state.teams.length) this.score(t.id, t.score, 'Стартовий рахунок');
       render();
     } finally { this.busy = null; }
   },
@@ -65,17 +64,56 @@ const AiGame = {
       if (!blob) { this.missing = session; return; }
       const def = await HtmlGame.read(blob);
       if (App.state?.arena?.session !== session) return;
-      this.session = session; this.def = def; this.active = saved.active || {}; this.own = {}; this.round = null; this.last = null; this.missing = 0; this.chain = Promise.resolve();
+      this.session = session; this.def = def; this.active = saved.active || {}; this.shared = ''; this.tapped = App.state.taps?.[0] || 0; this.own = {}; this.round = null; this.last = null; this.missing = 0; this.chain = Promise.resolve();
       const put = change => this.memory(m => { if (m.run?.session === session) change(m.run); });
       this.run = HtmlGame.start({ def, teams: this.teams(App.state), state: saved.state, storage: saved.storage, look: this.look(),
         save: () => put(run => { run.state = this.run.state; run.storage = this.run.storage; }), finished: () => { this.all(); render(); },
         driver: { open: o => this.open(o), close: () => this.close(), verdict: (t, ok) => this.verdict(t, ok), score: (t, d, why) => this.score(t, d, why),
           active: (t, on) => { this.active[t] = on; put(run => { run.active = this.active; }); } } });
+      this.run.drawn = () => this.share(); this.share();
       this.stage = el('div', { class: 'ai-stage' });
       this.node = this.layout();
       this.run.mount(this.window && !this.window.closed ? this.hallPlace() : this.stage);
     } catch (e) { this.missing = session; toast(e.message, 5000, 'bad'); }
     finally { this.loading = 0; if (App.tab === 'game') render(); }
+  },
+  // The phone's remote shows this panel through the lamp and sends back a choice.
+  share() {
+    clearTimeout(this.sharing);
+    this.sharing = setTimeout(async () => {
+      const run = this.run, session = this.session; if (!run) return;
+      const theme = document.getElementById('theme'), sheet = { ...run.sheet(), session, season: theme.value, seasons: [...theme.options].map(o => ({ id: o.value, label: o.text })) }, sign = JSON.stringify(sheet);
+      if (sign === this.shared) return;
+      const v = Date.now(), pack = () => new TextEncoder().encode(JSON.stringify({ v, ...sheet }));
+      let body = pack(); if (body.length > 8000) { sheet.text = sheet.text.slice(0, 150); body = pack(); }
+      if (body.length > 8000) { sheet.board = []; sheet.fields = []; sheet.text = 'Завелике поле для телефона. Керуйте на ноутбуці.'; body = pack(); }
+      this.sheetAt = v; this.shared = sign;
+      const r = await BR.request('PUT', 'panel', body).catch(() => 0);
+      if (!r || !r.ok) { this.shared = ''; clearTimeout(this.sharing); if (this.run === run) this.sharing = setTimeout(() => this.share(), 700); }
+    }, 60);
+  },
+  async chosen() {
+    const run = this.run, c = await BR.patient(() => BR.json('GET', 'panel?choice')).catch(() => 0);
+    if (run !== this.run) return;
+    this.shared = ''; this.share(); // the phone waits for this answer even if nothing changes
+    if (c.v !== this.sheetAt) return; // chosen on a panel that has changed since
+    if (c.season) { const main = document.getElementById('theme'); main.value = c.season; main.dispatchEvent(new Event('change')); } else run.choose(c.id, c.values);
+  },
+  // «Літня» on the pult turns the running game to summer at once.
+  watch() {
+    new MutationObserver(() => {
+      const next = this.look(), sign = JSON.stringify(next);
+      if (this.run && sign !== this.looked) this.run.look(next);
+      this.looked = sign;
+      this.share(); if (this.season) this.season.value = document.getElementById('theme').value;
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-season', 'data-still'] });
+  },
+  // The same choice as in the settings, at hand while the game is on.
+  seasons() {
+    const main = document.getElementById('theme'), copy = main.cloneNode(true);
+    copy.removeAttribute('id'); copy.value = main.value;
+    copy.onchange = () => { main.value = copy.value; main.dispatchEvent(new Event('change')); };
+    return copy;
   },
   // The season the host chose for the pult and the hall, or none for «Класична».
   look() {
@@ -90,7 +128,7 @@ const AiGame = {
   queue(job) {
     const run = this.run;
     return this.chain = this.chain.then(() => run && run === this.run ? job() : null).catch(e => {
-      if (run === this.run) { run.fail('Лампа не виконала дію: ' + (e.message || e)); toast('Лампа не виконала дію гри. Перевірте рахунок і повторіть.', 6000, 'bad'); }
+      if (run === this.run) { console.warn(e); toast('Лампа не відповіла, гра ні до чого. Перевірте Wi-Fi і рахунок та повторіть дію.', 8000, 'bad'); }
     });
   },
   async send(op, args, paused) {
@@ -102,7 +140,7 @@ const AiGame = {
       const command = args(s); if (!command) return false;
       App.busy = true;
       let r;
-      try { r = await BR.cmd(op, Object.assign(command, scopeOf(s))); App.epoch++; await confirmState(); } finally { App.busy = false; }
+      try { r = await BR.cmd(op, Object.assign(command, scopeOf(s)), 20000); App.epoch++; await confirmState(); } finally { App.busy = false; }
       if (r.ok) return true;
       if (r.status === 401) { pairing(); throw Error('потрібен вхід'); }
       if (!['stale', 'busy', 'paused'].includes(r.err)) throw Error(explain(r));
@@ -165,6 +203,11 @@ const AiGame = {
     const a = s.arena, before = this.last, round = this.round, run = this.run;
     this.last = { phase: a.phase, q: a.q, play: a.play, eligible: s.teams.map(t => t.eligible !== false), scores: s.teams.map(t => t.score) };
     run.pause(!!a.paused);
+    // Every contact since the last look: a team's button at any moment, the host's button.
+    const [count = 0, ...last] = s.taps || [], fresh = count > this.tapped ? last.slice(this.tapped - count) : [];
+    this.tapped = count;
+    if (s.panel === 0 && this.shared) { this.shared = ''; this.share(); } // the lamp restarted
+    for (const code of fresh) if (code === 34) this.chosen(); else if (code >= 32) run.hostButton(code === 33); else run.input('tap', { team: code + 1 });
     if (JSON.stringify(run.list()) !== JSON.stringify(this.teams(s))) run.teams(this.teams(s), (id, delta) => {
       const mine = this.own[id] === delta; if (mine) this.own[id] = 0; return mine ? 'game' : 'host';
     });
@@ -225,6 +268,7 @@ const AiGame = {
             if (delta && team >= 0) act('score.adjust', { team, delta, q: -1, reason: 'Виправлення ведучого' });
           } }, 'Додати'))),
         el('div', { class: 'panel' }, el('h2', {}, 'Керування'), el('div', { class: 'row' }, this.pauseButton, el('button', { class: 'grow', onclick: () => this.openHall() }, 'Вікно залу')),
+          el('label', {}, 'Сезон гри й пульта', this.season = this.seasons()),
           el('div', { class: 'row' }, this.end), el('p', { class: 'muted small-text' }, 'Ці дії працюють окремо від файлу гри. Не закривайте пульт до кінця гри.'))));
   },
   // Keeps the same nodes: replacing them would reload the running page.
@@ -246,34 +290,134 @@ const AiGame = {
     this.scores.replaceChildren(...s.teams.map(t => el('div', { style: { '--c': t.color }, class: a.phase === 'answer' && s.teams[a.player] === t ? 'on' : '' }, el('span', {}, t.name), el('b', {}, t.score))));
     if (this.who.children.length !== s.teams.length) this.who.replaceChildren(...s.teams.map((t, i) => el('option', { value: i }, t.name)));
     App.keys.pause = () => this.pauseButton.click();
-    App.keys.primary = () => { const main = this.run.panel.querySelectorAll('.ai-actions .primary:not(:disabled)'); if (main.length === 1 && !a.paused) main[0].click(); };
+    App.keys.primary = () => { if (!a.paused) this.run.primary(); };
   },
   list() {
     const games = this.memory().games;
-    return games.length ? el('div', { class: 'panel', id: 'ai-games' }, el('h2', {}, 'Ігри від ШІ'), el('p', { class: 'muted small-text' }, 'Зберігаються в цьому браузері. Для іншого комп’ютера відкрийте там той самий ZIP.'),
-      el('div', { class: 'list' }, games.map(g => el('div', { class: 'item game-row' }, el('b', { class: 'grow' }, g.title), el('div', { class: 'row' },
+    return games.length ? el('div', { id: 'ai-games' },
+      el('div', { class: 'list' }, games.map(g => el('div', { class: 'item game-row', style: { '--h': [...g.title].reduce((n, c) => n * 31 + c.codePointAt(0) & 1023, 7) % 360 } },
+        el('i', { 'aria-hidden': 'true' }, [...g.title][0]), el('b', { class: 'grow' }, g.title), el('div', { class: 'row' },
         el('button', { class: 'primary small', onclick: () => fileAction(() => this.launch(g, false)) }, 'Грати'),
         el('button', { class: 'small', onclick: () => fileAction(() => this.launch(g, true)) }, 'Репетиція'),
         el('button', { class: 'ghost small', onclick: async () => {
           if (!await ask(`Прибрати «${g.title}»?`, 'Гра зникне зі списку в цьому браузері. ZIP на комп’ютері залишиться.', 'Прибрати', { danger: true })) return;
           this.memory(m => { m.games = m.games.filter(x => x.id !== g.id); }); if (App.tab === 'library') renderLibrary(); else render();
-        } }, 'Прибрати')))))) : null;
+        } }, 'Прибрати'))))),
+      el('p', { class: 'muted small-text' }, 'Ігри від ШІ зберігаються в цьому браузері. На іншому комп’ютері відкрийте той самий ZIP.')) : null;
   },
-  kitPanel() {
-    return el('div', { class: 'panel' }, el('h2', {}, 'Гра від ШІ'),
-      el('p', { class: 'muted small-text' }, 'Скачайте набір і киньте його в ChatGPT. Опишіть будь-яку гру своїми словами. Він поверне один ZIP: відкрийте його тут.'),
-      el('div', { class: 'row' }, el('button', { class: 'small primary', onclick: () => fileAction(async () => {
-        // The season scenes are the hall's own file: the lamp has no room for a second copy.
-        // The same goes for the runtime inside proba.html.
-        const got = await Promise.all(['ai-kit.zip', 'scenery.js', 'zip.js', 'htmlgame.js'].map(n => fetch('/arena/scenarios/' + n)));
-        if (got.some(r => !r.ok)) throw Error('Набір не завантажився. Повторіть.');
-        const [kit, scenes] = got, libs = (await got[2].text() + ';\n' + await got[3].text()).replaceAll('<!--', '<\\!--'), list = [{ name: 'gra/sezon.js', data: await scenes.blob() }];
-        for (const f of await BRZip.read(await kit.blob())) {
-          const data = await f.blob();
-          list.push({ name: f.name, data: f.name === 'proba.html' ? (await data.text()).replace('<script id="libs"></script>', () => '<script>' + libs + '<\/script>') : data });
-        }
-        await saveText('BrainRing-dlia-SHI.zip', await BRZip.write(list), 'application/zip');
-      }) }, 'Скачати набір для ШІ'), gameFileButton('Відкрити гру', 'small')));
+
+  // ---- «Гра від ШІ»: the kit goes to the chat, the finished ZIP comes back.
+  // A few words become a full brief: with a loose request the assistant never
+  // opens the archive and draws an ordinary web game. Nothing leaves the browser.
+  IDEAS: [
+    ['Рівні й бос', 'Пригода на 4 рівні, у кінці бос'],
+    ['Своя гра', 'Своя гра про кіно, музику, їжу й дивні факти'],
+    ['Колесо фортуни', 'Колесо фортуни, де можна вкрасти бали'],
+    ['Аукціон', 'Аукціон питань зі ставками й картками'],
+    ['Музика', 'Вгадай пісню, мем і фільм'],
+    ['Здивуй мене', 'Здивуй мене, вигадай усе сам']],
+  WISHES: [
+    [/рівн|уровн|левел|level|раунд/, 'Рівні: кожен рівень це раунд зі своїм правилом, назвою та екраном. Складність і ціна ростуть, між рівнями заставка з рахунком.'],
+    [/бос|ворог|враг|монстр/, 'Бос: намалюй його великим, зі шкалою здоров’я. Правильна відповідь б’є боса, помилка коштує команді балів, останній удар дає бонус. Бос рухається й реагує на удари.'],
+    [/пригод|приключ|подорож|путеш|квест|карт[аиуіоы](?!н)/, 'Мапа: намалюй шлях, яким фігурки команд рухаються за правильні відповіді. На шляху пастки, скрині й короткі дороги.'],
+    [/своя гра|своя игра|вікторин|викторин/, 'Поле запитань: 5 тем по 5 питань, ціна росте. Сховай кота в мішку, у кінці фінал зі ставками.'],
+    [/колес|рулет|фортун/, 'Колесо: велике, з рухом і звуком. Сектори: бали, крадіжка, подвоєння, втрата всього, сюрприз.'],
+    [/аукц|ставк|торг/, 'Торги: приховані ставки або підвищення по колу. Хто виграв лот, той відповідає; помилка коштує ставки.'],
+    [/картк|карточ/, 'Картки: магазин із щитом, подвоєнням, крадіжкою та забороною для суперника.'],
+    [/музик|музы|пісн|песн|мелод|кліп|клип/, 'Музика: бери файли, які я прикріпив. Якщо їх немає, зроби раунд про пісні за текстом, емодзі й фактами та покажи, куди додати мої файли.'],
+    [/фото|картин|відео|видео|мем|фільм|фильм|кіно|кино/, 'Картинки: раунд, де зображення відкривається частинами й дешевшає. Бери мої файли або намалюй свої SVG.'],
+    [/enter|ентер|энтер|клавіш|клавиш|натис|нажим|нажат|кнопк/, 'Керування: зроби реакцію на натискання точно як я описав, через BR.keys, події key і tap (LAMPA.md, «Повне керування натисканнями»). Решту кнопок залиш як є.'],
+    [/діт|дет[ісея]|дитяч|школ/, 'Гравці діти: прості короткі питання, яскраві фігурки, заохочення замість штрафів.'],
+    [/новор|новог|різдв|рожд/, 'Свято: новорічний сюжет, питання, музика й фінал із салютом.']],
+  prompt() {
+    const idea = this.idea?.trim() || this.IDEAS[5][1], wishes = this.WISHES.filter(([is]) => is.test(idea.toLowerCase())).map(w => w[1]);
+    if (!wishes.length) wishes.push('Сюжет, жанр і раунди вигадай сам за цією ідеєю: щонайменше 4 раунди з різними правилами, один із несподіваним поворотом.');
+    return `Зроби повну гру для BrainRing за інструкцією з прикріпленого архіву BrainRing-dlia-SHI.zip.
+
+МОЯ ІДЕЯ: ${idea}
+
+ПЕРШ НІЖ ПОЧАТИ
+Розпакуй архів, прочитай 00-START.md, AGENTS.md, LAMPA.md, DYZAIN.md і MOZHLYVOSTI.md, подивись gra/ та найближчий приклад. Не пиши код, доки не прочитав.
+
+ЩО ЦЕ ЗА ГРА
+Шоу для команд у залі. Люди бачать спільний екран, тиснуть справжні кнопки й відповідають уголос, ведучий керує з пульта. Це не аркада, не гра для одного й не сайт. Команди: ${homeTeams(App.state).map(t => t.name).join(', ')}.
+
+ЯК РОЗГОРНУТИ ІДЕЮ
+${wishes.map(w => '- ' + w).join('\n')}
+- Кожен раунд має свою подачу: де поле, де відлік, де підказки, де дуель двох команд. Правила раунду ведучий пояснює одним реченням із екрана.
+- Мінімум 25 готових питань із відповідями, від легких до складних, без повторів і сумнівних фактів.
+- Початок: заставка й представлення команд. Кінець: напружений фінал, місця по одному, нагородження.
+- Є шанс наздогнати: бонуси, крадіжка або ризик. Передбач нічию, мовчання й помилку всіх.
+
+ДИЗАЙН
+- Власний стиль під тему: кольори, шрифти, намальовані сцени й персонажі, а не стандартні картки.
+- Рух у кожній події: поява питання, натискання, правильна й хибна відповідь, зміна рахунку, перехід між раундами.
+- Музика й звуки. Текст видно з останнього ряду.
+- Пори року: зима, весна, літо й осінь мають свій вигляд. Ведучий перемикає сезон на пульті, і гра одразу змінюється, без перезапуску (BR.season і подія season, DYZAIN.md).
+- Жодних порожніх місць, заготовок і напису «додайте своє».
+
+ДЛЯ ВЕДУЧОГО
+Одне натискання, одна дія. Клітинки, картки й персонажі на екрані натискаються й одразу відкриваються, те саме поле є на пульті (BR.host board). Жодних випадних списків для вибору питання. Завжди видно відповідь і що робити далі. Використай можливості лампи на максимум. Після перезапуску гра продовжується з того самого місця. Основу кнопок, керування й рядка команд сам не змінюй. Якщо змінив, прямо скажи людині, що саме.
+
+ЩО ПОВЕРНУТИ
+Працюй у теці gra/, збери гру командою python3 zibraty.py gra і виправ усі помилки. Потім перевір себе: усі раунди є, рахунок правильний, команда після помилки не блокує гру, фінал показує переможця. Не створюй і не публікуй сайт, не давай посилання. Поверни мені один ZIP-файл для скачування і коротко поясни правила. Нічого не перепитуй: чого я не сказав, виріши сам.`;
+  },
+  // The lamp's address is plain http: there the browser has no navigator.clipboard.
+  async copy() {
+    const text = this.prompt();
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* older way below */ }
+    const area = el('textarea', { value: text, class: 'visually-hidden', readonly: true });
+    document.body.append(area); area.select();
+    try { return document.execCommand('copy'); } catch (e) { return false; } finally { area.remove(); }
+  },
+  async kit() {
+    const copied = await this.copy(), note = 'Набір не завантажився. Повторіть.';
+    // The season scenes are the hall's own file: the lamp has no room for a second copy.
+    // The same goes for the runtime inside proba.html.
+    const got = await Promise.all(['ai-kit.zip', 'scenery.js', 'zip.js', 'htmlgame.js'].map(n => fetch('/arena/scenarios/' + n)));
+    if (got.some(r => !r.ok)) throw Error(note);
+    const [kit, scenes] = got, libs = (await got[2].text() + ';\n' + await got[3].text()).replaceAll('<!--', '<\\!--'), list = [];
+    for (const f of await BRZip.read(await kit.blob())) {
+      let data = await f.blob();
+      if (f.name === 'proba.html') data = (await data.text()).replace('<script id="libs"></script>', () => '<script>' + libs + '<\/script>');
+      if (f.name === '00-START.md') data = await data.text() + '\n---\n' + this.prompt() + '\n';
+      list.push({ name: f.name, data });
+    }
+    list.push({ name: 'gra/sezon.js', data: await scenes.blob() });
+    await saveText('BrainRing-dlia-SHI.zip', await BRZip.write(list), 'application/zip');
+    this.step = 2; render();
+    toast(copied ? 'Файл скачано, промпт скопійовано' : 'Файл скачано. Скопіюйте промпт у кроці 2', 4500);
+  },
+  maker() {
+    const text = el('textarea', { class: 'request', rows: 5, readonly: true, 'aria-label': 'Великий промпт для ШІ', value: this.prompt() }), size = el('small', { role: 'status' });
+    const idea = el('textarea', { id: 'idea', rows: 5, maxlength: 4000, value: this.idea || '', 'data-draft': 'ai.idea', placeholder: 'Наприклад: гра про подорожі, 3 рівні, смішні завдання' });
+    const grow = () => { this.idea = idea.value; text.value = this.prompt(); size.textContent = plural(text.value.length, 'знак', 'знаки', 'знаків'); };
+    idea.addEventListener('input', grow); grow();
+    const step = (n, title, ...body) => el('li', { class: this.step === n ? 'now' : '' }, el('b', {}, title), ...body);
+    return el('section', { class: 'maker', 'aria-label': 'Гра від ШІ' },
+      el('div', { class: 'maker-idea' },
+        el('span', { class: 'eyebrow' }, 'Гра від ШІ'),
+        el('h1', {}, 'Кілька слів. Ціла гра.'),
+        el('p', {}, 'Напишіть коротко, що хочете. Сайт розгорне це у великий промпт, а ChatGPT зробить гру для ваших кнопок.'),
+        el('div', { class: 'brief' },
+          el('div', {}, el('label', { for: 'idea' }, 'Ваша ідея'), idea,
+            el('div', { class: 'ideas', role: 'group', 'aria-label': 'Готові ідеї' }, this.IDEAS.map(([name, about]) => el('button', { class: 'small', onclick: () => { idea.value = about; grow(); } }, name)))),
+          el('div', {}, el('div', { class: 'brief-title' }, 'Промпт для ШІ', size), text))),
+      el('ol', { class: 'steps' },
+        step(1, 'Візьміть набір', el('p', {}, 'Скачається один файл, а великий промпт скопіюється сам.'),
+          el('button', { class: 'primary', 'data-focus': 'ai.kit', onclick: () => fileAction(() => this.kit()) }, 'Скачати набір для ШІ')),
+        step(2, 'Киньте його в ChatGPT', el('p', {}, 'Прикріпіть файл, вставте промпт і надішліть. Свої фото й музику киньте туди ж.'),
+          el('div', { class: 'row' }, el('a', { class: 'button', href: 'https://chatgpt.com/', target: '_blank', rel: 'noopener noreferrer' }, 'Відкрити ChatGPT ↗'),
+            el('button', { class: 'ghost', 'data-focus': 'ai.copy', onclick: async () => { if (await this.copy()) toast('Промпт скопійовано'); else { text.focus(); text.select(); } } }, 'Скопіювати'))),
+        step(3, 'Відкрийте готову гру', el('p', {}, 'ШІ поверне один ZIP. Перетягніть його сюди або виберіть файл.'), gameFileButton('Вибрати ZIP від ШІ'))),
+      this.help());
+  },
+  help() {
+    return rememberedDetails('ai.help', 'maker-help', 'Щось не виходить?', [el('ul', {},
+        el('li', {}, 'ШІ зробив сайт або дав посилання: напишіть «Прочитай AGENTS.md з архіву й поверни ZIP».'),
+        el('li', {}, 'Гра показала помилку: натисніть «Скопіювати для ШІ» і вставте в той самий чат.'),
+        el('li', {}, 'Хочете щось змінити: напишіть це в той самий чат, він поверне новий ZIP.'))]);
   }
 };
 setInterval(() => AiGame.tick(), 200);
+AiGame.watch();

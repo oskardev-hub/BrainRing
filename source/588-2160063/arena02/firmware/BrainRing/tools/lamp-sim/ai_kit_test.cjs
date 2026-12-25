@@ -22,9 +22,15 @@ const { shots } = require('./web_sim.cjs');
     const open = () => p.locator('#state', { hasText: 'Кнопки відкрито' }).waitFor();
     const game = async name => { await p.locator('#list').getByRole('button', { name, exact: true }).click(); await p.locator('#title', { hasText: name }).waitFor(); };
 
-    await act('Почати гру'); await act('Космос 200');
+    await act('Почати гру');
+    // A visible lot names the choosing team; it glows in its own colour until a question is chosen.
+    const picks = i => hall.locator(`.team.pick[data-team="${i}"]`).waitFor(); await hall.locator('#teams:not(.lot) .team.pick').waitFor();
+    assert.equal(await hall.locator('.team.pick').evaluate(t => getComputedStyle(t).animationName), 'neon'); await shot(p, 'kit-chooser');
+    await hall.locator('.team').nth(2).click(); await picks(3); await p.locator('.ai-actions button', { hasText: /^Обирає / }).first().click(); await picks(1);
+    await act('Космос 200');
     await hall.locator('img').waitFor();
     assert.ok(await hall.locator('img').evaluate(async i => { await i.decode(); return i.naturalWidth > 0; }), 'picture from the archive');
+    assert.equal(await hall.locator('.pick, .hot').count(), 0, 'nobody is lit before a press');
     await buzz(4); await hall.locator('.off', { hasText: 'Помаранчеві' }).waitFor();
     await act('Відкрити кнопки'); await buzz(2); await buzz(1); // only the first counts
     await hall.locator('#splash', { hasText: 'Блакитні' }).waitFor(); await hall.locator('#splash').waitFor({ state: 'detached' }); await hall.locator('.hot', { hasText: 'Блакитні' }).waitFor(); await shot(p, 'kit-base');
@@ -58,7 +64,7 @@ const { shots } = require('./web_sim.cjs');
     for (let i = 0; i < 3; i++) await act('Наступна команда'); await act('До кубиків');
     for (let i = 0; i < 40 && !await p.locator('.ai-actions').getByRole('button', { name: 'До магазину' }).count(); i++) { await act('Кинути'); await p.waitForTimeout(150); }
     await hall.locator('.dice b').first().waitFor(); await shot(p, 'kit-dice'); await act('До магазину');
-    const card = async (who, what, target, how) => { const f = p.locator('.ai-fields select'); await f.nth(0).selectOption(String(who)); await f.nth(1).selectOption(what); await f.nth(2).selectOption(String(target)); await act(how); };
+    const card = async (who, what, target, how) => { const f = p.locator('.ai-fields select'), set = (n, v) => f.nth(n).evaluate((s, v) => { const i = [...s.options].findIndex(o => o.value === v), g = s.parentNode.querySelector('.ai-pick'); if (g) g.children[i].click(); else s.selectedIndex = i; }, v); await set(0, String(who)); await set(1, what); await set(2, String(target)); await act(how); };
     await card(1, 'x2', 0, 'Купити'); await p.getByText('Куплено: Подвоєння').waitFor(); await has(1, 200);
     await card(1, 'x2', 0, 'Купити'); await p.getByText('Більше купити не можна').waitFor(); await has(1, 200);
     await card(1, 'x2', 0, 'Використати'); await p.getByText('«Подвоєння» діє').waitFor(); await card(2, 'block', 0, 'Купити'); await p.getByText('Куплено: Тиша').waitFor(); await card(2, 'block', 3, 'Використати'); await p.getByText('«Тиша суперникові» діє').waitFor(); await shot(p, 'kit-shop');
@@ -80,6 +86,13 @@ const { shots } = require('./web_sim.cjs');
     for (const [value, season, garland] of [['snow newYear', 'snow', 1], ['spring', 'spring', 0], ['summer', 'summer', 0], ['autumn', 'autumn', 0]]) {
       await game('Поле запитань'); await p.locator('#again').click(); await p.locator('#season').selectOption(value); await act('Почати гру'); await hall.locator('#scenery').waitFor({ state: 'attached' });
       assert.deepEqual(await look(), { season, scene: true, moves: true, garland, flakes: 0 }); await shot(p, 'kit-season-' + season); await clean();
+    }
+    // The season follows the host's choice in the middle of the game, without a restart.
+    await game('Поле запитань'); await p.locator('#season').selectOption('snow newYear'); await p.locator('#again').click(); await act('Почати гру'); await hall.locator('.board').waitFor();
+    await hall.locator('body').evaluate(b => { b.dataset.same = '1'; });
+    for (const [value, garland] of [['summer', 0], ['autumn', 0], ['snow newYear', 1]]) {
+      await p.locator('#season').selectOption(value); await hall.locator(`html[data-season=${value.split(' ')[0]}]`).waitFor();
+      assert.equal(await hall.locator('body[data-same] .board').count(), 1, 'the same page goes on'); assert.equal((await look()).garland, garland); await clean();
     }
     await p.locator('#season').selectOption('snow newYear'); await game('Аукціон знань'); await hall.locator('.flake').first().waitFor(); assert.equal((await look()).scene, false); await shot(p, 'kit-season-theme');
     const now = ['snow', 'spring', 'summer', 'autumn'][Math.floor(((new Date().getMonth() + 1) % 12) / 3)];
@@ -134,7 +147,7 @@ const { shots } = require('./web_sim.cjs');
     const kit = fs.readFileSync(path.join(fw, 'web/arena/ai-kit.zip'));
     await p.setInputFiles('#open', { name: 'kit.zip', mimeType: 'application/zip', buffer: kit }); await p.getByText('Це набір для ШІ').waitFor();
     const names = (await zip.read(new Blob([kit]))).map(e => e.name);
-    for (const n of ['AGENTS.md', 'LAMPA.md', 'DYZAIN.md', 'MOZHLYVOSTI.md', 'gra/scena.js', 'gra/pravyla.js', 'pryklady/arena/gra.js', 'proba.html', 'zibraty.py', 'gra/game.json', 'pryklady/koleso/gra.js', 'ПОЧНИ-ТУТ.txt']) assert.ok(names.includes(n), n);
+    for (const n of ['AGENTS.md', 'LAMPA.md', 'DYZAIN.md', 'MOZHLYVOSTI.md', 'gra/scena.js', 'gra/pravyla.js', 'pryklady/arena/gra.js', 'proba.html', 'zibraty.py', 'gra/game.json', 'pryklady/koleso/gra.js', '00-START.md']) assert.ok(names.includes(n), n);
     await p.setViewportSize({ width: 390, height: 844 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'phone width'); await shot(p, 'kit-phone');
     assert.deepEqual(errors, ['пізня помилка']); console.log('ai kit: ok');

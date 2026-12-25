@@ -8,6 +8,7 @@ const SHOW = {
   music: '',              // тиха музика на полі, 'media/fon.mp3'
   pressSeconds: 20,       // скільки чекаємо натискання
   answerSeconds: 10,      // скільки думає команда
+  chooser: 'lot',         // хто обирає питання: lot жереб перед кожним, winner хто відповів правильно
   // Що показати, коли команда натиснула. Ключ: номер команди.
   // 1: { photo: 'media/zhovti.jpg', video: 'media/zhovti.mp4', sound: 'media/zhovti.mp3', text: 'Ми знаємо!' }
   press: {}

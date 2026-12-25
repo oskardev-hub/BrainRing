@@ -78,17 +78,19 @@ const BR = {
     }
     throw Error('Список сценаріїв завеликий');
   },
-  async cmd(op, args) {
+  // `patience` ms: ask again after a lost reply, with the very same cid, n and
+  // body. The lamp remembers it and answers without doing the action twice.
+  async cmd(op, args, patience = 0) {
     if (this.n >= 0xffffffff) { this.cid = requestIdentity(); this.n = 0; }
     const n = ++this.n;
-    const body = Object.assign({ cid: this.cid, n, op }, args || {});
+    const body = Object.assign({ cid: this.cid, n, op }, args || {}), until = Date.now() + patience;
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
         const r = await this.json('POST', 'cmd', body);
         if (r.status === 503 && ['busy', 'memory'].includes(r.err) && attempt < 3) { await sleep(300 * (attempt + 1)); continue; }
         if (this.channel) this.channel.postMessage({ poke: Date.now() });
         return r;
-      } catch (e) { return { ok: false, err: 'unconfirmed', message: 'Не вдалося підтвердити дію. Перечитайте стан лампи перед повтором.' }; }
+      } catch (e) { if (Date.now() < until) { attempt--; await sleep(250); continue; } return { ok: false, err: 'unconfirmed', message: 'Не вдалося підтвердити дію. Перечитайте стан лампи перед повтором.' }; }
     }
     return { ok: false, err: 'busy' };
   },

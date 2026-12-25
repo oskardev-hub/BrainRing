@@ -122,8 +122,13 @@ final class RemotePresentation {
     // A later hall update can still be pending after the clock revision was
     // saved. The lamp must echo this clock fence independently of revision.
     if (gate instanceof Boolean) path += "&timerGate=" + (Boolean.TRUE.equals(gate) ? 1 : 0);
+    // An AI-made game: its page on the laptop changed its controls.
+    if (state.has("panel")) path += "&panel=" + state.optLong("panel");
     return path;
   }
+
+  /** The game is a page on the laptop; the lamp's own question is only its carrier. */
+  static boolean pageGame(JSONObject a) { return a != null && "hra-vid-shi".equals(a.optString("scenario")); }
 
   static Action action(JSONObject a) {
     if (!running(a)) return Action.NONE;

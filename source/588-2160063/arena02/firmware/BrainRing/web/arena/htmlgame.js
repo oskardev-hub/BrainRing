@@ -5,7 +5,7 @@
 // the lamp (aigame.js) or the simulator inside the AI kit (proba.html).
 'use strict';
 const HtmlGame = (() => {
-  const FORMAT = 'brainring.html', EVENTS = ['press', 'falseStart', 'closed', 'time', 'action', 'pause', 'resume', 'score'];
+  const FORMAT = 'brainring.html', EVENTS = ['press', 'falseStart', 'closed', 'time', 'action', 'pause', 'resume', 'score', 'key', 'tap', 'season'];
   const LIMIT = { files: 5000, bytes: 512 * 1048576, save: 1048576, teams: 32, actions: 200, fields: 100, seconds: 86400 };
   const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', txt: 'text/plain', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg',
     jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', mp4: 'video/mp4',
@@ -37,14 +37,14 @@ const HtmlGame = (() => {
       get season() { return look.season || ''; }, get newYear() { return !!look.newYear; }, get still() { return !!look.still; },
       team: id => plain(teams.find(t => t.id === id)),
       ready(fn) { ready = fn; if (started) begin(); },
-      on(name, fn) { if (!EVENTS.includes(name)) problem('Невідома подія «' + name + '». Є: ' + EVENTS.join(', '), 'BR.on'); (handlers[name] = handlers[name] || []).push(fn); },
+      on(name, fn) { if (name === 'key' || name === 'tap') send('listen'); if (!EVENTS.includes(name)) problem('Невідома подія «' + name + '». Є: ' + EVENTS.join(', '), 'BR.on'); (handlers[name] = handlers[name] || []).push(fn); },
       buttons: { open: o => send('open', o || {}), close: () => send('close') },
       timer: { start: seconds => send('timer', { seconds }), stop: () => send('timer', { seconds: 0 }), add: seconds => send('more', { seconds }) },
       right: (team, points, reason) => send('verdict', { team, delta: points || 0, reason, ok: true }),
       wrong: (team, points, reason) => send('verdict', { team, delta: -(points || 0), reason, ok: false }),
       score: (team, delta, reason) => send('score', { team, delta, reason }),
       active: (team, on) => send('active', { team, on: !!on }),
-      host: panel => send('host', panel), save: data => send('save', data), finish: () => send('finish'), file
+      host: panel => send('host', panel), keys: list => send('keys', list || []), save: data => send('save', data), finish: () => send('finish'), file
     };
     window.BR = new Proxy(BR, { get(t, k) {
       if (typeof k === 'string' && !(k in t)) problem('У BR немає «' + k + '». Дивись LAMPA.md', Error().stack);
@@ -141,10 +141,18 @@ const HtmlGame = (() => {
         for (const [name, value] of [['localStorage', storage(data.storage || {})], ['sessionStorage', storage()]]) Object.defineProperty(window, name, { configurable: true, value });
         try { build(data.files, data.entry); } catch (x) { crash(x); }
       } else if (key && e.data.br === key) {
+        if (op === 'season') {
+          look = data;
+          // A page with season scenes but no handler of its own still follows the pult.
+          const root = document.documentElement; root.toggleAttribute('data-still', !!look.still);
+          if (!handlers.season && 'season' in root.dataset && look.season) root.dataset.season = look.season;
+        }
         if (op === 'teams') teams = data; else if (op === 'ping') send('pong'); else if (EVENTS.includes(op)) emit(op, data);
       }
     }
     function listen() {
+      // The page has the focus after a click on it: its keys count like the pult's own.
+      addEventListener('keydown', e => { if (handlers.key && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target.closest && e.target.closest('input,textarea,select'))) send('key', { key: e.key === ' ' ? 'Space' : e.key, code: e.code }); });
       addEventListener('message', message);
       addEventListener('error', e => { if (e.message) problem(e.message, (e.filename || '') + ':' + e.lineno + ' ' + (e.error && e.error.stack || '')); });
       addEventListener('unhandledrejection', e => crash(e.reason));
@@ -194,11 +202,11 @@ const HtmlGame = (() => {
   // It answers with run.input('press' | 'closed' | 'falseStart') and run.teams().
   function start({ def, teams, state, storage, look, driver, save, finished }) {
     let frame = null, host = null, key = '', booted = false, timer = 0, paused = false, pong = 0, win = null, last = performance.now(), dead = false;
-    const errors = [], run = { speed: 1, over: false, errors, state: state === undefined ? null : state, storage: storage || {} };
+    const errors = [], run = { speed: 1, over: false, errors, own: [], listens: false, state: state === undefined ? null : state, storage: storage || {} };
     let list = structuredClone(teams);
     const hostTitle = dom('h2'), hostText = dom('p', { className: 'ai-text' }), answer = dom('p', { className: 'ai-answer' });
-    const fields = dom('div', { className: 'ai-fields' }), actions = dom('div', { className: 'ai-actions' });
-    const panel = dom('div', { className: 'panel ai-host' }, hostTitle, hostText, answer, fields, actions);
+    const fields = dom('div', { className: 'ai-fields' }), actions = dom('div', { className: 'ai-actions' }), board = dom('div', { className: 'ai-actions ai-board' });
+    const panel = dom('div', { className: 'panel ai-host' }, hostTitle, hostText, answer, fields, board, actions);
     const errorText = dom('pre'), manual = dom('textarea', { readOnly: true, hidden: true, ariaLabel: 'Звіт для ШІ' }), copied = dom('span', { role: 'status' });
     const errorBox = dom('div', { className: 'panel ai-errors', hidden: true }, dom('h2', {}, 'Помилки гри'), errorText,
       dom('div', { className: 'row' }, dom('button', { className: 'primary', type: 'button', onclick: copy }, 'Скопіювати для ШІ'), copied), manual);
@@ -245,6 +253,10 @@ const HtmlGame = (() => {
       active(d) { const t = known(d && d.team, 'BR.active'); if (t) { t.active = d.on === true; driver.active(t.id, t.active); post('teams', list); } },
       save(d) { if (JSON.stringify(d).length > LIMIT.save) return fail('BR.save: збереження більше за 1 МБ'); run.state = d; if (save) save(); },
       storage(d) { if (JSON.stringify(d).length > LIMIT.save) return fail('localStorage: понад 1 МБ'); run.storage = d; if (save) save(); },
+      listen() { run.listens = true; },
+      // These keys belong to the page. 'host' is the lamp's physical host button.
+      keys(d) { run.listens = true; run.own = Array.isArray(d) ? d.slice(0, 100).map(String) : []; },
+      key(d) { post('key', { key: text(d && d.key, 40), code: text(d && d.code, 40), hold: false }); },
       host(d) { host = d && typeof d === 'object' ? d : {}; draw(); },
       finish() { if (run.over) return; run.over = true; timer = 0; driver.close(); if (finished) finished(); }
     };
@@ -259,13 +271,25 @@ const HtmlGame = (() => {
         for (const k of ['min', 'max', 'step']) if (Number.isFinite(f[k])) input[k] = f[k];
         if (f.type === 'checkbox') input.checked = !!f.value; else if (f.value !== undefined && f.value !== null) input.value = f.value;
         input.read = () => f.type === 'select' ? (options[input.selectedIndex] || { value: null }).value : f.type === 'checkbox' ? input.checked : f.type === 'number' || f.type === 'range' ? input.value === '' ? null : Number(input.value) : input.value.slice(0, 20000);
-        input.dataset.id = f.id; return dom('label', {}, text(f.label, 80), input);
+        input.dataset.id = f.id; input.ariaLabel = text(f.label, 80);
+        // A short choice is a row of buttons: one tap instead of a list to open.
+        if (f.type === 'select' && options.length > 1 && options.length < 13) {
+          const row = dom('div', { className: 'ai-pick', role: 'group', ariaLabel: text(f.label, 80) }), mark = () => [...row.children].forEach((b, i) => b.setAttribute('aria-pressed', i === input.selectedIndex));
+          row.append(...options.map((o, i) => dom('button', { type: 'button', onclick() { input.selectedIndex = i; mark(); } }, text(o.label, 100)))); mark();
+          input.hidden = true; return dom('div', {}, text(f.label, 80), row, input);
+        }
+        return dom('label', {}, text(f.label, 80), input);
       }));
+      const act = id => { const values = {}; for (const i of fields.querySelectorAll('[data-id]')) values[i.dataset.id] = i.read(); post('action', { id, values }); };
+      const cols = (Array.isArray(d.board) ? d.board : []).slice(0, 12); board.hidden = !cols.length; board.style.setProperty('--n', cols.length);
+      board.replaceChildren(...cols.map(c => dom('div', {}, dom('b', {}, text(c.title, 60)), ...(Array.isArray(c.cells) ? c.cells : []).slice(0, 20).map(x =>
+        dom('button', { type: 'button', disabled: !!(x.done || x.locked) || paused || run.over, value: String(x.id), ariaLabel: text(c.title, 60) + ' ' + text(x.label, 80), onclick: () => act(String(x.id)) }, text(x.label, 80))))));
       actions.replaceChildren(...(Array.isArray(d.actions) ? d.actions : []).slice(0, LIMIT.actions).filter(a => usable(a, 'дія')).map(a => dom('button', {
-        type: 'button', className: { main: 'primary', ok: 'ok', bad: 'bad' }[a.style] || '', disabled: !!a.disabled || paused || run.over, style: /^#[0-9a-f]{6}$/i.test(a.color) ? 'background:' + a.color + ';color:' + (parseInt(a.color.slice(1, 3), 16) * 3 + parseInt(a.color.slice(3, 5), 16) * 6 + parseInt(a.color.slice(5), 16) > 1400 ? '#101312' : '#fff') : '',
-        onclick() { const values = {}; for (const i of fields.querySelectorAll('[data-id]')) values[i.dataset.id] = i.read(); post('action', { id: a.id, values }); }
+        type: 'button', value: a.id, className: { main: 'primary', ok: 'ok', bad: 'bad' }[a.style] || '', disabled: !!a.disabled || paused || run.over, style: /^#[0-9a-f]{6}$/i.test(a.color) ? 'background:' + a.color + ';color:' + (parseInt(a.color.slice(1, 3), 16) * 3 + parseInt(a.color.slice(3, 5), 16) * 6 + parseInt(a.color.slice(5), 16) > 1400 ? '#101312' : '#fff') : '',
+        onclick: () => act(a.id)
       }, text(a.label, 80) || a.id)));
       fields.hidden = !fields.children.length; answer.hidden = !answer.textContent;
+      if (run.drawn) run.drawn();
     }
     function message(e) {
       const m = e.data;
@@ -280,12 +304,31 @@ const HtmlGame = (() => {
     run.mount = place => {
       if (win) try { win.removeEventListener('message', message); } catch (e) { /* window closed */ }
       if (frame) { try { frame.remove(); } catch (e) { /* window closed */ } driver.close(); }
-      timer = 0; host = null; booted = false; key = 'g' + Math.random().toString(36).slice(2) + Date.now(); draw();
+      timer = 0; host = null; booted = false; run.own = []; run.listens = false; key = 'g' + Math.random().toString(36).slice(2) + Date.now(); draw();
       win = place.ownerDocument.defaultView; win.addEventListener('message', message);
       frame = place.ownerDocument.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock'); frame.allow = 'autoplay *; fullscreen *; gamepad *'; frame.title = 'Екран гри'; frame.srcdoc = PAGE;
       place.replaceChildren(frame);
     };
     run.input = post;
+    run.look = next => { look = next; post('season', next || season()); };
+    // The page always hears the key. True: it asked to handle this one alone.
+    run.key = (key, code = '', hold = false) => {
+      if (!booted || paused || run.over) return false;
+      post('key', { key, code, hold }); return run.own.includes(key) || !!code && run.own.includes(code);
+    };
+    // The same panel for the phone, and the phone's choice pressed on it here.
+    run.sheet = () => {
+      const button = b => ({ id: b.value, label: b.textContent, style: b.className || undefined, off: b.disabled || undefined });
+      return { title: hostTitle.textContent, text: hostText.textContent.slice(0, 700), answer: answer.textContent.slice(0, 300),
+        fields: [...fields.querySelectorAll('[data-id]')].map(i => ({ id: i.dataset.id, label: i.ariaLabel, type: i.type, value: i.type === 'checkbox' ? i.checked : i.options ? i.selectedIndex : i.value, options: i.options && [...i.options].map(o => o.text) })),
+        board: [...board.children].map(c => ({ title: c.firstChild.textContent, cells: [...c.querySelectorAll('button')].map(button) })), actions: [...actions.children].map(button) };
+    };
+    run.choose = (id, values = {}) => {
+      for (const i of fields.querySelectorAll('[data-id]')) if (i.dataset.id in values) { const v = values[i.dataset.id]; if (i.options) i.selectedIndex = v; else if (i.type === 'checkbox') i.checked = !!v; else i.value = v; }
+      const b = [...panel.querySelectorAll('.ai-actions button')].find(b => b.value === id && !b.disabled); if (b) b.click();
+    };
+    run.primary = () => { const main = actions.querySelectorAll('.primary:not(:disabled)'); if (main.length === 1) main[0].click(); };
+    run.hostButton = hold => { if (!run.key('host', '', hold) && !hold) run.primary(); };
     run.fail = fail; run.showErrors = showErrors;
     run.teams = (next, by) => {
       const before = list; list = next.map(t => ({ ...t, active: (before.find(x => x.id === t.id) || t).active }));

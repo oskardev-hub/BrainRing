@@ -16,19 +16,21 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;padding:16p
 .panel{background:#1b1f29;border-radius:14px;padding:16px;display:grid;gap:12px}.ai-errors{background:#4a1626}pre,.ai-text{white-space:pre-wrap;overflow-wrap:anywhere}pre{font-size:13px;max-height:180px;overflow:auto}textarea{width:100%;min-height:90px}
 .ai-answer{color:#ffd23f;font-weight:700}.ai-fields{display:grid;gap:8px}.ai-fields label{display:grid;gap:4px;color:#a9afbd;font-size:14px}.ai-fields input,.ai-fields select{background:#101218;color:#f4f1ea;font-size:16px;width:100%}.ai-fields input[type=checkbox]{width:28px;min-height:28px}
 .ai-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.ai-pick{display:flex;flex-wrap:wrap;gap:8px}.ai-pick button{min-height:48px}.ai-pick [aria-pressed=true]{outline:3px solid currentColor;outline-offset:-3px;font-weight:800}.ai-board{grid-template-columns:repeat(var(--n),minmax(0,1fr))}.ai-board>div{display:grid;gap:8px;align-content:start}.ai-board b{font-size:14px;text-align:center;overflow-wrap:anywhere;min-height:2.6em}.ai-board button{padding:6px 2px;font-size:20px;font-weight:800;width:100%}[hidden].ai-board{display:none}
 #buzz{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:10px}#buzz button{background:none;padding:4px;display:grid;justify-items:center;gap:6px;font-size:14px;overflow-wrap:anywhere}
 #buzz i{width:72px;height:72px;border-radius:50%;background:radial-gradient(circle at 38% 28%,#fff9,transparent 34%),var(--c);box-shadow:0 7px 0 color-mix(in srgb,var(--c) 55%,#000),0 0 0 6px #0007;font:700 26px/72px system-ui;color:#0009}#buzz button:active i{transform:translateY(5px);box-shadow:0 2px 0 color-mix(in srgb,var(--c) 55%,#000),0 0 0 6px #0007}#buzz b{font-size:18px}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr);padding:12px 16px 24px}header{padding:12px 16px 0}#left>*{max-width:none}#buzz{grid-template-columns:repeat(auto-fit,minmax(68px,1fr))}#buzz i{width:56px;height:56px;line-height:56px}}
 </style></head><body>
 <header><h1 id="title">Проба гри від ШІ</h1><div class="row grow" id="list"></div><label class="file primary">Відкрити свою гру<input id="open" type="file" accept=".zip,.brainring,application/zip"></label></header>
 <main><section id="left"><div id="hall">Перетягніть сюди ZIP гри</div>
-<div class="play" hidden><div id="buzz"></div></div><div class="row"><span class="grow soft"><span id="status" role="status"></span><br><span id="state"></span></span><button id="pause">Пауза</button><button id="full">На весь екран</button></div></section>
+<div class="play" hidden><div id="buzz"></div></div><div class="row"><span class="grow soft"><span id="status" role="status"></span><br><span id="state"></span></span><button id="hostkey" title="Фізична кнопка ведучого. Довге натискання: Shift">Кнопка ведучого</button><button id="pause">Пауза</button><button id="full">На весь екран</button></div></section>
 <section id="right"><div id="game"></div>
 <div class="panel play" hidden><h2>Рахунок і перевірка</h2><div class="row"><select id="who" class="grow" aria-label="Команда"></select><input id="many" type="number" value="100" aria-label="Скільки балів" style="width:90px"><button id="add">Додати</button></div>
 <div class="row"><button id="again" class="grow">Спочатку</button><button id="probe" class="grow">Автопроба</button></div><label class="row">Пора року<select id="season" class="grow"><option value="">Як зараз</option><option value="snow newYear">Новий рік</option><option value="snow">Зима</option><option value="spring">Весна</option><option value="summer">Літо</option><option value="autumn">Осінь</option></select></label><p class="soft">Клавіші 1–9 натискають кнопки команд. Автопроба сама грає навмання й шукає помилки.</p></div></section></main>
 <script id="libs"></script>
 <script>{
 const SAMPLES=/*SAMPLES*/[],$=i=>document.getElementById(i);let G=null;
+const look=()=>$('season').value?{season:$('season').value.split(' ')[0],newYear:$('season').value==='snow newYear'}:null;
 const say=t=>$('status').textContent=t;
 // The same rules as the lamp: first press closes, a team counts once.
 function begin(def,keep){end();let saved=null;if(keep)try{saved=JSON.parse(localStorage.getItem('brproba:'+def.id))}catch{}
@@ -37,20 +39,21 @@ function begin(def,keep){end();let saved=null;if(keep)try{saved=JSON.parse(local
  const store=()=>{if(!g.auto)try{localStorage.setItem('brproba:'+def.id,JSON.stringify({teams:g.teams,state:g.run.state,storage:g.run.storage}))}catch{}};
  let own=false;
  g.change=(id,d,mine)=>{const t=g.teams.find(t=>t.id===id);t.score+=d;own=mine;g.run.teams(g.teams,()=>own?'game':'host');store();paint();say(`${t.name}: ${d>0?'+':''}${d}`)};
- g.run=HtmlGame.start({def,teams,look:$('season').value?{season:$('season').value.split(' ')[0],newYear:$('season').value==='snow newYear'}:null,state:saved?.teams?saved.state:null,storage:saved?.storage,save:store,finished(){g.open=null;paint();say('Гру завершено');try{localStorage.removeItem('brproba:'+def.id)}catch{}},
+ g.run=HtmlGame.start({def,teams,look:look(),state:saved?.teams?saved.state:null,storage:saved?.storage,save:store,finished(){g.open=null;paint();say('Гру завершено');try{localStorage.removeItem('brproba:'+def.id)}catch{}},
   driver:{open(o){g.open={left:o.seconds||Infinity,teams:o.teams,all:o.all,order:[]};paint()},close(){g.open=null;if(G===g)paint()},score:(id,d)=>g.change(id,d,true),verdict(){g.open=null;paint()},active(id,on){g.teams.find(t=>t.id===id).active=on;store();paint()}}});
  $('game').replaceChildren(g.run.errorBox,g.run.panel);g.run.mount($('hall'));$('title').textContent=def.title;for(const p of document.querySelectorAll('.play'))p.hidden=false;say(saved?'Продовжено з останнього збереження':'Гра працює');paint()}
 function end(){if(G){clearInterval(G.auto);G.run.stop()}G=null;$('pause').textContent='Пауза'}
-function press(id){const g=G,o=g?.open;if(!g||g.paused)return;if(!o)return g.run.input('falseStart',{team:id});if(!o.teams.includes(id)||o.order.includes(id))return;
+function press(id){const g=G,o=g?.open;if(!g||g.paused)return;g.run.input('tap',{team:id});if(!o)return g.run.input('falseStart',{team:id});if(!o.teams.includes(id)||o.order.includes(id))return;
  o.order.push(id);const full=o.order.length===o.teams.length;if(!o.all||full)g.open=null;g.run.input('press',{team:id,place:o.order.length});if(o.all&&full)g.run.input('closed',{reason:'all',order:o.order});paint()}
 function state(){const o=G?.open;$('state').textContent=G?.paused?'Пауза':o?'Кнопки відкрито'+(o.left<Infinity?`, ще ${Math.ceil(o.left)} с`:''):'Кнопки закрито. Натискання зараз буде фальстартом'}
 function paint(){if(!G)return;$('buzz').replaceChildren(...G.teams.map(t=>{const b=HtmlGame.dom('button',{disabled:!t.active,onclick:()=>press(t.id)},HtmlGame.dom('i',{},String(t.id)),t.name,HtmlGame.dom('b',{},String(t.score)));b.style.setProperty('--c',t.color);return b}));
  const v=$('who').value;$('who').replaceChildren(...G.teams.map(t=>new Option(t.name,t.id)));if(v)$('who').value=v;state()}
 let tick=performance.now();setInterval(()=>{const n=performance.now(),d=(n-tick)/1000*(G?.run.speed||1);tick=n;const o=G?.open;if(!o||G.paused)return;o.left-=d;if(o.left<=0){G.open=null;G.run.input('closed',{reason:'time',order:o.order})}state()},100);
 $('pause').onclick=()=>{if(!G)return;G.paused=!G.paused;G.run.pause(G.paused);$('pause').textContent=G.paused?'Продовжити':'Пауза';state()};
+$('hostkey').onclick=e=>G&&!G.paused&&G.run.hostButton(e.shiftKey);
 $('full').onclick=()=>$('hall').requestFullscreen?.().catch(()=>say('Повний екран тут недоступний'));
 $('add').onclick=()=>{const d=Math.trunc($('many').value);if(G&&d)G.change(Number($('who').value),d,false)};
-$('season').onchange=()=>G&&begin(G.def,true);
+$('season').onchange=()=>G&&G.run.look(look());
 $('again').onclick=()=>{if(!G)return;try{localStorage.removeItem('brproba:'+G.def.id)}catch{}begin(G.def,false)};
 // Random host and players, clocks 15 times faster. Finds crashes, not taste.
 $('probe').onclick=()=>{if(!G)return;const def=G.def;if(G.auto)return begin(def,true);begin(def,false);const g=G;g.run.speed=15;$('probe').textContent='Зупинити';let n=0;
@@ -61,6 +64,6 @@ const load=async blob=>{try{begin(await HtmlGame.read(blob),true)}catch(e){say(e
 $('open').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)load(f)};
 for(const s of SAMPLES)$('list').append(HtmlGame.dom('button',{onclick:()=>load(new Blob([Uint8Array.from(atob(s.zip),c=>c.charCodeAt(0))]))},s.title));
 if(SAMPLES.length)$('list').firstChild.click();
-addEventListener('keydown',e=>{if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^[1-9]$/.test(e.key)&&!e.target.closest('input,select,textarea')&&G?.teams[e.key-1]?.active)press(Number(e.key))});
+addEventListener('keydown',e=>{if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target.closest('input,select,textarea')&&G?.run.key(e.key===' '?'Space':e.key,e.code))return e.preventDefault();if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^[1-9]$/.test(e.key)&&!e.target.closest('input,select,textarea')&&G?.teams[e.key-1]?.active)press(Number(e.key))});
 for(const n of ['dragover','dragleave','drop'])addEventListener(n,e=>{e.preventDefault();document.body.classList.toggle('drop',n==='dragover');if(n==='drop'&&e.dataTransfer.files[0])load(e.dataTransfer.files[0])});
 }</script></body></html>

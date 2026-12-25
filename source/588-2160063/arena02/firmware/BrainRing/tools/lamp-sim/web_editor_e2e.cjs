@@ -260,7 +260,7 @@ const errors = [];
     assert.match(stored, /"text":"Хто з пророків був проковтнутий великою рибою\?","answer":"Йона"|великою рибою[^}]*Йона/);
 
     await p.locator('[data-tab=game]').click();
-    await p.getByRole('button', { name: 'Створити нову' }).click();
+    await p.getByRole('button', { name: 'Створити вручну' }).click();
     await p.locator('#edTree button', { hasText: 'Раунд 1' }).click();
     await p.getByRole('button', { name: '+ Питання' }).click();
     await p.locator('#edForm [aria-label="Питання"]').fill('Скільки днів тривав потоп?');

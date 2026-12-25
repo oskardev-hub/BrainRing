@@ -54,12 +54,23 @@ const Scena = (() => {
   }
   // Клацання по клітинці поля в пульті: Scena.onpick = id => ...
   $('scene').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b && !b.classList.contains('done') && api.onpick) api.onpick(b.dataset.id); });
+  // Клацання по команді: Scena.onteam = id => ...
+  $('teams').addEventListener('click', e => { const t = e.target.closest('[data-team]'); if (t && api.onteam) api.onteam(Number(t.dataset.team)); });
 
   // Рядок команд. hot: id активної, off: масив id, notes: { id: 'підпис' }.
-  function teams(list, { hot = 0, off = [], notes = {} } = {}) {
-    const box = $('teams'); box.style.setProperty('--cols', list.length > 6 ? Math.ceil(list.length / 2) : list.length);
+  // Жереб: вогник перебігає командами й стає на ту, що в pick. Видно, що це випадок, а не натискання.
+  let lit = 0, hop = 0;
+  const light = id => document.querySelectorAll('.team').forEach(t => t.classList.toggle('pick', Number(t.dataset.team) === id));
+  function lot(ids, steps = 14) {
+    clearTimeout(hop); hop = 0; let n = Math.floor(Math.random() * ids.length); if (ids.length < 2) return;
+    const step = () => { if (!lit || !steps--) { hop = 0; light(lit); $('teams').classList.remove('lot'); return; }
+      light(ids[++n % ids.length]); hop = setTimeout(step, 70 + (14 - steps) * 9); };
+    $('teams').classList.add('lot'); step();
+  }
+  function teams(list, { hot = 0, pick = 0, off = [], notes = {} } = {}) {
+    lit = pick; const box = $('teams'); box.style.setProperty('--cols', list.length > 6 ? Math.ceil(list.length / 2) : list.length);
     box.innerHTML = list.map(t => { const d = t.score - (scores[t.id] ?? t.score);
-      return `<div class="team${hot === t.id ? ' hot' : ''}${off.includes(t.id) || !t.active ? ' off' : ''}" style="--c:${t.color}">${photos[t.id] ? `<img src="${esc(photos[t.id])}" alt="">` : ''}<span>${esc(t.name)}</span><em>${t.score}</em><small>${esc(notes[t.id])}</small>${d ? `<b class="delta">${d > 0 ? '+' : ''}${d}</b>` : ''}</div>`; }).join('');
+      return `<div class="team${hot === t.id ? ' hot' : ''}${!hop && pick === t.id ? ' pick' : ''}${off.includes(t.id) || !t.active ? ' off' : ''}" data-team="${t.id}" style="--c:${t.color}">${photos[t.id] ? `<img src="${esc(photos[t.id])}" alt="">` : ''}<span>${esc(t.name)}</span><em>${t.score}</em><small>${esc(notes[t.id])}</small>${d ? `<b class="delta">${d > 0 ? '+' : ''}${d}</b>` : ''}</div>`; }).join('');
     for (const t of list) scores[t.id] = t.score;
   }
 
@@ -92,11 +103,15 @@ const Scena = (() => {
       c.style.cssText = `left:${Math.random() * 100}%;background:${colors[i % colors.length]};--x:${Math.random() * 30 - 15}vw;--r:${Math.random() * 1400 - 700}deg;animation-duration:${2.5 + Math.random() * 2.5}s;animation-delay:${Math.random()}s`;
       c.onanimationend = () => c.remove(); document.body.append(c); }
   }
-  // auto: сезонна сцена за датою. Інша тема: свої кольори й легкі сніжинки, пелюстки чи листя.
+  // auto: сезонна сцена, яку обрав ведучий. Інша тема: свої кольори й легкі сніжинки, пелюстки чи листя.
+  // Ведучий змінив сезон на пульті: та сама тема перемальовується одразу.
+  let chosen = null;
+  BR.on('season', () => { if (chosen) theme(...chosen); });
   function theme(name = 'auto', { season = true } = {}) {
+    chosen = [name, { season }];
     const root = document.documentElement, now = season ? BR.season : '', auto = name === 'auto';
     document.querySelectorAll('.flake, .garland').forEach(x => x.remove());
-    if (BR.still) root.dataset.still = '';
+    root.toggleAttribute('data-still', BR.still);
     root.dataset.theme = auto && !now ? 'studiya' : name;
     if (auto && now) root.dataset.season = now; else delete root.dataset.season;
     const rnd = n => Math.random() * n;
@@ -109,7 +124,7 @@ const Scena = (() => {
   BR.on('pause', () => { document.body.classList.add('paused'); player?.pause(); music?.pause(); splash?.querySelector('video')?.pause(); });
   BR.on('resume', () => { document.body.classList.remove('paused'); if (music) start(music); });
 
-  const api = { show, teams, press, hide, flash, sound, confetti, countdown, wheel, onpick: null,
+  const api = { show, teams, lot, press, hide, flash, sound, confetti, countdown, wheel, onpick: null, onteam: null,
     theme,
     photos: map => { photos = map; },                                         // { 1: 'media/a.jpg' }
     replay: () => { if (player) { player.currentTime = 0; start(player); } }, // відео або звук ще раз

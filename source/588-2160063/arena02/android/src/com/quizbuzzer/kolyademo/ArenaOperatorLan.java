@@ -93,9 +93,9 @@ final class ArenaOperatorLan {
   if(!path.startsWith(SCENARIOS)||path.length()>512||!path.substring(SCENARIOS.length()).matches("[A-Za-z]+(?:\\?[A-Za-z0-9_.~%&=+!()'\\-]*)?"))return false;
   String endpoint=path.substring(SCENARIOS.length()).split("\\?",2)[0];
   if(audience)return "GET".equals(method)&&"public".equals(endpoint)&&bytes.length==0;
-  if("GET".equals(method))return bytes.length==0&&java.util.Arrays.asList("hello","state","public","scenarios","scenario","question","history","journal","devices").contains(endpoint);
+  if("GET".equals(method))return bytes.length==0&&java.util.Arrays.asList("hello","state","public","scenarios","scenario","question","history","journal","devices","panel").contains(endpoint);
   if(!"application/json".equals(contentType)&&!"application/octet-stream".equals(contentType)&&!"application/x-ndjson".equals(contentType))return false;
-  if("POST".equals(method))return java.util.Arrays.asList("cmd","pair","logout").contains(endpoint)||
+  if("POST".equals(method))return java.util.Arrays.asList("cmd","pair","logout","panel").contains(endpoint)||
    bytes.length==0&&path.matches(java.util.regex.Pattern.quote(SCENARIOS)+"scenario\\?upload=[0-9a-f]{24}&cancel=1");
   if("PUT".equals(method))return "scenario".equals(endpoint);
   return "DELETE".equals(method)&&bytes.length==0&&java.util.Arrays.asList("scenario","history").contains(endpoint);

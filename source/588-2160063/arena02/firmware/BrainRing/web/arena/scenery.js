@@ -824,7 +824,8 @@
   function sync() {
     cancelAnimationFrame(frame);
     const name = root.dataset.season;
-    if (!name) {
+    // The pult shows the scene between games only.
+    if (!name || body.classList.contains('in-game')) {
       if (canvas) clear();
       return;
     }
@@ -858,7 +859,7 @@
   const observer = new MutationObserver(sync);
   observer.observe(root, { attributes: true, attributeFilter: ['data-season', 'data-still'] });
   observer.observe(body, { attributes: true, attributeFilter: ['class', 'data-view'] });
-  observer.observe(document.getElementById('screen') || document.getElementById('scene'), { childList: true });
+  observer.observe(document.getElementById('screen') || document.getElementById('scene') || body, { childList: true });
   document.addEventListener('visibilitychange', sync);
   document.addEventListener('play', sync, true);
   document.addEventListener('ended', sync, true);
