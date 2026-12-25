@@ -14,11 +14,12 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true }), pult = await ctx.newPage(); watch(pult, errors, 'pult'); pult.setDefaultTimeout(8000);
     await login(pult, sim); await pult.waitForFunction(() => App.library && !App.libraryLoading);
     // A few words grow into a full brief, visible at once, copied and put into the ZIP.
+    await pult.getByRole('button', { name: 'Зробити зі ШІ' }).click();
     const prompt = () => pult.locator('.request').inputValue(), plain = await prompt();
     await pult.locator('#idea').fill('Прикольна гра про море, пару рівнів і бос');
     const brief = await prompt(); assert.ok(brief.length > 1800 && brief.includes('Прикольна гра про море') && /- Рівні: /.test(brief) && /- Бос: /.test(brief) && !plain.includes('- Бос: '));
     for (const need of ['00-START.md', 'zibraty.py gra', 'Не створюй і не публікуй сайт', 'Команди: A, B, C, D']) assert.ok(brief.includes(need), need);
-    const [kit] = await Promise.all([pult.waitForEvent('download'), pult.getByRole('button', { name: 'Скачати набір для ШІ' }).click()]);
+    const [kit] = await Promise.all([pult.waitForEvent('download'), pult.getByRole('button', { name: 'Скачати файл для ШІ' }).click()]);
     assert.equal(kit.suggestedFilename(), 'BrainRing-dlia-SHI.zip');
     // The kit as downloaded: complete, and its packer builds the sample with the season scenes inside.
     const kitDir = path.join(sim.store, 'kit'); fs.mkdirSync(kitDir); execFileSync('python3', ['-I', '-m', 'zipfile', '-e', await kit.path(), kitDir]);
@@ -33,7 +34,7 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const alone = await ctx.newPage(); watch(alone, errors, 'proba'); await alone.goto('file://' + path.join(kitDir, 'proba.html')); await alone.setInputFiles('#open', path.join(sim.store, 'from-kit.zip')); await alone.frameLocator('#hall iframe').locator('h1').first().waitFor(); await alone.close();
     const KOLESO = path.join(__dirname, 'games/koleso');
     const make = (name, from = name) => { const file = path.join(sim.store, name + '.zip'); execFileSync('python3', ['-B', path.join(fw, 'web/ai-kit/zibraty.py'), path.resolve(fw, 'web/ai-kit', from), file, '--prosto']); return file; };
-    const openGame = file => pult.locator('.game-card.add input[type=file]').setInputFiles(file);
+    const openGame = file => pult.locator('.home input[type=file]').first().setInputFiles(file);
     const row = title => pult.locator('#ai-games .item', { hasText: title });
     const act = (name, exact = true) => pult.locator('.ai-actions').getByRole('button', { name, exact }).click();
     const press = n => sim.post('/sim/press', 'team=' + n);

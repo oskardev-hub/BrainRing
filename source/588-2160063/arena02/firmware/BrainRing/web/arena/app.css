@@ -184,7 +184,6 @@ body:not(.has-dock) #toasts{bottom:24px}
 .resume-classic .muted{display:inline-block;margin-top:8px}
 #home-start,#home-teams{scroll-margin-top:10px}
 #home-start:focus-visible,#home-teams:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.back-start{display:none}
 .game-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 .game-card{display:flex;flex-direction:column;justify-content:space-between;gap:18px;padding:20px;border-radius:18px;background:var(--panel);border:1px solid var(--line);overflow-wrap:anywhere}
 .game-card-body{display:flex;flex-direction:column;gap:6px;min-width:0}
@@ -234,12 +233,9 @@ body:not(.has-dock) #toasts{bottom:24px}
 .file-teams{margin:14px 0 6px;padding:0;list-style:none}
 .file-teams li{display:flex;gap:12px;align-items:center;overflow-wrap:anywhere;font-size:1.06rem;font-weight:600;padding:9px 0;border-bottom:1px solid var(--line)}
 .file-teams i{flex:none;width:5px;height:1.4em;border-radius:6px}
-.home .game-card.add{flex-direction:row;align-items:center;flex-wrap:wrap;padding:0;gap:16px;margin-bottom:16px}
-.home .game-card.add .game-card-body{flex:1 1 260px}
 .game-card-actions :is(button,label.button){min-height:44px}
 .game-card.add{background:none;border:0}
-.home .add h2,.home-title{font:800 clamp(24px,2.4vw,34px)/1.15 var(--display);letter-spacing:-.03em;margin:0;text-shadow:0 2px 14px var(--bg)}
-.home .add small{color:var(--text);text-shadow:0 1px 8px var(--bg)}
+.home-title{font:800 clamp(24px,2.4vw,34px)/1.15 var(--display);letter-spacing:-.03em;margin:0;text-shadow:0 2px 14px var(--bg)}
 .game-card.muted-card{color:var(--muted);flex-direction:row;align-items:center;justify-content:flex-start}
 .team-list{display:flex;flex-direction:column;gap:8px}
 .team-row{display:flex;gap:8px;align-items:center}
@@ -557,11 +553,7 @@ button.primary,label.button.primary{background:linear-gradient(120deg,#ffd36b,#f
 .tv-line{font-size:.9em;color:var(--muted);min-height:1.3em}
 .tv-tools{flex-wrap:wrap;gap:6px}
 
-.home-setup-links{display:none}
 @media(max-width:1060px){
-  .back-start{display:flex;width:100%;min-height:44px}
-  .home-setup-links{display:grid;grid-template-columns:repeat(3,auto);gap:8px;margin:0 0 12px}
-  .home-setup-links button{min-width:0;min-height:44px;padding:8px 10px;border-color:var(--line2)}
   #home-button-check,#home-hall-check{scroll-margin-top:8px}
 }
 
@@ -638,7 +630,6 @@ body.has-dock #toasts{bottom:var(--dock-space,164px)}
   .program .rig{height:44%;width:40%;opacity:.62}
   .program-pick{display:flex;align-items:stretch;gap:4px}
   .game-grid{gap:12px}
-  .home .game-card.add .game-card-body{flex-basis:100%}
   .game-card-actions :is(button,label.button){padding:8px 10px}
   .home .team-list input:not([type]),input[type=text]{font-size:16px}
   .home .team-row button,.team .adj button{width:44px}
@@ -655,7 +646,6 @@ body.has-dock #toasts{bottom:var(--dock-space,164px)}
   .team-row{flex-wrap:wrap}
   .team-row .inline{flex-basis:100%}
   .row>.inline{max-width:100%;flex-wrap:wrap}
-  .home-setup-links button,.board-nav button{font-size:.9em}
 }
 @media(min-width:372px) and (max-width:760px){
   .status::after{content:attr(data-short);font-weight:550}
@@ -665,7 +655,6 @@ body.has-dock #toasts{bottom:var(--dock-space,164px)}
   header.top{gap:6px}
   .brand{gap:7px;font-size:1.04em}
   .game-card-actions .primary{min-width:0}
-  .home .game-card.add .game-card-actions>*{font-size:.86em;padding:7px}
   .side .team{padding:8px;gap:6px}
   .side .team .score{font-size:1.25em}
   .dock .who{font-size:1em}
@@ -868,17 +857,14 @@ body.has-dock #toasts{bottom:var(--dock-space,164px)}
 
 /* Home: one clear way to a new game, then the games, then the room. */
 .home{display:grid;gap:clamp(22px,3vw,40px);grid-template-columns:minmax(0,1fr)}
-.home>:is(.banner,.resume-classic,.home-setup-links){margin:0}
+.home>:is(.banner,.resume-classic){margin:0}
 .landscape .home .panel{background:color-mix(in srgb,var(--panel) 90%,transparent)}
 .maker{border:1px solid var(--line2);border-radius:28px;overflow:hidden;background:color-mix(in srgb,var(--bg) 76%,transparent);box-shadow:0 24px 70px #0007}
 .maker-idea{padding:clamp(20px,2.6vw,38px) clamp(18px,3.4vw,50px) clamp(18px,2vw,26px);background:radial-gradient(ellipse at 92% 0,color-mix(in srgb,var(--br-gold) 24%,transparent),transparent 55%)}
-.maker .eyebrow{color:var(--br-gold);font-size:.86rem}
 .maker h1{font:800 clamp(33px,4.8vw,66px)/1.02 var(--display);letter-spacing:-.05em;margin:.16em 0 .2em;color:var(--br-paper);text-wrap:balance}
-.maker-idea>p{font-size:clamp(1.05rem,1.6vw,1.35rem);margin:0;max-width:54em;line-height:1.45;color:var(--text)}
-.brief{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;margin-top:20px}
-.brief label,.brief-title{display:flex;flex-direction:row;justify-content:space-between;font-size:1rem;font-weight:650;color:var(--text);margin-bottom:8px}
-.brief-title small{font-weight:500;color:var(--br-gold)}
-.brief textarea{height:142px;padding:14px 16px;border-radius:16px;border-color:var(--line2);background:color-mix(in srgb,var(--bg) 82%,transparent);resize:none}
+.brief{display:grid;gap:16px;margin-top:20px}
+.brief label{display:flex;flex-direction:row;justify-content:space-between;font-size:1rem;font-weight:650;color:var(--text);margin-bottom:8px}
+.brief textarea{height:120px;padding:14px 16px;border-radius:16px;border-color:var(--line2);background:color-mix(in srgb,var(--bg) 82%,transparent);resize:none}
 .brief .request{height:200px;font-size:.92rem;line-height:1.5;border-color:color-mix(in srgb,var(--br-gold) 55%,transparent)}
 #idea{font-size:1.15rem}
 #idea::placeholder{color:var(--muted)}
@@ -914,11 +900,9 @@ a.button{display:inline-flex;align-items:center;min-height:42px;padding:8px 16px
 body.landscape::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none}
 #home-start .game-card.add,#home-start .program-pick{margin:0}
 .game-grid:empty{display:none}
-.home-title{margin-bottom:-10px}
 .home-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px;align-items:start}
 .home-checks .panel{margin:0}
 @media(max-width:860px){
-  .brief{grid-template-columns:minmax(0,1fr)}
   .steps{grid-template-columns:minmax(0,1fr)}
   .steps li+li{border-inline-start:0;border-top:1px solid var(--line)}
   .maker{border-radius:20px}
@@ -933,3 +917,10 @@ body.landscape::after{content:"";position:fixed;inset:0;z-index:-1;pointer-event
 .panel:has(>.fold:only-child){padding-block:6px}
 .panel>.fold[open]{padding-bottom:8px}
 .fold .controls{padding:0}
+.home .ways{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:14px;padding:0}
+.home .way{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:6px;min-height:128px;padding:20px;border:1px solid var(--line2);border-radius:20px;text-align:left;font-size:1rem;white-space:normal;background:color-mix(in srgb,var(--panel) 90%,transparent)}
+.way b{font:800 1.5rem/1.15 var(--display)}
+.way span{font-weight:400;line-height:1.4}
+.home .way.ai{background:var(--br-gold);border-color:var(--br-gold);color:var(--br-ink)}
+@media(max-width:860px){.home .ways{grid-template-columns:1fr}.home .way{min-height:0;padding:16px}}
+.home>.home-title{margin-bottom:-12px}

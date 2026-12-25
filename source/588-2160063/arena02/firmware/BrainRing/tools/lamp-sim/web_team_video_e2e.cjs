@@ -104,7 +104,7 @@ async function until(fn, what, ms = 8000) { const end = Date.now() + ms; let las
     });
 
     // ---- editor: a game with three teams, two videos, one broken file refused
-    await pult.getByRole('button', { name: 'Створити вручну' }).first().click();
+    await pult.getByRole('button', { name: 'Скласти самому' }).first().click();
     await pult.locator('#edTree button', { hasText: 'Раунд 1' }).click();
     await pult.getByRole('button', { name: '+ Питання' }).click();
     await pult.locator('#edForm [aria-label="Питання"]').fill('Скільки днів тривав потоп?');

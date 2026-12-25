@@ -27,7 +27,7 @@ const AiGame = {
     const def = await HtmlGame.read(file);
     const sha = await Media.put(new File([file], 'game.zip', { type: 'application/zip' }), false);
     this.memory(m => { m.games = [{ id: def.id, title: def.title, sha }, ...m.games.filter(g => g.id !== def.id)].slice(0, 30); });
-    toast(`Гру «${def.title}» додано`, 3500);
+    toast(`Гру «${def.title}» додано`, 3500); this.making = false;
     if (App.tab === 'library') renderLibrary(); else showTab('game');
     return true;
   },
@@ -303,7 +303,7 @@ const AiGame = {
           if (!await ask(`Прибрати «${g.title}»?`, 'Гра зникне зі списку в цьому браузері. ZIP на комп’ютері залишиться.', 'Прибрати', { danger: true })) return;
           this.memory(m => { m.games = m.games.filter(x => x.id !== g.id); }); if (App.tab === 'library') renderLibrary(); else render();
         } }, 'Прибрати'))))),
-      el('p', { class: 'muted small-text' }, 'Ігри від ШІ зберігаються в цьому браузері. На іншому комп’ютері відкрийте той самий ZIP.')) : null;
+      el('p', { class: 'muted small-text' }, 'Бережіть ZIP гри: з нього вона відкриється й на іншому комп’ютері.')) : null;
   },
 
   // ---- «Гра від ШІ»: the kit goes to the chat, the finished ZIP comes back.
@@ -386,8 +386,9 @@ ${wishes.map(w => '- ' + w).join('\n')}
     list.push({ name: 'gra/sezon.js', data: await scenes.blob() });
     await saveText('BrainRing-dlia-SHI.zip', await BRZip.write(list), 'application/zip');
     this.step = 2; render();
-    toast(copied ? 'Файл скачано, промпт скопійовано' : 'Файл скачано. Скопіюйте промпт у кроці 2', 4500);
+    toast(copied ? 'Файл скачано, завдання скопійовано' : 'Файл скачано. Скопіюйте завдання у кроці 2', 4500);
   },
+  show(open) { this.making = open; showTab('game'); scrollTo(0, 0); document.getElementById(open ? 'idea' : 'home-start')?.focus(); },
   maker() {
     const text = el('textarea', { class: 'request', rows: 5, readonly: true, 'aria-label': 'Великий промпт для ШІ', value: this.prompt() }), size = el('small', { role: 'status' });
     const idea = el('textarea', { id: 'idea', rows: 5, maxlength: 4000, value: this.idea || '', 'data-draft': 'ai.idea', placeholder: 'Наприклад: гра про подорожі, 3 рівні, смішні завдання' });
@@ -396,20 +397,19 @@ ${wishes.map(w => '- ' + w).join('\n')}
     const step = (n, title, ...body) => el('li', { class: this.step === n ? 'now' : '' }, el('b', {}, title), ...body);
     return el('section', { class: 'maker', 'aria-label': 'Гра від ШІ' },
       el('div', { class: 'maker-idea' },
-        el('span', { class: 'eyebrow' }, 'Гра від ШІ'),
+        el('button', { class: 'ghost', onclick: () => this.show(false) }, '← Назад'),
         el('h1', {}, 'Кілька слів. Ціла гра.'),
-        el('p', {}, 'Напишіть коротко, що хочете. Сайт розгорне це у великий промпт, а ChatGPT зробить гру для ваших кнопок.'),
         el('div', { class: 'brief' },
-          el('div', {}, el('label', { for: 'idea' }, 'Ваша ідея'), idea,
+          el('div', {}, el('label', { for: 'idea' }, 'Яку гру хочете?'), idea,
             el('div', { class: 'ideas', role: 'group', 'aria-label': 'Готові ідеї' }, this.IDEAS.map(([name, about]) => el('button', { class: 'small', onclick: () => { idea.value = about; grow(); } }, name)))),
-          el('div', {}, el('div', { class: 'brief-title' }, 'Промпт для ШІ', size), text))),
+          rememberedDetails('ai.prompt', '', ['Повне завдання для ШІ, ', size], text))),
       el('ol', { class: 'steps' },
-        step(1, 'Візьміть набір', el('p', {}, 'Скачається один файл, а великий промпт скопіюється сам.'),
-          el('button', { class: 'primary', 'data-focus': 'ai.kit', onclick: () => fileAction(() => this.kit()) }, 'Скачати набір для ШІ')),
-        step(2, 'Киньте його в ChatGPT', el('p', {}, 'Прикріпіть файл, вставте промпт і надішліть. Свої фото й музику киньте туди ж.'),
+        step(1, 'Скачайте файл', el('p', {}, 'Завдання для ШІ скопіюється само.'),
+          el('button', { class: 'primary', 'data-focus': 'ai.kit', onclick: () => fileAction(() => this.kit()) }, 'Скачати файл для ШІ')),
+        step(2, 'Киньте його в ChatGPT', el('p', {}, 'Прикріпіть скачаний файл, вставте завдання (Ctrl+V) і надішліть. Можна додати свої фото й музику.'),
           el('div', { class: 'row' }, el('a', { class: 'button', href: 'https://chatgpt.com/', target: '_blank', rel: 'noopener noreferrer' }, 'Відкрити ChatGPT ↗'),
-            el('button', { class: 'ghost', 'data-focus': 'ai.copy', onclick: async () => { if (await this.copy()) toast('Промпт скопійовано'); else { text.focus(); text.select(); } } }, 'Скопіювати'))),
-        step(3, 'Відкрийте готову гру', el('p', {}, 'ШІ поверне один ZIP. Перетягніть його сюди або виберіть файл.'), gameFileButton('Вибрати ZIP від ШІ'))),
+            el('button', { class: 'ghost', 'data-focus': 'ai.copy', onclick: async () => { if (await this.copy()) toast('Завдання скопійовано'); else { text.parentNode.open = true; text.focus(); text.select(); } } }, 'Скопіювати завдання'))),
+        step(3, 'Відкрийте готову гру', el('p', {}, 'ChatGPT віддасть один файл ZIP. Перетягніть його сюди або виберіть.'), gameFileButton('Відкрити файл гри'))),
       this.help());
   },
   help() {

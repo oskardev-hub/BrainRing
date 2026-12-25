@@ -122,7 +122,7 @@ const { startSim, watch, login, shots, sleep, startButtons } = require('./web_si
     }, null, {timeout: 6000});
     await shot(hall, 'quick-05-hall-winners'); await shot(pult, 'quick-06-pult-finished');
     await pult.getByRole('button', { name: 'Закрити гру' }).first().click();
-    await pult.locator('.maker').waitFor({ timeout: 5000 });
+    await pult.locator('.ways').waitFor({ timeout: 5000 });
     // The same lamp from a phone: one login, the home screen fits.
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const pp = await phone.newPage(); watch(pp, errors, 'phone');
@@ -134,7 +134,11 @@ const { startSim, watch, login, shots, sleep, startButtons } = require('./web_si
     for (const width of [320,360,412,768,1024]) {
       await pp.setViewportSize({ width, height: 800 });
       assert.ok(await pp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'home overflow at ' + width);
+      assert.ok(await pp.locator('.way').evaluateAll(all => all.length === 3 && all.every(b => b.offsetHeight >= 44)), 'three ways to a new game');
+      await pp.locator('.way.ai').click();
+      assert.ok(await pp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'AI page overflow at ' + width);
       assert.ok(await pp.locator('.steps button.primary').evaluate(b => b.offsetHeight >= 44));
+      await pp.getByRole('button', { name: '← Назад' }).click();
     }
     // The old built-in game stays hidden. A host's own game under that name does not.
     assert.deepEqual(await pp.evaluate(async () => { await loadLibrary(true);

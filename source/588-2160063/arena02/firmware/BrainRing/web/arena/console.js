@@ -1105,35 +1105,33 @@ function renderHome(s) {
   const selected = selectedGame(games);
   if (!selected) App.program = null;
   const info = selected ? programPreview(selected) : null;
+  const any = selected || AiGame.memory().games.length;
   const roster = App.usePackageTeams !== false && info?.teams?.length ? info.teams : homeTeams(s);
   const picker = games.length > 1 ? el('label', { class: 'program-pick' }, 'Гра на лампі',
     el('select', { 'data-focus': 'program-picker', onchange: e => {
       const g = games.find(item => item.id === e.target.value);
       if (g) { preferGame(g.id, g.meta?.rev); render(); }
     } }, games.map(g => el('option', { value: g.id, selected: g.id === selected.id }, g.meta?.title || g.id)))) : null;
+  if (AiGame.making) return el('div', { class: 'home' }, AiGame.maker());
   return el('div', { class: 'home' },
     running ? classicChoice(s) : null,
     s.mode === 'lamp' ? el('div', { class: 'banner' }, 'Лампа зараз світить як світильник. Почніть гру — і вона повернеться в режим гри.') : null,
-    el('nav', { class: 'home-setup-links', 'aria-label': 'Перевірка перед грою' },
-      el('button', { onclick: () => focusHomeCheck('home-start') }, 'Мої ігри'),
-      el('button', { onclick: () => focusHomeCheck('home-button-check') }, 'Перевірка кнопок'),
-      el('button', { onclick: () => focusHomeCheck('home-hall-check') }, 'Екран залу та звук')),
-    AiGame.maker(),
     el('div', { id: 'home-start', tabindex: '-1' },
-      el('div', { class: 'game-card add' },
-        el('div', { class: 'game-card-body' }, el('h2', {}, 'Мої ігри'), el('small', {}, 'Тут відкривається будь-яка гра: ZIP від ШІ, звичайний ZIP або .brainring. Можна просто перетягнути файл на сторінку.')),
-        el('div', { class: 'game-card-actions' }, gameFileButton('Відкрити гру', 'primary'),
-          el('button', { class: 'ghost', onclick: createGame }, 'Створити вручну'))),
+      el('h1', { class: 'home-title' }, any ? 'У що граємо?' : 'З чого почнемо?'),
       AiGame.list(),
       picker,
       el('div', { class: 'game-grid' },
         selected ? programCard(selected, info, roster) : null,
-        App.library && !App.libraryError ? null : el('div', { class: 'game-card muted-card', role: 'status' }, App.libraryError ? ['Не вдалося прочитати ігри з лампи. ', el('button', { class: 'small', onclick: () => loadLibrary(true) }, 'Повторити')] : [el('span', { class: 'spinner' }), 'Читаємо ігри з лампи…']))),
+        App.library && !App.libraryError ? null : el('div', { class: 'game-card muted-card', role: 'status' }, App.libraryError ? ['Не вдалося прочитати ігри з лампи. ', el('button', { class: 'small', onclick: () => loadLibrary(true) }, 'Повторити')] : [el('span', { class: 'spinner' }), 'Читаємо ігри з лампи…'])),
+      any ? el('h2', { class: 'home-title' }, 'Нова гра') : null,
+      el('div', { class: 'game-card add ways' },
+        el('button', { class: 'way ai', 'data-focus': 'way.ai', onclick: () => AiGame.show(true) }, el('b', {}, 'Зробити зі ШІ'), el('span', {}, 'Напишіть кілька слів. ChatGPT придумає питання, малюнки й правила.')),
+        el('button', { class: 'way', 'data-focus': 'way.own', onclick: createGame }, el('b', {}, 'Скласти самому'), el('span', {}, 'Впишіть свої питання й відповіді в редакторі.')),
+        gameFileButton([el('b', {}, 'Відкрити файл гри'), el('span', {}, 'Гра від ШІ або та, яку вам надіслали.')], 'way'))),
     el('h2', { class: 'home-title' }, 'Перед грою'),
     el('div', { class: 'home-checks' }, teamsPanel(s, info), buttonCheckPanel(s, roster),
       el('div', { class: 'panel', id: 'home-hall-check', tabindex: '-1' }, el('h2', {}, 'Екран залу'), el('p', { class: 'muted small-text' }, 'Натисніть «Екран залу ↗» угорі й перетягніть вікно на проєктор або телевізор. Перевірте звук.'), hallSoundRow()),
-      readinessPanel(s, roster)),
-    el('button', { class: 'back-start', onclick: () => focusHomeCheck('home-start') }, 'До вибору гри ↑'));
+      readinessPanel(s, roster)));
 }
 function focusHomeCheck(id) {
   const panel = document.getElementById(id);
@@ -2577,14 +2575,14 @@ async function renderLibrary() {
           if (await ask(`Видалити «${m.title || g.id}»?`, 'Гру буде видалено з лампи. Історія вже зіграних ігор залишиться.', 'Видалити', { danger: true })) removeFile('scenario', g.id, renderLibrary, m.rev);
         } }, 'Видалити'))));
   }
-  if (!userGames().length) list.append(el('div', { class: 'empty' }, 'Тут будуть ігри, створені вручну, та файли .brainring.'));
+  if (!userGames().length) list.append(el('div', { class: 'empty' }, 'Тут будуть ігри, складені самостійно, та файли .brainring.'));
   const free = (lib.storage || {}).free || 0;
   root.replaceChildren(el('div', { class: 'layout' }, el('div', {}, AiGame.list(),
     el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Ігри на лампі'),
-      gameFileButton('Відкрити гру', 'primary small'), el('button', { class: 'small', onclick: createGame }, 'Створити вручну')), list,
+      gameFileButton('Відкрити гру', 'primary small'), el('button', { class: 'small', onclick: createGame }, 'Скласти самому')), list,
       el('p', { class: 'muted small-text' }, `Вільне місце на лампі: ${Math.round(free / 1024)} КБ (≈ ${Math.max(0, Math.floor(free / 20000))} ігор середнього розміру).`))),
     el('div', { class: 'side' },
-      el('div', { class: 'panel' }, el('h2', {}, 'Нова гра зі ШІ'), el('p', { class: 'muted small-text' }, 'Кілька слів, і ШІ зробить усю гру.'), el('button', { class: 'primary', onclick: () => { showTab('game'); document.getElementById('idea')?.focus(); } }, 'Придумати гру')),
+      el('div', { class: 'panel' }, el('h2', {}, 'Нова гра зі ШІ'), el('p', { class: 'muted small-text' }, 'Кілька слів, і ШІ зробить усю гру.'), el('button', { class: 'primary', onclick: () => AiGame.show(true) }, 'Придумати гру')),
       mediaPreparation())));
 }
 // Download the lamp's copy, add this device's media files, save one .brainring file.

@@ -215,7 +215,7 @@ async function classicResume(browser) {
     await button(p.getByRole('dialog'),'Завершити').click();
     await current.locator('.standings').waitFor();
     await button(current,'До вибору гри').click();
-    await p.locator('.maker').waitFor();
+    await p.locator('.ways').waitFor();
     assert.equal(await join.count(), 0, 'a completed game cannot be resumed');
     assert.deepEqual(writes.map(w=>w.op), ['open','correct','next','finish']);
     assert.ok(writes.every(w => ['g','ph','tm','tk','q'].every(k => /^\d+$/.test(w[k]))), 'every action binds the exact controller snapshot');
