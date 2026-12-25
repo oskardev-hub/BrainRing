@@ -5,7 +5,7 @@ const ROUNDS = [
     clues: ['Назва пов\'язана з твариною', 'Тут є вулиця Вірменська', 'Його ратуша стоїть на площі Ринок', 'Засноване за короля Данила, назване на честь його сина'] },
   { kind: 'top', name: 'Топ відповідей', question: 'Що беруть із собою на пікнік?', list: [['Їжу', 40], ['Воду', 25], ['Покривало', 15], ['М\'яч', 12], ['Музику', 8]] }
 ];
-Scena.theme('svitla');
+Scena.theme('auto'); // узимку сніг, восени листя: та сама сцена, що й у залі BrainRing
 let S = { r: -1, step: 'intro', open: 0, out: [], player: 0, shown: [], miss: 0 };
 const go = change => { Object.assign(S, change); BR.save(S); draw(); };
 const alive = () => BR.teams.filter(t => t.active && !S.out.includes(t.id)).map(t => t.id);

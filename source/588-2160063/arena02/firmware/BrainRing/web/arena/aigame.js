@@ -66,7 +66,7 @@ const AiGame = {
       if (App.state?.arena?.session !== session) return;
       this.session = session; this.def = def; this.active = saved.active || {}; this.own = {}; this.round = null; this.last = null; this.missing = 0; this.chain = Promise.resolve();
       const put = change => this.memory(m => { if (m.run?.session === session) change(m.run); });
-      this.run = HtmlGame.start({ def, teams: this.teams(App.state), state: saved.state, storage: saved.storage,
+      this.run = HtmlGame.start({ def, teams: this.teams(App.state), state: saved.state, storage: saved.storage, look: this.look(),
         save: () => put(run => { run.state = this.run.state; run.storage = this.run.storage; }), finished: () => { this.all(); render(); },
         driver: { open: o => this.open(o), close: () => this.close(), score: (t, d, why) => this.score(t, d, why),
           active: (t, on) => { this.active[t] = on; put(run => { run.active = this.active; }); } } });
@@ -75,6 +75,11 @@ const AiGame = {
       this.run.mount(this.window && !this.window.closed ? this.hallPlace() : this.stage);
     } catch (e) { this.missing = session; toast(e.message, 5000, 'bad'); }
     finally { this.loading = 0; if (App.tab === 'game') render(); }
+  },
+  // The season the host chose for the pult and the hall, or none for «Класична».
+  look() {
+    const root = document.documentElement, season = root.dataset.season || '';
+    return { season, newYear: season === 'snow' && HtmlGame.season().newYear, still: root.hasAttribute('data-still') };
   },
   stop() { this.run?.stop(); this.run = this.node = null; this.session = 0; this.round = null; },
   teams(s) { return s.teams.map((t, i) => ({ id: i + 1, name: t.name, color: t.color, score: t.score, active: this.active[i + 1] !== false })); },
@@ -248,9 +253,13 @@ const AiGame = {
     return el('div', { class: 'panel' }, el('h2', {}, 'Гра від ШІ'),
       el('p', { class: 'muted small-text' }, 'Скачайте набір і киньте його в ChatGPT. Опишіть будь-яку гру своїми словами. Він поверне один ZIP: відкрийте його тут.'),
       el('div', { class: 'row' }, el('button', { class: 'small primary', onclick: () => fileAction(async () => {
-        const r = await fetch('/arena/scenarios/ai-kit.zip');
-        if (!r.ok) throw Error('Набір не завантажився. Повторіть.');
-        await saveText('BrainRing-dlia-SHI.zip', await r.blob(), 'application/zip');
+        // The season scenes are the hall's own file: the lamp has no room for a second copy.
+        const [kit, scenes] = await Promise.all(['ai-kit.zip', 'scenery.js'].map(n => fetch('/arena/scenarios/' + n)));
+        if (!kit.ok || !scenes.ok) throw Error('Набір не завантажився. Повторіть.');
+        const files = (await BRZip.read(await kit.blob())).filter(e => !e.dir), list = [];
+        for (const f of files) list.push({ name: f.name, data: await f.blob() });
+        list.push({ name: 'gra/sezon.js', data: await scenes.blob() });
+        await saveText('BrainRing-dlia-SHI.zip', await BRZip.write(list), 'application/zip');
       }) }, 'Скачати набір для ШІ'), gameFileButton('Відкрити гру', 'small')));
   }
 };

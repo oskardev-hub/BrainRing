@@ -15,7 +15,7 @@ const HtmlGame = (() => {
   // Serialized into the frame with toString(): must not use outer names.
   function sdk(EVENTS) {
     const handlers = {}, files = new Map();
-    let teams = [], state = null, started = false, ready = null, begun = false, key = '';
+    let teams = [], state = null, look = {}, started = false, ready = null, begun = false, key = '';
     const plain = v => JSON.parse(JSON.stringify(v === undefined ? null : v));
     const send = (op, data) => parent.postMessage({ br: key, op, data: plain(data) }, '*');
     const problem = (message, where) => send('error', { message: String(message).slice(0, 1500), where: String(where || '').slice(0, 600) });
@@ -34,6 +34,7 @@ const HtmlGame = (() => {
     });
     const BR = {
       get teams() { return plain(teams); },
+      get season() { return look.season || ''; }, get newYear() { return !!look.newYear; }, get still() { return !!look.still; },
       team: id => plain(teams.find(t => t.id === id)),
       ready(fn) { ready = fn; if (started) begin(); },
       on(name, fn) { if (!EVENTS.includes(name)) problem('Невідома подія «' + name + '». Є: ' + EVENTS.join(', '), 'BR.on'); (handlers[name] = handlers[name] || []).push(fn); },
@@ -134,7 +135,7 @@ const HtmlGame = (() => {
       const op = e.data.op, data = e.data.data;
       if (op === 'boot' && !key) {
         // The key, not e.source, proves the sender: in the hall window the pult is not the parent.
-        key = e.data.br; teams = data.teams; state = data.state;
+        key = e.data.br; teams = data.teams; state = data.state; look = data.look || {};
         for (const [name, value] of [['localStorage', storage(data.storage || {})], ['sessionStorage', storage()]]) Object.defineProperty(window, name, { configurable: true, value });
         try { build(data.files, data.entry); } catch (x) { crash(x); }
       } else if (key && e.data.br === key) {
@@ -178,13 +179,18 @@ const HtmlGame = (() => {
       teams: teams.map((t, i) => ({ id: i + 1, name: text(t && t.name, 40).replace(/[\u0000-\u001f\u007f]/g, ' ').trim() || 'Команда ' + (i + 1),
         color: /^#[0-9a-f]{6}$/i.test(t && t.color) ? t.color : COLORS[i % COLORS.length], score: Number.isInteger(t && t.score) && Math.abs(t.score) <= 1e6 ? t.score : 0, active: true })) };
   }
+  // Same calendar as the pult's «Авто · за сезоном» (theme.js).
+  function season(date = new Date()) {
+    const m = date.getMonth(), d = date.getDate(), name = ['snow', 'spring', 'summer', 'autumn'][Math.floor(((m + 1) % 12) / 3)];
+    return { season: name, newYear: m === 11 && d >= 15 || m === 0 && d <= 14 };
+  }
   function dom(tag, props, ...children) {
     const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(c => c !== null && c !== undefined)); return e;
   }
 
   // driver: { open(o), close(), score(team, delta, reason), active(team, on) }.
   // It answers with run.input('press' | 'closed' | 'falseStart') and run.teams().
-  function start({ def, teams, state, storage, driver, save, finished }) {
+  function start({ def, teams, state, storage, look, driver, save, finished }) {
     let frame = null, host = null, key = '', booted = false, timer = 0, paused = false, pong = 0, win = null, last = performance.now(), dead = false;
     const errors = [], run = { speed: 1, over: false, errors, state: state === undefined ? null : state, storage: storage || {} };
     let list = structuredClone(teams);
@@ -260,7 +266,7 @@ const HtmlGame = (() => {
       const m = e.data;
       if (!frame || e.source !== frame.contentWindow || !m) return;
       if (m.op === 'hello' && !booted) {
-        booted = true; pong = performance.now(); post('boot', { files: def.files, entry: def.entry, teams: list, state: run.state, storage: run.storage });
+        booted = true; pong = performance.now(); post('boot', { files: def.files, entry: def.entry, teams: list, state: run.state, storage: run.storage, look: look || season() });
       } else if (m.br === key && Object.hasOwn(ops, m.op)) {
         try { ops[m.op](m.data); } catch (x) { fail('Пульт не зрозумів команду ' + m.op + ': ' + x.message); }
       }
@@ -297,5 +303,5 @@ const HtmlGame = (() => {
     draw();
     return run;
   }
-  return { read, start, isGame, dom };
+  return { read, start, isGame, dom, season };
 })();

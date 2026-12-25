@@ -25,7 +25,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;padding:16p
 <div class="play" hidden><div id="buzz"></div></div><div class="row"><span class="grow soft"><span id="status" role="status"></span><br><span id="state"></span></span><button id="pause">Пауза</button><button id="full">На весь екран</button></div></section>
 <section id="right"><div id="game"></div>
 <div class="panel play" hidden><h2>Рахунок і перевірка</h2><div class="row"><select id="who" class="grow" aria-label="Команда"></select><input id="many" type="number" value="100" aria-label="Скільки балів" style="width:90px"><button id="add">Додати</button></div>
-<div class="row"><button id="again" class="grow">Спочатку</button><button id="probe" class="grow">Автопроба</button></div><p class="soft">Клавіші 1–9 натискають кнопки команд. Автопроба сама грає навмання й шукає помилки.</p></div></section></main>
+<div class="row"><button id="again" class="grow">Спочатку</button><button id="probe" class="grow">Автопроба</button></div><label class="row">Пора року<select id="season" class="grow"><option value="">Як зараз</option><option value="snow newYear">Новий рік</option><option value="snow">Зима</option><option value="spring">Весна</option><option value="summer">Літо</option><option value="autumn">Осінь</option></select></label><p class="soft">Клавіші 1–9 натискають кнопки команд. Автопроба сама грає навмання й шукає помилки.</p></div></section></main>
 <script>/*LIBS*/</script>
 <script>{
 const SAMPLES=/*SAMPLES*/[],$=i=>document.getElementById(i);let G=null;
@@ -37,7 +37,7 @@ function begin(def,keep){end();let saved=null;if(keep)try{saved=JSON.parse(local
  const store=()=>{if(!g.auto)try{localStorage.setItem('brproba:'+def.id,JSON.stringify({teams:g.teams,state:g.run.state,storage:g.run.storage}))}catch{}};
  let own=false;
  g.change=(id,d,mine)=>{const t=g.teams.find(t=>t.id===id);t.score+=d;own=mine;g.run.teams(g.teams,()=>own?'game':'host');store();paint();say(`${t.name}: ${d>0?'+':''}${d}`)};
- g.run=HtmlGame.start({def,teams,state:saved?.teams?saved.state:null,storage:saved?.storage,save:store,finished(){g.open=null;paint();say('Гру завершено');try{localStorage.removeItem('brproba:'+def.id)}catch{}},
+ g.run=HtmlGame.start({def,teams,look:$('season').value?{season:$('season').value.split(' ')[0],newYear:$('season').value==='snow newYear'}:null,state:saved?.teams?saved.state:null,storage:saved?.storage,save:store,finished(){g.open=null;paint();say('Гру завершено');try{localStorage.removeItem('brproba:'+def.id)}catch{}},
   driver:{open(o){g.open={left:o.seconds||Infinity,teams:o.teams,all:o.all,order:[]};paint()},close(){g.open=null;if(G===g)paint()},score:(id,d)=>g.change(id,d,true),active(id,on){g.teams.find(t=>t.id===id).active=on;store();paint()}}});
  $('game').replaceChildren(g.run.errorBox,g.run.panel);g.run.mount($('hall'));$('title').textContent=def.title;for(const p of document.querySelectorAll('.play'))p.hidden=false;say(saved?'Продовжено з останнього збереження':'Гра працює');paint()}
 function end(){if(G){clearInterval(G.auto);G.run.stop()}G=null;$('pause').textContent='Пауза'}
@@ -50,7 +50,8 @@ let tick=performance.now();setInterval(()=>{const n=performance.now(),d=(n-tick)
 $('pause').onclick=()=>{if(!G)return;G.paused=!G.paused;G.run.pause(G.paused);$('pause').textContent=G.paused?'Продовжити':'Пауза';state()};
 $('full').onclick=()=>$('hall').requestFullscreen?.().catch(()=>say('Повний екран тут недоступний'));
 $('add').onclick=()=>{const d=Math.trunc($('many').value);if(G&&d)G.change(Number($('who').value),d,false)};
-$('again').onclick=()=>G&&begin(G.def,false);
+$('season').onchange=()=>G&&begin(G.def,true);
+$('again').onclick=()=>{if(!G)return;try{localStorage.removeItem('brproba:'+G.def.id)}catch{}begin(G.def,false)};
 // Random host and players, clocks 15 times faster. Finds crashes, not taste.
 $('probe').onclick=()=>{if(!G)return;const def=G.def;if(G.auto)return begin(def,true);begin(def,false);const g=G;g.run.speed=15;$('probe').textContent='Зупинити';let n=0;
  g.auto=setInterval(()=>{if(++n>400||g.run.over){const errors=g.run.errors.slice(),done=g.run.over;begin(def,true);G.run.errors.push(...errors);G.run.showErrors();$('probe').textContent='Автопроба';return say(`Автопроба: ${done?'гра дійшла до фіналу':'фіналу не досягнуто'}, помилок: ${errors.length}`)}

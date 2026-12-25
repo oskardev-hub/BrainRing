@@ -5,6 +5,24 @@
 :root[data-theme=teatr] { --bg: #1d0509; --glow: #a3172c; --glow2: #6b0f1f; --panel: #4c0f1a; --ink: #fff6e6; --dim: #e7b9a5; --main: #f1c56b; --on-main: #2a1500; --display: Georgia, "Times New Roman", serif; --round: .6; }
 :root[data-theme=neon] { --bg: #050a0c; --glow: #00a88f; --glow2: #d3127e; --panel: #0d2a2e; --ink: #f2fffb; --dim: #8fd9cc; --main: #39ffb6; --on-main: #00261a; --display: "Trebuchet MS", system-ui, sans-serif; --round: 0; }
 :root[data-theme=svitla] { --bg: #dff1ff; --glow: #fff; --glow2: #ffe27a; --panel: #fff; --ink: #14264a; --dim: #46618f; --main: #ff5a36; --on-main: #fff; --display: "Arial Rounded MT Bold", "Segoe UI Black", system-ui, sans-serif; --round: 4; }
+/* Сезон за датою: ті самі кольори й намальовані сцени (sezon.js), що й на екрані залу BrainRing. */
+:root[data-season] { --round: 2.2; --ink: #fff; --on-main: #08121c; --panel: color-mix(in srgb, var(--bg) 60%, var(--glow2)); }
+:root[data-season=snow] { --bg: #061326; --main: #77d6ff; --dim: #e7faff; --glow: #418af4; --glow2: #193c67; }
+:root[data-season=spring] { --bg: #170e22; --main: #ffacce; --dim: #fff0f9; --glow: #d07ad9; --glow2: #492648; }
+:root[data-season=summer] { --bg: #100e26; --main: #ffd371; --dim: #fff7d2; --glow: #ff785c; --glow2: #47254f; }
+:root[data-season=autumn] { --bg: #1b0b10; --main: #ffac64; --dim: #fff0c4; --glow: #e75c39; --glow2: #59221a; }
+#scenery { position: fixed; inset: 0; z-index: -2; width: 100%; height: 100%; }
+body.landscape::before { background: linear-gradient(#090c2466, #090c2499 40%, #02081dcc); inset: 0; opacity: 1; animation: none; }
+body.landscape::after { display: none; }
+.landscape .title, .landscape .note, .landscape .kicker { text-shadow: 0 .06em .3em #000a; }
+.landscape .team { background: color-mix(in srgb, var(--c) 34%, #0b1128); }
+.landscape .board button:not(.done) { background: color-mix(in srgb, var(--panel) 62%, transparent); }
+.landscape .team.hot { background: var(--c); }
+/* Сезон у власній темі: легкі сніжинки, пелюстки, іскри або листя. */
+.flake { position: fixed; z-index: -1; top: -6%; color: var(--main); opacity: .7; font-size: calc(var(--s) * var(--u)); animation: fall var(--t) linear infinite; }
+.garland { position: fixed; z-index: 1; inset: 0 0 auto; display: flex; justify-content: space-around; pointer-events: none; border-top: calc(.4 * var(--u)) solid #1d4a34; }
+.garland i { width: calc(1.7 * var(--u)); height: calc(2.6 * var(--u)); border-radius: 40% 40% 50% 50%; background: var(--l); box-shadow: 0 0 calc(2 * var(--u)) var(--l); animation: blink 2.4s var(--w) ease-in-out infinite alternate; }
+@keyframes blink { to { opacity: .3; } }
 * { box-sizing: border-box; min-width: 0; margin: 0; }
 html, body { height: 100%; overflow: hidden; }
 body { color: var(--ink); background: var(--bg); font: 600 calc(3.2 * var(--u))/1.25 var(--text); display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: calc(2.5 * var(--u)); padding: calc(3.5 * var(--u)) calc(4 * var(--u)); }
@@ -85,4 +103,4 @@ body::after { background: repeating-conic-gradient(from 0deg at 50% 115%, #fffff
 #splash video ~ * { position: relative; background: var(--c); padding: 0 .3em; }
 .confetti { position: fixed; z-index: 8; top: -5%; width: calc(1.6 * var(--u)); height: calc(2.8 * var(--u)); animation: fall linear forwards; }
 @keyframes fall { to { transform: translate(var(--x), 115vh) rotate(var(--r)); } }
-@media (prefers-reduced-motion: reduce) { body::before, body::after,   .s, #splash, .confetti, .podium i { animation: none; } .confetti { display: none; } }
+@media (prefers-reduced-motion: reduce) { body::before, body::after,   .s, #splash, .confetti, .podium i { animation: none; } .confetti, .flake { display: none; } .garland i { animation: none; } }

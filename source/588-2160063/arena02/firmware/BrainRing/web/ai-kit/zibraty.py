@@ -11,9 +11,10 @@ def check(root):
              and not any(x.startswith('.') or x == '__pycache__' for x in p.relative_to(root).parts)}
     # Готовий дизайн один на всі ігри: якщо сторінка його бере, а файлів немає, додаємо з gra/.
     pages = ''.join(p.read_text('utf-8', 'ignore') for n, p in files.items() if n.endswith('.html'))
-    for name in ('scena.css', 'scena.js'):
-        shared = Path(__file__).resolve().parent / 'gra' / name
-        if name in pages and name not in files and shared.is_file(): files[name] = shared
+    kit = Path(__file__).resolve().parent
+    for name, *places in (('scena.css', 'gra/scena.css'), ('scena.js', 'gra/scena.js'), ('sezon.js', 'gra/sezon.js', '../arena/scenery.js')):
+        shared = next((kit / x for x in places if (kit / x).is_file()), None)
+        if name in pages and name not in files and shared: files[name] = shared
     if 'game.json' not in files: return files, {}, ['немає game.json'], warn
     try: meta = json.loads(files['game.json'].read_text('utf-8-sig'))
     except ValueError as e: return files, {}, [f'game.json не читається: {e}'], warn

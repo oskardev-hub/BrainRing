@@ -7,6 +7,7 @@
 BR.ready(saved => { /* saved = null для нової гри або те, що ти зберіг */ });
 BR.teams        // [{ id, name, color, score, active }], свіжа копія
 BR.team(2)      // одна команда
+BR.season       // 'snow', 'spring', 'summer', 'autumn' або ''; BR.newYear: true у новорічні свята
 ```
 
 ## Кнопки команд

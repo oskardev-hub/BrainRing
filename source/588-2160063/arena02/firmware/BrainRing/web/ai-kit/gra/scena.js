@@ -86,11 +86,25 @@ const Scena = (() => {
       c.style.cssText = `left:${Math.random() * 100}%;background:${colors[i % colors.length]};--x:${Math.random() * 30 - 15}vw;--r:${Math.random() * 1400 - 700}deg;animation-duration:${2.5 + Math.random() * 2.5}s;animation-delay:${Math.random()}s`;
       c.onanimationend = () => c.remove(); document.body.append(c); }
   }
+  // auto: сезонна сцена за датою. Інша тема: свої кольори й легкі сніжинки, пелюстки чи листя.
+  function theme(name = 'auto', { season = true } = {}) {
+    const root = document.documentElement, now = season ? BR.season : '', auto = name === 'auto';
+    document.querySelectorAll('.flake, .garland').forEach(x => x.remove());
+    if (BR.still) root.dataset.still = '';
+    root.dataset.theme = auto && !now ? 'studiya' : name;
+    if (auto && now) root.dataset.season = now; else delete root.dataset.season;
+    const rnd = n => Math.random() * n;
+    if (now && !auto && !calm && !BR.still) for (let i = 0; i < 26; i++) { const f = document.createElement('i'); f.className = 'flake';
+      f.textContent = { snow: '❄', spring: '✿', summer: '•', autumn: '❧' }[now]; f.setAttribute('aria-hidden', 'true');
+      f.style.cssText = `left:${rnd(100)}%;--s:${1.5 + rnd(3)};--x:${rnd(20) - 10}vw;--r:${rnd(720) - 360}deg;--t:${9 + rnd(9)}s;animation-delay:-${rnd(18)}s`; document.body.append(f); }
+    if (now && BR.newYear) { const g = document.createElement('div'); g.className = 'garland';
+      g.innerHTML = Array.from({ length: 24 }, (_, i) => `<i style="--l:${['#ff5a5a', '#ffd23f', '#5ad1ff', '#6be675'][i % 4]};--w:-${i % 5 * .6}s"></i>`).join(''); document.body.append(g); }
+  }
   BR.on('pause', () => { document.body.classList.add('paused'); player?.pause(); music?.pause(); splash?.querySelector('video')?.pause(); });
   BR.on('resume', () => { document.body.classList.remove('paused'); if (music) start(music); });
 
   const api = { show, teams, press, hide, sound, confetti, countdown, wheel, onpick: null,
-    theme: name => { document.documentElement.dataset.theme = name; },
+    theme,
     photos: map => { photos = map; },                                         // { 1: 'media/a.jpg' }
     replay: () => { if (player) { player.currentTime = 0; start(player); } }, // відео або звук ще раз
     stop: () => player?.pause(),

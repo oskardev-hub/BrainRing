@@ -2,7 +2,7 @@
 const SHOW = {
   title: 'Поле запитань',
   subtitle: 'Обирайте тему й тисніть першими',
-  theme: 'studiya',       // studiya, teatr, neon, svitla або своя з scena.css
+  theme: 'auto',          // auto: сцена за порою року; або studiya, teatr, neon, svitla або своя з scena.css
   introVideo: '',         // відео заставки, наприклад 'media/start.mp4'
   introImage: '',
   music: '',              // тиха музика на полі, 'media/fon.mp3'

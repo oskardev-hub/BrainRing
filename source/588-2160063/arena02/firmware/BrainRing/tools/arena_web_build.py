@@ -74,6 +74,8 @@ def build_kit(samples=False):
     if samples:
         page = page.replace("/*SAMPLES*/[]", json.dumps(games, ensure_ascii=False))
     kit["proba.html"] = minify(page.encode("utf-8"), ".html")
+    if samples:  # a complete kit; the pult adds this file itself, see aigame.js
+        kit["gra/sezon.js"] = minify(Path(WEB, "scenery.js").read_bytes(), ".js")
     out = io.BytesIO()
     pack.pack(kit, out)
     return out.getvalue(), kit["proba.html"]
@@ -166,6 +168,9 @@ def export(target):
 
 
 def main():
+    if "--kit" in sys.argv:  # the same ZIP the pult gives out
+        Path(sys.argv[sys.argv.index("--kit") + 1]).write_bytes(build_kit(True)[0])
+        return 0
     if "--proba" in sys.argv:  # the simulator page with the three sample games inside
         Path(sys.argv[sys.argv.index("--proba") + 1]).write_bytes(build_kit(True)[1])
         return 0

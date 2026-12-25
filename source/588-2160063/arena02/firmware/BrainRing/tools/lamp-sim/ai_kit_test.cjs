@@ -19,7 +19,7 @@ const { shots } = require('./web_sim.cjs');
     const buzz = n => p.locator('#buzz button').nth(n - 1).click(), score = async n => Number(await p.locator('#buzz b').nth(n - 1).textContent());
     const clean = async () => assert.equal(await p.locator('.ai-errors pre').textContent(), '');
     const open = () => p.locator('#state', { hasText: 'Кнопки відкрито' }).waitFor();
-    const game = name => p.locator('#list').getByRole('button', { name, exact: true }).click();
+    const game = async name => { await p.locator('#list').getByRole('button', { name, exact: true }).click(); await p.locator('#title', { hasText: name }).waitFor(); };
 
     await act('Почати гру'); await act('Космос 200');
     await hall.locator('img').waitFor();
@@ -51,6 +51,17 @@ const { shots } = require('./web_sim.cjs');
     await act('Наступний раунд'); await act('Почати'); await act('Відкрити кнопки'); await open(); await act('Відкрити ще'); await buzz(3); await act('Правильно'); await p.locator('#buzz b').nth(2).filter({ hasText: '300' }).waitFor();
     await act('Наступний раунд'); await act('Почати'); await act('Відкрити кнопки'); await open(); await buzz(4); await act('Почати відповіді'); await act('Їжу 40'); await act('Немає такої'); await act('Воду 25'); await hall.locator('#count').waitFor({ state: 'detached' }); await shot(p, 'kit-top');
     await act('Немає такої'); await act('Немає такої'); await act('До фіналу'); await hall.locator('.podium').waitFor(); assert.equal(await score(4), 65); await p.waitForTimeout(2200); await shot(p, 'kit-podium'); await clean();
+
+    // The hall's own season scenes, by date, by choice, and lightly inside another theme.
+    const look = () => hall.locator('html').evaluate(async h => { const c = document.getElementById('scenery'), px = () => c.toDataURL(), a = c && px(); await new Promise(r => setTimeout(r, 700));
+      return { season: h.dataset.season, scene: !!c && c.width === 960, moves: !!c && px() !== a, garland: document.querySelectorAll('.garland').length, flakes: document.querySelectorAll('.flake').length }; });
+    for (const [value, season, garland] of [['snow newYear', 'snow', 1], ['spring', 'spring', 0], ['summer', 'summer', 0], ['autumn', 'autumn', 0]]) {
+      await game('Поле запитань'); await p.locator('#again').click(); await p.locator('#season').selectOption(value); await act('Почати гру'); await hall.locator('#scenery').waitFor({ state: 'attached' });
+      assert.deepEqual(await look(), { season, scene: true, moves: true, garland, flakes: 0 }); await shot(p, 'kit-season-' + season); await clean();
+    }
+    await p.locator('#season').selectOption('snow newYear'); await game('Аукціон знань'); await hall.locator('.flake').first().waitFor(); assert.equal((await look()).scene, false); await shot(p, 'kit-season-theme');
+    const now = ['snow', 'spring', 'summer', 'autumn'][Math.floor(((new Date().getMonth() + 1) % 12) / 3)];
+    await p.locator('#season').selectOption(''); await game('Велика гра'); await hall.locator('#scenery').waitFor({ state: 'attached' }); assert.equal((await look()).season, now); await clean();
 
     // Photos, videos and sounds from the archive: with a question, with its answer and when a team presses.
     const media = path.join(dir, 'media'); fs.cpSync(path.join(fw, 'web/ai-kit/gra'), media, { recursive: true });

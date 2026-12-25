@@ -1,4 +1,4 @@
-// Projector only. All geometry is local and disposable. No media or game-state requests.
+// Projector and AI-made games (as sezon.js in their ZIP). All geometry is local and disposable. No media or game-state requests.
 (() => {
   'use strict';
   const cv = () => Object.assign(document.createElement('canvas'), { width: 960, height: 540 });
@@ -831,7 +831,7 @@
     if (
       document.hidden ||
       body.classList.contains('blank') ||
-      document.querySelector('.has-video, #screen video:not([hidden])')
+      document.querySelector('.has-video, #screen video:not([hidden]), #scene video')
     )
       return;
     if (name !== current) {
@@ -858,7 +858,7 @@
   const observer = new MutationObserver(sync);
   observer.observe(root, { attributes: true, attributeFilter: ['data-season', 'data-still'] });
   observer.observe(body, { attributes: true, attributeFilter: ['class', 'data-view'] });
-  observer.observe(document.getElementById('screen'), { childList: true });
+  observer.observe(document.getElementById('screen') || document.getElementById('scene'), { childList: true });
   document.addEventListener('visibilitychange', sync);
   document.addEventListener('play', sync, true);
   document.addEventListener('ended', sync, true);
