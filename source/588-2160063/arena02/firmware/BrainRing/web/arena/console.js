@@ -1121,7 +1121,7 @@ function renderHome(s) {
     AiGame.maker(),
     el('div', { id: 'home-start', tabindex: '-1' },
       el('div', { class: 'game-card add' },
-        el('div', { class: 'game-card-body' }, el('h2', {}, 'Мої ігри'), el('small', {}, 'Готову гру від ШІ або файл .brainring відкрийте тут чи перетягніть на сторінку.')),
+        el('div', { class: 'game-card-body' }, el('h2', {}, 'Мої ігри'), el('small', {}, 'Тут відкривається будь-яка гра: ZIP від ШІ, звичайний ZIP або .brainring. Можна просто перетягнути файл на сторінку.')),
         el('div', { class: 'game-card-actions' }, gameFileButton('Відкрити гру', 'primary'),
           el('button', { class: 'ghost', onclick: createGame }, 'Створити вручну'))),
       AiGame.list(),
@@ -2766,7 +2766,11 @@ async function importGameFile(file) {
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   if (head[0] === 0x50 && head[1] === 0x4b) {
     zip = await BRZip.read(file);
-    if (zip.some(e => /(^|\/)LAMPA\.md$/.test(e.name))) return AiGame.add(file); // explains that this is the kit
+    // The chat's answer may be wrapped: the finished ZIP inside another archive,
+    // or the whole kit with the game in it.
+    const inner = zip.filter(e => !e.dir && /\.(zip|brainring)$/i.test(e.name)), kit = zip.some(e => /(^|\/)LAMPA\.md$/.test(e.name));
+    if (inner.length === 1 && (kit || !zip.some(e => /\.jsonl?$/i.test(e.name)))) return importGameFile(new File([await inner[0].blob()], inner[0].name.split('/').pop()));
+    if (kit) return AiGame.add(file);
     main = BRZip.gameEntry(zip);
     if (!main) throw Error('У файлі гри немає game.json.');
     text = await (await main.blob()).text();

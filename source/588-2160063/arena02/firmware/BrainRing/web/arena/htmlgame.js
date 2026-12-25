@@ -168,9 +168,17 @@ const HtmlGame = (() => {
   const text = (v, n) => String(v === undefined || v === null ? '' : v).slice(0, n);
   async function read(blob) {
     const all = (await BRZip.read(blob)).filter(e => !e.dir && !/(^|\/)\./.test(e.name));
-    if (all.some(e => /(^|\/)LAMPA\.md$/.test(e.name))) throw Error('Це набір для ШІ, а не гра. Дайте його чату, а сюди відкрийте файл, який він поверне.');
+    // A chat may return the whole kit with its game inside: only the game is
+    // taken, the instructions and the examples are left out.
+    const kit = all.find(e => /(^|\/)LAMPA\.md$/.test(e.name)), root = kit && kit.name.slice(0, -8);
     const depth = e => e.name.split('/').length;
-    const metas = all.filter(e => /(^|\/)game\.json$/.test(e.name)).sort((a, b) => depth(a) - depth(b));
+    let metas = all.filter(e => /(^|\/)game\.json$/.test(e.name) && !(kit && e.name.startsWith(root + 'pryklady/'))).sort((a, b) => depth(a) - depth(b));
+    const sample = async e => { const t = await (await e.blob()).text(); return t.includes('"gra-osnova"') && t.includes('"Поле запитань"'); };
+    if (kit) {
+      const made = []; for (const e of metas) if (!await sample(e)) made.push(e);
+      if (!made.length) throw Error('Це набір для ШІ, а не гра. Дайте його чату, а сюди відкрийте файл, який він поверне.');
+      metas = made;
+    }
     if (!metas.length) throw Error('В архіві немає game.json. Попросіть ШІ зібрати гру ще раз.');
     if (metas[1] && depth(metas[0]) === depth(metas[1])) throw Error('В архіві кілька ігор. Попросіть ШІ зібрати одну.');
     const base = metas[0].name.slice(0, -9), list = all.filter(e => e.name.startsWith(base));

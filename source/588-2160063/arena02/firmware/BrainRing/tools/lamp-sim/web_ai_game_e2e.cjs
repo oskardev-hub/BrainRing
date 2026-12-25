@@ -43,6 +43,14 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     let hall = pult.frameLocator('.ai-stage iframe');
     const clean = async () => assert.equal(await pult.locator('.ai-errors pre').textContent(), '');
 
+    // A chat may answer with the whole kit or with a ZIP inside a ZIP: the game is found, the untouched kit is refused.
+    const wrap = (name, dir) => { const file = path.join(sim.store, name + '.zip'); execFileSync('python3', ['-I', '-c', 'import shutil,sys;shutil.make_archive(sys.argv[1][:-4],"zip",sys.argv[2])', file, dir]); return file; };
+    await openGame(wrap('untouched', kitDir)); await pult.getByText('Це набір для ШІ').first().waitFor(); await pult.locator('.modal button').last().click();
+    const meta = path.join(kitDir, 'gra/game.json'), sample = fs.readFileSync(meta, 'utf8');
+    fs.writeFileSync(meta, sample.replace('gra-osnova', 'morska').replace('"Поле запитань"', '"Морська гра"'));
+    await openGame(wrap('whole-kit', kitDir)); await row('Морська гра').waitFor(); fs.writeFileSync(meta, sample);
+    const boxed = path.join(sim.store, 'boxed'); fs.mkdirSync(boxed); fs.copyFileSync(make('pryklady/koleso'.replace('/', '-'), 'pryklady/koleso'), path.join(boxed, 'gra.zip')); fs.writeFileSync(path.join(boxed, 'README.md'), 'Як грати');
+    const listed = await pult.locator('#ai-games .item').count(); await openGame(wrap('boxed-game', boxed)); await pult.waitForFunction(n => document.querySelectorAll('#ai-games .item').length === n + 1, listed);
     await openGame(make('gra')); await row('Поле запитань').getByRole('button', { name: 'Грати' }).click();
     await hall.locator('h1', { hasText: 'Поле запитань' }).waitFor();
     await act('Почати гру'); await act('Космос 200'); await act('Відкрити кнопки'); await phase('open');

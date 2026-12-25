@@ -537,14 +537,14 @@ const Editor = {
         if (this.pkg !== p || p.final !== f || prizes[i] !== prize) return;
         prizes.splice(i, 1); commit(); this.changed(); this.renderForm();
       } }, '×'))));
-    return el('div', {}, el('h2', {}, 'Фінал і призи'), el('p', { class: 'muted' }, 'Наприкінці гри ведучий відкриває місця по одному, від останнього до першого, і показує призи. За одне місце можна дати кілька призів.'),
+    return el('div', {}, el('h2', {}, 'Фінал і призи'), el('p', { class: 'muted' }, 'Наприкінці гри ведучий відкриває місця по одному, від останнього до першого, і показує призи. За кожне місце можна дати кілька призів.'),
       this.text(f, 'title', 'Заголовок фіналу', { placeholder: 'Переможці', after: commit }), list,
-      el('div', { class: 'row' },
-        el('button', { class: 'small primary', disabled: prizes.length >= 32, onclick: () => add(1) }, prizes.some(p => p.place === 1) ? '+ Ще приз за 1 місце' : '+ Приз за 1 місце'),
-        prizes.length ? el('button', { class: 'small', disabled: prizes.length >= 32, onclick: () => {
-          let place = 2; while (prizes.some(p => p.place === place)) place++;
+      el('div', { class: 'row prize-add', role: 'group', 'aria-label': 'Додати приз' }, el('b', {}, 'Додати приз:'),
+        [1, 2, 3].map(n => el('button', { class: 'small', disabled: prizes.length >= 32, onclick: () => add(n) }, `+ за ${n} місце`)),
+        el('button', { class: 'small ghost', disabled: prizes.length >= 32, onclick: () => {
+          let place = 4; while (prizes.some(p => p.place === place)) place++;
           add(place);
-        } }, '+ Приз за інше місце') : null));
+        } }, '+ за інше')));
   },
   blockForm(bi) {
     const b = this.pkg.blocks[bi], kind = b.kind || 'sequence';

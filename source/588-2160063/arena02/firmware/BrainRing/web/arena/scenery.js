@@ -1,7 +1,16 @@
 // Projector and AI-made games (as sezon.js in their ZIP). All geometry is local and disposable. No media or game-state requests.
 (() => {
   'use strict';
-  const cv = () => Object.assign(document.createElement('canvas'), { width: 960, height: 540 });
+  // The pult draws its scene once, sharp for this screen, and leaves it still:
+  // a host needs a quick panel. The hall keeps the moving 960x540 scene.
+  const pult = !!document.currentScript && 'pult' in document.currentScript.dataset;
+  const K = pult ? Math.min(3, Math.max(1, Math.max(innerWidth / 960, innerHeight / 540) * (devicePixelRatio || 1))) : 1;
+  const cv = () => Object.assign(document.createElement('canvas'), { width: Math.round(960 * K), height: Math.round(540 * K) });
+  const pen = (canvas, options) => {
+    const ctx = canvas.getContext('2d', options);
+    if (ctx) ctx.setTransform(K, 0, 0, K, 0, 0);
+    return ctx;
+  };
   function winter(main) {
     const w = 1920,
       h = 1080,
@@ -34,10 +43,10 @@
     }
 
     const sky = document.createElement('canvas');
-    sky.width = 320;
-    sky.height = 180;
+    sky.width = 320 * K;
+    sky.height = 180 * K;
     const small = sky.getContext('2d');
-    small.scale(1 / 6, 1 / 6);
+    small.scale(K / 6, K / 6);
     let last = -1;
     function updateSky(t) {
       if (last >= 0 && Math.abs(t - last) < 0.06) return;
@@ -86,7 +95,7 @@
       c.globalCompositeOperation = 'source-over';
     }
     const front = cv();
-    c = front.getContext('2d');
+    c = pen(front);
     c.scale(0.5, 0.5);
     for (let i = 0; i < 540; i++) {
       let x = r() * w,
@@ -596,7 +605,7 @@
 
       back = cv();
       front = cv();
-      c = back.getContext('2d');
+      c = pen(back);
       rect(
         0,
         0,
@@ -630,7 +639,7 @@
         pagoda(726, 339, 0.93);
         pagoda(208, 342, 0.59);
       }
-      c = front.getContext('2d');
+      c = pen(front);
       if (!U) {
         branches(0, A);
         branches(1, A);
@@ -679,7 +688,7 @@
     return (u) => {
       let t = T * u;
       seed = 949;
-      c.drawImage(back, 0, 0);
+      c.drawImage(back, 0, 0, 960, 540);
       let y = water;
       c.save();
       c.beginPath();
@@ -687,7 +696,7 @@
       c.clip();
       c.translate(0, y);
       c.scale(1, -0.6);
-      c.drawImage(back, 0, -y);
+      c.drawImage(back, 0, -y, 960, 540);
       c.restore();
       rect(
         0,
@@ -748,7 +757,7 @@
         for (let i = 0; i < 10; i++)
           glow(480 + 445 * sin(i * 9 + t), 315 + 8 * i, 160, 17, S ? '#fff0fa39' : '#ffdb8440');
       }
-      c.drawImage(front, 0, 0);
+      c.drawImage(front, 0, 0, 960, 540);
       rect(0, 0, 960, 105, sky(0, 105, '#100a25ef', '#110b2944', '#100c2500'));
       rect(0, 435, 960, 105, sky(435, 540, '#080a2200', '#08081aaf'));
       if (A)
@@ -840,7 +849,7 @@
       canvas = cv();
       canvas.id = 'scenery';
       canvas.setAttribute('aria-hidden', 'true');
-      const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+      const ctx = pen(canvas, { alpha: false, willReadFrequently: !pult });
       if (!ctx) {
         clear();
         return;
@@ -849,12 +858,13 @@
       current = name;
       elapsed = 0;
       draw(0);
+      if (pult) draw = null;
       body.prepend(canvas);
       body.classList.add('landscape');
     }
     last = performance.now();
     delay = 48;
-    if (motion()) frame = requestAnimationFrame(tick);
+    if (!pult && motion()) frame = requestAnimationFrame(tick);
   }
   const observer = new MutationObserver(sync);
   observer.observe(root, { attributes: true, attributeFilter: ['data-season', 'data-still'] });

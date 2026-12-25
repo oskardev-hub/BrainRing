@@ -60,11 +60,11 @@ async function exerciseEditor(p, shot) {
   await p.getByRole('button',{name:'Видалити карту',exact:true}).click();
   expect(!('abilities' in await p.evaluate(()=>Editor.pkg)), 'removing the only added card left an empty record');
   await round('Фінал і призи');
-  await p.getByRole('button',{name:'+ Приз за інше місце', exact:true}).click();
+  await p.getByRole('button',{name:'+ за 2 місце', exact:true}).click();
   const places = ()=>p.evaluate(()=>Editor.pkg.final.prizes.map(v=>v.place));
   expect(JSON.stringify((await places()).sort())==='[1,2,3]','new prize reused an occupied place');
   // The winner may take several prizes, and a prize can move to another place.
-  await p.getByRole('button',{name:'+ Ще приз за 1 місце', exact:true}).click();
+  await p.getByRole('button',{name:'+ за 1 місце', exact:true}).click();
   assert.deepEqual(await places(),[1,1,2,3]);
   await p.getByLabel('За яке місце', {exact:true}).nth(1).selectOption('2');
   assert.deepEqual(await places(),[1,2,2,3]);
@@ -72,6 +72,14 @@ async function exerciseEditor(p, shot) {
   assert.deepEqual(await places(),[1,1,2,3]);
   await p.getByRole('button',{name:'Видалити приз 1', exact:true}).nth(1).click();
   if (await dialog.isVisible()) await p.locator('.modal button.bad').click();
+  assert.deepEqual(await places(),[1,2,3]);
+  // Second and third places may have several prizes too.
+  for (const n of [2,3]) await p.getByRole('button',{name:`+ за ${n} місце`, exact:true}).click();
+  assert.deepEqual(await places(),[1,2,2,3,3]);
+  for (const n of [2,3]) {
+    await p.getByRole('button',{name:'Видалити приз '+n, exact:true}).nth(1).click();
+    if (await dialog.isVisible()) await p.locator('.modal button.bad').click();
+  }
   assert.deepEqual(await places(),[1,2,3]);
   await p.getByRole('button',{name:'Видалити приз 1', exact:true}).click();
   if (await dialog.isVisible()) await p.locator('.modal button.bad').click();

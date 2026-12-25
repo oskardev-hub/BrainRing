@@ -33,6 +33,9 @@ const { startSim, watch, login, shots, sleep, startButtons } = require('./web_si
     await hall.goto(sim.base + '/arena/scenarios/public');
     assert.equal(await pult.getByText('Гра на кнопках').count(), 0, 'the old button game is no longer offered');
     assert.equal(await pult.locator('#scenery').count(), 1, 'the season scene is behind the home');
+    // The pult's scene is sharp for this screen and still, so the panel stays quick.
+    const still = () => pult.locator('#scenery').evaluate(c => [c.width >= innerWidth && c.height >= innerHeight, c.getContext('2d').getImageData(0, 0, c.width, c.height).data.reduce((n, v) => (n * 31 + v) | 0, 7)]);
+    const [sharp, picture] = await still(); assert.ok(sharp, 'the scene is not stretched'); await sleep(500); assert.equal((await still())[1], picture);
     await pult.locator('[data-tab="settings"]').click();
     await pult.locator('#still').check();
     await hall.waitForFunction(() => document.documentElement.hasAttribute('data-still'));
