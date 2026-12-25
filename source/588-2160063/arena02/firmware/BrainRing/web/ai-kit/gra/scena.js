@@ -23,9 +23,18 @@ const Scena = (() => {
   }
 
   // Малюнок позаду всього екрана, приглушений, щоб текст читався.
+  const Z = typeof Zahotovky === 'undefined' ? null : Zahotovky, isWorld = n => !!Z && typeof n === 'string' && Object.hasOwn(Z.worlds, n); // готові світи й ефекти, SKILL.md
   function backdrop(path = '') {
     let b = $('back'); if (!path) return b?.remove(); if (b?.dataset.path === path) return;
-    b?.remove(); b = document.createElement('div'); b.id = 'back'; b.dataset.path = path; b.innerHTML = `<img src="${esc(path)}" alt="">`; document.body.prepend(b);
+    b?.remove(); b = document.createElement('div'); b.id = 'back'; b.dataset.path = path; document.body.prepend(b);
+    if (isWorld(path)) { b.className = 'svit'; b.append(Z.tlo(path)); } else b.innerHTML = `<img src="${esc(path)}" alt="">`;
+  }
+  // Світ раунду (back) сильніший за світ гри (theme). Своя тема з tema.css лишає свої кольори.
+  function look(o) {
+    if (!Z) return; const mine = chosen && isWorld(chosen[0]) ? chosen[0] : '', own = chosen && !mine && chosen[0] !== 'auto', name = isWorld(o.back) ? o.back : mine;
+    backdrop(o.back || mine); Z.dress(own ? '' : name); Z.setRukh(o.rukh); Z.setKartky(o.kartky);
+    const now = chosen?.[1].season && !(chosen[0] === 'auto' && !name) ? { snow: 'snih', spring: 'peliustky', summer: 'svitliachky', autumn: 'lystia' }[BR.season] : '', fx = o.fx ?? Z.fxOf(name); // сезон легко, поверх світу
+    Z.play(fx + (now && !fx.includes(now) ? ` ${now}:.4` : ''));
   }
 
   // Довгий текст, багато підказок чи велика картинка: екран сам зменшується, щоб нічого не вилізло за край.
@@ -73,7 +82,7 @@ const Scena = (() => {
     const rows = o.board && Math.max(...o.board.map(c => c.cells.length)); // коротший стовпчик доповнюють порожні місця
     const board = o.board && `<div class="board${o.cell ? ' pictured' : ''}" style="grid-template-rows:auto repeat(${rows},1fr)">` +
       o.board.map(c => `<b>${esc(c.title)}</b>` + c.cells.map(x => `<button data-id="${esc(x.id)}" class="${x.done ? 'done' : x.locked ? 'locked' : ''}">${o.cell ? `<img src="${esc(o.cell)}" alt="">` : ''}<span>${esc(x.label)}</span></button>`).join('') + '<i></i>'.repeat(rows - c.cells.length)).join('') + '</div>';
-    backdrop(o.back);
+    if (Z) look(o); else backdrop(o.back);
     const old = player, same = old && source && source === (o.video || o.audio), was = same && !old.paused;
     $('scene').innerHTML = board || `<div class="s ${prev.title === o.title ? 'still ' : ''}${o.full && media ? 'full' : media || extra.left ? 'has-media' : ''}">${media}<div class="words">${words}</div>${o.html || ''}</div>`;
     if (extra.left) $('scene').firstChild.prepend(extra.left);
@@ -101,6 +110,11 @@ const Scena = (() => {
     const step = () => { if (!lit || !steps--) { hop = 0; light(lit); $('teams').classList.remove('lot'); return; }
       light(ids[++n % ids.length]); hop = setTimeout(step, 70 + (14 - steps) * 9); };
     $('teams').classList.add('lot'); step();
+  }
+  // Чия черга, випадково, але чесно: спершу ті, хто ще не ходив, і ніхто двічі поспіль. was: об'єкт, що лежить у збереженому стані.
+  function turn(ids, was = {}) {
+    const n = id => was[id] || 0, rest = ids.length > 1 ? ids.filter(id => id !== was.last) : ids, least = Math.min(...rest.map(n)), pool = rest.filter(id => n(id) === least);
+    const id = pool[Math.floor(Math.random() * pool.length)]; was[id] = n(id) + 1; return was.last = id;
   }
   function teams(list, { hot = 0, pick = 0, off = [], notes = {} } = {}) {
     lit = pick; const box = $('teams'); box.style.setProperty('--cols', list.length > 6 ? Math.ceil(list.length / 2) : list.length);
@@ -134,26 +148,23 @@ const Scena = (() => {
     const set = deg => { el.lastChild.style.transform = `rotate(${deg}deg)`; return deg; };
     return { el, set, to: (i, from = 0) => set(Math.ceil(from / 360) * 360 + 1440 - i * a) };
   }
+  // Кольори або емодзі: Scena.confetti(['🍕', '🎉']).
   function confetti(colors = ['#ffd23f', '#ff5a7a', '#4fc3f7', '#7ed957', '#fff']) {
-    if (!calm) for (let i = 0; i < 90; i++) { const c = document.createElement('i'); c.className = 'confetti';
-      c.style.cssText = `left:${Math.random() * 100}%;background:${colors[i % colors.length]};--x:${Math.random() * 30 - 15}vw;--r:${Math.random() * 1400 - 700}deg;animation-duration:${2.5 + Math.random() * 2.5}s;animation-delay:${Math.random()}s`;
+    if (!calm) for (let i = 0; i < 90; i++) { const c = document.createElement('i'); c.className = 'confetti'; const v = colors[i % colors.length], pic = v[0] !== '#'; if (pic) c.textContent = v;
+      c.style.cssText = `left:${Math.random() * 100}%;${pic ? 'width:auto;height:auto;font-style:normal;font-size:5vh' : `background:${v}`};--x:${Math.random() * 30 - 15}vw;--r:${Math.random() * 1400 - 700}deg;animation-duration:${2.5 + Math.random() * 2.5}s;animation-delay:${Math.random()}s`;
       c.onanimationend = () => c.remove(); document.body.append(c); }
   }
   // auto: сезонна сцена, яку обрав ведучий. Інша тема: свої кольори й легкі сніжинки, пелюстки чи листя.
   // Ведучий змінив сезон на пульті: та сама тема перемальовується одразу.
+  BR.on('season', () => { if (chosen) { theme(...chosen); look(last); } });
   let chosen = null;
-  BR.on('season', () => { if (chosen) theme(...chosen); });
   function theme(name = 'auto', { season = true } = {}) {
     chosen = [name, { season }];
     const root = document.documentElement, now = season ? BR.season : '', auto = name === 'auto';
-    document.querySelectorAll('.flake, .garland').forEach(x => x.remove());
+    document.querySelector('.garland')?.remove();
     root.toggleAttribute('data-still', BR.still);
     root.dataset.theme = auto && !now ? 'studiya' : name;
     if (auto && now) root.dataset.season = now; else delete root.dataset.season;
-    const rnd = n => Math.random() * n;
-    if (now && !auto && !calm && !BR.still) for (let i = 0; i < 26; i++) { const f = document.createElement('i'); f.className = 'flake';
-      f.textContent = { snow: '❄', spring: '✿', summer: '•', autumn: '❧' }[now]; f.setAttribute('aria-hidden', 'true');
-      f.style.cssText = `left:${rnd(100)}%;--s:${1.5 + rnd(3)};--x:${rnd(20) - 10}vw;--r:${rnd(720) - 360}deg;--t:${9 + rnd(9)}s;animation-delay:-${rnd(18)}s`; document.body.append(f); }
     if (now && BR.newYear) { const g = document.createElement('div'); g.className = 'garland';
       g.innerHTML = Array.from({ length: 24 }, (_, i) => `<i style="--l:${['#ff5a5a', '#ffd23f', '#5ad1ff', '#6be675'][i % 4]};--w:-${i % 5 * .6}s"></i>`).join(''); document.body.append(g); }
   }
@@ -161,11 +172,12 @@ const Scena = (() => {
   BR.on('pause', () => { document.body.classList.add('paused'); halted = [player, music, splash?.querySelector('video')].filter(m => m && !m.paused); halted.forEach(m => m.pause()); });
   BR.on('resume', () => { document.body.classList.remove('paused'); halted.filter(m => m === music || m === player || m.isConnected).forEach(start); halted = []; });
 
-  const api = { show, teams, lot, press, hide, flash, sound, confetti, countdown, wheel, onpick: null, onteam: null,
-    theme,
+  const api = { show, teams, lot, turn, press, hide, flash, sound, confetti, countdown, wheel, onpick: null, onteam: null,
+    theme, fx: names => Z?.play(names || ''),                                 // Scena.fx('konfeti'), Scena.fx('')
     photos: map => { photos = map; },                                         // { 1: 'media/a.jpg' }
     replay: () => { if (player) { player.currentTime = 0; start(player); } }, // відео або звук ще раз
     stop: () => player?.pause(),
     music(path, volume = .3) { if (music && path === tune) { music.volume = volume; return; } tune = path; music?.pause(); music = TUNES[path] ? melody(TUNES[path]) : path ? new Audio(path) : null; if (music) { music.loop = true; music.volume = volume; music.play().catch(() => {}); } } };
+  theme(); // сезон працює сам, навіть якщо гра не обрала теми
   return api;
 })();

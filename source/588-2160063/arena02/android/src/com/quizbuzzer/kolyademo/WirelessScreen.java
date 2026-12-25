@@ -422,7 +422,7 @@ final class WirelessScreen {
     if(fixedBrightness)light.addView(host.text("Ігрові ефекти: 20% · Еко: 0%. Індикація заряджання працює окремо.",14,host.INK));
     final SeekBar brightness=fixedBrightness?null:number(light,"Яскравість, %",b[4]&255,100);
     final SeekBar speed=number(light,"Швидкість",b[5]&255,100),duration=number(light,"Тривалість ×100 мс",b[6]&255,100);
-    LinearLayout sleep=section(content,"Сон і зберігання","Під час гри кнопки не засинають. Без лампи поруч засинають через вибраний час; будить натискання.");
+    LinearLayout sleep=section(content,"Сон і зберігання","Під час гри кнопки не засинають. Якщо 10 хвилин ніхто не грає, вони дрімають і повертаються самі, коли відкриєте пульт. Без лампи поруч засинають через вибраний час; будить натискання.");
     sleep.addView(host.text("Розбудіть кнопки перед грою. Захисний сон: до 3,00 В; вихід від 3,10 В.",14,host.INK));host.gap(sleep,12);
     final Spinner timeout=choice(sleep,"Простій перед сном",new String[]{"10 секунд · рекомендовано","5 секунд"},(b[9]&255)<=5?1:0);
     LinearLayout colorCard=section(content,"Колір блокування","Шість символів HEX, наприклад FF405C.");

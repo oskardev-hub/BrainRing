@@ -9,7 +9,7 @@ ASSET = r'''["'`]((?:[\w-]+/)+[\w.-]+\.(?:png|jpe?g|webp|gif|svg|mp3|wav|ogg|m4a
 # Усе, що справді є в BR і Scena. Вигадана назва зламала б гру вже в залі.
 KNOWN = {'BR': 'teams season newYear still team ready on buttons timer right wrong score active host keys save finish file',
          'BR.buttons': 'open close', 'BR.timer': 'start stop add'}
-SCENA = 'show teams lot press hide flash sound confetti countdown wheel onpick onteam theme photos replay stop music'
+SCENA = 'show teams lot turn press hide flash sound confetti countdown wheel onpick onteam theme photos replay stop music'
 EVENTS = 'press falseStart closed time action pause resume score key tap season'.split()
 
 def names(code, files, bad):
@@ -27,6 +27,13 @@ def names(code, files, bad):
         if re.search(r'BR\.buttons\.open\([^)]*seconds', code) and 'closed' not in heard: bad.append('немає BR.on(\'closed\'): якщо ніхто не натисне, гра зависне')
         if 'BR.timer.start' in code and 'time' not in heard: bad.append('немає BR.on(\'time\'): відлік скінчиться, а гра не помітить')
 
+def ready(files, code=''):
+    """Назви готових заготовок: світи, ефекти, картки, рухи."""
+    p = files.get('zahotovky.js'); text = p.read_text('utf-8', 'ignore') if p else ''
+    have = {k: set(re.findall(r'''(\w+)\s*:\s*['"`][^'"`]*\|''', (re.search(r'\b' + k + r'\s*=\s*\{(.*?)\}', text, re.S) or [0, ''])[1])) | set(re.findall(r'Zahotovky\.' + k + r'\.(\w+)\s*=', code)) for k in ('worlds', 'fx')}
+    have['kartky'] = set('sklo papir neon ekran zoloto kamin derevo metal lid komiks doshka'.split()); have['rukh'] = set('zoom slide flip drop swing blur rise'.split())
+    return have
+
 def check(root):
     bad, warn = [], []
     files = {p.relative_to(root).as_posix(): p for p in sorted(root.rglob('*')) if p.is_file()
@@ -34,7 +41,7 @@ def check(root):
     # Готовий дизайн один на всі ігри: якщо сторінка його бере, а файлів немає, додаємо з gra/.
     pages = ''.join(p.read_text('utf-8', 'ignore') for n, p in files.items() if n.endswith('.html'))
     kit = Path(__file__).resolve().parent
-    for name, *places in (('scena.css', 'gra/scena.css'), ('scena.js', 'gra/scena.js'), ('pravyla.js', 'gra/pravyla.js'), ('sezon.js', 'gra/sezon.js', '../arena/scenery.js')):
+    for name, *places in (('scena.css', 'gra/scena.css'), ('scena.js', 'gra/scena.js'), ('zahotovky.js', 'gra/zahotovky.js'), ('pravyla.js', 'gra/pravyla.js'), ('sezon.js', 'gra/sezon.js', '../arena/scenery.js')):
         shared = next((kit / x for x in places if (kit / x).is_file()), None)
         if name in pages and name not in files and shared: files[name] = shared
     if 'game.json' not in files: return files, {}, ['немає game.json'], warn
@@ -75,8 +82,14 @@ def check(root):
                 if r.returncode: bad.append(f'{name}: ' + ' '.join(r.stderr.split('\n')[:5]))
     if 'BR.ready' not in code: bad.append('гра не викликає BR.ready')
     if 'BR.host' not in code: bad.append('гра не дає дій ведучому через BR.host')
-    own = ''.join(p.read_text('utf-8', 'ignore') for n, p in files.items() if n.endswith(('.js', '.mjs', '.html')) and p.name not in ('scena.js', 'sezon.js'))
+    own = ''.join(p.read_text('utf-8', 'ignore') for n, p in files.items() if n.endswith(('.js', '.mjs', '.html')) and p.name not in ('scena.js', 'sezon.js', 'zahotovky.js'))
     names(re.sub(r'(^|\s)//.*', '', own), files, bad)
+    have = ready(files, own); quiet = re.sub(r'(^|\s)//.*', '', own)
+    if have['worlds']:
+        for field, kind in (('back', 'worlds'), ('fx', 'fx'), ('kartky', 'kartky'), ('rukh', 'rukh')):
+            for v in dict.fromkeys(re.findall(r'''(?<![\w.])''' + field + r'''\s*:\s*["'`]([a-zA-Z][\w :.]*)["'`]''', quiet)):
+                for x in v.split():
+                    if x.split(':')[0] not in have[kind]: bad.append(f'{field}: заготовки «{x}» немає. Є: ' + ', '.join(sorted(have[kind])))
     for t in meta.get('teams') or []:
         if len(str(t.get('name'))) > 15: warn.append(f"назва команди «{t['name']}» задовга для екрана: якщо її не давала людина, скороти до 12 літер")
     if meta.get('id') == 'gra-osnova': warn.append('зміни id і title у game.json: зараз там назва заготовки')
@@ -88,7 +101,7 @@ def check(root):
 
 def quality(files, meta):
     """Чи гра готова для залу, а не лише запускається. Повертає, що доробити."""
-    todo = []; own = {n: p for n, p in files.items() if p.name not in ('scena.js', 'scena.css', 'sezon.js', 'pravyla.js')}
+    todo = []; own = {n: p for n, p in files.items() if p.name not in ('scena.js', 'scena.css', 'sezon.js', 'pravyla.js', 'zahotovky.js')}
     text = '\n'.join(p.read_text('utf-8', 'ignore') for n, p in own.items() if p.suffix in ('.js', '.mjs', '.html', '.json'))
     css = '\n'.join(p.read_text('utf-8', 'ignore') for n, p in own.items() if p.suffix in ('.css', '.html'))
     if meta.get('id') == 'gra-osnova' or 'Поле запитань' == meta.get('title'): todo.append('game.json: придумай грі свої id і title')
@@ -106,16 +119,18 @@ def quality(files, meta):
     for block, a in re.findall(r'''options\s*:\s*\[([^\]]*)\][^{}]*?answer\s*:\s*["'`]([^"'`]*)''', text) + [(b, a) for a, b in re.findall(r'''answer\s*:\s*["'`]([^"'`]*)["'`][^{}]*?options\s*:\s*\[([^\]]*)\]''', text)]:
         if "\\'" not in block and a not in [x[1] for x in re.findall(r'''(["'`])(.*?)\1''', block)] and not re.fullmatch(r'\d+', a): todo.append(f'answer «{a}» немає серед options')
     art = {n: p for n, p in own.items() if p.suffix.lower() in ('.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm') and p.name != 'planeta.svg'}
-    if len(art) < 5: todo.append(f'своїх малюнків лише {len(art)}: намалюй заставку, фон раундів (back) і героїв, щонайменше 5 файлів')
+    worlds = ready(files, text)['worlds']; quiet = re.sub(r'(^|\s)//.*', '', text)
+    looks = set(re.findall(r'''\b(?:back|theme)\s*:\s*["'`]([^"'`]+)''', quiet)); need = 3 if looks & worlds else 5
+    if len(art) < need: todo.append(f'своїх малюнків лише {len(art)}: намалюй героїв, предмети й малюнки до питань, щонайменше {need}' + ('' if need == 3 else ' разом із тлом; або візьми готове тло зі SKILL.md'))
     for n, p in art.items():
         if p.suffix.lower() == '.svg':
             shapes = len(re.findall(r'<(?:path|circle|ellipse|rect|polygon|polyline|line|use|text)\b', p.read_text('utf-8', 'ignore')))
             if shapes < 10: todo.append(f'{n}: малюнок із {shapes} фігур виглядає бідно; додай тло, тіні, деталі, світло (від 10 фігур)')
         if p.suffix.lower() == '.svg' and re.search(r'<(?:text|tspan)[^>]*>[^<]*[^\W\d_]{3}', p.read_text('utf-8', 'ignore')): todo.append(f'{n}: слова на малюнку перекриються з текстом гри або видадуть відповідь; прибери напис')
         if p.name not in text + css: todo.append(f'{n}: файл є, але гра його не показує')
-    backs = set(re.findall(r'''\bback\s*:\s*["'`]([^"'`]+)''', text))
-    if len(backs) < 3: todo.append(f'різних малюнків тла лише {len(backs)}: дай кожному раунду свій back')
-    if not re.search(r'data-theme=["\']?(?!studiya|teatr|neon|svitla)\w', re.sub(r'/\*.*?\*/', '', css, flags=re.S)): todo.append('немає своєї теми: кольори й шрифт у tema.css і theme у vmist.js')
+    backs = set(re.findall(r'''\bback\s*:\s*["'`]([^"'`]+)''', quiet))
+    if len(backs) < 3: todo.append(f'різних малюнків тла лише {len(backs)}: дай кожному раунду свій back: назву світу зі SKILL.md або свій малюнок')
+    if not re.search(r'''\btheme\s*:\s*["'`](?:''' + '|'.join(worlds or ['-']) + r''')["'`]''', quiet) and not re.search(r'data-theme=["\']?(?!studiya|teatr|neon|svitla)\w', re.sub(r'/\*.*?\*/', '', css, flags=re.S)): todo.append('немає теми: theme у vmist.js, готовий світ зі SKILL.md або свої кольори й шрифт у tema.css')
     kinds = set(re.findall(r'''\bkind\s*:\s*["'`](\w+)''', text))
     if len(kinds) < 3: todo.append('раунди одноманітні: візьми щонайменше 3 різні kind')
     if not re.search(r'''music\s*:\s*["'`]\w|Scena\.music\(\s*["'`]\w''', text): todo.append('немає музики: music у vmist.js')

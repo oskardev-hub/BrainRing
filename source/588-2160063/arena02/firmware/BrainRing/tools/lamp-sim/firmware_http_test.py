@@ -39,11 +39,14 @@ def run(base, request_access):
         status, content_type, content = fetch(path)
         assert status == 200 and content_type == "text/html", (path, status, content_type)
         assert f'content="0;url={target}"'.encode() in content and f'href="{target}"'.encode() in content, path
-    for path, marker, entry in (("/arena/scenarios", b'id="pairing"', b'console.js'),
+    for path, marker, entry in (("/arena/scenarios", b'id="pairing"', b'api.js'),
                                 ("/arena/scenarios/public", b'id="screen"', b'public.js')):
         status, content_type, content = fetch(path)
         assert status == 200 and content_type == "text/html" and marker in content, (path, status, content_type)
         assert b'src="/arena/scenarios/' + entry + b'"' in content, path
+        if b'console.js' not in content and entry == b'api.js':  # the lamp's packed pult, see web/lz.js
+            status, _, packed = fetch("/arena/scenarios/pult.lz")
+            assert status == 200 and packed[13:14] == b'\0' and len(packed) > 60000, path
         status, content_type, script = fetch("/arena/scenarios/" + entry.decode())
         assert status == 200 and content_type in ("text/javascript", "application/javascript") and script, path
     for path in ("/arena/api/v2/public", "/arena/api/v2/public?view=audience"):

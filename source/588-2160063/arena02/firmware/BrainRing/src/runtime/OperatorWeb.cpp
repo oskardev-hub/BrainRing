@@ -215,6 +215,7 @@ OperatorWeb::Reply operatorWeb(OperatorWeb::Route route, const char *token, bool
     reply.status = 403; o.raw("{\"res\":\"forbidden\"}"); return reply;
   }
   const uint32_t wall=millis();
+  if (route != OperatorWeb::Route::Public && route != OperatorWeb::Route::State) wirelessTouched();
   if (route==OperatorWeb::Route::Pair) {
     if (!takeAccess(pdMS_TO_TICKS(20))) { reply.status=503; o.raw("{\"res\":\"busy\"}"); return reply; }
     reply=browserPair(access,body,o,peer,wall,randomWord,digest);

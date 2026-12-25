@@ -20,6 +20,7 @@ class ChargeIndicator {
 public:
   static constexpr uint32_t stableMs = 250;
   static constexpr uint32_t stepMs = 180;
+  static constexpr uint32_t sharePeriodMs = 6000, shareMs = 1080;
   static constexpr uint32_t fullPeriodMs = 2400;
   static constexpr uint32_t unknownChargeColor = 0x201000;
   static constexpr uint32_t fullMinGreen = 12;
@@ -42,6 +43,12 @@ public:
 
   bool visible() const {
     return hasChargeSignal(state);
+  }
+
+  // A button may charge and play at once. A moment of the game (press, false
+  // start, answer) is never hidden; between them the charge looks in briefly.
+  bool covers(uint32_t now, bool game, bool moment) const {
+    return visible() && (!game || (!moment && uint32_t(now - stateAt) % sharePeriodMs < shareMs));
   }
 
   bool render(uint32_t now, uint32_t* pixels, unsigned count, int percent) const {

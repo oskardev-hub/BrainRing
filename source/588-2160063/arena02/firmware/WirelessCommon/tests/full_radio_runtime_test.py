@@ -61,10 +61,13 @@ unsigned capturedRecords(){uint8_t page[BrDiag::PageMax];unsigned count=0;for(in
 unsigned receiverPresses(){return accepted;}
 unsigned receiverCancels(){return cancels;}
 unsigned receiverUps(){return ups;}
+void receiverQuiet(uint32_t ms){inputsUsedAt.store(clockMs-ms);}
+bool receiverRests(){return restOffered;}
+bool receiverShowsAsleep(){ButtonHealth h[4];return buttonHealth(h,4,clockMs)==1&&!h[0].linked&&h[0].sleeping;}
 bool receiverDown(){return sessions[0].down&&!releaseRequired[0];}
 '''
 sender=literal(common/'tests/sender_fixture.py','stub')
-sender=sender.replace('#include "AutoPairing.h"','#include "AutoPairing.h"\n#include "ButtonVersion.h"\n#include "ButtonInputRuntime.h"\n#include "ButtonRadioLane.h"\n#include "ButtonChargeRuntime.h"\n#include "ButtonGamma.h"\n#include "BatterySleep.h"\n#include "WakePress.h"\n#include "CrashRejoin.h"\n#include "OtaGesture.h"\n#include "RebindGesture.h"\n#include "GameIndicator.h"\n#include "OtaLed.h"\n#include "HostLight.h"')
+sender=sender.replace('#include "AutoPairing.h"','#include "AutoPairing.h"\n#include "ButtonVersion.h"\n#include "ButtonInputRuntime.h"\n#include "ButtonRadioLane.h"\n#include "ButtonChargeRuntime.h"\n#include "ButtonGamma.h"\n#include "BatterySleep.h"\n#include "WakePress.h"\n#include "ButtonNap.h"\n#include "CrashRejoin.h"\n#include "OtaGesture.h"\n#include "RebindGesture.h"\n#include "GameIndicator.h"\n#include "OtaLed.h"\n#include "HostLight.h"')
 sender=sender.replace('#define INPUT 0','#define INPUT 0\n#define HIGH 1\n#define OUTPUT 1\n#define INPUT_PULLDOWN 3')
 sender=sender.replace('int levels[16]','int levels[64]').replace('void pinMode(int,int){}','void pinMode(int,int){}void digitalWrite(int pin,int level){levels[pin]=level;}')
 sender=sender.replace('void esp_sleep_pd_config(int,int){}','int esp_sleep_pd_config(int,int){return 0;}')
@@ -81,6 +84,7 @@ void toReceiver(const uint8_t*,const uint8_t*,size_t);
 void receiverChannel(int);
 void receiverMaintenance(bool);
 void receiverIdle(bool);bool beginDiagnostic(uint32_t);bool capturedDiagnostic();unsigned capturedRecords();
+void receiverQuiet(uint32_t);bool receiverRests();bool receiverShowsAsleep();
 unsigned receiverPresses();unsigned receiverCancels();unsigned receiverUps();bool receiverDown();
 bool suppressCallbacks=false,dropAcks=false;
 int esp_now_send(const uint8_t*dest,const uint8_t*b,size_t len){
@@ -109,6 +113,44 @@ source='#include "ReleaseVersion.h"\n' + '\n'.join(l for l in source.splitlines(
 source='#include "DiagnosticRetention.h"\n#include "DiagnosticRadio.h"\n#define RTC_NOINIT_ATTR\n#define ESP_RST_POWERON 1\n'+source
 main=r'''
 void runFor(unsigned ms){uint32_t until=tick+ms;while(tick<until&&!sleeping)loop();}
+void tap();
+// Deep sleep: only RTC data survives, then setup() runs again.
+void wake(int cause){assert(sleeping);tick+=5000;for(int i=0;i<3;i++)receiverTick(tick);replies.clear();
+ sleeping=false;wakeCause=cause;joined=found=runtimeReady=pixelsReady=false;inbox=nullptr;buttonId=255;binding=ButtonBinding();delivery.reset();restWatch=RestWatch();lastActivity=0;setup();}
+void napTest(){
+ adcMv=2100;receiverIdle(true);runFor(700);assert(joined&&!sleeping);
+ // Quiet for less than the limit, or a game on the screen: the button stays on.
+ usbHost=false;runFor(25000);assert(!receiverRests()&&!sleeping&&joined);
+ receiverQuiet(RestPolicy::IDLE_MS);runFor(5000);assert(receiverRests()&&!sleeping);
+ receiverIdle(false);runFor(40000);assert(!receiverRests()&&!sleeping&&joined);
+ receiverIdle(true);runFor(100);receiverQuiet(RestPolicy::IDLE_MS);wakeTimer=0;runFor(60000);
+ assert(sleeping&&nap.active()&&wakeTimer==5000000&&!radioLane.online()&&!ledPower.enabled());
+ // Looks again and again, says nothing on air and lights nothing.
+ for(int i=0;i<20;i++){const uint32_t was=tick;wake(ESP_SLEEP_WAKEUP_TIMER);assert(sleeping&&nap.active()&&!pixelsReady&&tick-was<5000+ButtonNap::PEEK_MS+20);}
+ assert(receiverRests()&&receiverShowsAsleep());
+ // One lost beacon period is not a reason to wake.
+ lampPowered=false;wake(ESP_SLEEP_WAKEUP_TIMER);assert(sleeping&&nap.misses==1);lampPowered=true;wake(ESP_SLEEP_WAKEUP_TIMER);assert(sleeping&&nap.misses==0);
+ // The host opens the pult: the next look brings the button back by itself, without a press.
+ auto count=receiverPresses();receiverQuiet(0);wake(ESP_SLEEP_WAKEUP_TIMER);assert(!sleeping&&!nap.active());runFor(1500);assert(joined&&receiverPresses()==count);
+ receiverIdle(false);runFor(300);tap();assert(receiverPresses()==count+1);
+ // A press during the nap wakes at once, whatever the lamp says.
+ receiverIdle(true);runFor(100);receiverQuiet(RestPolicy::IDLE_MS);runFor(60000);assert(sleeping&&nap.active());
+ levels[10]=0;wake(ESP_SLEEP_WAKEUP_EXT0);assert(!sleeping&&!nap.active()&&wakePress.active);runFor(300);levels[10]=1;runFor(1500);assert(joined&&!sleeping&&!receiverRests());
+ // The contact closes in the middle of a look.
+ receiverQuiet(RestPolicy::IDLE_MS);runFor(60000);assert(sleeping&&nap.active());levels[10]=0;wake(ESP_SLEEP_WAKEUP_TIMER);assert(!sleeping&&wakePress.active);levels[10]=1;runFor(1500);assert(joined);
+ // The lamp went off: three silent looks, one search, then ordinary sleep without a timer.
+ receiverQuiet(RestPolicy::IDLE_MS);runFor(60000);assert(sleeping&&nap.active());lampPowered=false;
+ for(int i=0;i<2;i++){wake(ESP_SLEEP_WAKEUP_TIMER);assert(sleeping&&nap.active());}
+ wakeTimer=0;wake(ESP_SLEEP_WAKEUP_TIMER);assert(!sleeping&&!nap.active());runFor(20000);assert(sleeping&&!nap.active()&&!wakeTimer);
+ lampPowered=true;levels[10]=0;wake(ESP_SLEEP_WAKEUP_EXT0);runFor(300);levels[10]=1;runFor(2000);assert(joined);
+ // Days without a call end in ordinary sleep; the slow look comes after three hours.
+ ButtonNap n;n.begin(lampMac);auto quiet=make(BEACON,777,0,BEACON_REST|BEACON_PRESS_AGE,false,6);quiet.color=WAKE_BEACON_MAGIC;seal(quiet);
+ unsigned looks=0;uint64_t slept=0;ButtonNap::Next next;do{slept+=n.periodUs();++looks;next=n.heard(quiet);}while(next==ButtonNap::Again);
+ assert(next==ButtonNap::Stop&&!n.active()&&looks==ButtonNap::LIMIT&&slept/3600000000ULL==75);
+ n.begin(lampMac);auto pairing=quiet;pairing.token=5;assert(n.heard(pairing)==ButtonNap::Wake);n.begin(lampMac);assert(!n.mine(senderMac,quiet)&&n.mine(lampMac,quiet));
+ usbHost=true;receiverIdle(false);runFor(1500);assert(joined&&!sleeping);wakeCause=0;
+ puts("PASS nap: starts only when the lamp allows it, silent looks, call to play, press, lost lamp, pairing, limits");
+}
 void tap(){levels[10]=0;runFor(15);levels[10]=1;runFor(250);}
 int main(){
  receiverStart(senderMac,tick);lampChannel=6;receiverChannel(6);
@@ -150,6 +192,7 @@ int main(){
  // A single out-of-range reading during play is not a flat cell.
  {const auto fine=adcMv;count=receiverPresses();adcMv=1000;runFor(110);adcMv=fine;runFor(400);
   assert(!sleeping&&!criticalBattery&&joined);tap();assert(receiverPresses()==count+1);}
+ napTest();
  // Explicitly verify low cell protection through the real sample/loop/sleep path.
  adcMv=1300;runFor(300);assert(criticalBattery&&sleeping&&!runtimeReady&&!radioLane.online()&&!ledPower.enabled());
  assert(wakeTimer>0&&lastCutoffMv<2900);

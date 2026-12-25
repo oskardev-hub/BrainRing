@@ -87,12 +87,13 @@ bool scenarioReclaimStorage(){++reclaimed;if(reclaimFrees)afterReclaim();return 
 size_t settingsStorageAvailable(){return 0;}
 bool desktopAllowsButtonWake(){return true;}
 bool checkingButtons=false;
-bool operatorCheckActive(){return checkingButtons;}
+bool operatorCheckActive(){return checkingButtons;}bool operatorArenaActive(){return false;}bool desktopActive(){return false;}void wirelessTouched();
 bool notifyFrame(const uint8_t*p,size_t n,uint32_t epoch=0xffffffff){txObject.notify(p,n);return true;}
 bool suiteReceive(const uint8_t*,const uint8_t*,int){return false;}bool maintenance=false;bool suiteActive(){return maintenance;}bool startSuiteUpdate(uint32_t){return true;}bool wifiConfigured(){return false;}struct AudioRequest{uint8_t packet[20];uint32_t epoch;};bool pendingAck=false,pendingReject=false;uint16_t pendingSequence=0,rejectedSequence=0;uint32_t pendingAckEpoch=0,pendingRejectEpoch=0;bool otaActive(){return false;}void otaSetup(){}void otaLoop(uint32_t){}bool otaReceive(const uint8_t*,const uint8_t*,int){return false;}int otaCalls=0;bool otaControl(const uint8_t*,uint8_t,const uint8_t [5][6]){++otaCalls;return false;}bool prepareRadioCoexistence(){WiFi.setSleep(true);return true;}std::atomic<uint8_t> bleStartupState{2};bool connected=true;Tx *tx=&txObject;int lock=0;ControllerCore core;BlePeer blePeer;Preferences preferences;ModeGate modeGate;const uint8_t BUTTON_PINS[4]={8,9,6,7};const uint8_t RESET_PIN=2;std::atomic<uint32_t> inputPulses{0};}
 #include "ButtonRoster.h"
 #include "BatteryLevel.h"
 #include "LinkDisplay.h"
+#include "ButtonNap.h"
 #include "ButtonOptions.h"
 #include "QuizFeedback.h"
 #include "ButtonVersion.h"

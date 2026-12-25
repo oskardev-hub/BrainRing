@@ -73,14 +73,17 @@ final class RemotePagePanel {
         names[i] = s == null ? "" : s.optString("label");
         if (s != null && s.optString("id").equals(sheet.optString("season"))) current = names[i];
       }
-      TextView season = host.button("Сезон · " + current, host.SOFT, host.INK, v ->
+      TextView season = host.button("Сезон · " + current, host.SOFT, host.MUTED, v ->
           new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Сезон гри")
               .setItems(names, (d, w) -> {
                 try { choice.send(new JSONObject().put("v", sheet.optLong("v")).put("season", seasons.optJSONObject(w).optString("id"))); }
                 catch (JSONException ignored) {}
               }).setNegativeButton("Закрити", null).show());
       enable(season, live);
-      into.addView(season, new LinearLayout.LayoutParams(-1, -2));
+      season.setTextSize(13);
+      LinearLayout.LayoutParams small = new LinearLayout.LayoutParams(-2, -2); // a base setting, not a step of the game
+      small.gravity = android.view.Gravity.END;
+      into.addView(season, small);
       host.gap(into, 12);
     }
   }

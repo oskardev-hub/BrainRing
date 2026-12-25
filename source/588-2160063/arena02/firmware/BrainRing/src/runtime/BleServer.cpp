@@ -62,7 +62,7 @@ class Connection : public NimBLEServerCallbacks {
     xSemaphoreTake(lock, portMAX_DELAY);
     admitted = blePeer.connect(info.getConnHandle());
     if (admitted == 1) {
-      lease.touch(millis());
+      lease.touch(millis());wirelessTouched();
       notificationInterval(info);
       bleResetOutbox.store(true);
       connected = true;
@@ -412,7 +412,7 @@ void applyCoreCommand(const AudioRequest &request){
                         (beforePhase != core.live.phase || beforeGeneration != core.generation);
     // No observer or durable receipt may see a buzzer verdict without the
     // corresponding tournament award/stage transition.
-    if (accepted) {if(sessionRecoveryBlockedLocked()&&request.packet[0]==0x55&&request.packet[2]==3)sessionRecoveryResetLocked();operatorArenaSync(receivedAt);}
+    if (accepted) {wirelessTouched();if(sessionRecoveryBlockedLocked()&&request.packet[0]==0x55&&request.packet[2]==3)sessionRecoveryResetLocked();operatorArenaSync(receivedAt);}
     const uint8_t afterPhase=core.live.phase;
     xSemaphoreGive(lock);
     quizDiag(BrDiag::CommandResult,request.epoch,CommandIngress::sequence(request),packet[0],accepted?0:!layoutValid?1:!commandValid?2:3,afterPhase);

@@ -73,7 +73,7 @@ const AiGame = {
       this.run.drawn = () => this.share(); this.share();
       this.stage = el('div', { class: 'ai-stage' });
       this.node = this.layout();
-      this.run.mount(this.window && !this.window.closed ? this.hallPlace() : this.stage);
+      this.run.mount(this.window && !this.window.closed ? this.hallPlace() : this.stage); this.rest(1000);
     } catch (e) { this.missing = session; toast(e.message, 5000, 'bad'); }
     finally { this.loading = 0; if (App.tab === 'game') render(); }
   },
@@ -177,14 +177,20 @@ const AiGame = {
       this.sync(App.state);
     });
   },
-  close() {
+  close(idle) {
     this.round = null; const ticket = this.ticket = {};
-    this.queue(async () => { await this.shown(); if (ticket === this.ticket && !['idle', 'ready'].includes(App.state.arena.phase)) { await this.arm(-1); if (!this.run?.over) await this.choose(this.last?.q ?? 0); } });
+    this.queue(async () => { await this.shown(); if (ticket === this.ticket && (idle ? ['ready', 'open'] : ['idle', 'ready']).includes(App.state.arena.phase) === false) { await this.arm(-1); if (!this.run?.over) await this.choose(Math.max(0, this.last?.q ?? 0)); } });
   },
   // «Correct» and «wrong» are lamp events: its light, speaker and the stage light react.
   verdict(team, ok) {
-    this.round = null;
+    this.round = null; this.rest();
     this.queue(async () => { if (await this.send('judge', s => s.arena.phase === 'answer' && s.arena.player === team - 1 ? { q: s.arena.q, team: team - 1, ok } : null)) this.judged = performance.now(); });
+  },
+  // The game may forget to close the buttons. The lamp must still be ready to
+  // see a false start before the next question.
+  rest(ms = 2600) {
+    const ticket = this.ticket = {}, run = this.run;
+    setTimeout(() => { if (ticket === this.ticket && run && run === this.run && !run.over) this.close(true); }, ms);
   },
   // Preparing the next question would put that light out at once.
   async shown() { const left = (this.judged || -1200) + 1200 - performance.now(); if (left > 0) await sleep(left); },
@@ -221,7 +227,7 @@ const AiGame = {
       // «Wrong» for zero points hands the turn to the next one in the queue.
       if (round.all) this.queue(() => this.round === round && this.send('judge', s => s.arena.phase === 'answer' && s.arena.player === team - 1 ? { q: s.arena.q, team: team - 1, ok: false } : null));
     } else if (a.phase === 'resolved') {
-      this.round = null; run.input('closed', { reason: round.order.length >= round.teams.length ? 'all' : 'time', order: round.order });
+      this.round = null; this.rest(); run.input('closed', { reason: round.order.length >= round.teams.length ? 'all' : 'time', order: round.order });
     }
   },
   tick() {
@@ -238,10 +244,12 @@ const AiGame = {
     const d = this.window.document; let place = d.getElementById('hall');
     if (!place) {
       d.title = 'Екран залу · BrainRing'; d.body.replaceChildren();
-      const style = d.createElement('style'); style.textContent = 'html,body{margin:0;height:100%;background:#000;overflow:hidden}#hall,iframe{display:block;width:100%;height:100%;border:0}button{position:fixed;right:20px;top:20px;font:600 18px system-ui;padding:14px 20px;border:0;border-radius:14px;background:#f5c976;color:#101312}:fullscreen~button{display:none}';
+      const style = d.createElement('style'); style.textContent = 'html,body{margin:0;height:100%;background:#000;overflow:hidden}#hall,iframe{display:block;width:100%;height:100%;border:0}button{position:fixed;right:20px;top:20px;font:600 18px system-ui;padding:14px 20px;border:0;border-radius:14px;background:#f5c976;color:#101312}:fullscreen~button,.fs button{display:none}@media(display-mode:fullscreen){button{display:none}}';
       place = d.createElement('div'); place.id = 'hall';
       const full = d.createElement('button'); full.textContent = 'На весь екран'; full.onclick = () => place.requestFullscreen().catch(() => {});
-      d.head.append(style); d.body.append(place, full);
+      const look = () => d.body.classList.toggle('fs', fillsScreen(this.window)); // F11 is not requestFullscreen
+      this.window.addEventListener('resize', look);
+      d.head.append(style); d.body.append(place, full); look();
     }
     return place;
   },
@@ -337,7 +345,7 @@ const AiGame = {
 МОЯ ІДЕЯ: ${idea}
 
 ПЕРШ НІЖ ПОЧАТИ
-Розпакуй архів, прочитай 00-START.md, AGENTS.md, DYZAIN.md, MOZHLYVOSTI.md, LAMPA.md і теку gra/. Там готове шоу: перепиши його зміст, малюнки й тему під мою ідею. Не пиши код, доки не прочитав.
+Розпакуй архів і відкрий SKILL.md. Це твій скіл: дев'ять кроків, виконуй їх по черзі й не пропускай. Далі прочитай AGENTS.md, DYZAIN.md, MOZHLYVOSTI.md, LAMPA.md і теку gra/. Там готове шоу: перепиши його зміст, малюнки й тему під мою ідею. Не пиши код, доки не прочитав.
 
 ЩО ЦЕ ЗА ГРА
 Шоу для команд у залі. Люди бачать спільний екран, тиснуть справжні кнопки й відповідають уголос, ведучий керує з пульта. Це не аркада, не гра для одного й не сайт. Команди: ${homeTeams(App.state).map(t => t.name).join(', ')}.${/команд/i.test(idea) ? ' Якщо в моїй ідеї інша кількість команд або назви, роби як в ідеї.' : ''}${homeTeams(App.state).every(t => /^Команда \d+$/.test(t.name)) ? ' Замість «Команда 1» придумай назви під тему, порядок і кольори збережи.' : ''}
@@ -350,10 +358,11 @@ ${wishes.map(w => '- ' + w).join('\n')}
 - Є шанс наздогнати: бонуси, крадіжка або ризик. Передбач нічию, мовчання й помилку всіх.
 
 ДИЗАЙН
-- Власний стиль під тему: кольори, шрифти, намальовані сцени й персонажі, а не стандартні картки.
+- Власний стиль під тему: кольори, шрифти, намальовані сцени й персонажі, а не стандартні картки. У SKILL.md є каталог: 67 готових світів, 96 ефектів (листя, сніг, монети), картки й рухи. Бери те, що пасує, або роби своє.
 - Рух у кожній події: поява питання, натискання, правильна й хибна відповідь, зміна рахунку, перехід між раундами.
 - Музика й звуки. Текст видно з останнього ряду.
-- Пори року: ведучий перемикає сезон на пульті, і гра одразу змінюється, без перезапуску. Готове шоу в gra/ уже вміє це, не зламай (BR.season, DYZAIN.md).
+- Логіка кнопок теж уже є й однакова в усіх іграх: фальстарт, перше натискання, час вийшов. Не прибирай і не переробляй її.
+- Пори року вже вбудовані й працюють самі. Нічого для них не роби: ні коду, ні малюнків, ні пояснень.
 - Жодних порожніх місць, заготовок і напису «додайте своє».
 
 ДЛЯ ВЕДУЧОГО
@@ -374,7 +383,7 @@ ${wishes.map(w => '- ' + w).join('\n')}
     const copied = await this.copy(), note = 'Набір не завантажився. Повторіть.';
     // The season scenes are the hall's own file: the lamp has no room for a second copy.
     // The same goes for the runtime inside proba.html.
-    const got = await Promise.all(['ai-kit.zip', 'scenery.js', 'zip.js', 'htmlgame.js'].map(n => fetch('/arena/scenarios/' + n)));
+    const got = await Promise.all(['ai-kit.zip', 'scenery.js', 'zip.js', 'htmlgame.js'].map(n => window.BRFiles?.[n] ? new Response(BRFiles[n]) : fetch('/arena/scenarios/' + n)));
     if (got.some(r => !r.ok)) throw Error(note);
     const [kit, scenes] = got, libs = (await got[2].text() + ';\n' + await got[3].text()).replaceAll('<!--', '<\\!--'), list = [];
     for (const f of await BRZip.read(await kit.blob())) {

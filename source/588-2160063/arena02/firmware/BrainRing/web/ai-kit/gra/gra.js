@@ -12,7 +12,7 @@ const KINDS = { // назва й правило, якщо у vmist.js їх не�
   bos: ['Бос', 'Кожна правильна відповідь б’є боса. Останній удар дає бонус.'],
   stavky: ['Ва-банк', 'Спершу ставка, потім питання. Правильно: ставка ваша, помилка: мінус.']
 };
-let S = { step: 'intro', r: 0, q: -1, done: [], out: [], chooser: 0, player: 0, clue: 1, hp: 0, pair: [], fought: {}, bets: {}, ok: [], right: {}, shown: 0, full: false, named: [], miss: 0, sector: -1, turn: 0 }; // усе, що відновлюється
+let S = { step: 'intro', r: 0, q: -1, done: [], out: [], chooser: 0, player: 0, clue: 1, hp: 0, pair: [], fought: {}, turns: {}, bets: {}, ok: [], right: {}, shown: 0, full: false, named: [], miss: 0, sector: -1, turn: 0 }; // усе, що відновлюється
 let late = false; // час на відповідь вийшов
 let wheel, wheelFor = -1; // колесо поточного раунду
 
@@ -26,9 +26,9 @@ const total = () => is('kartynka') ? quest().of || 12 : is('pidkazky') ? quest()
 const price = (q = quest(), clue = S.clue) => { const s = spun(), base = q.price ?? round().price ?? 200, p = s > 0 ? s : s === 'Подвоєння' ? base * 2 : base, n = q === quest() ? total() : 1; return n > 1 ? Math.max(10, Math.round(p * (n - clue + 1) / n / 10) * 10) : p; };
 const label = () => [round().name || KINDS[round().kind][0], quest().topic].filter(Boolean).join('. ');
 
-function board() { // хто обирає, вирішує жереб або остання правильна відповідь
+function board() { // хто обирає: жереб по черзі (ніхто не йде двічі поспіль) або остання правильна відповідь
   const ids = active(), lot = SHOW.chooser !== 'winner' || !S.player;
-  go({ step: 'board', q: -1, out: [], player: 0, pair: [], chooser: lot ? ids[Math.floor(Math.random() * ids.length)] : S.player });
+  go({ step: 'board', q: -1, out: [], player: 0, pair: [], chooser: lot ? Scena.turn(ids, S.turns) : S.player });
   if (lot) Scena.lot(ids);
 }
 function ask(q) {
@@ -85,10 +85,10 @@ function count(values) {
 Scena.theme(SHOW.theme || 'auto');
 Scena.photos(Object.fromEntries(BR.teams.concat([1, 2, 3, 4, 5, 6, 7, 8].map(id => ({ id }))).filter(t => info(t.id).photo).map(t => [t.id, info(t.id).photo])));
 Scena.onpick = id => pick(Number(id));
-Scena.onteam = id => { if (S.step === 'board' && BR.team(id)?.active) go({ chooser: id }); }; // ведучий сам вказує, хто обирає
+Scena.onteam = id => { if (S.step !== 'board' || !BR.team(id)?.active || id === S.chooser) return; const t = S.turns; t[S.chooser]--; t[id] = (t[id] || 0) + 1; t.last = id; go({ chooser: id }); }; // ведучий сам вказує, хто обирає
 
 BR.ready(saved => {
-  if (saved) S = saved;
+  if (saved) S = { ...S, ...saved };
   // Кнопки й відлік після перезапуску закриті: повертаємось до питання.
   if (['open', 'reply', 'spin'].includes(S.step)) S.step = 'question';
   draw();
@@ -101,6 +101,7 @@ BR.on('press', ({ team }) => {
 BR.on('closed', () => { if (S.step === 'open') resolve(); });
 BR.on('time', () => { if (S.step === 'spin') return go({ step: 'question' }); Scena.sound('bad'); if (S.step === 'think') go({ step: 'check' }); else { late = true; draw(); } });
 BR.on('falseStart', ({ team }) => {
+  if (['intro', 'teams', 'final', 'awards'].includes(S.step)) return false; // тут кнопки просто пробують
   if (S.step === 'question' && alive().includes(team)) { Scena.sound('bad'); go({ out: [...S.out, team] }); }
 });
 BR.on('score', () => draw()); BR.on('season', () => draw());
@@ -147,7 +148,7 @@ function draw() {
   if (['think', 'check', 'answer'].includes(step)) for (const id in S.bets) notes[id] = 'Ставка ' + S.bets[id];
   document.getElementById('teams').hidden = ['final', 'awards'].includes(step); // напруга: рахунок відкриває п'єдестал
   Scena.teams(teams, { hot: replies || step === 'names' ? S.player : 0, pick: field ? S.chooser : 0, off: live ? teams.map(t => t.id).filter(id => !alive().includes(id) && id !== S.player) : [], notes });
-  const back = q?.back || (['intro', 'teams', 'final', 'awards'].includes(step) ? '' : r.back) || SHOW.back, show = o => Scena.show({ back, ...o });
+  const back = q?.back || (['intro', 'teams', 'final', 'awards'].includes(step) ? '' : r.back) || SHOW.back, inside = !['intro', 'teams', 'final', 'awards'].includes(step), skin = { back, ...Object.fromEntries(['fx', 'kartky', 'rukh'].map(k => [k, q?.[k] ?? (inside ? r[k] : undefined) ?? SHOW[k]])) }, show = o => Scena.show({ ...skin, ...o });
   const boss = is('bos') && { ...r.boss, hp: S.hp, max: r.boss?.hp || Math.min(5, r.questions.length), hit: step === 'answer' && S.player ? S.done.length : 0 };
 
   if (step === 'intro') {
@@ -163,7 +164,7 @@ function draw() {
     show({ kicker: 'Після раунду ' + (S.r + 1), title: SHOW.path ? SHOW.path.title || 'Шлях команд' : 'Рахунок', ...(SHOW.path ? { path: { ...SHOW.path, at: S.right, teams: teams.map(t => ({ ...t, mark: info(t.id).mark })) } } : { podium: teams }) });
     BR.host({ title: 'Раунд завершено', text: 'Далі: ' + (R[S.r + 1].name || KINDS[R[S.r + 1].kind][0]), actions: main('nextRound', 'Наступний раунд') });
   } else if (step === 'spin') {
-    Scena.show({ kicker: title, title: 'Крутимо!', back }, { left: wheel.el });
+    Scena.show({ kicker: title, title: 'Крутимо!', ...skin }, { left: wheel.el });
     BR.host({ title, text: 'Колесо крутиться, питання відкриється саме.', actions: main('stopSpin', 'Одразу до питання') });
   } else if (field) {
     const topics = [...new Set(r.questions.map(x => x.topic))];

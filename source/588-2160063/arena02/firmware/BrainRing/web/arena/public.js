@@ -60,9 +60,9 @@
     if (open && !place.contains?.(document.activeElement)) document.getElementById('placeGo').focus?.({ preventScroll: true });
   };
   const updateFullscreen = () => {
-    const fillsScreen = window.screen.width > 0 && window.screen.height > 0 &&
-      Math.abs(innerWidth - window.screen.width) <= 4 && Math.abs(innerHeight - window.screen.height) <= 4;
-    document.body.classList.toggle('fs', !!document.fullscreenElement || fullscreenMode.matches || fillsScreen);
+    const full = !!document.fullscreenElement || fullscreenMode.matches || fillsScreen(window);
+    document.body.classList.toggle('fs', full);
+    if (full) fsButton.blur?.(); // F11 right after a click would keep the focused button on the screen
     syncPlacement();
   };
   const hintFullscreen = () => { fsButton.textContent = 'На весь екран · натисніть F11 у браузері'; };

@@ -584,7 +584,7 @@ function buttonsByTeam(s) {
 function buttonState(b, role, input) {
   if (!b) return { cls: '', text: input === 3 && role < 4 ? 'дротовий вхід' : 'без кнопки', level: 0 };
   if (b.state === 3) return b.percent >= 0 && b.percent < 15 ? { cls: 'warn', text: `кнопка · ${b.percent}% — зарядіть`, level: 1 } : { cls: 'ok', text: b.percent >= 0 ? `кнопка · ${b.percent}%` : 'кнопка на зв’язку', level: 0 };
-  return b.state === 2 ? { cls: 'warn', text: 'кнопка спить — натисніть її', level: 1 } : { cls: 'bad', text: 'кнопка не на зв’язку', level: 2 };
+  return b.state === 2 ? { cls: 'warn', text: 'кнопка спить — прокинеться сама або від натискання', level: 1 } : { cls: 'bad', text: 'кнопка не на зв’язку', level: 2 };
 }
 // Several polls a minute change only a charge or a link. Touch those labels
 // alone: a rebuild would close open selectors and move the focus.
@@ -3046,4 +3046,5 @@ function screensHelp() {
     el('button', { onclick: openPublicScreen }, 'Відкрити екран залу'));
 }
 
-document.addEventListener('DOMContentLoaded', boot);
+// On the lamp this file arrives packed, after the page itself (web/lz.js).
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else setTimeout(boot);

@@ -16,6 +16,8 @@ import hashlib
 import importlib.util
 import io
 import json
+import lzma
+import re
 from pathlib import Path
 import os
 import sys
@@ -77,7 +79,7 @@ def build_kit(samples=False):
     kit["proba.html"] = minify(page.encode("utf-8"), ".html")
     if samples:  # a complete kit; the pult adds this file itself, see aigame.js
         kit["gra/sezon.js"] = minify(Path(WEB, "scenery.js").read_bytes(), ".js")
-    for name in ("gra/scena.js", "gra/scena.css"):  # nobody edits these two: DYZAIN.md describes them
+    for name in ("gra/scena.js", "gra/scena.css", "gra/zahotovky.js"):  # nobody edits these: DYZAIN.md and SKILL.md describe them
         kit[name] = minify(kit[name], os.path.splitext(name)[1])
     out = io.BytesIO()
     if samples:
@@ -107,12 +109,52 @@ def entries():
 
 
 
+# The biggest files of the pult and the AI kit go into one LZMA file, web/lz.js
+# unpacks it in the browser. The hall screen shares none of them.
+PACKED = ("htmlgame.js", "aigame.js", "console.js", "editor.js")
+def packed_payload():
+    parts = [(n, minify(Path(WEB, n).read_bytes(), ".js")) for n in PACKED] + [("ai-kit.zip", Path(WEB, "ai-kit.zip").read_bytes())]
+    return json.dumps([[n, len(d)] for n, d in parts], separators=(",", ":")).encode() + b"\n" + b"".join(d for _, d in parts)
+
+
+def lzma_pack(data, known=b""):
+    # Another liblzma may choose other bytes for the same content: keep the ones we have.
+    try:
+        if known and lzma.decompress(known[:5] + b"\xff" * 8 + known[13:], lzma.FORMAT_ALONE) == data:
+            return known
+    except lzma.LZMAError:
+        pass
+    best = min((lzma.compress(data, lzma.FORMAT_ALONE, filters=[{"id": lzma.FILTER_LZMA1, "preset": 9 | lzma.PRESET_EXTREME,
+                "lc": lc, "lp": 0, "pb": 0, "dict_size": 1 << 20}]) for lc in (2, 3, 4)), key=len)
+    return best[:5] + len(data).to_bytes(8, "little") + best[13:]
+
+
+def known_pack():
+    if not os.path.exists(SOURCE):
+        return b""
+    text = Path(SOURCE).read_text("utf-8")
+    entry = re.search(r'\{"[^"]*/pult\.lz", asset(\d+),', text)
+    body = entry and re.search(r"asset%s\[\] PROGMEM = \{([\d,]+)\}" % entry[1], text)
+    return bytes(map(int, body[1].split(","))) if body else b""
+
+
+def lamp_page(page):
+    page, n = re.subn(r"(?:<script src=\"/arena/scenarios/(?:%s)\"></script>\s*)+" % "|".join(PACKED).replace(".", r"\."),
+                      lambda _: "<script>" + Path(FW, "web", "lz.js").read_text("utf-8") + "</script>\n", page.decode("utf-8"))
+    if n != 1:
+        raise RuntimeError("index.html: the packed scripts must stand together")
+    return page.encode("utf-8")
+
+
 # Served by the lamp itself: the one web app (pult, hall screen, editor).
 # Format docs and examples stay in docs/arena: the app partition is nearly full.
 # The installed 588 Android app still opens /arena/og («Покоління»): send it to the new pages.
 OG = os.path.join(FW, "web", "og")
 def firmware_entries():
-    yield from entries()
+    for path, src, cache in entries():
+        if os.path.basename(src) not in PACKED + ("ai-kit.zip",):
+            yield path, src, cache
+    yield BASE + "/pult.lz", "", False
     yield "/arena/og", os.path.join(OG, "index.html"), False
     yield "/arena/og/hall", os.path.join(OG, "hall.html"), False
 
@@ -127,24 +169,26 @@ def build():
            "struct Asset { const char *path; const uint8_t *data; size_t length; const char *type; bool gzip; bool cache; };",
            "extern const Asset assets[];", "extern const size_t assetsCount;",
            "extern const char AssetsDigest[];", "const Asset *findAsset(const char *path);", "}"]
-    out = ['#include "ArenaAssets.h"', '#include <pgmspace.h>', 'namespace Arena {']
+    out = ['#include "ArenaAssets.h"', '#ifdef ARDUINO', '#include <pgmspace.h>', '#else', '#define PROGMEM  // the simulator serves the very same bytes', '#endif', 'namespace Arena {']
     table = []
     total = 0
     digest = hashlib.sha256()
     buffers = {}
     for i, (path, src, cache) in enumerate(firmware_entries()):
-        with open(src, "rb") as f:
-            raw = f.read()
         ext = os.path.splitext(src)[1]
-        raw = minify(raw,ext)
+        if src:
+            raw = Path(src).read_bytes()
+            raw = minify(lamp_page(raw) if path == BASE else raw, ext)
+        else:
+            raw = packed_payload()
         digest.update(path.encode() + b"\0" + raw)
         if src not in buffers:
-            data = compress(raw)
+            data = compress(raw) if src else lzma_pack(raw, known_pack())
             total += len(data)
             out.append("static const uint8_t asset%d[] PROGMEM = {%s};" % (i, ",".join(str(b) for b in data)))
             buffers[src] = i, len(data)
         index, length = buffers[src]
-        table.append('{"%s", asset%d, %d, "%s", true, %s}' % (path, index, length, TYPES.get(ext, "application/octet-stream"), "true" if cache else "false"))
+        table.append('{"%s", asset%d, %d, "%s", %s, %s}' % (path, index, length, TYPES.get(ext, "application/octet-stream"), "true" if src else "false", "true" if cache else "false"))
     out.append("const Asset assets[] = {\n  " + ",\n  ".join(table) + "\n};")
     out.append('const size_t assetsCount = sizeof(assets)/sizeof(assets[0]);')
     out.append('const char AssetsDigest[] = "%s";' % digest.hexdigest()[:16])
@@ -190,7 +234,7 @@ def main():
             if not os.path.exists(path) or open(path,encoding="utf-8").read()!=expected:
                 print("Arena assets are stale: run tools/arena_web_build.py")
                 return 1
-        print("Arena assets up to date (%d files, %d bytes gzip)" % (count, total))
+        print("Arena assets up to date (%d files, %d bytes packed)" % (count, total))
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(header)

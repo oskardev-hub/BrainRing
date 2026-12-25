@@ -2,14 +2,16 @@
 const SHOW = {
   title: 'Поле запитань',
   subtitle: 'Обирайте тему й тисніть першими',
-  theme: 'auto',          // auto: сцена за порою року; або studiya, teatr, neon, svitla або своя з tema.css
+  theme: 'auto',          // auto: сцена за порою року; або готовий світ: 'kosmos', 'piraty', 'kazka' (67 у SKILL.md); або своя з tema.css
   introVideo: '',         // відео заставки, наприклад 'media/start.mp4'
   introImage: '',         // малюнок заставки на весь екран
-  back: '',               // малюнок позаду всіх екранів, 1920x1080; кожному раунду дай ще свій back
+  back: '',               // тло всіх екранів: назва світу або свій малюнок 1920x1080; кожному раунду дай ще свій back
+  // fx: 'lystia',        // що падає чи летить: 96 готових у SKILL.md або емодзі '🍕🌶'; '' нічого. Можна й раунду, і питанню
+  // kartky: 'neon', rukh: 'zoom',   // вигляд карток і як з'являється екран
   music: 'svyato',        // вбудована музика: svyato, tayna, bij; або файл 'media/fon.mp3'; '' без музики
   pressSeconds: 20,       // скільки чекаємо натискання
   answerSeconds: 10,      // скільки думає команда
-  chooser: 'lot',         // хто обирає питання на полі: lot жереб перед кожним, winner хто відповів правильно
+  chooser: 'lot',         // хто обирає питання на полі: lot жереб, порівну й ніколи двічі поспіль; winner хто відповів правильно
   // Команди за номером: mark емодзі або знак, motto гасло, photo, а в мить натискання ще text, video, sound.
   teams: { 1: { mark: '🦁', motto: 'Гучніші за всіх', text: 'Р-р-р! Ми перші!' }, 2: { mark: '🐬', motto: 'Швидкі, як хвиля' }, 3: { mark: '🦊', motto: 'Хитрість перемагає' }, 4: { mark: '🐯', motto: 'Стрибок, і готово' } },
   // path: { title: 'Дорога до скарбу', steps: 12, end: '💎' },   // між раундами команди йдуть до фінішу, крок за правильну відповідь
@@ -22,7 +24,7 @@ const SHOW = {
 //   duel      двоє на двоє кнопок; steal: true забирає бали в суперника
 //   top       list: [['відповідь', бали], ...] замість answer, команда називає їх до трьох промахів
 //   bos       boss: { name, image або mark, hp }, bonus за останній удар       stavky  ставка, потім питання для всіх
-// Раунд: name, rule, back, price, penalty (штраф), questions. Питання: text, answer; на полі ще topic і price. Додатково:
+// Раунд: name, rule, back, fx, kartky, rukh, price, penalty (штраф), questions. Питання: text, answer; на полі ще topic і price. Додатково:
 //   options: ['А', 'Б', 'В', 'Г']     варіанти; answer має збігатися з одним із них
 //   image, video, audio               разом із питанням;  answerImage, answerVideo  разом із відповіддю
 //   keep: true                        відео чи звук грає, доки хтось не натисне («Вгадай мелодію»)
@@ -41,13 +43,13 @@ const ROUNDS = [
     { topic: 'Числа', price: 300, text: 'Скільки буде 15 у квадраті?', answer: '225' },
     { topic: 'Числа', price: 400, text: 'Подарунок без питання!', bonus: 200 }] },
   { kind: 'top', questions: [{ text: 'Що беруть із собою на пікнік?', list: [['Їжу', 40], ['Воду', 25], ['Покривало', 15], ['М\'яч', 12], ['Музику', 8]] }] },
-  { kind: 'koleso', price: 200, questions: [{ text: 'Скільки кольорів у веселці?', answer: '7' }, { text: 'Столиця Японії?', answer: 'Токіо' }] },
+  { kind: 'koleso', back: 'kazyno', price: 200, questions: [{ text: 'Скільки кольорів у веселці?', answer: '7' }, { text: 'Столиця Японії?', answer: 'Токіо' }] },
   { kind: 'pidkazky', price: 400, questions: [
     { text: 'Що це за місто?', answer: 'Львів', clues: ['Назва пов\'язана з твариною', 'Тут є вулиця Вірменська', 'Ратуша стоїть на площі Ринок', 'Назване на честь сина короля Данила'] }] },
-  { kind: 'kartynka', price: 300, questions: [{ text: 'Що сховано?', answer: 'Планета з кільцями', image: 'media/planeta.svg', of: 9 }] },
+  { kind: 'kartynka', back: 'kosmos', rukh: 'zoom', price: 300, questions: [{ text: 'Що сховано?', answer: 'Планета з кільцями', image: 'media/planeta.svg', of: 9 }] },
   { kind: 'duel', price: 200, steal: true, questions: [
     { text: 'Столиця Франції?', answer: 'Париж' }, { text: 'Скільки струн у скрипки?', answer: '4' }] },
-  { kind: 'bos', name: 'Бос: Кракен', price: 200, penalty: 100, bonus: 300, boss: { name: 'Кракен', mark: '🐙', hp: 2 }, questions: [
+  { kind: 'bos', name: 'Бос: Кракен', back: 'pidvoda', price: 200, penalty: 100, bonus: 300, boss: { name: 'Кракен', mark: '🐙', hp: 2 }, questions: [
     { text: 'Скільки сердець у восьминога?', answer: '3' }, { text: 'Який океан найбільший?', answer: 'Тихий' }, { text: 'Скільки променів має морська зірка найчастіше?', answer: '5' }] },
-  { kind: 'stavky', price: 300, questions: [{ topic: 'Географія', text: 'Яка річка найдовша в Україні?', answer: 'Дніпро' }] }
+  { kind: 'stavky', back: 'zoloto', price: 300, questions: [{ topic: 'Географія', text: 'Яка річка найдовша в Україні?', answer: 'Дніпро' }] }
 ];

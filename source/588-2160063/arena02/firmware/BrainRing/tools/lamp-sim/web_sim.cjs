@@ -17,7 +17,7 @@ async function startSim(bin, fw, teams, mode) {
   async function launch() {
     log = '';
     proc = spawn(bin, [port, path.join(web, 'operator'), path.join(web, 'arena'), store], { stdio: ['ignore', 'pipe', 'pipe'],
-      env: Object.assign({}, process.env, { BR_SIM_ACCESS: browser ? 'browser' : 'code' }) });
+      env: Object.assign({ BR_SIM_LAMP_WEB: '1' }, process.env, { BR_SIM_ACCESS: browser ? 'browser' : 'code' }) });
     proc.stderr.on('data', d => { log += d; });
     code = await new Promise((ok, fail) => {
       const t = setTimeout(() => fail(Error('simulator did not start: ' + log)), 15000);

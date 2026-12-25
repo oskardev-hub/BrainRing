@@ -40,6 +40,7 @@ if(!Serial.isPlugged())return;int avail=Serial.availableForWrite();if(avail<=0)r
 #include "CrashRejoin.h"
 #include "ChargeIndicator.h"
 #include "WakePress.h"
+#include "ButtonNap.h"
 #include "OtaGesture.h"
 #include "LedPowerSwitch.h"
 BrainRadio::OtaGesture otaGesture;
@@ -215,6 +216,7 @@ RTC_DATA_ATTR uint32_t protectionSleeps=0;
 RTC_DATA_ATTR uint8_t lastProtectionErrors=0;
 uint8_t sleepSetupErrors=0;
 RTC_DATA_ATTR bool sleepWakeOnRelease=false;
+RTC_DATA_ATTR ButtonNap nap;RestWatch restWatch;
 RTC_NOINIT_ATTR CrashRejoin crashRejoin;
 void writeButtonLeds(uint32_t rgb){
   if(ecoLow)rgb=0;
@@ -359,11 +361,17 @@ void updateLed(uint32_t now){
     else quizFeedbackLight.falseStartFrame(now,c,pixels,buttonLedCount);
   }
  }
- const bool chargingFrame=chargeIndicator.render(now,pixels,buttonLedCount,batteryPercent(batteryTelemetry.value()));
+ const bool stateFresh=indicatorLinked&&indicatorState.valid&&uint32_t(now-indicatorState.receivedAt)<650;
+ const uint8_t stage=indicatorState.stage;
+ const bool gestures=rebind.progress(now,buttonLedCount)||(rebindFlashAt&&uint32_t(now-rebindFlashAt)<1200);
+ const bool game=!chargeOnly&&(gestures||(assignedLink()&&(stateFresh?stage!=Standby&&stage!=Results:quiz)));
+ const bool moment=gestures||(stateFresh?(stage!=Reading&&stage!=Between)||
+   (oneShot(indicatorState.cue)&&uint32_t(now-indicatorState.eventAt)<indicatorCueDuration(indicatorState.cue)):activeQuestion());
+ const bool chargingFrame=chargeIndicator.covers(now,game,moment)&&chargeIndicator.render(now,pixels,buttonLedCount,batteryPercent(batteryTelemetry.value()));
  bool lit=false,changed=first||ledOverride;
  for(unsigned i=0;i<buttonLedCount;i++){
    if(effectFrame&&!chargingFrame)pixels[i]=ButtonGamma::render(pixels[i],effectBrightness);
-   if(ecoLow&&!chargingFrame)pixels[i]=0;
+   if(ecoLow&&!chargeIndicator.visible())pixels[i]=0;
    lit|=pixels[i]!=0;
    if(last[i]!=pixels[i])changed=true;
  }
@@ -443,7 +451,7 @@ void dropLink(uint32_t now,const char *reason="queue_full"){
   if(joined)Serial.printf("LINK LOST reason=%s channel=%u ackAge=%lu beaconAge=%lu txOK=%lu txFail=%lu sendErr=%d\n",
     reason,unsigned(savedChannel),(unsigned long)(now-lastAckRx),(unsigned long)(now-lastBeaconRx),
     (unsigned long)radioLane.good.load(),(unsigned long)radioLane.failed.load(),lastSendError);
-  indicatorState.valid=false;indicatorDisconnectedAt=now;quizFeedbackLight.reset();
+  indicatorState.valid=false;indicatorDisconnectedAt=now;quizFeedbackLight.reset();restWatch.reset();
   inputRecovering=false;maintenanceUntil=0;beaconQuestionOpen=false;latestRoundBeacon={};contactRoundBeacon={};joined=false;delivery.reset();wakeReplaySequence=0;
   // A reconnect is a fresh radio session. Old ACKs cannot complete new sends,
   // and the lamp cancels a held HOST gesture instead of treating it as release.
@@ -574,6 +582,7 @@ void process(const Rx &r,uint32_t now){
     if(!observeReceiverBoot(r.p.boot,now))return;
     wakePress.observe(r.p,now);
     memcpy(receiver,r.mac,6);found=true;
+    restWatch.beacon(ButtonNap::rest(r.p),now);
     // A current controller beacon can open a question just before the next
     // heartbeat ACK. Do not enter standby using the previous reading phase.
     if(wakeBeacon(r.p)){
@@ -772,7 +781,7 @@ bool armChargerAndContact(uint64_t pins,bool chargerWakeHigh){
 // A held contact wakes only on release. If both charge inputs are LOW,
 // either releasing can reveal a valid state without a continuous wake loop.
 bool armButtonSleep(bool protection){
-  sleepSetupErrors=0;
+  sleepSetupErrors=0;nap.end();
   if(esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL)!=ESP_OK){sleepSetupErrors|=1;if(!protection)return false;}
   for(int pin:{chargeGpio,chargeFullGpio}){rtc_gpio_pullup_en(gpio_num_t(pin));rtc_gpio_pulldown_dis(gpio_num_t(pin));}
   const auto contact=gpio_num_t(BUTTON_GPIO);
@@ -836,6 +845,34 @@ void sleepIdle(){
   }
   stopButtonHardware();retainLedOff();esp_deep_sleep_start();
 }
+// The lamp allows rest: sleep with the contact armed and look again in a few seconds.
+void startNap(){
+  if(!assignedLink()||!binding.valid||pendingBinding.dirty||!armButtonSleep(false))return;
+  if(sleepWakeOnRelease||buttonDown()){powerPolicy.touch();return;}
+  nap.begin(receiver);
+  if(esp_sleep_enable_timer_wakeup(nap.periodUs())!=ESP_OK){nap.end();lastActivity=millis();return;}
+  stopButtonHardware();retainLedOff();esp_deep_sleep_start();
+}
+// Between naps: no LEDs, no HELLO, only a short listen on the lamp's channel.
+// False: go on with a full start. `pressed` tells that the contact closed meanwhile.
+bool continueNap(bool &pressed){
+  if(!inbox)inbox=xQueueCreate(32,sizeof(Rx));
+  WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(false);WiFi.disconnect(false,false);WiFi.setSleep(false);
+  if(savedChannel<1||savedChannel>13)savedChannel=6;
+  esp_wifi_set_channel(savedChannel,WIFI_SECOND_CHAN_NONE);
+  ButtonNap::Next next=ButtonNap::Again;bool heard=false;
+  if(inbox&&startRadio())for(const uint32_t from=millis();!heard&&uint32_t(millis()-from)<ButtonNap::PEEK_MS;delay(1)){
+    if(buttonDown()){pressed=true;nap.end();return false;}
+    Rx r;while(!heard&&xQueueReceive(inbox,&r,0)==pdTRUE)if(nap.mine(r.mac,r.p)){heard=true;next=nap.heard(r.p);}
+  }
+  if(!heard)next=nap.silent();
+  if(next==ButtonNap::Wake)return false;
+  const ButtonNap kept=nap; // arming any sleep ends the nap first
+  if(!armButtonSleep(false))return false;
+  if(buttonDown()){pressed=true;return false;}
+  if(next==ButtonNap::Again){nap=kept;if(esp_sleep_enable_timer_wakeup(nap.periodUs())!=ESP_OK){nap.end();return false;}}
+  stopRadio(millis());WiFi.mode(WIFI_OFF);retainLedOff();esp_deep_sleep_start();return true;
+}
 void suspendGameInput(uint32_t now){
  wakePress.cancel();wakeReplaySequence=0;delivery.reset();
  contact.reset(buttonDown(),now);contactRoundBeacon={};latestRoundBeacon={};
@@ -857,7 +894,7 @@ void startActiveRuntime(bool contactWake=false){
   if(protectionSleeps)Serial.printf("LAST_PROTECTION mV=%u count=%lu wakeErrors=%u wakeCause=%u\n",unsigned(lastCutoffMv),(unsigned long)protectionSleeps,unsigned(lastProtectionErrors),unsigned(esp_sleep_get_wakeup_cause()));
   Serial.printf("\nBrainRing Arena 0.2.16 OTA2 CANDIDATE RADIO RECOVERY GAMMA22 ECO10 GPIO%d / WS2812 x%d DATA GPIO8 / ADC9 / BTN10 / CHRG5 / STDBY6\n",LED_POWER_GPIO,buttonLedCount);
   startButtonLeds();
-  inbox=xQueueCreate(32,sizeof(Rx));
+  if(!inbox)inbox=xQueueCreate(32,sizeof(Rx));
   if(!inbox)Serial.println("RADIO unavailable: RX queue allocation failed");
   if(storageOpen)hostLightStore.load(hostLight);
   buttonEffects.inherit(options);if(storageOpen)buttonEffects.load(bindingPrefs,"effects");
@@ -918,6 +955,13 @@ void setup(){
   const auto wakeCause=esp_sleep_get_wakeup_cause();
   const bool pressWake=!sleepWakeOnRelease&&(wakeCause==ESP_SLEEP_WAKEUP_EXT0||
       (wakeCause==ESP_SLEEP_WAKEUP_EXT1&&(esp_sleep_get_ext1_wakeup_status()&buttonWakeMask)));
+  if(nap.active()&&wakeCause==ESP_SLEEP_WAKEUP_TIMER&&!otaBootAwake&&!Serial.isPlugged()&&!bootPendingAtStart){
+    bool pressed=buttonDown();
+    if(!pressed&&continueNap(pressed))return;
+    if(pressed)wakePress.begin(millis(),buttonDown());
+    startActiveRuntime(pressed);return;
+  }
+  nap.end();
   // A short waking press may be released before boot completes. Preserve that
   // genuine press wake, but consume release wakes and voltage-probe timer wakes.
   if(!pressWake&&!otaBootAwake&&!buttonDown()&&!Serial.isPlugged()&&!bootPendingAtStart){
@@ -1051,6 +1095,8 @@ void loop(){
   powerPolicy.boundIdleMs=ButtonPower::idleFromOption(options.p[9]);
   const bool idle=powerPolicy.sleep(now,assignedLink(),keepAwake,Serial.isPlugged(),
       contact.busy(),delivery.count()||(delivery.pending.active&&delivery.pending.edge),binding.valid&&binding.id<=HOST_ROLE,ecoLow);
+  if(restWatch.ready(now,lastActivity)&&!keepAwake&&!Serial.isPlugged()&&!contact.busy()&&!contact.stable()&&!activeQuestion()&&!inputRecovering&&!radioSending&&
+     !delivery.count()&&!delivery.pending.active&&!radioLane.busy()&&!batteryIndicator.active(now))startNap();
   // Finish showing charge if needed without restarting the standby timer.
   if(idle&&!batteryIndicator.active(now)&&!delivery.pending.active&&!radioLane.busy())sleepIdle();
   delay(1);

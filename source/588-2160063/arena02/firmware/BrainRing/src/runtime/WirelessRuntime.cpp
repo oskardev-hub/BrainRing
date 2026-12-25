@@ -13,6 +13,7 @@
 #include <driver/gpio.h>
 #include "FeedbackCadence.h"
 #include "../../../WirelessCommon/ButtonRoster.h"
+#include "../../../WirelessCommon/ButtonNap.h"
 #include "../../../WirelessCommon/BatteryLevel.h"
 #include "../../../WirelessCommon/LinkDisplay.h"
 #include "../../../WirelessCommon/ButtonEffects.h"
@@ -92,12 +93,20 @@ void recordBattery(unsigned slot,const Packet&p,uint32_t now){
  // Invalid fresh ADC data must not leave an earlier reading looking current.
  batteryMv[slot]=(mv>=2000&&mv<=5000)?mv:0;batteryAt[slot]=now;
 }
+// Rest of unused buttons, see ButtonNap.h.
+std::atomic<uint32_t> inputsUsedAt{0};
+bool restOffered=false;uint32_t restAt=0;
+// A button that rests silently is asleep, not lost. After the call to play the
+// slowest look (once a minute) still has to pass before it can be called lost.
+bool napping(unsigned i,uint32_t now){
+ return roster.entries[i][6]&&buttonReleases[i]>=NAP_RELEASE&&sessions[i].bound&&(restOffered||(restAt&&uint32_t(now-restAt)<75000));
+}
 bool shownLinked(unsigned i,uint32_t now){
  const auto &entry=roster.entries[i];
  return linkShown[i].update(entry[6]&&!(powerFlags[i]&1)&&sessions[i].bound,now-sessions[i].seen);
 }
 uint16_t shownBattery(unsigned i,uint32_t now){
- const bool fresh=roster.entries[i][6]&&batteryMv[i]&&uint32_t(now-batteryAt[i])<900000;
+ const bool fresh=roster.entries[i][6]&&batteryMv[i]&&(uint32_t(now-batteryAt[i])<900000||napping(i,now));
  return batteryShown[i].update(fresh?batteryMv[i]:0);
 }
 // Beacons ask buttons for press age and team edges carry contact time; the game
@@ -162,7 +171,7 @@ void sendWakeContext(const uint8_t*m){
  const uint32_t generation=core.generation;const uint8_t phase=core.live.phase;const uint16_t round=core.inputRound;
  xSemaphoreGive(lock);
  Packet p=make(BEACON,bootId,generation,0,false,channel(),game&&(!memcmp(m,broadcast,6)||managedGameplayAllowed(m)));
- p.token=pairToken;p.flags=pairRole;p.phase=phase;p.color=WAKE_BEACON_MAGIC;if(pressAgeEnabled)p.id=BEACON_PRESS_AGE;markRoundBeacon(p,round);send(m,p);
+ p.token=pairToken;p.flags=pairRole;p.phase=phase;p.color=WAKE_BEACON_MAGIC;p.id=(pressAgeEnabled?BEACON_PRESS_AGE:0)|(restOffered?BEACON_REST:0);markRoundBeacon(p,round);send(m,p);
 }
 // Pull mode is associated with the physical MAC, not a reused team slot.
 void pullKey(char* key,const uint8_t* mac){snprintf(key,14,"p%02x%02x%02x%02x%02x%02x",mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);}
@@ -350,6 +359,7 @@ bool status(uint8_t index,uint32_t now,uint32_t epoch,bool includeVersion=true){
   const uint32_t sleepWindow = (uint32_t(options[index].p[8]) + 10u) * 1000u;
   if(entry[6]&&!linked&&uint32_t(now-sessions[index].seen)<sleepWindow)
     p[18]|=powerFlags[index]&1;
+  if(!linked&&napping(index,now))p[18]|=1;
   if(batteryFresh)p[18]|=powerFlags[index]&2;
   if(batteryFresh&&age<30000&&linked)p[18]|=powerFlags[index]&4;
  }
@@ -467,6 +477,7 @@ void processWirelessRequest(const AudioRequest&r,uint32_t now){
  const uint8_t*p=r.packet;uint8_t sum=0;for(int i=0;i<20;i++)sum^=p[i];uint16_t seq=p[17]|uint16_t(p[18])<<8;
  xSemaphoreTake(lock,portMAX_DELAY);bool current=blePeer.current(r.epoch),duplicate=core.sequenceValid&&seq==core.lastSequence,ordered=!core.sequenceValid||int16_t(seq-core.lastSequence)>=0,idle=core.lamp.mode||core.live.phase==0||core.live.phase==4||core.live.phase==7;xSemaphoreGive(lock);
  if(!current)return;uint8_t pullResult=WiredPull::Success;bool ok=p[0]==0x6a&&p[1]==4&&!sum&&ordered&&p[2]<=BrDiag::CollectOp&&(!suiteActive()||p[2]==0||p[2]==6||p[2]==8||p[2]==10||p[2]==12);
+ if(ok&&p[2]!=0&&p[2]!=6&&p[2]!=10&&p[2]!=12)wirelessTouched(); // the phone changes something, not only asks
  // Pending slot/MAC replicas must finish before another mutation or rebind.
  // Queries, cancellation and a same-sequence retry do not bypass the target.
  if(ok&&!duplicate&&optionsTransaction.busy()&&p[2]!=0&&p[2]!=2&&p[2]!=6&&p[2]!=10&&p[2]!=12&&p[2]!=WiredPull::Read&&p[2]!=BrDiag::CollectOp)ok=false;
@@ -621,6 +632,7 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
   if(r.p.type==HELLO){if(slot>=0){bool down=sessions[slot].down;bool changedBoot=sessions[slot].bound&&sessions[slot].boot!=r.p.boot;
     if(!sessions[slot].hello(r.mac,r.p,now))continue;
     if(changedBoot)clearBattery(slot);
+    if(changedBoot)wirelessTouched(); // someone woke a resting button: call the others too
     recordBattery(slot,r.p,now);if(role==HOST_ROLE&&down&&!sessions[slot].down){hostExpired=true;if(!anyHostDown())resetHost=true;}}feedback(r.mac,role,&r.p,bootId);if(slot>=0){sendWakeContext(r.mac);sendOptions(slot);}continue;}
   if(slot<0||r.p.id!=role){feedback(r.mac,role,&r.p,0,128);continue;}
   auto& session=sessions[slot];
@@ -660,6 +672,7 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
    continue;
   }
   const bool edge=changed==2&&!suppressed;
+  if(changed==2&&r.p.down)wirelessTouched();
   if(changed==2)quizDiag(BrDiag::RadioEdge,r.p.boot,r.p.sequence,role,r.p.down,edge);
   if(changed==2&&r.p.down)quizLog("RADIO DOWN slot=%d role=%u edge=%u input=%u pairing=%u updating=%u release=%u admitted=%u",slot,unsigned(role),unsigned(edge),unsigned(inputMode),unsigned(pairToken!=0),unsigned(updating),unsigned(releaseRequired[slot]),unsigned(managedGameplayAllowed(r.mac)));
   if(edge&&role<ControllerCore::TEAMS&&hostCount<64)
@@ -696,7 +709,18 @@ uint8_t pollWireless(uint8_t*teams,int&count,bool&cancelHost,uint32_t now){
  xSemaphoreTake(lock,portMAX_DELAY);
  const LiveAnnouncement live={core.inputRound,core.live.phase,core.live.team};
  xSemaphoreGive(lock);
- if(!(live==announced)){announced=live;beaconBurst=3;cadence.expedite();}
+ if(!(live==announced)){announced=live;beaconBurst=3;cadence.expedite();wirelessTouched();}
+ bool waiting=pairToken||updating||optionsTransaction.busy();
+#ifdef ARDUINO
+ waiting|=diagnosticActive;
+#endif
+ for(unsigned i=0;i<BrainRadio::BUTTON_CAPACITY;i++)waiting|=otaCode[i]!=0;
+ xSemaphoreTake(lock,portMAX_DELAY);
+ const bool game=operatorArenaActive()||operatorCheckActive()||desktopActive()||(core.live.phase!=0&&core.live.phase!=7);
+ xSemaphoreGive(lock);
+ const uint32_t used=inputsUsedAt.load(); // may be newer than `now`: another task wrote it
+ restOffered=RestPolicy::allowed(waiting,game,int32_t(now-used)<0?0:now-used);
+ if(restOffered)restAt=now|1;
  if(ready&&uint32_t(now-lastBeacon)>=(beaconBurst?5u:50u)){lastBeacon=now;if(beaconBurst)--beaconBurst;sendWakeContext(broadcast);}
  if(ready)cadence.poll(now,[&](unsigned i){
    if(!roster.entries[i][6]||!sessions[i].bound||uint32_t(now-sessions[i].seen)>=1000)
@@ -748,6 +772,8 @@ bool canResizeTeams(uint8_t n){
 // Do not move a live binding or a role whose pairing is still in progress.
 bool canRemoveTeam(uint8_t index){return !pairToken&&canResizeTeams(index);}
 bool wirelessHealthy(){return ready;}
+// A press, a command or an opened pult: buttons that rest are wanted again.
+void wirelessTouched(){inputsUsedAt.store(millis());}
 unsigned buttonHealth(ButtonHealth*out,unsigned capacity,uint32_t now){
  unsigned n=0;
  for(unsigned i=0;i<ButtonRoster::CAPACITY&&i<BrainRadio::BUTTON_CAPACITY&&n<capacity;i++){
@@ -755,7 +781,7 @@ unsigned buttonHealth(ButtonHealth*out,unsigned capacity,uint32_t now){
   // Same smoothed rules as the phone's status frame (LinkDisplay.h).
   const bool linked=shownLinked(i,now);
   const uint32_t sleepWindow=(uint32_t(options[i].p[8])+10u)*1000u;
-  const bool sleeping=!linked&&(powerFlags[i]&1)&&sessions[i].bound&&uint32_t(now-sessions[i].seen)<sleepWindow;
+  const bool sleeping=!linked&&(napping(i,now)||((powerFlags[i]&1)&&sessions[i].bound&&uint32_t(now-sessions[i].seen)<sleepWindow));
   const uint16_t mv=shownBattery(i,now);
   out[n++]={uint8_t(entry[6]-1),linked,sleeping,int8_t(mv?BrainRadio::batteryPercent(mv):-1)};
  }

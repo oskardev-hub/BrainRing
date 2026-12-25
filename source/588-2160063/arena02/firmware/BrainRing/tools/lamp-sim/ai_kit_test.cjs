@@ -92,7 +92,7 @@ const { shots } = require('./web_sim.cjs');
 
     // The hall's own season scenes, by date, by choice, and lightly inside another theme.
     const look = () => hall.locator('html').evaluate(async h => { const c = document.getElementById('scenery'), px = () => c.toDataURL(), a = c && px(); await new Promise(r => setTimeout(r, 700));
-      return { season: h.dataset.season, scene: !!c && c.width === 960, moves: !!c && px() !== a, garland: document.querySelectorAll('.garland').length, flakes: document.querySelectorAll('.flake').length }; });
+      return { season: h.dataset.season, scene: !!c && c.width === 960, moves: !!c && px() !== a, garland: document.querySelectorAll('.garland').length, flakes: document.querySelectorAll('#fx').length }; });
     for (const [value, season, garland] of [['snow newYear', 'snow', 1], ['spring', 'spring', 0], ['summer', 'summer', 0], ['autumn', 'autumn', 0]]) {
       await game('Поле запитань'); await p.locator('#again').click(); await p.locator('#season').selectOption(value); await begin(); await hall.locator('#scenery').waitFor({ state: 'attached' });
       assert.deepEqual(await look(), { season, scene: true, moves: true, garland, flakes: 0 }); await shot(p, 'kit-season-' + season); await clean();
@@ -104,7 +104,7 @@ const { shots } = require('./web_sim.cjs');
       await p.locator('#season').selectOption(value); await hall.locator(`html[data-season=${value.split(' ')[0]}]`).waitFor();
       assert.equal(await hall.locator('body[data-same] .board').count(), 1, 'the same page goes on'); assert.equal((await look()).garland, garland); await clean();
     }
-    await p.locator('#season').selectOption('snow newYear'); await game('Аукціон знань'); await hall.locator('.flake').first().waitFor(); assert.equal((await look()).scene, false); await shot(p, 'kit-season-theme');
+    await p.locator('#season').selectOption('snow newYear'); await game('Аукціон знань'); await hall.locator('#fx').waitFor(); assert.equal((await look()).scene, false); await shot(p, 'kit-season-theme');
     const now = ['snow', 'spring', 'summer', 'autumn'][Math.floor(((new Date().getMonth() + 1) % 12) / 3)];
     await p.locator('#season').selectOption(''); await game('Поле запитань'); await hall.locator('#scenery').waitFor({ state: 'attached' }); assert.equal((await look()).season, now); await clean();
 
@@ -176,10 +176,46 @@ const { shots } = require('./web_sim.cjs');
       const box = await hall.locator('#scene').evaluate(e => { const r = e.getBoundingClientRect(), k = [...e.firstChild.children].map(x => x.getBoundingClientRect()); return { wide: Math.max(...[...e.querySelectorAll('.option')].map(x => x.scrollWidth - x.clientWidth), 0), over: Math.max(...k.map(x => x.bottom)) - r.bottom, above: r.top - Math.min(...k.map(x => x.top)) }; });
       assert.ok(box.wide < 2 && box.over < 4 && box.above < 4, JSON.stringify(box)); await shot(p, 'kit-fit-' + String(o.title).slice(0, 5).trim());
     }
+    // The ready worlds and effects: the skill lists exactly what exists, each one draws, and the chooser is fair.
+    await p.locator('#season').selectOption(''); await game('Поле запитань'); await hall.locator('h1').first().waitFor();
+    const skill = fs.readFileSync(path.join(fw, 'web/ai-kit/SKILL.md'), 'utf8'), part = (from, to) => skill.slice(skill.indexOf(from), skill.indexOf(to));
+    const named = text => [...text.matchAll(/`([a-z0-9]+)`/g)].map(m => m[1]).sort(), all = await hall.locator('body').evaluate(() => ({ worlds: Object.keys(Zahotovky.worlds).sort(), fx: Object.keys(Zahotovky.fx).sort(), kartky: [...Zahotovky.kartky].sort(), rukh: [...Zahotovky.rukhy].sort() }));
+    assert.deepEqual(named(part('**Світи', '**Ефекти')).filter(n => n !== 'theme' && n !== 'back'), all.worlds); assert.deepEqual(named(part('**Ефекти', '**Картки')).filter(n => n !== 'fx'), all.fx);
+    assert.deepEqual(named(part('**Картки', '**Поява')).filter(n => n !== 'kartky'), all.kartky); assert.deepEqual(named(part('**Поява', 'Як вибирати')).filter(n => n !== 'rukh'), all.rukh);
+    for (const f of ['00-START.md', 'gra/vmist.js', '../arena/aigame.js']) { const t = fs.readFileSync(path.join(fw, 'web/ai-kit', f), 'utf8'); assert.ok(t.includes(String(all.worlds.length)) && t.includes(String(all.fx.length)), f); }
+    const plain = await hall.locator('body').evaluate(async () => {
+      const bad = [], seen = new Set();
+      for (const back of Object.keys(Zahotovky.worlds)) {
+        Scena.show({ title: 'Питання ' + back, options: ['А', 'Б'], right: 1, back }); const c = document.querySelector('#back.svit canvas'), d = c && c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let sum = 0;
+        if (d) for (let i = 0; i < d.length; i += 4001) sum = (sum * 31 + d[i]) % 1e9;
+        const o = document.querySelectorAll('.option'); if (!sum || seen.has(sum) || getComputedStyle(o[0]).backgroundColor + getComputedStyle(o[0]).backgroundImage === getComputedStyle(o[1]).backgroundColor + getComputedStyle(o[1]).backgroundImage) bad.push(back); seen.add(sum);
+      }
+      return bad;
+    });
+    assert.deepEqual(plain, [], 'every world is drawn, differs from the others and shows the right answer');
+    const turns = await hall.locator('body').evaluate(() => { const was = {}, got = []; for (let i = 0; i < 400; i++) got.push(Scena.turn([1, 2, 3, 4], was)); return got; });
+    for (let i = 1; i < turns.length; i++) assert.notEqual(turns[i], turns[i - 1], 'nobody chooses twice in a row');
+    for (const id of [1, 2, 3, 4]) assert.equal(turns.filter(t => t === id).length, 100, 'equal shares');
+    await clean(); await p.reload();
+    // A bare page that forgot everything about false starts: the base shows it and the team misses one question.
+    const bare = path.join(dir, 'bare'); fs.mkdirSync(bare);
+    fs.writeFileSync(path.join(bare, 'game.json'), JSON.stringify({ format: 'brainring.html', version: 1, id: 'bare', title: 'Проста', teams: ['Один', 'Два'].map(name => ({ name, color: '#11aa22' })) }));
+    fs.writeFileSync(path.join(bare, 'index.html'), `<h1>-</h1><script>const h=document.querySelector('h1');BR.ready(()=>{h.textContent='готово';BR.host({actions:[{id:'go',label:'Далі',style:'main'}]})});BR.on('action',()=>BR.buttons.open({seconds:5}));BR.on('press',p=>{h.textContent='перша '+p.team;BR.score(p.team,10)});BR.on('closed',()=>h.textContent='все');BR.on('time',()=>{})</script>`);
+    require('node:child_process').execFileSync('python3', ['-B', path.join(fw, 'web/ai-kit/zibraty.py'), bare, path.join(dir, 'bare.zip'), '--prosto']);
+    await p.setInputFiles('#open', path.join(dir, 'bare.zip')); await hall.getByText('готово').waitFor();
+    const hit = n => p.locator('#buzz button').nth(n - 1).click(), base = hall.locator('#br-base'), go = () => p.locator('.ai-actions .primary').click();
+    await hit(2); await base.getByText('Фальстарт!').waitFor(); await base.getByText('Два').waitFor(); await p.locator('.ai-note').getByText('Фальстарт: Два').waitFor(); await shot(p, 'kit-base');
+    await go(); await hit(2); assert.equal(await hall.locator('h1').textContent(), 'готово', 'misses this question'); await hit(1); await hall.getByText('перша 1').waitFor(); await base.getByText('Відповідають').waitFor();
+    assert.ok(await p.locator('.ai-note').isHidden()); await go(); await hit(2); await hall.getByText('перша 2').waitFor(); await go(); await base.getByText('Час вийшов').waitFor({ timeout: 9000 });
+    // A made-up name is caught before the ZIP exists.
+    const made = path.join(dir, 'made'); fs.cpSync(path.join(fw, 'web/ai-kit/gra'), made, { recursive: true });
+    fs.writeFileSync(path.join(made, 'vmist.js'), fs.readFileSync(path.join(made, 'vmist.js'), 'utf8').replace("back: 'kosmos'", "back: 'space', fx: 'iskry stars'"));
+    const refused = require('node:child_process').spawnSync('python3', ['-B', path.join(fw, 'web/ai-kit/zibraty.py'), made, path.join(dir, 'made.zip'), '--prosto'], { encoding: 'utf8' });
+    assert.ok(refused.status && /«space» немає/.test(refused.stdout + refused.stderr) && /«stars» немає/.test(refused.stdout + refused.stderr), refused.stdout + refused.stderr);
     const kit = fs.readFileSync(path.join(fw, 'web/arena/ai-kit.zip'));
     await p.setInputFiles('#open', { name: 'kit.zip', mimeType: 'application/zip', buffer: kit }); await p.getByText('Це набір для ШІ').waitFor();
     const names = (await zip.read(new Blob([kit]))).map(e => e.name);
-    for (const n of ['AGENTS.md', 'LAMPA.md', 'DYZAIN.md', 'MOZHLYVOSTI.md', 'gra/scena.js', 'gra/pravyla.js', 'pryklady/arena/gra.js', 'proba.html', 'zibraty.py', 'gra/game.json', '00-START.md']) assert.ok(names.includes(n), n);
+    for (const n of ['AGENTS.md', 'LAMPA.md', 'DYZAIN.md', 'MOZHLYVOSTI.md', 'gra/scena.js', 'gra/pravyla.js', 'pryklady/arena/gra.js', 'proba.html', 'zibraty.py', 'gra/game.json', '00-START.md', 'SKILL.md', 'gra/zahotovky.js']) assert.ok(names.includes(n), n);
     await p.setViewportSize({ width: 390, height: 844 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'phone width'); await shot(p, 'kit-phone');
     assert.deepEqual(errors, ['пізня помилка']); console.log('ai kit: ok');

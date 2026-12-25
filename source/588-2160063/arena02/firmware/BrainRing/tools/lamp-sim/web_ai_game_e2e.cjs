@@ -18,13 +18,13 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const prompt = () => pult.locator('.request').inputValue(), plain = await prompt();
     await pult.locator('#idea').fill('Прикольна гра про море, пару рівнів і бос');
     const brief = await prompt(); assert.ok(brief.length > 1800 && brief.includes('Прикольна гра про море') && /- Рівні: /.test(brief) && /- Бос: /.test(brief) && !plain.includes('- Бос: '));
-    for (const need of ['00-START.md', 'zibraty.py gra', 'Не створюй і не публікуй сайт', 'Команди: A, B, C, D']) assert.ok(brief.includes(need), need);
+    for (const need of ['SKILL.md', 'zibraty.py gra', 'Не створюй і не публікуй сайт', 'Команди: A, B, C, D']) assert.ok(brief.includes(need), need);
     const [kit] = await Promise.all([pult.waitForEvent('download'), pult.getByRole('button', { name: 'Скачати файл для ШІ' }).click()]);
     assert.equal(kit.suggestedFilename(), 'BrainRing-dlia-SHI.zip');
     // The kit as downloaded: complete, and its packer builds the sample with the season scenes inside.
     const kitDir = path.join(sim.store, 'kit'); fs.mkdirSync(kitDir); execFileSync('python3', ['-I', '-m', 'zipfile', '-e', await kit.path(), kitDir]);
-    for (const name of ['00-START.md', 'AGENTS.md', 'proba.html', 'gra/sezon.js', 'pryklady/arena/gra.js']) assert.ok(fs.existsSync(path.join(kitDir, name)), name);
-    assert.match(execFileSync('python3', ['-B', path.join(kitDir, 'zibraty.py'), path.join(kitDir, 'pryklady/aukcion'), path.join(sim.store, 'from-kit.zip'), '--prosto'], { encoding: 'utf8' }), /файлів: 6/);
+    for (const name of ['00-START.md', 'SKILL.md', 'gra/zahotovky.js', 'AGENTS.md', 'proba.html', 'gra/sezon.js', 'pryklady/arena/gra.js']) assert.ok(fs.existsSync(path.join(kitDir, name)), name);
+    assert.match(execFileSync('python3', ['-B', path.join(kitDir, 'zibraty.py'), path.join(kitDir, 'pryklady/aukcion'), path.join(sim.store, 'from-kit.zip'), '--prosto'], { encoding: 'utf8' }), /файлів: 7/);
     assert.ok(fs.readFileSync(path.join(kitDir, '00-START.md'), 'utf8').includes(brief));
     await pult.evaluate(() => document.addEventListener('copy', () => { window.copied = document.activeElement.value; }));
     await pult.locator('.steps .now', { hasText: 'Киньте його в ChatGPT' }).waitFor();
@@ -75,7 +75,10 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
 
     // The hall gets its own window and goes on from the saved step.
     const [popup] = await Promise.all([pult.waitForEvent('popup'), pult.locator('#openPublic').click()]); watch(popup, errors, 'hall');
-    hall = popup.frameLocator('#hall iframe'); await hall.getByText('120').first().waitFor(); await popup.setViewportSize({ width: 1280, height: 720 }); await shot(popup, 'ai-02-hall');
+    hall = popup.frameLocator('#hall iframe'); await hall.getByText('120').first().waitFor(); await popup.setViewportSize({ width: 1280, height: 720 });
+    // F11 fills the screen without requestFullscreen: the button goes away and comes back.
+    const screen = (width, height) => popup.evaluate(([width, height]) => { for (const [k, v] of [['screen', { width, height }], ['outerWidth', innerWidth], ['outerHeight', innerHeight]]) Object.defineProperty(window, k, { value: v, configurable: true }); dispatchEvent(new Event('resize')); }, [width, height]);
+    const full = popup.getByRole('button', { name: 'На весь екран' }); await screen(1920, 1080); await full.waitFor(); await screen(1280, 720); await full.waitFor({ state: 'hidden' }); await shot(popup, 'ai-02-hall');
     await act('Назад на поле'); await hall.locator('.board .done').nth(1).waitFor();
     await popup.close(); hall = pult.frameLocator('.ai-stage iframe'); await hall.locator('.board .done').nth(1).waitFor();
     // A reloaded pult and a restarted lamp both continue the same game.
@@ -127,7 +130,10 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const done = text => hall.locator('p').filter({ hasText: new RegExp('^' + text + '$') }).waitFor(), hostButton = long => sim.post('/sim/host', 'long=' + long);
     await pult.locator('body').press('Enter'); await done('D'); await hall.getByText('Enter').waitFor(); // heard, and the usual action too
     await hostButton(0); await done('DD'); await hall.getByText('host').waitFor();
-    assert.equal(await pult.evaluate(() => App.state.arena.phase), 'idle', 'the host button does not move the lamp behind the page');
+    assert.ok(['idle', 'ready'].includes(await pult.evaluate(() => App.state.arena.phase)), 'the host button does not move the lamp behind the page');
+    // The base is the same in every game: a false start is on the screen, on the pult and on the phone by itself.
+    await phase('ready'); await press(2); await hall.locator('#br-base').getByText('Фальстарт!').waitFor(); await pult.locator('.ai-note').getByText('Фальстарт: ').waitFor();
+    await done('DDF'); await hall.locator('p').evaluate(p => p.textContent = 'DD');
     // The phone's remote: the same panel comes through the lamp, and its choice is pressed on the page.
     const phone = (method, path, body) => pult.evaluate(a => BR.json(...a), [method, path, body && JSON.stringify(body)]), sheet = await phone('GET', 'panel'), revised = async n => { while ((await phone('GET', 'state')).panel <= n) await sleep(50); }, before = await phone('GET', 'state');
     assert.deepEqual(sheet.actions.map(a => a.label), ['Далі', 'Мої клавіші', 'Бали', 'Кінець']); assert.equal(sheet.actions[0].style, 'primary'); assert.ok(sheet.seasons.length > 3);

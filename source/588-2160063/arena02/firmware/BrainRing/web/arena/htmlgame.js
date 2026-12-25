@@ -20,7 +20,28 @@ const HtmlGame = (() => {
     const send = (op, data) => parent.postMessage({ br: key, op, data: plain(data) }, '*');
     const problem = (message, where) => send('error', { message: String(message).slice(0, 1500), where: String(where || '').slice(0, 600) });
     const crash = e => problem(e && e.message || e, e && e.stack);
-    const emit = (name, data) => { for (const fn of handlers[name] || []) try { fn(data); } catch (e) { crash(e); } };
+    // A handler that returns false asks the base to stay silent about this event.
+    const emit = (name, data) => { let loud = true; for (const fn of handlers[name] || []) try { if (fn(data) === false) loud = false; } catch (e) { crash(e); } return loud; };
+    // What every game shows even when its author forgot: false start, who answers, time is up.
+    let plaque = null, gone = 0;
+    const show = (title, team, ms) => {
+      if (!plaque || !plaque.isConnected) {
+        plaque = document.createElement('div'); plaque.id = 'br-base'; plaque.setAttribute('role', 'status');
+        plaque.style.cssText = 'all:initial;position:fixed;z-index:2147483647;left:0;right:0;top:4vh;display:flex;justify-content:center;pointer-events:none';
+        attach.call(plaque, { mode: 'open' }).innerHTML = '<style>div{display:grid;gap:.15em;justify-items:center;max-width:80vw;padding:.55em 1.3em;border-radius:.6em;background:#14060af2;border:.12em solid var(--c);box-shadow:0 0 1.4em var(--c);color:#fff;font:800 clamp(20px,4.6vmin,64px)/1.15 system-ui,sans-serif;text-align:center;overflow-wrap:anywhere;animation:a .28s ease-out}span{font-size:.72em;font-weight:600}span:empty{display:none}@keyframes a{from{opacity:0;transform:translateY(-40%)}}@media(prefers-reduced-motion:reduce){div{animation:none}}</style><div><b></b><span></span></div>';
+        document.documentElement.append(plaque);
+      }
+      const box = plaque.shadowRoot.querySelector('div'), next = box.cloneNode(true); box.replaceWith(next); // the animation starts again
+      next.style.setProperty('--c', title === 'Фальстарт!' ? '#ff3b4e' : team ? team.color : '#ffd23f');
+      next.querySelector('b').textContent = title; next.querySelector('span').textContent = team ? team.name : '';
+      clearTimeout(gone); gone = setTimeout(() => plaque.remove(), ms);
+    };
+    const base = (op, data) => {
+      const loud = emit(op, data), team = data && teams.find(t => t.id === data.team), own = window.Scena; // the ready show has its own big press and clock
+      if (op === 'falseStart' && loud) { show('Фальстарт!', team, 2600); send('early', { team: data.team, handled: !!(handlers.falseStart || []).length }); }
+      else if (op === 'press' && loud && !own) show(data.place > 1 ? data.place + '-ті натиснули' : 'Відповідають', team, 2600);
+      else if (op === 'closed' && loud && !own && data.reason === 'time') show('Час вийшов', null, 2000);
+    };
     // One name for every way to write an address: ./a, /a, x/../a, a?v=2, a full
     // address of this page, %20, another letter case or another Unicode form.
     const BASE = new URL('.', document.baseURI).href, names = new Map();
@@ -122,7 +143,7 @@ const HtmlGame = (() => {
       [HTMLLinkElement, 'href'], [HTMLIFrameElement, 'src'], [HTMLTrackElement, 'src'], [HTMLObjectElement, 'data']]) door(C.prototype, k, (v, e) => {
       const next = swap(e.tagName, k, String(v)); if (next === String(v) && k !== 'srcset' && local(v)) absent(v, '<' + e.tagName.toLowerCase() + '>'); return next;
     });
-    const nativeSet = Element.prototype.setAttribute;
+    const nativeSet = Element.prototype.setAttribute, attach = Element.prototype.attachShadow;
     wrap(Element.prototype, 'setAttribute', function ([a, v]) { return [a, LINKS.includes(String(a).toLowerCase()) ? swap(this.tagName, String(a), String(v)) : v]; });
     wrap(Element.prototype, 'insertAdjacentHTML', ([where, v]) => [where, markup(v)]);
     wrap(Range.prototype, 'createContextualFragment', ([v]) => [markup(v)]);
@@ -133,7 +154,7 @@ const HtmlGame = (() => {
     wrap(CSSStyleDeclaration.prototype, 'setProperty', ([k, v, i]) => [k, typeof v === 'string' ? css(v) : v, i || '']);
     const frames = v => typeof v === 'string' ? css(v) : Array.isArray(v) ? v.map(frames) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, frames(x)])) : v;
     wrap(Element.prototype, 'animate', ([list, o]) => [frames(list), o]);
-    const attach = Element.prototype.attachShadow; Element.prototype.attachShadow = function (o) { const root = attach.call(this, o); watch(root); return root; };
+    Element.prototype.attachShadow = function (o) { const root = attach.call(this, o); watch(root); return root; };
     window.FontFace = class extends FontFace { constructor(name, src, o) { super(name, typeof src === 'string' ? css(src) : src, o); } };
     // A sandboxed page has no cookies and may not even look: keep them in memory.
     // indexedDB throws there: without it, libraries fall back to localStorage.
@@ -217,7 +238,7 @@ const HtmlGame = (() => {
           const root = document.documentElement; root.toggleAttribute('data-still', !!look.still);
           if (!handlers.season && 'season' in root.dataset && look.season) root.dataset.season = look.season;
         }
-        if (op === 'teams') teams = data; else if (op === 'ping') send('pong'); else if (EVENTS.includes(op)) emit(op, data);
+        if (op === 'teams') teams = data; else if (op === 'ping') send('pong'); else if (EVENTS.includes(op)) base(op, data);
       }
     }
     function listen() {
@@ -281,10 +302,10 @@ const HtmlGame = (() => {
   function start({ def, teams, state, storage, look, driver, save, finished }) {
     let frame = null, host = null, key = '', booted = false, timer = 0, paused = false, pong = 0, win = null, last = performance.now(), dead = false;
     const errors = [], run = { speed: 1, over: false, errors, own: [], listens: false, state: state === undefined ? null : state, storage: storage || {} };
-    let list = structuredClone(teams);
-    const hostTitle = dom('h2'), hostText = dom('p', { className: 'ai-text' }), answer = dom('p', { className: 'ai-answer' });
+    let list = structuredClone(teams), early = new Set(), answering = 0, again = false;
+    const hostTitle = dom('h2'), hostText = dom('p', { className: 'ai-text' }), answer = dom('p', { className: 'ai-answer' }), note = dom('p', { className: 'ai-note', role: 'status', hidden: true });
     const fields = dom('div', { className: 'ai-fields' }), actions = dom('div', { className: 'ai-actions' }), board = dom('div', { className: 'ai-actions ai-board' });
-    const panel = dom('div', { className: 'panel ai-host' }, hostTitle, hostText, answer, fields, board, actions);
+    const panel = dom('div', { className: 'panel ai-host' }, hostTitle, note, hostText, answer, fields, board, actions);
     const errorText = dom('pre'), manual = dom('textarea', { readOnly: true, hidden: true, ariaLabel: 'Звіт для ШІ' }), copied = dom('span', { role: 'status' });
     const errorBox = dom('div', { className: 'panel ai-errors', hidden: true }, dom('h2', {}, 'Помилки гри'), errorText,
       dom('div', { className: 'row' }, dom('button', { className: 'primary', type: 'button', onclick: copy }, 'Скопіювати для ШІ'), copied), manual);
@@ -314,30 +335,43 @@ const HtmlGame = (() => {
         d = d || {};
         if (d.seconds !== undefined && d.seconds !== null && !seconds(d.seconds, 'BR.buttons.open')) return;
         if (d.teams !== undefined && d.teams !== null && (!Array.isArray(d.teams) || !d.teams.length || !d.teams.every(t => known(t, 'BR.buttons.open')))) { if (!d.teams.length) fail('BR.buttons.open: порожній список teams'); return; }
-        const able = list.filter(t => t.active && (!d.teams || d.teams.includes(t.id)));
+        let able = list.filter(t => t.active && (!d.teams || d.teams.includes(t.id)));
         if (!able.length) return fail('BR.buttons.open: усі ці команди вибули');
+        // A game without its own rule for a false start: the team misses this question.
+        const fair = able.filter(t => !early.has(t.id)); if (fair.length) able = fair;
+        if (!again) early = new Set(); again = false; answering = 0; tell();
         driver.open({ seconds: d.seconds || 0, teams: able.map(t => t.id), all: d.all === true });
       },
       close() { driver.close(); },
       timer(d) { if (d && d.seconds === 0) timer = 0; else if (seconds(d && d.seconds, 'BR.timer.start')) timer = d.seconds; },
       more(d) { if (seconds(d && d.seconds, 'BR.timer.add') && timer > 0) timer += d.seconds; },
       // The lamp answers with its own light and sound, then the points change.
-      verdict(d) { if (known(d && d.team, d.ok ? 'BR.right' : 'BR.wrong')) { driver.verdict(d.team, d.ok === true); ops.score(d); } },
+      verdict(d) { if (known(d && d.team, d.ok ? 'BR.right' : 'BR.wrong')) { again = d.ok !== true; answering = 0; tell(); driver.verdict(d.team, d.ok === true); ops.score(d); } },
       score(d) {
         const t = known(d && d.team, 'BR.score'); if (!t) return;
         if (!Number.isInteger(d.delta) || Math.abs(d.delta) > 1e6) return fail('BR.score: бали мають бути цілим числом, а не ' + JSON.stringify(d.delta));
+        // Points for the team that has just pressed are the verdict, even if the game forgot to say so.
+        if (d.delta && answering === t.id) { again = d.delta < 0; answering = 0; tell(); driver.verdict(t.id, d.delta > 0); }
         if (d.delta) driver.score(t.id, d.delta, text(d.reason, 60));
       },
       active(d) { const t = known(d && d.team, 'BR.active'); if (t) { t.active = d.on === true; driver.active(t.id, t.active); post('teams', list); } },
       save(d) { if (JSON.stringify(d).length > LIMIT.save) return fail('BR.save: збереження більше за 1 МБ'); run.state = d; if (save) save(); },
       storage(d) { if (JSON.stringify(d).length > LIMIT.save) return fail('localStorage: понад 1 МБ'); run.storage = d; if (save) save(); },
       listen() { run.listens = true; },
+      early(d) { const t = list.find(x => x.id === (d && d.team)); if (!t || tooSoon.includes(t.id)) return; if (d.handled !== true) early.add(t.id); tooSoon.push(t.id); tell(true); },
       // These keys belong to the page. 'host' is the lamp's physical host button.
       keys(d) { run.listens = true; run.own = Array.isArray(d) ? d.slice(0, 100).map(String) : []; },
       key(d) { post('key', { key: text(d && d.key, 40), code: text(d && d.code, 40), hold: false }); },
       host(d) { host = d && typeof d === 'object' ? d : {}; draw(); },
       finish() { if (run.over) return; run.over = true; timer = 0; driver.close(); if (finished) finished(); }
     };
+    // The host reads the same on the pult and on the phone.
+    let tooSoon = [];
+    function tell(keep) {
+      if (!keep) tooSoon = [];
+      note.textContent = tooSoon.length ? 'Фальстарт: ' + tooSoon.map(id => list.find(t => t.id === id).name).join(', ') : ''; note.hidden = !tooSoon.length;
+      if (run.drawn) run.drawn();
+    }
     function draw() {
       const d = host || {}, seen = new Set();
       const usable = (x, what) => { if (x && typeof x.id === 'string' && x.id && !seen.has(x.id)) { seen.add(x.id); return true; } fail(`BR.host: ${what} потребує власного текстового id`); return false; };
@@ -389,7 +423,7 @@ const HtmlGame = (() => {
       frame = place.ownerDocument.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock'); frame.allow = 'autoplay *; fullscreen *; gamepad *'; frame.title = 'Екран гри'; frame.srcdoc = PAGE;
       place.replaceChildren(frame);
     };
-    run.input = post;
+    run.input = (op, data) => { if (op === 'press') answering = data.place > 1 ? 0 : data.team; else if (op === 'closed') answering = 0; post(op, data); };
     run.look = next => { look = next; post('season', next || season()); };
     // The page always hears the key. True: it asked to handle this one alone.
     run.key = (key, code = '', hold = false) => {
@@ -399,7 +433,7 @@ const HtmlGame = (() => {
     // The same panel for the phone, and the phone's choice pressed on it here.
     run.sheet = () => {
       const button = b => ({ id: b.value, label: b.textContent, style: b.className || undefined, off: b.disabled || undefined });
-      return { title: hostTitle.textContent, text: hostText.textContent.slice(0, 700), answer: answer.textContent.slice(0, 300),
+      return { title: hostTitle.textContent, text: ((note.textContent && note.textContent + '\n') + hostText.textContent).slice(0, 700), answer: answer.textContent.slice(0, 300),
         fields: [...fields.querySelectorAll('[data-id]')].map(i => ({ id: i.dataset.id, label: i.ariaLabel, type: i.type, value: i.type === 'checkbox' ? i.checked : i.options ? i.selectedIndex : i.value, options: i.options && [...i.options].map(o => o.text) })),
         board: [...board.children].map(c => ({ title: c.firstChild.textContent, cells: [...c.querySelectorAll('button')].map(button) })), actions: [...actions.children].map(button) };
     };

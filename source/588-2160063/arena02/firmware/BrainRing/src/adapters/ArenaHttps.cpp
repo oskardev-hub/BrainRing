@@ -169,7 +169,7 @@ esp_err_t scenarioApi(httpd_req_t *req) {
   if(req->method==HTTP_GET){if(const auto *asset=Arena::findAsset(path.c_str())){
     httpd_resp_set_hdr(req,"Content-Security-Policy",ScenarioHttp::Policy);
     httpd_resp_set_hdr(req,"Referrer-Policy","no-referrer");
-    httpd_resp_set_hdr(req,"Content-Encoding","gzip");
+    if(asset->gzip)httpd_resp_set_hdr(req,"Content-Encoding","gzip");
     return reply(req,nullptr,asset->type,reinterpret_cast<const char*>(asset->data),asset->length);
   }}
   const bool original=path.rfind("/arena/og/api/",0)==0;

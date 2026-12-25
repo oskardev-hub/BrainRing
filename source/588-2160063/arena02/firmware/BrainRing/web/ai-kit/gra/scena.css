@@ -17,8 +17,6 @@ body.landscape::after { display: none; }
 #back ~ * .title, #back ~ * .note, #back ~ * .kicker, .landscape .title, .landscape .note, .landscape .kicker { text-shadow: 0 0 .3em var(--bg), 0 .06em .3em var(--bg); }
 .landscape .team { background: linear-gradient(100deg, color-mix(in srgb, var(--c) 58%, #0b1128), color-mix(in srgb, var(--c) 22%, #0b1128)); }
 .landscape .team.hot { background: var(--c); }
-/* Сезон у власній темі: легкі сніжинки, пелюстки, іскри або листя. */
-.flake { position: fixed; z-index: -1; top: -6%; color: var(--main); opacity: .7; font-size: calc(var(--s) * var(--u)); animation: fall var(--t) linear infinite; }
 .garland { position: fixed; z-index: 1; inset: 0 0 auto; display: flex; justify-content: space-around; pointer-events: none; border-top: calc(.4 * var(--u)) solid #1d4a34; }
 .garland i { width: calc(1.7 * var(--u)); height: calc(2.6 * var(--u)); border-radius: 40% 40% 50% 50%; background: var(--l); box-shadow: 0 0 calc(2 * var(--u)) var(--l); animation: blink 2.4s var(--w) ease-in-out infinite alternate; }
 @keyframes blink { to { opacity: .3; } }
@@ -151,4 +149,4 @@ body:has(.garland) { padding-top: calc(6 * var(--u)); }
 #splash video ~ * { position: relative; background: var(--c); padding: 0 .3em; }
 .confetti { position: fixed; z-index: 8; top: -5%; width: calc(1.6 * var(--u)); height: calc(2.8 * var(--u)); animation: fall linear forwards; }
 @keyframes fall { to { transform: translate(var(--x), 115vh) rotate(var(--r)); } }
-@media (prefers-reduced-motion: reduce) { body::before, body::after,   .s, #splash, .confetti, .podium i, .people figure, .dice b { animation: none; } .confetti, .flake { display: none; } .garland i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { body::before, body::after,   .s, #splash, .confetti, .podium i, .people figure, .dice b { animation: none; } .confetti, 

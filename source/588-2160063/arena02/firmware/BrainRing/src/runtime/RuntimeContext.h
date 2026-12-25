@@ -125,7 +125,7 @@ size_t buttonDiagnosticPage(uint8_t*,uint32_t,uint32_t,bool);
 // Display-only snapshot of the paired buttons for the operator console.
 struct ButtonHealth {uint8_t role;bool linked,sleeping;int8_t percent;}; // percent -1 = unknown
 unsigned buttonHealth(ButtonHealth*,unsigned capacity,uint32_t now);
-bool wirelessHealthy();bool suiteActive();bool startSuiteUpdate(uint32_t);bool suiteReceive(const uint8_t*,const uint8_t*,int);void suiteLoop(uint32_t);bool suiteNodeReady(const uint8_t*);uint32_t suiteNodeVersion(const uint8_t*);bool suiteNodeEvidence(const uint8_t*,uint32_t&,uint32_t&);void suiteForgetNodeVersion(const uint8_t*);unsigned suiteRoster(uint8_t (*)[6]);bool suiteSend(const uint8_t*,const uint8_t*,size_t);
+bool wirelessHealthy();void wirelessTouched();bool suiteActive();bool startSuiteUpdate(uint32_t);bool suiteReceive(const uint8_t*,const uint8_t*,int);void suiteLoop(uint32_t);bool suiteNodeReady(const uint8_t*);uint32_t suiteNodeVersion(const uint8_t*);bool suiteNodeEvidence(const uint8_t*,uint32_t&,uint32_t&);void suiteForgetNodeVersion(const uint8_t*);unsigned suiteRoster(uint8_t (*)[6]);bool suiteSend(const uint8_t*,const uint8_t*,size_t);
 bool radioInputsMuted();
 uint8_t inputSourceMode();
 void initializeWiredPull();

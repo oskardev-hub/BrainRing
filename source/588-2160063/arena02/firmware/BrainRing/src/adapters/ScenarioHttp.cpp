@@ -26,7 +26,7 @@ void handle(AsyncWebServerRequest *request) {
   if(get){if(const auto *asset=Arena::findAsset(path.c_str())){
     // The pages are embedded in the firmware; no phone has to provision them.
     auto *out=request->beginResponse_P(200,asset->type,asset->data,asset->length);
-    out->addHeader("Content-Encoding","gzip");
+    if(asset->gzip)out->addHeader("Content-Encoding","gzip");
     out->addHeader("Cache-Control","no-store");out->addHeader("X-Content-Type-Options","nosniff");
     out->addHeader("Content-Security-Policy",Policy);out->addHeader("Referrer-Policy","no-referrer");request->send(out);return;}}
   const bool original=path.startsWith("/arena/og/api/");

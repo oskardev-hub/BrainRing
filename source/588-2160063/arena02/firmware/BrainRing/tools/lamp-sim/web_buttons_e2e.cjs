@@ -20,7 +20,7 @@ const shot = shots(out);
     const ready = pult.locator('.readiness .btn-state');
     await ready.first().waitFor();
     assert.deepEqual((await ready.allTextContents()).slice(0, 4),
-      ['кнопка · 80%', 'кнопка · 9% — зарядіть', 'кнопка спить — натисніть її', 'без кнопки']);
+      ['кнопка · 80%', 'кнопка · 9% — зарядіть', 'кнопка спить — прокинеться сама або від натискання', 'без кнопки']);
     assert.match(await pult.locator('.readiness').innerText(), /Кнопка ведучого на зв’язку/);
     await shot(pult, '01-ready');
     await startButtons(pult);

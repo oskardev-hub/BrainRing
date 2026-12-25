@@ -238,6 +238,13 @@ const Classic = {
   state() { return this.call('GET', 'state'); },
   cmd(op) { return this.call('POST', 'cmd', { cid: this.cid, n: ++this.n, op }); }
 };
+// F11 fills the screen without telling the page. Then no browser bar takes height, so
+// the window is the size of the screen and scales the same both ways at any zoom.
+function fillsScreen(w) {
+  const s = w.screen, near = (a, b, d) => Math.abs(a - b) <= d;
+  return s.width > 0 && s.height > 0 && (near(w.innerWidth, s.width, 4) && near(w.innerHeight, s.height, 4) ||
+    w.outerWidth >= s.width - 4 && w.outerHeight >= s.height - 4 && near(w.outerWidth / w.innerWidth, w.outerHeight / w.innerHeight, .008));
+}
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 // The same competition ranking as the controller, including ties (1, 2, 2, 4).
 function rankedTeams(teams) {

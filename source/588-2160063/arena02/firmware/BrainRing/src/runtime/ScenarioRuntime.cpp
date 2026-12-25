@@ -290,6 +290,7 @@ Scenario::Response scenarioWeb(const Scenario::Request &original,const char *tok
 
   const bool media=!strncmp(request.route,"media",5);
   if(!hall&&!(media&&!strcmp(request.method,"GET")&&(!strcmp(request.route,"media")||!strcmp(request.route,"media-copy")))&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
+  if(!media&&(strcmp(request.method,"GET")||!strcmp(request.route,"hello")))wirelessTouched(); // the host is here
   if(media||!strcmp(request.route,"state")){
     const Play play=playState();const bool hot=play.open;
     if(!relay||!relayLock||xSemaphoreTake(relayLock,media?pdMS_TO_TICKS(50):0)!=pdTRUE){if(media)return Scenario::error("busy",503);}

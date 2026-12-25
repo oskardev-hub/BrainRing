@@ -24,6 +24,7 @@
 //   GET  /sim/access                                  pending requests and trusted browsers
 //   POST /sim/access  body: action=approve|deny|revoke|forget [id=N] [fail=1]  the phone owner
 //   POST /sim/access  body: action=age ms=N           move the login clock forward (expiry)
+#include "../../src/arena/ArenaAssets.cpp"
 #include "ControllerCore.h"
 #include "OperatorApi.h"
 #include "../../src/arena/ScenarioService.h"
@@ -267,6 +268,10 @@ static void handle(int fd, const Request &r) {
     std::string name=r.path.substr(strlen("/arena/scenarios"));
     if(name.empty()||name=="/")name="/index.html";
     if(name=="/public"||name=="/public/")name="/public.html";
+    // The lamp's own packed bytes (ArenaAssets.cpp), or the plain files Android carries.
+    const char *packed=getenv("BR_SIM_LAMP_WEB");
+    if(packed&&!strcmp(packed,"1"))if(const auto *asset=Arena::findAsset(r.path.c_str()))
+      return send(fd,200,asset->type,std::string(reinterpret_cast<const char*>(asset->data),asset->length),asset->gzip?"\r\nContent-Encoding: gzip":"",true);
     static const char *allowed[]={"/index.html","/public.html","/api.js","/pack.js","/zip.js","/htmlgame.js","/aigame.js","/ai-kit.zip","/original.js","/console.js","/editor.js","/public.js","/app.css","/public.css","/theme.css","/theme.js","/scenery.js","/spec.md","/scenario.schema.json","/examples/quick-quiz.json","/examples/arena-template.json","/examples/bible-arena.json"};
     bool found=false;for(const char *candidate:allowed)if(name==candidate)found=true;
     if(!found)return send(fd,404,"text/plain","not found");
