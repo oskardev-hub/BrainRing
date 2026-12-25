@@ -923,3 +923,13 @@ body.landscape::after{content:"";position:fixed;inset:0;z-index:-1;pointer-event
   .steps li+li{border-inline-start:0;border-top:1px solid var(--line)}
   .maker{border-radius:20px}
 }
+
+/* A host sees the current step; the rest is one tap away. */
+.fold{margin:0}
+.fold>summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:0;color:var(--text);cursor:pointer;list-style:none;font-weight:650}
+.fold>summary>h2{margin:0;font-size:1.05em}
+.fold>summary::after{content:"›";margin-left:auto;transform:rotate(90deg);color:var(--muted);font-size:1.3em}
+.fold[open]>summary::after{transform:rotate(-90deg)}
+.panel:has(>.fold:only-child){padding-block:6px}
+.panel>.fold[open]{padding-bottom:8px}
+.fold .controls{padding:0}

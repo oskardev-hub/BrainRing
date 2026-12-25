@@ -1821,6 +1821,17 @@ function endQuestion(s) {
   return el('button', { class: 'big', 'data-focus': `${scopeKey(s)}:${a.q}:end`,
     onclick: () => board && !tried ? goToBoard(s, a.block) : actionFor(s)('question.close', args) }, board ? 'Назад на поле' : 'Завершити питання');
 }
+// What a host needs now stays in sight; the rest waits behind one line and
+// this browser remembers what was left open.
+function fold(id, title, force, ...content) {
+  if (!App.folds) try { App.folds = JSON.parse(localStorage.getItem('br.open') || '{}') || {}; } catch (_) { App.folds = {}; }
+  const d = el('details', { class: 'fold', 'data-fold': id, open: !!(force || App.folds[id]) }, el('summary', {}, title), content.flat());
+  d.querySelector('summary').addEventListener('click', () => {
+    App.folds[id] = !d.open;
+    try { localStorage.setItem('br.open', JSON.stringify(App.folds)); } catch (_) { /* this tab only */ }
+  });
+  return d;
+}
 function gameControls(s, block) {
   const act = actionFor(s);
   const a = s.arena, q = a.q, h = a.header || { blocks: [] };
@@ -1840,7 +1851,8 @@ function gameControls(s, block) {
     else act('block', { block: target });
   } },
     h.blocks.map((b, i) => el('option', { value: i, selected: i === a.block, disabled: b.locked && i !== a.block }, `${b.locked ? '🔒 ' : ''}${i + 1}. ${b.title || 'Раунд ' + (i + 1)}${b.locked ? ' — ' + lockText(s, b).toLowerCase() : ''}`)))));
-  return row.children.length > 1 ? row : document.createDocumentFragment();
+  if (row.children.length < 2) return document.createDocumentFragment();
+  return block.kind === 'board' ? el('div', { class: 'panel' }, fold('round', 'Інший раунд', false, el('div', { class: 'row controls' }, ...row.childNodes))) : row;
 }
 async function returnToGame(s) {
   const act = actionFor(s), a = s.arena;
@@ -2097,11 +2109,12 @@ function publicPanel(s, opening) {
   return el('div', { class: 'panel' + (ceremony ? '' : ' hall-panel') + (finished ? ' awards' : '') },
     el('h2', {}, 'Екран залу'),
     finished ? finalRow : null, output,
-    el('p', { class: 'muted hint' }, hint),
-    el('h3', {}, 'Шоу'), show, teamVideoControls(s),
+    cur === 'auto' && !finished && !a.paused ? null : el('p', { class: 'muted hint' }, hint),
+    teamVideoControls(s),
+    fold('show', finished || !finalRow ? 'Шоу' : 'Шоу й фінал', [...SCENES, 'prize', 'final'].includes(a.view), show,
+      !finished && finalRow ? [el('h3', {}, 'Фінал'), finalRow] : null),
     info?.failed ? el('p', { class: 'muted small-text', role: 'status' }, 'Не вдалося прочитати список сцен. ',
       el('button', { class: 'small', onclick: () => { App.pkgInfo = null; render(); } }, 'Повторити')) : null,
-    !finished && finalRow ? [el('h3', {}, 'Фінал'), finalRow] : null,
     finished ? null :
       el('button', { class: 'warn', onclick: () => finishGame(s) }, 'Завершити гру'));
 }
@@ -2462,7 +2475,8 @@ function abilitiesPanel(s) {
         ab.cost ? el('button', { class: 'small', disabled: poor, title: holder && poor ? 'У команди не вистачає балів' : null, onclick: () => cardAction('ability.buy', ab) }, `Купити`) : null,
         el('button', { class: 'small ghost', disabled: !holder, onclick: () => cardAction('ability.grant', ab, { count: 1 }), title: 'Дати карту безкоштовно' }, 'Видати'))));
   }
-  return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Карти'), el('label', { class: 'inline' }, 'Грає', team)), list);
+  return el('div', { class: 'panel' }, fold('cards', el('h2', { class: 'grow' }, 'Карти'), false,
+    el('div', { class: 'row' }, el('label', { class: 'inline' }, 'Грає', team)), list));
 }
 // When the lamp accepts «Зіграти» (ScenarioEngine abilityCommand), as a hint.
 function abilityWhen(a, ab, team) {

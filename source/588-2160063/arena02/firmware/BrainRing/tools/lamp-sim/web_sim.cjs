@@ -63,6 +63,8 @@ async function approveShown(page, sim) {
 }
 // ready: what the pult shows once signed in ('.game-card' on the home tab, '#tabs' while a game runs).
 async function login(page, sim, ready = '.game-card') {
+  // A host who left every section open: the scenarios press things inside them.
+  await page.addInitScript(() => { try { localStorage.getItem('br.open') || localStorage.setItem('br.open', '{"show":1,"cards":1,"round":1}'); } catch (_) {} });
   await page.goto(sim.base + '/arena/scenarios');
   if (sim.browser) {
     await page.locator('#accessRequest').click({ timeout: 10000 });
