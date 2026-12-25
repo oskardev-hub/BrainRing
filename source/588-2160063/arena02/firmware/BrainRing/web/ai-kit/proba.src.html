@@ -60,7 +60,9 @@ $('probe').onclick=()=>{if(!G)return;const def=G.def;if(G.auto)return begin(def,
  g.auto=setInterval(()=>{if(++n>400||g.run.over){const errors=g.run.errors.slice(),done=g.run.over;begin(def,true);G.run.errors.push(...errors);G.run.showErrors();$('probe').textContent='Автопроба';return say(`Автопроба: ${done?'гра дійшла до фіналу':'фіналу не досягнуто'}, помилок: ${errors.length}`)}
   const a=[...g.run.panel.querySelectorAll('.ai-actions button:not(:disabled)')];for(const i of g.run.panel.querySelectorAll('input[type=number]')){const lo=Number(i.min||0),hi=Number(i.max||100),s=Number(i.step||1);i.value=lo+Math.floor(Math.random()*((hi-lo)/s+1))*s}
   if(g.open&&Math.random()<.6)press(g.open.teams[Math.floor(Math.random()*g.open.teams.length)]);else if(a.length)a[Math.floor(Math.random()*a.length)].click()},50)};
-const load=async blob=>{try{begin(await HtmlGame.read(blob),true)}catch(e){say(e.message)}};
+// Until the new game is in, the buttons must not start the old one; only the last file counts.
+let loads=0;const load=async blob=>{const me=++loads,lock=v=>$('again').disabled=$('probe').disabled=v;lock(true);
+ try{const def=await HtmlGame.read(blob);if(me===loads)begin(def,true)}catch(e){if(me===loads)say(e.message)}finally{if(me===loads)lock(false)}};
 $('open').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)load(f)};
 for(const s of SAMPLES)$('list').append(HtmlGame.dom('button',{onclick:()=>load(new Blob([Uint8Array.from(atob(s.zip),c=>c.charCodeAt(0))]))},s.title));
 if(SAMPLES.length)$('list').firstChild.click();
