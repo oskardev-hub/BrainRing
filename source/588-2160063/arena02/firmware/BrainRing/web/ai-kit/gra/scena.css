@@ -81,6 +81,19 @@ body::after { background: repeating-conic-gradient(from 0deg at 50% 115%, #fffff
 .wheelbox u { position: absolute; z-index: 1; left: 50%; top: calc(-2 * var(--u)); border: calc(3 * var(--u)) solid transparent; border-top: calc(6 * var(--u)) solid var(--ink); border-bottom: 0; transform: translateX(-50%); }
 #count { position: fixed; z-index: 10; inset: 0; display: grid; place-items: center; background: #0009; }
 #count b { font: 700 calc(50 * var(--u))/1 var(--display); color: var(--main); animation: pop .5s; }
+[hidden] { display: none !important; }
+.board .locked { opacity: .35; }
+.podium .was i { animation: none; }
+.people, .chips, .dice { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(2.4 * var(--u)); }
+.people figure { width: calc(26 * var(--u)); text-align: center; animation: pop .5s both; }
+.people img, .people b { width: calc(20 * var(--u)); height: calc(20 * var(--u)); margin: 0 auto calc(1.4 * var(--u)); object-fit: cover; border-radius: 50%; border: calc(.8 * var(--u)) solid var(--c); display: grid; place-items: center; font: 700 calc(9 * var(--u))/1 var(--display); color: var(--c); background: #0006; }
+.people small { display: block; color: var(--dim); }
+.dice b { font: 400 calc(30 * var(--u))/1 "Segoe UI Symbol", "DejaVu Sans", sans-serif; color: var(--ink); animation: roll .7s both cubic-bezier(.2, .8, .3, 1.2); }
+@keyframes roll { from { opacity: 0; transform: translateY(-60%) rotate(-300deg); } }
+.chips span { padding: calc(1.2 * var(--u)) calc(2.6 * var(--u)); border-radius: 9em; background: var(--c); color: #0b0f1e; }
+.chips .no { opacity: .45; text-decoration: line-through; }
+[data-flash]::after { content: "" !important; display: block !important; position: fixed; inset: 0; z-index: 7; opacity: 1; background: none; box-shadow: inset 0 0 calc(18 * var(--u)) var(--f); animation: none; pointer-events: none; }
+[data-flash=ok] { --f: #35e08a; } [data-flash=no] { --f: #ff3d5a; }
 /* Команди. */
 #teams { display: grid; grid-template-columns: repeat(var(--cols, 4), 1fr); gap: calc(1.4 * var(--u)); }
 .team { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 calc(1.4 * var(--u)); padding: calc(1.3 * var(--u)) calc(1.8 * var(--u)); border-radius: calc(var(--round) * var(--u)); background: color-mix(in srgb, var(--c) 30%, var(--panel)); border-bottom: calc(.8 * var(--u)) solid var(--c); transition: transform .25s, opacity .25s; }
@@ -103,4 +116,4 @@ body::after { background: repeating-conic-gradient(from 0deg at 50% 115%, #fffff
 #splash video ~ * { position: relative; background: var(--c); padding: 0 .3em; }
 .confetti { position: fixed; z-index: 8; top: -5%; width: calc(1.6 * var(--u)); height: calc(2.8 * var(--u)); animation: fall linear forwards; }
 @keyframes fall { to { transform: translate(var(--x), 115vh) rotate(var(--r)); } }
-@media (prefers-reduced-motion: reduce) { body::before, body::after,   .s, #splash, .confetti, .podium i { animation: none; } .confetti, .flake { display: none; } .garland i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { body::before, body::after,   .s, #splash, .confetti, .podium i, .people figure, .dice b { animation: none; } .confetti, .flake { display: none; } .garland i { animation: none; } }

@@ -39,7 +39,9 @@ const HtmlGame = (() => {
       ready(fn) { ready = fn; if (started) begin(); },
       on(name, fn) { if (!EVENTS.includes(name)) problem('Невідома подія «' + name + '». Є: ' + EVENTS.join(', '), 'BR.on'); (handlers[name] = handlers[name] || []).push(fn); },
       buttons: { open: o => send('open', o || {}), close: () => send('close') },
-      timer: { start: seconds => send('timer', { seconds }), stop: () => send('timer', { seconds: 0 }) },
+      timer: { start: seconds => send('timer', { seconds }), stop: () => send('timer', { seconds: 0 }), add: seconds => send('more', { seconds }) },
+      right: (team, points, reason) => send('verdict', { team, delta: points || 0, reason, ok: true }),
+      wrong: (team, points, reason) => send('verdict', { team, delta: -(points || 0), reason, ok: false }),
       score: (team, delta, reason) => send('score', { team, delta, reason }),
       active: (team, on) => send('active', { team, on: !!on }),
       host: panel => send('host', panel), save: data => send('save', data), finish: () => send('finish'), file
@@ -232,6 +234,9 @@ const HtmlGame = (() => {
       },
       close() { driver.close(); },
       timer(d) { if (d && d.seconds === 0) timer = 0; else if (seconds(d && d.seconds, 'BR.timer.start')) timer = d.seconds; },
+      more(d) { if (seconds(d && d.seconds, 'BR.timer.add') && timer > 0) timer += d.seconds; },
+      // The lamp answers with its own light and sound, then the points change.
+      verdict(d) { if (known(d && d.team, d.ok ? 'BR.right' : 'BR.wrong')) { driver.verdict(d.team, d.ok === true); ops.score(d); } },
       score(d) {
         const t = known(d && d.team, 'BR.score'); if (!t) return;
         if (!Number.isInteger(d.delta) || Math.abs(d.delta) > 1e6) return fail('BR.score: бали мають бути цілим числом, а не ' + JSON.stringify(d.delta));

@@ -61,7 +61,7 @@ def build_kit(samples=False):
         if p.is_file() and p.name != "proba.src.html" and "__pycache__" not in p.parts:
             kit[p.relative_to(root).as_posix()] = p.read_bytes()
     games = []
-    for name in ("gra", "pryklady/velyka", "pryklady/koleso", "pryklady/aukcion"):
+    for name in ("gra", "pryklady/velyka", "pryklady/arena", "pryklady/koleso", "pryklady/aukcion"):
         files, meta, bad, _ = pack.check(root / name)
         if bad:
             raise RuntimeError("ai-kit/%s: %s" % (name, "; ".join(bad)))
@@ -70,8 +70,8 @@ def build_kit(samples=False):
         games.append({"title": meta["title"], "zip": base64.b64encode(data.getvalue()).decode()})
     page = (root / "proba.src.html").read_text("utf-8")
     libs = "".join(Path(WEB, n).read_text("utf-8") + "\n" for n in ("zip.js", "htmlgame.js"))
-    page = page.replace("/*LIBS*/", libs)
-    if samples:
+    if samples:  # on the lamp this place stays empty: the pult fills it, see aigame.js
+        page = page.replace('<script id="libs"></script>', "<script>" + libs + "</script>")
         page = page.replace("/*SAMPLES*/[]", json.dumps(games, ensure_ascii=False))
     kit["proba.html"] = minify(page.encode("utf-8"), ".html")
     if samples:  # a complete kit; the pult adds this file itself, see aigame.js

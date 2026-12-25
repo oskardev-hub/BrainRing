@@ -26,7 +26,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;padding:16p
 <section id="right"><div id="game"></div>
 <div class="panel play" hidden><h2>Рахунок і перевірка</h2><div class="row"><select id="who" class="grow" aria-label="Команда"></select><input id="many" type="number" value="100" aria-label="Скільки балів" style="width:90px"><button id="add">Додати</button></div>
 <div class="row"><button id="again" class="grow">Спочатку</button><button id="probe" class="grow">Автопроба</button></div><label class="row">Пора року<select id="season" class="grow"><option value="">Як зараз</option><option value="snow newYear">Новий рік</option><option value="snow">Зима</option><option value="spring">Весна</option><option value="summer">Літо</option><option value="autumn">Осінь</option></select></label><p class="soft">Клавіші 1–9 натискають кнопки команд. Автопроба сама грає навмання й шукає помилки.</p></div></section></main>
-<script>/*LIBS*/</script>
+<script id="libs"></script>
 <script>{
 const SAMPLES=/*SAMPLES*/[],$=i=>document.getElementById(i);let G=null;
 const say=t=>$('status').textContent=t;
@@ -38,7 +38,7 @@ function begin(def,keep){end();let saved=null;if(keep)try{saved=JSON.parse(local
  let own=false;
  g.change=(id,d,mine)=>{const t=g.teams.find(t=>t.id===id);t.score+=d;own=mine;g.run.teams(g.teams,()=>own?'game':'host');store();paint();say(`${t.name}: ${d>0?'+':''}${d}`)};
  g.run=HtmlGame.start({def,teams,look:$('season').value?{season:$('season').value.split(' ')[0],newYear:$('season').value==='snow newYear'}:null,state:saved?.teams?saved.state:null,storage:saved?.storage,save:store,finished(){g.open=null;paint();say('Гру завершено');try{localStorage.removeItem('brproba:'+def.id)}catch{}},
-  driver:{open(o){g.open={left:o.seconds||Infinity,teams:o.teams,all:o.all,order:[]};paint()},close(){g.open=null;if(G===g)paint()},score:(id,d)=>g.change(id,d,true),active(id,on){g.teams.find(t=>t.id===id).active=on;store();paint()}}});
+  driver:{open(o){g.open={left:o.seconds||Infinity,teams:o.teams,all:o.all,order:[]};paint()},close(){g.open=null;if(G===g)paint()},score:(id,d)=>g.change(id,d,true),verdict(){g.open=null;paint()},active(id,on){g.teams.find(t=>t.id===id).active=on;store();paint()}}});
  $('game').replaceChildren(g.run.errorBox,g.run.panel);g.run.mount($('hall'));$('title').textContent=def.title;for(const p of document.querySelectorAll('.play'))p.hidden=false;say(saved?'Продовжено з останнього збереження':'Гра працює');paint()}
 function end(){if(G){clearInterval(G.auto);G.run.stop()}G=null;$('pause').textContent='Пауза'}
 function press(id){const g=G,o=g?.open;if(!g||g.paused)return;if(!o)return g.run.input('falseStart',{team:id});if(!o.teams.includes(id)||o.order.includes(id))return;

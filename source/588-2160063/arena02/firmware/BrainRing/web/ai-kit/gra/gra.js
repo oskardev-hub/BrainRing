@@ -45,8 +45,8 @@ BR.on('action', ({ id }) => {
   else if (id === 'nobody') resolve();
   else if (id === 'full') go({ full: !S.full });
   else if (id === 'replay') Scena.replay();
-  else if (id === 'yes' && S.step === 'reply') { Scena.sound('ok'); BR.score(S.player, q.price, q.topic + ' за ' + q.price); resolve(S.player); }
-  else if (id === 'no' && S.step === 'reply') { Scena.sound('bad'); BR.timer.stop(); S.out.push(S.player); openButtons(); }
+  else if (id === 'yes' && S.step === 'reply') { Scena.sound('ok'); Scena.flash(true); BR.right(S.player, q.price, q.topic + ' за ' + q.price); resolve(S.player); }
+  else if (id === 'no' && S.step === 'reply') { Scena.sound('bad'); Scena.flash(false); BR.wrong(S.player); BR.timer.stop(); S.out.push(S.player); openButtons(); }
   else if (id === 'back') {
     if (S.done.length < QUESTIONS.length) { Scena.music(SHOW.music); go({ step: 'board', q: -1, out: [] }); }
     else { go({ step: 'final', q: -1 }); Scena.sound('win'); Scena.confetti(); }

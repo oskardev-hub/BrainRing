@@ -12,7 +12,7 @@ def check(root):
     # Готовий дизайн один на всі ігри: якщо сторінка його бере, а файлів немає, додаємо з gra/.
     pages = ''.join(p.read_text('utf-8', 'ignore') for n, p in files.items() if n.endswith('.html'))
     kit = Path(__file__).resolve().parent
-    for name, *places in (('scena.css', 'gra/scena.css'), ('scena.js', 'gra/scena.js'), ('sezon.js', 'gra/sezon.js', '../arena/scenery.js')):
+    for name, *places in (('scena.css', 'gra/scena.css'), ('scena.js', 'gra/scena.js'), ('pravyla.js', 'gra/pravyla.js'), ('sezon.js', 'gra/sezon.js', '../arena/scenery.js')):
         shared = next((kit / x for x in places if (kit / x).is_file()), None)
         if name in pages and name not in files and shared: files[name] = shared
     if 'game.json' not in files: return files, {}, ['немає game.json'], warn

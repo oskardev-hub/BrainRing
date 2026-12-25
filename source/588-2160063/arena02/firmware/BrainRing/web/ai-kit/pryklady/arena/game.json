@@ -1,0 +1,2 @@
+{ "format": "brainring.html", "version": 1, "id": "arena", "title": "Арена з картками", "entry": "index.html",
+  "teams": [{ "name": "Жовті", "color": "#ffcf3f", "score": 300 }, { "name": "Блакитні", "color": "#4fc3f7", "score": 300 }, { "name": "Червоні", "color": "#ff6b6b", "score": 300 }, { "name": "Помаранчеві", "color": "#ff9f43", "score": 300 }] }

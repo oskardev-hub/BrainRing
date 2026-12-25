@@ -17,6 +17,7 @@ const { shots } = require('./web_sim.cjs');
     await p.goto('file://' + page);
     const hall = p.frameLocator('#hall iframe'), act = name => p.locator('.ai-actions').getByRole('button', { name, exact: true }).click();
     const buzz = n => p.locator('#buzz button').nth(n - 1).click(), score = async n => Number(await p.locator('#buzz b').nth(n - 1).textContent());
+    const has = (n, value) => p.locator('#buzz b').nth(n - 1).filter({ hasText: new RegExp('^' + value + '$') }).waitFor();
     const clean = async () => assert.equal(await p.locator('.ai-errors pre').textContent(), '');
     const open = () => p.locator('#state', { hasText: 'Кнопки відкрито' }).waitFor();
     const game = async name => { await p.locator('#list').getByRole('button', { name, exact: true }).click(); await p.locator('#title', { hasText: name }).waitFor(); };
@@ -52,6 +53,27 @@ const { shots } = require('./web_sim.cjs');
     await act('Наступний раунд'); await act('Почати'); await act('Відкрити кнопки'); await open(); await buzz(4); await act('Почати відповіді'); await act('Їжу 40'); await act('Немає такої'); await act('Воду 25'); await hall.locator('#count').waitFor({ state: 'detached' }); await shot(p, 'kit-top');
     await act('Немає такої'); await act('Немає такої'); await act('До фіналу'); await hall.locator('.podium').waitFor(); assert.equal(await score(4), 65); await p.waitForTimeout(2200); await shot(p, 'kit-podium'); await clean();
 
+    // BrainRing's own rules: introductions, dice, a card shop, the closest number, written answers, a final by places.
+    await game('Арена з картками'); await act('Представити команди'); await hall.locator('.people', { hasText: 'Оля' }).waitFor(); await shot(p, 'kit-team');
+    for (let i = 0; i < 3; i++) await act('Наступна команда'); await act('До кубиків');
+    for (let i = 0; i < 40 && !await p.locator('.ai-actions').getByRole('button', { name: 'До магазину' }).count(); i++) { await act('Кинути'); await p.waitForTimeout(150); }
+    await hall.locator('.dice b').first().waitFor(); await shot(p, 'kit-dice'); await act('До магазину');
+    const card = async (who, what, target, how) => { const f = p.locator('.ai-fields select'); await f.nth(0).selectOption(String(who)); await f.nth(1).selectOption(what); await f.nth(2).selectOption(String(target)); await act(how); };
+    await card(1, 'x2', 0, 'Купити'); await p.getByText('Куплено: Подвоєння').waitFor(); await has(1, 200);
+    await card(1, 'x2', 0, 'Купити'); await p.getByText('Більше купити не можна').waitFor(); await has(1, 200);
+    await card(1, 'x2', 0, 'Використати'); await p.getByText('«Подвоєння» діє').waitFor(); await card(2, 'block', 0, 'Купити'); await p.getByText('Куплено: Тиша').waitFor(); await card(2, 'block', 3, 'Використати'); await p.getByText('«Тиша суперникові» діє').waitFor(); await shot(p, 'kit-shop');
+    await card(4, 'shield', 0, 'Купити'); await p.getByText('Куплено: Щит').waitFor(); await card(4, 'shield', 0, 'Використати'); await p.getByText('«Щит» діє').waitFor(); await act('Далі до питання'); await act('Відкрити кнопки'); await open();
+    await buzz(3); await buzz(4); await act('+10 секунд'); await act('Неправильно'); await has(4, 250);
+    await open(); await buzz(1); await act('Правильно'); await hall.getByText('Пінгвін').waitFor(); await has(1, 600);
+    await act('Далі'); await act('Далі до питання'); await act('Почати час'); await act('Усі здали');
+    const nums = p.locator('.ai-fields input'); await nums.first().waitFor(); assert.equal(await nums.count(), 3, 'the blocked team sits out two questions');
+    await nums.nth(0).fill('365'); await nums.nth(1).fill('367'); await nums.nth(2).fill('300'); await act('Порахувати'); await hall.locator('.chips .ok').nth(2).waitFor(); await shot(p, 'kit-number');
+    assert.deepEqual([await score(1), await score(2), await score(3), await score(4)], [900, 450, 300, 350], 'a tie shares the first place, then comes the third');
+    await act('Далі'); await act('Далі до питання'); await act('Почати час'); await act('Усі здали'); await p.locator('.ai-fields input').nth(2).check(); await act('Порахувати'); await has(3, 400);
+    await act('Далі'); await act('Далі до питання'); await act('Відкрити кнопки'); await open(); await act('Ніхто не відповів'); await act('До фіналу');
+    await act('Відкрити місце'); await hall.locator('.podium i', { hasText: /^\d$/ }).waitFor(); assert.equal(await hall.locator('.podium i', { hasText: '?' }).count(), 3); assert.equal(await hall.locator('#teams').isVisible(), false); await shot(p, 'kit-places');
+    for (let i = 0; i < 3; i++) await act('Відкрити місце'); await act('Нагородження'); await hall.locator('.people', { hasText: 'Кубок' }).waitFor(); await shot(p, 'kit-prizes'); await clean();
+
     // The hall's own season scenes, by date, by choice, and lightly inside another theme.
     const look = () => hall.locator('html').evaluate(async h => { const c = document.getElementById('scenery'), px = () => c.toDataURL(), a = c && px(); await new Promise(r => setTimeout(r, 700));
       return { season: h.dataset.season, scene: !!c && c.width === 960, moves: !!c && px() !== a, garland: document.querySelectorAll('.garland').length, flakes: document.querySelectorAll('.flake').length }; });
@@ -80,7 +102,7 @@ const { shots } = require('./web_sim.cjs');
     await act('До фіналу'); await hall.getByText('Перемога').waitFor(); await shot(p, 'kit-final'); await clean();
 
     // Random hosts and players: every sample survives them.
-    for (const name of ['Поле запитань', 'Велика гра', 'Аукціон знань', 'Колесо і крадіжка']) {
+    for (const name of ['Поле запитань', 'Велика гра', 'Арена з картками', 'Аукціон знань', 'Колесо і крадіжка']) {
       await game(name); await p.locator('#again').click(); await p.locator('#probe').click();
       await p.getByText(/^Автопроба: .*помилок: 0$/).waitFor({ timeout: 40000 }); console.log(name + ': ' + await p.locator('#status').textContent());
     }
@@ -112,7 +134,7 @@ const { shots } = require('./web_sim.cjs');
     const kit = fs.readFileSync(path.join(fw, 'web/arena/ai-kit.zip'));
     await p.setInputFiles('#open', { name: 'kit.zip', mimeType: 'application/zip', buffer: kit }); await p.getByText('Це набір для ШІ').waitFor();
     const names = (await zip.read(new Blob([kit]))).map(e => e.name);
-    for (const n of ['AGENTS.md', 'LAMPA.md', 'DYZAIN.md', 'MOZHLYVOSTI.md', 'gra/scena.js', 'proba.html', 'zibraty.py', 'gra/game.json', 'pryklady/koleso/gra.js', 'ПОЧНИ-ТУТ.txt']) assert.ok(names.includes(n), n);
+    for (const n of ['AGENTS.md', 'LAMPA.md', 'DYZAIN.md', 'MOZHLYVOSTI.md', 'gra/scena.js', 'gra/pravyla.js', 'pryklady/arena/gra.js', 'proba.html', 'zibraty.py', 'gra/game.json', 'pryklady/koleso/gra.js', 'ПОЧНИ-ТУТ.txt']) assert.ok(names.includes(n), n);
     await p.setViewportSize({ width: 390, height: 844 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'phone width'); await shot(p, 'kit-phone');
     assert.deepEqual(errors, ['пізня помилка']); console.log('ai kit: ok');

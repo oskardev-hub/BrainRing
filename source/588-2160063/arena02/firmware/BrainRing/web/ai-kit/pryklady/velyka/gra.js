@@ -25,8 +25,8 @@ BR.on('action', ({ id }) => {
   } else if (id === 'begin') { go({ step: 'ready' }); Scena.countdown(3); }
   else if (id === 'listen') listen();
   else if (id === 'more' && S.open < (r.of || r.clues.length)) go({ open: S.open + 1 }); // кнопки команд лишаються відкритими
-  else if (id === 'yes' && S.step === 'reply') { Scena.sound('ok'); BR.score(S.player, price(), r.name); finish(); }
-  else if (id === 'no' && S.step === 'reply') { Scena.sound('bad'); S.out.push(S.player); listen(); }
+  else if (id === 'yes' && S.step === 'reply') { Scena.sound('ok'); BR.right(S.player, price(), r.name); finish(); }
+  else if (id === 'no' && S.step === 'reply') { Scena.sound('bad'); BR.wrong(S.player); S.out.push(S.player); listen(); }
   else if (id === 'play' && S.step === 'reply') { BR.buttons.close(); Scena.hide(); go({ step: 'top' }); }
   else if (/^a\d$/.test(id) && S.step === 'top') {
     const i = Number(id[1]); if (S.shown.includes(i)) return;

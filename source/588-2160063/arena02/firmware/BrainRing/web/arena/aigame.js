@@ -6,8 +6,9 @@
 const AiGame = {
   ID: 'hra-vid-shi', KEY: 'brainring-ai', run: null, session: 0, sha: null, def: null, busy: null, missing: 0, chain: Promise.resolve(), round: null, active: {}, own: {}, last: null, window: null,
   // 0 has no clock. Other lengths are closed by the pult on time: the lamp
-  // keeps at most 48 different rule sets.
-  SECONDS: [0, ...Array.from({ length: 30 }, (_, i) => i + 1), 35, 40, 45, 50, 55, 60, 75, 90, 120, 150, 180, 240],
+  // keeps at most 48 different rule sets. In «all» rounds a verdict passes the
+  // turn to the next team, elsewhere it ends the question.
+  ROUNDS: [...[0, ...Array.from({ length: 30 }, (_, i) => i + 1), 40, 45, 50, 60, 75, 90, 120, 180].map(n => [n, false]), ...[0, 5, 10, 15, 20, 30, 60].map(n => [n, true])],
   owns(s) { return s?.mode === 'arena' && s.arena.scenario === this.ID && s.arena.state === 'running' && !s.arena.packageMissing; },
   memory(change) {
     let m = { games: [] };
@@ -18,9 +19,9 @@ const AiGame = {
   },
   carrier(def) {
     return { format: 'brainring.arena', version: 1, id: this.ID, title: def.title, language: 'uk',
-      rules: { captureSeconds: 0, answerSeconds: 0, attempts: 1, queue: true, falseStart: 'block', wrong: 'none', reveal: 'manual' },
+      rules: { captureSeconds: 0, answerSeconds: 0, attempts: 1, queue: true, falseStart: 'block', wrong: 'none', correct: 0, reveal: 'manual' },
       teams: def.teams.map(t => ({ name: t.name, color: t.color })),
-      blocks: [{ id: 'g', title: def.title, kind: 'sequence', questions: this.SECONDS.map(n => ({ id: 's' + n, type: 'buzzer', price: 1, rules: { captureSeconds: n } })) }] };
+      blocks: [{ id: 'g', title: def.title, kind: 'sequence', questions: this.ROUNDS.map(([n, all]) => ({ id: (all ? 'a' : 's') + n, type: 'buzzer', price: 1, rules: { captureSeconds: n, wrongEndsQuestion: !all } })) }] };
   },
   async add(file) {
     const def = await HtmlGame.read(file);
@@ -68,7 +69,7 @@ const AiGame = {
       const put = change => this.memory(m => { if (m.run?.session === session) change(m.run); });
       this.run = HtmlGame.start({ def, teams: this.teams(App.state), state: saved.state, storage: saved.storage, look: this.look(),
         save: () => put(run => { run.state = this.run.state; run.storage = this.run.storage; }), finished: () => { this.all(); render(); },
-        driver: { open: o => this.open(o), close: () => this.close(), score: (t, d, why) => this.score(t, d, why),
+        driver: { open: o => this.open(o), close: () => this.close(), verdict: (t, ok) => this.verdict(t, ok), score: (t, d, why) => this.score(t, d, why),
           active: (t, on) => { this.active[t] = on; put(run => { run.active = this.active; }); } } });
       this.stage = el('div', { class: 'ai-stage' });
       this.node = this.layout();
@@ -123,8 +124,9 @@ const AiGame = {
   },
   open(o) {
     this.round = null;
-    const exact = this.SECONDS.includes(o.seconds), index = this.SECONDS.indexOf(exact ? o.seconds : 0), ticket = this.ticket = {};
+    const find = n => this.ROUNDS.findIndex(([s, all]) => s === n && all === !!o.all), exact = find(o.seconds) >= 0, index = find(exact ? o.seconds : 0), ticket = this.ticket = {};
     this.queue(async () => {
+      await this.shown();
       if (ticket !== this.ticket) return;
       const s = App.state;
       if (s.teams.some((t, i) => (t.active !== false) !== o.teams.includes(i + 1)) && ['open', 'answer'].includes(s.arena.phase)) await this.arm(-1);
@@ -139,8 +141,15 @@ const AiGame = {
   },
   close() {
     this.round = null; const ticket = this.ticket = {};
-    this.queue(async () => { if (ticket === this.ticket && !['idle', 'ready'].includes(App.state.arena.phase)) { await this.arm(-1); if (!this.run?.over) await this.choose(this.last?.q ?? 0); } });
+    this.queue(async () => { await this.shown(); if (ticket === this.ticket && !['idle', 'ready'].includes(App.state.arena.phase)) { await this.arm(-1); if (!this.run?.over) await this.choose(this.last?.q ?? 0); } });
   },
+  // «Correct» and «wrong» are lamp events: its light, speaker and the stage light react.
+  verdict(team, ok) {
+    this.round = null;
+    this.queue(async () => { if (await this.send('judge', s => s.arena.phase === 'answer' && s.arena.player === team - 1 ? { q: s.arena.q, team: team - 1, ok } : null)) this.judged = performance.now(); });
+  },
+  // Preparing the next question would put that light out at once.
+  async shown() { const left = (this.judged || -1200) + 1200 - performance.now(); if (left > 0) await sleep(left); },
   score(team, delta, reason) {
     this.queue(async () => {
       this.own[team] = (this.own[team] || 0) + delta;
@@ -175,7 +184,8 @@ const AiGame = {
   tick() {
     const round = this.round;
     if (this.window?.closed) { this.window = null; if (this.run) { this.run.mount(this.stage); render(); } }
-    if (!round?.left || App.state?.arena?.paused || (round.left -= 0.2) > 0) return;
+    const now = performance.now(), gone = (now - (this.ticked || now)) / 1000; this.ticked = now;
+    if (!round?.left || App.state?.arena?.paused || (round.left -= gone) > 0) return;
     round.left = 0;
     this.queue(() => this.round === round && this.send('capture.close', s => s.arena.phase === 'open' ? {} : null));
   },
@@ -254,11 +264,14 @@ const AiGame = {
       el('p', { class: 'muted small-text' }, 'Скачайте набір і киньте його в ChatGPT. Опишіть будь-яку гру своїми словами. Він поверне один ZIP: відкрийте його тут.'),
       el('div', { class: 'row' }, el('button', { class: 'small primary', onclick: () => fileAction(async () => {
         // The season scenes are the hall's own file: the lamp has no room for a second copy.
-        const [kit, scenes] = await Promise.all(['ai-kit.zip', 'scenery.js'].map(n => fetch('/arena/scenarios/' + n)));
-        if (!kit.ok || !scenes.ok) throw Error('Набір не завантажився. Повторіть.');
-        const files = (await BRZip.read(await kit.blob())).filter(e => !e.dir), list = [];
-        for (const f of files) list.push({ name: f.name, data: await f.blob() });
-        list.push({ name: 'gra/sezon.js', data: await scenes.blob() });
+        // The same goes for the runtime inside proba.html.
+        const got = await Promise.all(['ai-kit.zip', 'scenery.js', 'zip.js', 'htmlgame.js'].map(n => fetch('/arena/scenarios/' + n)));
+        if (got.some(r => !r.ok)) throw Error('Набір не завантажився. Повторіть.');
+        const [kit, scenes] = got, libs = (await got[2].text() + ';\n' + await got[3].text()).replaceAll('<!--', '<\\!--'), list = [{ name: 'gra/sezon.js', data: await scenes.blob() }];
+        for (const f of await BRZip.read(await kit.blob())) {
+          const data = await f.blob();
+          list.push({ name: f.name, data: f.name === 'proba.html' ? (await data.text()).replace('<script id="libs"></script>', () => '<script>' + libs + '<\/script>') : data });
+        }
         await saveText('BrainRing-dlia-SHI.zip', await BRZip.write(list), 'application/zip');
       }) }, 'Скачати набір для ШІ'), gameFileButton('Відкрити гру', 'small')));
   }

@@ -32,10 +32,14 @@ const Scena = (() => {
     const words = (o.kicker ? `<p class="kicker">${esc(o.kicker)}</p>` : '') + (o.title ? `<h1 class="title" style="--size:${o.size || size(o.title) * (media || extra.left ? .8 : 1)}">${esc(o.title)}</h1>` : '') + (o.text ? `<p class="note">${esc(o.text)}</p>` : '') +
       (o.options ? `<div class="options">${o.options.map((x, i) => `<div class="option${o.right === i ? ' right' : ''}">${esc(x)}</div>`).join('')}</div>` : '') +
       (o.list ? `<ol class="list">${o.list.map((x, i) => `<li class="${x.open ? prev.list?.[i] && !prev.list[i].open ? 'open now' : 'open' : ''}"><span>${x.open ? esc(x.text) : i + 1}</span><b>${x.open ? esc(x.note) : ''}</b></li>`).join('')}</ol>` : '') +
-      (o.podium ? `<div class="podium">${[...o.podium].sort((a, b) => b.score - a.score).slice(0, 8).map((t, i, all) => `<div style="--c:${t.color};--h:${20 + 80 * Math.max(0, t.score) / Math.max(1, all[0].score)}%;--d:${(all.length - i) * .35}s"><em>${t.score}</em><i>${all.findIndex(x => x.score === t.score) + 1}</i><span>${esc(t.name)}</span></div>`).join('')}</div>` : '') +
+      (o.podium ? `<div class="podium">${[...o.podium].sort((a, b) => b.score - a.score).slice(0, 8).map((t, i, all) => { const seen = o.shown === undefined || i >= all.length - o.shown; // shown: скільки місць уже відкрито, з останнього
+        return `<div class="${o.shown !== undefined && i !== all.length - o.shown ? 'was' : ''}" style="--c:${seen ? t.color : '#8886'};--h:${seen ? 20 + 80 * Math.max(0, t.score) / Math.max(1, all[0].score) : 20}%;--d:${o.shown === undefined ? (all.length - i) * .35 : 0}s"><em>${seen ? t.score : ''}</em><i>${seen ? all.findIndex(x => x.score === t.score) + 1 : '?'}</i><span>${seen ? esc(t.name) : '&nbsp;'}</span></div>`; }).join('')}</div>` : '') +
+      (o.people ? `<div class="people">${o.people.map(p => `<figure style="--c:${esc(p.color || 'var(--main)')}">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : `<b>${esc(p.mark || String(p.name).trim().slice(0, 1).toUpperCase())}</b>`}<figcaption>${p.caption ? `<small>${esc(p.caption)}</small>` : ''}${esc(p.name)}</figcaption></figure>`).join('')}</div>` : '') +
+      (o.dice ? `<div class="dice">${o.dice.map((n, i) => `<b style="animation-delay:${i * .12}s">${n >= 1 && n <= 6 ? '⚀⚁⚂⚃⚄⚅'[n - 1] : esc(n)}</b>`).join('')}</div>` : '') +
+      (o.chips ? `<div class="chips">${o.chips.map(c => `<span class="${c.ok === undefined ? '' : c.ok ? 'ok' : 'no'}" style="--c:${esc(c.color)}">${esc(c.text)}${c.ok === undefined ? '' : c.ok ? ' ✓' : ' ✗'}</span>`).join('')}</div>` : '') +
       (o.answer !== undefined ? `<p class="answer">${esc(o.answer)}</p>` : '') + (o.timer ? `<div class="bar"><i style="animation-duration:${Number(o.timer)}s"></i></div>` : '');
     const board = o.board && `<div class="board" style="grid-template-rows:auto repeat(${Math.max(...o.board.map(c => c.cells.length))},1fr)">` +
-      o.board.map(c => `<b>${esc(c.title)}</b>` + c.cells.map(x => `<button data-id="${esc(x.id)}" class="${x.done ? 'done' : ''}">${esc(x.label)}</button>`).join('')).join('') + '</div>';
+      o.board.map(c => `<b>${esc(c.title)}</b>` + c.cells.map(x => `<button data-id="${esc(x.id)}" class="${x.done ? 'done' : x.locked ? 'locked' : ''}">${esc(x.label)}</button>`).join('')).join('') + '</div>';
     const old = player, same = old && source && source === (o.video || o.audio), was = same && !old.paused;
     $('scene').innerHTML = board || `<div class="s ${prev.title === o.title ? 'still ' : ''}${o.full && media ? 'full' : media || extra.left ? 'has-media' : ''}">${media}<div class="words">${words}</div>${o.html || ''}</div>`;
     if (extra.left) $('scene').firstChild.prepend(extra.left);
@@ -69,6 +73,8 @@ const Scena = (() => {
     setTimeout(() => { if (splash === box) hide(); }, ms);
   }
   function hide() { if (!splash) return; const s = splash; splash = null; s.querySelector('video')?.pause(); s.classList.add('bye'); setTimeout(() => s.remove(), 300); }
+  // Край екрана спалахує зеленим або червоним.
+  function flash(ok) { document.body.dataset.flash = ok ? 'ok' : 'no'; setTimeout(() => delete document.body.dataset.flash, 700); }
   // Великі цифри 3, 2, 1 поверх екрана. Лише вигляд: рішення приймай за BR.timer.
   function countdown(from = 3) {
     $('count')?.remove(); const box = document.createElement('div'); box.id = 'count'; document.body.append(box);
@@ -103,7 +109,7 @@ const Scena = (() => {
   BR.on('pause', () => { document.body.classList.add('paused'); player?.pause(); music?.pause(); splash?.querySelector('video')?.pause(); });
   BR.on('resume', () => { document.body.classList.remove('paused'); if (music) start(music); });
 
-  const api = { show, teams, press, hide, sound, confetti, countdown, wheel, onpick: null,
+  const api = { show, teams, press, hide, flash, sound, confetti, countdown, wheel, onpick: null,
     theme,
     photos: map => { photos = map; },                                         // { 1: 'media/a.jpg' }
     replay: () => { if (player) { player.currentTime = 0; start(player); } }, // відео або звук ще раз

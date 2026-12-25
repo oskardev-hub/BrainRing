@@ -19,12 +19,16 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     const kitDir = path.join(sim.store, 'kit'); fs.mkdirSync(kitDir); execFileSync('python3', ['-I', '-m', 'zipfile', '-e', await kit.path(), kitDir]);
     for (const name of ['AGENTS.md', 'proba.html', 'gra/sezon.js', 'pryklady/velyka/gra.js']) assert.ok(fs.existsSync(path.join(kitDir, name)), name);
     assert.match(execFileSync('python3', ['-B', path.join(kitDir, 'zibraty.py'), path.join(kitDir, 'pryklady/koleso'), path.join(sim.store, 'from-kit.zip')], { encoding: 'utf8' }), /файлів: 6/);
+    // The downloaded player got its runtime from the lamp and works from disk.
+    const alone = await ctx.newPage(); watch(alone, errors, 'proba'); await alone.goto('file://' + path.join(kitDir, 'proba.html')); await alone.setInputFiles('#open', path.join(sim.store, 'from-kit.zip')); await alone.frameLocator('#hall iframe').locator('h1').first().waitFor(); await alone.close();
     const make = (name, from = name) => { const file = path.join(sim.store, name + '.zip'); execFileSync('python3', ['-B', path.join(fw, 'web/ai-kit/zibraty.py'), path.join(fw, 'web/ai-kit', from), file]); return file; };
     const openGame = file => pult.locator('.game-card input[type=file]').setInputFiles(file);
     const row = title => pult.locator('#ai-games .item', { hasText: title });
     const act = (name, exact = true) => pult.locator('.ai-actions').getByRole('button', { name, exact }).click();
     const press = n => sim.post('/sim/press', 'team=' + n);
     const phase = name => pult.waitForFunction(n => App.state.arena?.phase === n, name);
+    // The lamp's own light and sound cue: 3 is «correct», 4 is «wrong».
+    const cue = async n => { for (let i = 0; i < 30; i++) { if (await pult.evaluate(async () => (await (await fetch('/arena/scenarios/api/v1/public')).json()).signal) === n) return; await sleep(100); } assert.fail('no lamp cue ' + n); };
     const score = (team, value) => pult.waitForFunction(([t, v]) => App.state.teams[t - 1].score === v, [team, value]);
     let hall = pult.frameLocator('.ai-stage iframe');
     const clean = async () => assert.equal(await pult.locator('.ai-errors pre').textContent(), '');
@@ -35,7 +39,7 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
     await press(2); await press(1); await hall.locator('.hot', { hasText: 'Блакитні' }).waitFor(); assert.equal(await hall.locator('html').getAttribute('data-season'), await pult.locator('html').getAttribute('data-season'), 'the season chosen on the pult'); await hall.locator('#scenery').waitFor({ state: 'attached' }); await shot(pult, 'ai-01-reply');
     await act('Неправильно'); await phase('open');
     await press(2); await sleep(500); assert.equal(await pult.evaluate(() => App.state.arena.phase), 'open', 'the team that was wrong stays out');
-    await press(1); await hall.locator('.hot', { hasText: 'Жовті' }).waitFor(); await act('Правильно'); await score(1, 200); await hall.locator('em', { hasText: '200' }).waitFor();
+    await press(1); await hall.locator('.hot', { hasText: 'Жовті' }).waitFor(); await act('Правильно'); await cue(3); await score(1, 200); await hall.locator('em', { hasText: '200' }).waitFor();
     await act('Назад на поле'); await phase('ready');
     // A press before the buttons open is a false start.
     await act('Числа 100'); await press(3); await hall.locator('.off', { hasText: 'Червоні' }).waitFor();
@@ -71,7 +75,7 @@ const { startSim, watch, login, shots, sleep } = require('./web_sim.cjs');
 
     // Elimination, stealing and starting scores. «all» collects the whole order.
     await openGame(make('koleso', 'pryklady/koleso')); await row('Колесо').getByRole('button', { name: 'Репетиція' }).click(); await pult.getByRole('button', { name: 'Почати з нуля' }).click();
-    await act('Крутити колесо'); await act('Відкрити кнопки'); await phase('open'); await press(1); await act('Неправильно'); await act('Дозволити крадіжку'); await phase('open');
+    await act('Крутити колесо'); await act('Відкрити кнопки'); await phase('open'); await press(1); await act('Неправильно'); await cue(4); await act('Дозволити крадіжку'); await phase('open');
     await press(1); await press(3); await hall.locator('.hot', { hasText: 'Червоні' }).waitFor(); await act('Правильно');
     await pult.waitForFunction(() => App.state.teams[2].score > 0 && App.state.teams[2].score === -App.state.teams[0].score);
     for (let i = 0; i < 2; i++) { await act('Далі'); await act('Крутити колесо'); await act('Відкрити кнопки'); await phase('open'); await act('Ніхто не відповів'); }

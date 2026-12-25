@@ -22,10 +22,13 @@ Scena.show({
   answer: 'Сатурн', timer: 20,
   reveal: { open: 3, of: 12 },             // image під плитками, 3 уже відкрито
   list: [{ text: 'Хліб', note: 40, open: true }],   // «топ відповідей», підказки; закриті показують номер
-  podium: BR.teams,                        // місця команд, для фіналу
+  podium: BR.teams, shown: 1,              // фінал; shown: скільки місць відкрито, з останнього. Без shown видно всі
+  people: [{ name: 'Оля', caption: 'Капітан', photo: 'media/olya.jpg', color: '#ffcf3f' }],   // учасники, призи; без photo літера або mark
+  dice: [3, 5],                            // кубики
+  chips: [{ text: 'Жовті 360', color: '#ffcf3f', ok: true }],   // ставки й відповіді команд, ok: true, false або без нього
   html: '<div>свій блок</div>'
 }, { left: елемент, ended: () => {} });     // свій елемент ліворуч; кінець відео чи звуку
-Scena.show({ board: [{ title: 'Тема', cells: [{ id: 0, label: 100, done: false }] }] });
+Scena.show({ board: [{ title: 'Тема', cells: [{ id: 0, label: 100, done: false, locked: false }] }] });   // locked: ще закрито
 Scena.onpick = id => {};     // клацнули клітинку на екрані гри
 Scena.replay(); Scena.stop(); // відео або звук спочатку; зупинити
 ```
@@ -46,7 +49,7 @@ Scena.hide();   // прибрати раніше
 Усі поля необов'язкові. Без них колір команди заливає екран із її назвою. Відео грає до кінця, але не довше 8 секунд або `ms`. У `gra/` це заповнюють у `vmist.js`, поле `press`.
 
 ## Звук і свято
-`Scena.sound('press' | 'ok' | 'bad' | 'open' | 'win')` грає без файлів; можна дати шлях до свого. `Scena.music('media/fon.mp3', 0.3)` повторює музику, `Scena.music('')` вимикає. `Scena.confetti()`. `Scena.countdown(3)` показує 3, 2, 1.
+`Scena.sound('press' | 'ok' | 'bad' | 'open' | 'win')` грає без файлів; можна дати шлях до свого. `Scena.music('media/fon.mp3', 0.3)` повторює музику, `Scena.music('')` вимикає. `Scena.confetti()`. `Scena.flash(true)` спалахує зеленим по краях, `Scena.flash(false)` червоним. `Scena.countdown(3)` показує 3, 2, 1.
 
 ## Колесо
 ```js

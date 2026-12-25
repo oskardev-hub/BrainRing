@@ -30,11 +30,12 @@ BR.on('action', ({ id, values }) => {
     const i = Math.floor(Math.random() * SECTORS.length);
     go({ step: 'spin', price: SECTORS[i], turn: wheel.to(i, S.turn), player: 0, victim: 0 }); BR.timer.start(3.2);
   } else if (id === 'open') { go({ step: 'open' }); BR.buttons.open({ seconds: PRESS }); }
-  else if (id === 'yes' && S.step === 'reply') { BR.score(S.player, S.price, 'Питання ' + (S.q + 1)); reveal(); }
-  else if (id === 'no' && S.step === 'reply') { BR.buttons.close(); go({ step: 'steal', victim: S.player, player: 0 }); }
+  else if (id === 'yes' && S.step === 'reply') { BR.right(S.player, S.price, 'Питання ' + (S.q + 1)); reveal(); }
+  else if (id === 'no' && S.step === 'reply') { BR.wrong(S.player); go({ step: 'steal', victim: S.player, player: 0 }); }
   else if (id === 'steal') { go({ step: 'stealOpen' }); BR.buttons.open({ seconds: STEAL, teams: active().filter(t => t.id !== S.victim).map(t => t.id) }); }
-  else if (id === 'yes' && S.step === 'stealReply') { BR.score(S.player, S.price, 'Вкрадено'); BR.score(S.victim, -S.price, 'Втрачено'); reveal(); }
-  else if (id === 'no' && S.step === 'stealReply' || id === 'nobody') reveal();
+  else if (id === 'yes' && S.step === 'stealReply') { BR.right(S.player, S.price, 'Вкрадено'); BR.score(S.victim, -S.price, 'Втрачено'); reveal(); }
+  else if (id === 'no' && S.step === 'stealReply') { BR.wrong(S.player); reveal(); }
+  else if (id === 'nobody') reveal();
   else if (id === 'next') {
     const q = S.q + 1, roundEnd = q % ROUND === 0 && active().length > 2;
     go({ q, player: 0, victim: 0, step: roundEnd ? 'cut' : q >= QUESTIONS.length ? 'final' : 'wheel' });
