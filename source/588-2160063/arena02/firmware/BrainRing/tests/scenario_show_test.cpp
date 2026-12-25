@@ -141,11 +141,30 @@ static void playThrough(const char *path){
          path,p.count,p.blocks,buzzed,written,auctions,reboots);
 }
 
+// The lamp and Art-Net follow the reveal instead of naming the winner early.
+static void finalLight(const std::string &pkg){
+  Harness h(pkg);h.svc.bindClassicHall();h.ok("{\"op\":\"session.start\",\"scenario\":\"bible-arena\",\"epoch\":1,\"rehearsal\":false}");const auto &c=h.core;const uint32_t all=(1u<<c.teamCount)-1;assert(c.teamCount==4);
+  for(const char *body:{"{\"op\":\"score.adjust\",\"team\":1,\"delta\":200,\"q\":-1}","{\"op\":\"score.adjust\",\"team\":2,\"delta\":200,\"q\":-1}"})h.ok(body);
+  h.ok("{\"op\":\"view\",\"view\":\"final\"}");h.ok("{\"op\":\"session.finish\"}");
+  assert(c.live.phase==7&&c.live.team==0&&c.leadingTeams()==6&&c.resultTeams()==all);
+  // A curtain or dice over the hidden places tells no more than the hall.
+  h.ok("{\"op\":\"view\",\"view\":\"blank\"}");assert(c.resultTeams()==all);
+  for(unsigned t:{3u,0u,2u}){h.ok("{\"op\":\"final.next\"}");assert(c.resultTeams()==(1u<<t)&&c.live.team==t+1&&c.resultColor(h.now+5000)==(c.colors[t]&0xffffff));}
+  h.ok("{\"op\":\"final.next\"}");assert(c.resultTeams()==6&&c.live.team==0);
+  h.ok("{\"op\":\"final.prev\"}");assert(c.resultTeams()==4);
+  h.ok("{\"op\":\"view\",\"view\":\"auto\",\"publishFinal\":true}");assert(c.resultTeams()==6);
+  h.ok("{\"op\":\"session.close\"}");
+  // Without a staged final the winner lights at once, as before.
+  Harness plain(pkg);plain.svc.bindClassicHall();plain.ok("{\"op\":\"session.start\",\"scenario\":\"bible-arena\",\"epoch\":1,\"rehearsal\":false}");plain.ok("{\"op\":\"score.adjust\",\"team\":3,\"delta\":100,\"q\":-1}");
+  plain.ok("{\"op\":\"session.finish\"}");assert(plain.core.resultTeams()==8&&plain.core.live.team==4);
+  Service::classicHall=nullptr;ControllerCore::hallPolicy=nullptr;ControllerCore::resultPolicy=nullptr;
+}
 int main(int argc,char **argv){
   for(int i=2;i<argc;++i)playThrough(argv[i]);
   const std::string pkg=readPackage(argc>1?argv[1]:nullptr);
   {Package p;if(!p.load(pkg.data(),pkg.size())){fprintf(stderr,"package: %s\n",p.error.c_str());return 1;}
    assert(p.count==40&&p.blocks==4&&p.abilityCount==5); /* 2 boards x 20 incl. 4 auction questions, as in the original */}
+  finalLight(pkg);
   Harness h(pkg);
   h.ok("{\"op\":\"session.start\",\"scenario\":\"bible-arena\",\"epoch\":1,\"rehearsal\":false}");
   assert(h.core.teamCount==4&&h.g().block==0);

@@ -40,6 +40,9 @@ compatible_layouts["890c75c79039c8a1ad43a679b5ea0c72"]="a058f1e9363b90c1c5dea589
 compatible_layouts["ce633a2f8a6ce33b6481d492f7a130f9"]="a058f1e9363b90c1c5dea589271840a2"
 # 2160075 changes only the RGB output method. The stored layout and codec are unchanged.
 compatible_layouts["d35a0414f617d524b4fb021cefd77f31"]="a058f1e9363b90c1c5dea589271840a2"
+# 2160079 adds the staged-final light rule as static data and methods only.
+# No Core/Arena member or BRGAME03 codec byte changes.
+compatible_layouts["bfb49fbe4e0ce9377592e8591d14d219"]="a058f1e9363b90c1c5dea589271840a2"
 abi=compatible_layouts.get(abi,abi)
 header=root/'CheckpointAbi.h' 
 content='#pragma once\n#define BRAINRING_CHECKPOINT_ABI "'+abi+'"\n'

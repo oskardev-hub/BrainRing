@@ -136,6 +136,10 @@ struct Service {
       }
       return true;
     };
+    ControllerCore::resultPolicy=[](const ControllerCore &owner)->uint32_t{
+      auto *s=classicHall;
+      return s&&&owner==&s->core&&s->game&&s->active()?resultLight(*s->game,owner):0;
+    };
   }
   ~Service(){if(classicHall==this)classicHall=nullptr;}
   bool active()const{return game&&Scenario::active(*game);}

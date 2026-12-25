@@ -182,6 +182,20 @@ inline void restoreClassic(const Game &g,ControllerCore &c) {
 // Core remains the physical/lighting projection and the common score store.
 // All autonomous game transitions are disabled while this engine owns it.
 // The runtime must route presses, host gestures and tick here, not core.tick.
+// Teams whose colours may light the lamp after the game. While places are
+// still hidden: everyone before the first reveal, then the last revealed team.
+inline uint32_t resultLight(const Game &g,const ControllerCore &c) {
+  uint32_t playing=0;unsigned n=0;
+  for(unsigned i=0;i<g.teams&&i<c.teamCount;++i)if(c.activeMask&(1u<<i)){playing|=1u<<i;++n;}
+  if(g.state!=Finished||!stagedFinal(g)||g.show.finalShown>=n)return c.leadingTeams();
+  if(!g.show.finalShown)return playing;
+  for(unsigned i=0;i<c.teamCount;++i)if(playing&(1u<<i)){
+    unsigned better=0; // same order as the hall: equal scores by team number
+    for(unsigned j=0;j<c.teamCount;++j)if((playing&(1u<<j))&&(c.scores[j]>c.scores[i]||(c.scores[j]==c.scores[i]&&j<i)))++better;
+    if(better+g.show.finalShown==n)return 1u<<i;
+  }
+  return playing;
+}
 inline void project(const Game &g,ControllerCore &c,uint32_t now) {
   if(!active(g))return;
   c.lamp.mode=false;c.waitSeconds=0;c.answerSeconds=0;c.points=c.wrongPenalty=0;
@@ -192,7 +206,7 @@ inline void project(const Game &g,ControllerCore &c,uint32_t now) {
   if(!g.paused){c.queueCount=g.queueCount;memcpy(c.queue,g.queue,g.queueCount);}
   c.live.mask=(!g.paused&&g.state==Running&&g.q>=0)?eligibleMask(g,c):0;
   c.live.urgency=0;
-  if(g.state==Finished){c.live.phase=7;c.live.scene=7;c.setResultTeam();return;}
+  if(g.state==Finished){c.live.phase=7;c.live.scene=7;c.setResultTeam(resultLight(g,c));return;}
   if(g.paused){c.live.phase=4;c.live.scene=5;c.setTeam(-1);return;}
   c.live.phase=g.phase==Ready?0:g.phase==Open||g.phase==Writing||g.phase==Bidding?2:
     g.phase==Answer?(g.answerExpired?6:3):4;

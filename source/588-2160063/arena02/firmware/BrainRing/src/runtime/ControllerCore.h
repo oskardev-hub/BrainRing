@@ -462,15 +462,22 @@ struct ControllerCore {
     }
     return mask;
   }
-  void setResultTeam() {
-    uint32_t mask = leadingTeams();
+  // A staged final must not name the winner in light (lamp and Art-Net) before
+  // the hall does. Like hallPolicy, a runtime-only rule outside raw state.
+  inline static uint32_t (*resultPolicy)(const ControllerCore &) = nullptr;
+  uint32_t resultTeams() const {
+    const uint32_t mask = resultPolicy ? resultPolicy(*this) : 0;
+    return mask ? mask : leadingTeams();
+  }
+  void setResultTeam() { setResultTeam(resultTeams()); }
+  void setResultTeam(uint32_t mask) {
     int team = -1;
     if (mask && !(mask & (mask - 1)))
       for (int i = 0; i < teamCount; i++) if (mask & (1u << i)) team = i;
     setTeam(team);
   }
   uint32_t resultColor(uint32_t now) const {
-    uint8_t ids[TEAMS], count = 0;uint32_t mask = leadingTeams();
+    uint8_t ids[TEAMS], count = 0;uint32_t mask = resultTeams();
     for (int i = 0; i < teamCount; i++) if (mask & (1u << i)) ids[count++] = i;
     if (!count) return 0xffffff;
     if (count == 1) return colors[ids[0]] & 0xffffff;
