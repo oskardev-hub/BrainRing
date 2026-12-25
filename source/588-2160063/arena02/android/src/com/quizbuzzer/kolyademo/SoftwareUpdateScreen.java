@@ -360,8 +360,8 @@ final class SoftwareUpdateScreen {
    final AppUpdateCatalog value=found;host.handler.post(new Runnable(){public void run(){if(closed||host.destroyed||run!=appGeneration)return;appChecking=false;appLatest=value;appError=value==null||AppUpdateCatalog.installed(host)<=0;appChecked=!appError;host.otaNotice.observeApp(value);render();}});
   }},"br-app-update-check").start();
  }
- private void signedFile(DialogInterface detail){
-  if(closed||detail!=childDialog||!host.foreground||mode==RECOVER)return;
+ private void signedFile(String controller){
+  if(closed||!host.foreground||mode==RECOVER||!controller.equals(key()))return;
   String problem=SignedFirmwareUploader.fileProblem(host);
   if(problem!=null){host.toast(problem);return;}
   if(!canOpenPanel()){host.toast("Дочекайтеся завершення поточного оновлення");return;}
@@ -385,8 +385,14 @@ final class SoftwareUpdateScreen {
  boolean canApprove(DialogInterface source){
   if(source!=childDialog||!canOpenPanel()||!host.foreground||!host.ownsSession())return false;
   if(mode==RECOVER){host.toast("Спочатку відновіть роботу лампи");return false;}
-  if(!LocalWifiUpdater.idle(host)){host.toast("Завершіть питання перед оновленням");return false;}
   return true;
+ }
+ // The app installs beside a running game; the lamp and buttons need it closed.
+ static String updateLabel(boolean endsGame){return endsGame?GameLane.END_AND_UPDATE:"Оновити";}
+ void approved(boolean endsGame,Runnable begin){
+  if(endsGame){GameLane.endThen(host,begin);return;}
+  if(GameLane.open(host)){host.toast("Щойно почалася гра. Натисніть «Оновити» ще раз");return;}
+  begin.run();
  }
  void showChild(final AlertDialog child){
   childDialog=child;child.setCanceledOnTouchOutside(false);
@@ -402,17 +408,22 @@ final class SoftwareUpdateScreen {
   boolean available=lamp?plannedLamp()>0&&!appNew():appNew()&&offer!=null;
   String current=lamp?(!host.mini.connected()?"Не підключено":installedVersion(host.mini.firmwareVersion)):AppUpdateCatalog.installedLabel(host);
   String next=lamp?catalogVersion(target)+"\n\nЛампа перезапуститься. Кнопки не оновлюватимуться. Не вимикайте живлення.":offer==null?"Невідома":offer.version+" ("+offer.code+")";
+  final boolean endsGame=lamp&&available&&GameLane.open(host);
   AlertDialog.Builder b=new ProductDialog.Builder(host,R.style.ProductDialog).setTitle(lamp?"Лампа":"Застосунок")
-   .setMessage("Встановлено: "+current+(available?"\nДоступно: "+next:"\n"+(lamp&&mode==DISCONNECTED&&latest>0?"На сервері · "+catalogVersion(latest)+". Підключіть лампу для порівняння.":lamp&&FirmwareVersion.usb(host.mini.firmwareVersion)?"Ця прошивка лампи оновлюється через USB. Ігрові функції доступні.":lamp&&appNew()?"Спочатку оновіть застосунок":mode==CHECKING||appChecking?"Перевіряємо оновлення…":(lamp?mode==CURRENT:appChecked&&!appError&&offer!=null)?"Встановлено актуальну версію":(lamp?mode==ERROR:appError)?"Не вдалося перевірити версію":"Версію ще не перевірено")))
+   .setMessage((endsGame?GameLane.END_NOTE+"\n\n":"")+"Встановлено: "+current+(available?"\nДоступно: "+next:"\n"+(lamp&&mode==DISCONNECTED&&latest>0?"На сервері · "+catalogVersion(latest)+". Підключіть лампу для порівняння.":lamp&&FirmwareVersion.usb(host.mini.firmwareVersion)?"Ця прошивка лампи оновлюється через USB. Ігрові функції доступні.":lamp&&appNew()?"Спочатку оновіть застосунок":mode==CHECKING||appChecking?"Перевіряємо оновлення…":(lamp?mode==CURRENT:appChecked&&!appError&&offer!=null)?"Встановлено актуальну версію":(lamp?mode==ERROR:appError)?"Не вдалося перевірити версію":"Версію ще не перевірено")))
    .setNegativeButton("Закрити",null);
-  if(available)b.setPositiveButton("Оновити",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){
+  if(available)b.setPositiveButton(updateLabel(endsGame),new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){
    if(!canApprove(d))return;
    if(lamp?(session!=host.mini.connectionGeneration||!selectedController.equals(key())||
        target!=plannedLamp()||appNew()):(!appNew()||offer!=appOffer())){
     host.toast("Лампа або версія змінилася. Повторіть перевірку.");return;
    }
    if(lamp){
-    if(!host.otaNotice.manual.begin(null,target,0,null))host.toast("Не вдалося розпочати оновлення");
+    approved(endsGame,()->{
+     // Closing the game re-reads the lamp, so this screen may be checking again.
+     // The plan itself verifies the same lamp, a newer release and its signature.
+     if(!host.otaNotice.manual.begin(null,target,0,null))host.toast("Не вдалося розпочати оновлення. Натисніть «Оновити» ще раз.");
+    });
    }else if(!host.otaNotice.manual.begin(offer,0,0,null))host.toast("Не вдалося розпочати оновлення");
   }});
   // Keep the signed file fallback on the lamp itself, not in a
@@ -422,7 +433,8 @@ final class SoftwareUpdateScreen {
     if(session!=host.mini.connectionGeneration||!selectedController.equals(key())){
      host.toast("Лампа змінилася. Повторіть перевірку.");return;
     }
-    signedFile(d);
+    if(!canApprove(d))return;
+    GameLane.beforeUpdate(host,()->signedFile(selectedController));
    });
   AlertDialog child=b.create();showChild(child);
  }
@@ -470,7 +482,10 @@ final class SoftwareUpdateScreen {
       if(current==null||ver<=0||ver>=release){host.toast("Дані кнопки змінилися. Перевірте заряд і версію.");return;}
       byte[] mac=java.util.Arrays.copyOfRange(current,8,14);
       if(!ManualUpdatePlan.validMac(mac)){host.toast("Не підтверджено кнопку");return;}
-      if(host.otaNotice.manual.begin(null,0,release,mac))child.dismiss();else host.toast("Не вдалося розпочати оновлення");
+      GameLane.beforeUpdate(host,()->{
+       if(host.otaNotice.manual.begin(null,0,release,mac))child.dismiss();
+       else host.toast("Не вдалося розпочати оновлення");
+      });
      }});card.addView(actions[i]);
      int position=2;for(int j=0;j<i;j++)if(cards[j]!=null)position++;
      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=host.dp(8);list.addView(card,position,lp);
@@ -491,8 +506,9 @@ final class SoftwareUpdateScreen {
   final String controller=connectionKey;
   final int session=host.mini.connectionGeneration;
   if(!controller.equals(key())){host.toast("Лампа змінилася. Повторіть перевірку.");return;}
-  if(!LocalWifiUpdater.idle(host)){host.toast("Завершіть питання перед оновленням");return;}
+  final boolean endsGame=GameLane.open(host);
   StringBuilder body=new StringBuilder();
+  if(endsGame)body.append(GameLane.END_NOTE).append("\n\n");
   if(app!=null)body.append("Застосунок: ").append(app.version).append("\n");
   if(lamp>0)body.append("Лампа: ").append(catalogVersion(lamp)).append("\n");
   if(buttons>0)body.append("Сумісні кнопки: ").append(catalogVersion(buttons)).append("\n");
@@ -501,14 +517,16 @@ final class SoftwareUpdateScreen {
   body.append("Не починайте гру й не вимикайте живлення до завершення оновлення.");
   AlertDialog child=new ProductDialog.Builder(host,R.style.ProductDialog)
       .setTitle("Почати оновлення?").setMessage(body.toString())
-      .setNegativeButton("Скасувати",null).setPositiveButton("Оновити",(d,w)->{
+      .setNegativeButton("Скасувати",null).setPositiveButton(updateLabel(endsGame),(d,w)->{
        if(!canApprove(d))return;
        if(session!=host.mini.connectionGeneration||!controller.equals(key())||
            lamp!=plannedLamp()||buttons!=plannedButtons()||app!=(appNew()?appOffer():null)){
         host.toast("Лампа або версія змінилася. Повторіть перевірку.");return;
        }
-       if(!host.otaNotice.manual.begin(app,lamp,buttons,null))host.toast("Не вдалося розпочати оновлення. Перевірте підключення.");
-       render();
+       approved(endsGame,()->{
+        if(!host.otaNotice.manual.begin(app,lamp,buttons,null))host.toast("Не вдалося розпочати оновлення. Перевірте підключення.");
+        render();
+       });
       }).create();
   showChild(child);
  }
@@ -519,10 +537,10 @@ final class SoftwareUpdateScreen {
   installMessage="";
   if(!appNew()&&stagedHere()){
    if(!host.otaNotice.firmwareAllowed()){checkApp();return;}
-   int release=stagedRelease;close();ManagedUpdateScreen.reviewStage(host,release);return;
+   final int release=stagedRelease;GameLane.beforeUpdate(host,()->{close();ManagedUpdateScreen.reviewStage(host,release);});return;
   }
   if(!appNew()&&host.otaNotice.prepared(host.otaNotice.preparedRelease)){
-   if(host.otaNotice.firmwareAllowed()){int release=host.otaNotice.preparedRelease;close();ManagedUpdateScreen.showAndInstall(host,release);}
+   if(host.otaNotice.firmwareAllowed()){final int release=host.otaNotice.preparedRelease;GameLane.beforeUpdate(host,()->{close();ManagedUpdateScreen.showAndInstall(host,release);});}
    else checkApp();
    return;
   }

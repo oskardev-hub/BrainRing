@@ -823,7 +823,7 @@ public class MainActivity extends Activity {
 
   /** Unsaved rules are confirmed before the rules tab is left; staying on it needs no prompt. */
   private void leaveRules(final Runnable next, boolean stayingOnRules) {
-    if (page == 2 && settingsSection == 0 && !stayingOnRules && draftDirty()) {
+    if (page == 2 && settingsSection == 0 && !stayingOnRules && draftDirty() && !settingsScreen.savedForLater()) {
       new ProductDialog.Builder(this, R.style.ProductDialog).setTitle("Зберегти змінені правила?").setMessage("Ви змінили правила гри, але ще не зберегли їх.").setPositiveButton("Зберегти", new DialogInterface.OnClickListener() {
         public void onClick(DialogInterface d, int w) {
           if (applyRules()) next.run();
@@ -1764,7 +1764,7 @@ public class MainActivity extends Activity {
   private final QuizGameScreen quizGameScreen = new QuizGameScreen(this);
 
   final WirelessScreen wirelessScreen = new WirelessScreen(this);
-  private final TeamScreen teamScreen = new TeamScreen(this);
+  final TeamScreen teamScreen = new TeamScreen(this);
 
   void showDiagnostics(){settingsScreen.showDebug();}
   final SettingsScreen settingsScreen = new SettingsScreen(this);

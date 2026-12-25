@@ -84,6 +84,44 @@ public final class GameStateJournal {
     }
   }
 
+  /** Only the rules that differ from {@code base}, in the format of {@link #rules}. */
+  static String changedRules(Game base, Game wanted) {
+    try {
+      org.json.JSONObject from = new org.json.JSONObject(rules(base)), to = new org.json.JSONObject(rules(wanted));
+      org.json.JSONObject changed = new org.json.JSONObject();
+      for (java.util.Iterator<String> it = to.keys(); it.hasNext();) {
+        String key = it.next();
+        if (!to.get(key).equals(from.get(key))) changed.put(key, to.get(key));
+      }
+      return changed.toString();
+    } catch (org.json.JSONException e) {
+      throw new IllegalStateException("Rules encode failed", e);
+    }
+  }
+
+  static void readRules(Game g, String raw) {
+    if (raw == null || raw.isEmpty()) return;
+    try {
+      org.json.JSONObject o = new org.json.JSONObject(raw);
+      g.falseStartBlock = o.optBoolean("falseStartBlock", g.falseStartBlock);
+      g.falseStartPoint = o.optBoolean("falseStartPoint", g.falseStartPoint);
+      g.falseStartPenalty = o.optInt("falseStartPenalty", g.falseStartPenalty);
+      g.autoAdvance = o.optBoolean("autoAdvance", g.autoAdvance);
+      g.waitSeconds = o.optInt("waitSeconds", g.waitSeconds);
+      g.attemptLimit = o.optInt("attemptLimit", g.attemptLimit);
+      g.wrongMode = o.optInt("wrongMode", g.wrongMode);
+      g.timeoutMode = o.optInt("timeoutMode", g.timeoutMode);
+      g.maxQuestions = o.optInt("maxQuestions", g.maxQuestions);
+      g.targetScore = o.optInt("targetScore", g.targetScore);
+      g.seconds = o.optInt("seconds", g.seconds);
+      g.points = o.optInt("points", g.points);
+      g.wrongPenalty = o.optInt("wrongPenalty", g.wrongPenalty);
+      g.useQueue = o.optBoolean("useQueue", g.useQueue);
+      g.sound = o.optBoolean("sound", g.sound);
+    } catch (org.json.JSONException ignored) {
+    }
+  }
+
   public static boolean matchesRules(Game g, String raw) {
     if (raw == null || raw.isEmpty())
       return false;

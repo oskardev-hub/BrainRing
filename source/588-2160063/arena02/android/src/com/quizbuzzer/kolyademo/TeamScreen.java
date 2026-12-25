@@ -362,17 +362,18 @@ final class TeamScreen {
     TextView add=host.button("+ Додати команду",host.ACC,host.ON_ACC,new View.OnClickListener(){public void onClick(View v){
       if(!host.mini.connected()&&!host.localMode){host.toast("Підключіть лампу, щоб додати команду");return;}
       if(host.game.teamCount>=Game.MAX_TEAMS){host.toast("Досягнуто межу 32 команд");return;}
-      if(!host.teamEditable()){host.toast("Додайте команду між питаннями");return;}
+      if(!rosterOpen()){host.toast(rosterClosed());return;}
       if(pending()){host.toast("Очікуємо підтвердження лампи");return;}
+      if(duringGame()){laneEdit(GameLane.TEAM_ADD,0,false,problem->{if(problem!=null)host.toast(problem);else host.messages.done("Команду додано");});return;}
       if(host.mini.connected()){if(!host.mini.suiteSupported()){host.toast("Оновіть лампу до 3.81 або новішого");return;}if(!host.sendTeamCommand(2,host.game.teamCount+1,0,0))host.toast("Передача зайнята. Спробуйте ще раз");}
       else{host.game.resize(host.game.teamCount+1);host.save(false);host.build();}
     }});
-    boolean canAdd=host.game.teamCount<Game.MAX_TEAMS&&host.teamEditable()&&(host.localMode||host.mini.suiteSupported());add.setEnabled(canAdd);add.setAlpha(canAdd?1:.55f);host.body.addView(teamList);host.gap(host.body,8);
+    boolean canAdd=host.game.teamCount<Game.MAX_TEAMS&&rosterOpen()&&(host.localMode||host.mini.suiteSupported());add.setEnabled(canAdd);add.setAlpha(canAdd?1:.55f);host.body.addView(teamList);host.gap(host.body,8);
     // Without a lamp the roster is read-only, so the only action offered is connecting it.
     boolean offline=!host.mini.connected()&&!host.localMode;
     if(!offline)host.body.addView(add);
     if(!canAdd&&!offline){
-      String reason=host.game.teamCount>=Game.MAX_TEAMS?"Досягнуто межу команд.":!host.teamEditable()?"Склад можна змінити між питаннями.":"Потрібне оновлення або дані лампи.";
+      String reason=host.game.teamCount>=Game.MAX_TEAMS?"Досягнуто межу команд.":!rosterOpen()?rosterClosed():"Потрібне оновлення або дані лампи.";
       host.body.addView(host.text(reason,12,host.MUTED));
     }
     host.gap(host.body,8);
@@ -463,7 +464,18 @@ final class TeamScreen {
   }
 
   boolean arbitraryRemovalSupported(){return FirmwareVersion.build(host.mini.firmwareVersion)>=2160005;}
-  boolean pending(){return host.teamRemovalPending()||editDialog!=null;}
+  private boolean laneEdit;
+  boolean pending(){return host.teamRemovalPending()||editDialog!=null||laneEdit;}
+  /** A scenario owns its team slots; new lamps still take additions and seats over their own lane. */
+  private boolean duringGame(){return host.mini.connected()&&!host.localMode&&host.gameHub.scenario();}
+  private boolean rosterOpen(){return host.teamEditable()||duringGame()&&GameLane.supported(host);}
+  private String rosterClosed(){
+    return duringGame()?"Щоб змінювати склад під час гри з телефону, оновіть лампу. Зараз це можна зробити в пульті на ноутбуці.":"Склад можна змінити після цього питання.";
+  }
+  private void laneEdit(int action,int team,boolean on,GameLane.Outcome after){
+    laneEdit=true;
+    GameLane.team(host,action,team,on,problem->{laneEdit=false;after.done(problem);});
+  }
   void clearPending(){host.clearTeamRemoval();}
   boolean applyConfirmedRemoval(int count){return host.applyTeamRemoval(count);}
   void confirmedRosterCount(int count){host.confirmTeamRemovalCount(count);}
@@ -508,7 +520,7 @@ final class TeamScreen {
     else if (!host.mini.connected() && !host.localMode)
       problem = "Спочатку підключіть лампу";
     else if (!host.teamEditable())
-      problem = "Видалення доступне між питаннями";
+      problem = duringGame() ? "Видалити команду можна після гри. Зараз її можна вимкнути: торкніться команди" : "Видалення доступне між питаннями";
     else if (team.connected && !host.mini.suiteSupported())
       problem = "Лампа не підтримує зміну складу команд";
     else if (team.connected && !arbitraryRemovalSupported() && team.index != team.count - 1)
@@ -594,10 +606,10 @@ final class TeamScreen {
     active.setMinHeight(host.dp(48));
     active.setText("Бере участь у грі");
     active.setChecked(host.game.active[i]);
-    active.setEnabled(host.teamEditable());
+    active.setEnabled(rosterOpen());
     box.addView(active);
-    if (!host.teamEditable())
-      box.addView(host.text("Склад змінюється між питаннями.", 12, host.MUTED));
+    if (!rosterOpen())
+      box.addView(host.text(rosterClosed(), 12, host.MUTED));
     if(host.localMode)host.gap(box, 8);
     final Switch excluded = new Switch(host);
     excluded.setText("Пропускає поточне питання");
@@ -646,8 +658,8 @@ final class TeamScreen {
             boolean skip=editSkip?excluded.isChecked():host.game.excluded[i];
             boolean lock=host.localMode && manual.isChecked()!=openedLock ? manual.isChecked() : host.game.manual[i];
             if(!rename&&!changeActive&&skip==host.game.excluded[i]&&lock==host.game.manual[i]){dialog.dismiss();return;}
-            if (host.mini.connected() && !host.teamEditable() && changeActive) {
-              host.toast("Склад змінюється під час читання питання");
+            if (host.mini.connected() && !rosterOpen() && changeActive) {
+              host.toast(rosterClosed());
               return;
             }
             int enabled = 0;
@@ -659,6 +671,18 @@ final class TeamScreen {
             }
             if (host.mini.connected() && rename && !host.canSendTeamName(i, value)) {
               host.toast("Передача зайнята. Зачекайте завершення запису");
+              return;
+            }
+            if(changeActive&&duringGame()){
+              // First the seat, confirmed by the lamp; then the ordinary name edit.
+              dialog.getButton(-1).setEnabled(false);
+              laneEdit(GameLane.TEAM_ACTIVE,i,participates,problem->{
+                if(host.destroyed||!dialog.isShowing())return;
+                dialog.getButton(-1).setEnabled(true);
+                if(problem!=null){host.toast(problem);return;}
+                if(rename&&!host.sendTeamName(i,value)){host.toast("Участь змінено. Назву не передано — збережіть ще раз");return;}
+                waitForEdit(dialog,()->(!rename||value.equals(host.game.names[i]))&&host.game.active[i]==participates);
+              });
               return;
             }
             if(host.mini.suiteSupported()&&host.mini.commands.size()+(rename?TeamNames.packets(i,value).size():0)+(changeActive?1:0)>32){host.toast("Передача зайнята. Зміни залишилися у вікні");return;}

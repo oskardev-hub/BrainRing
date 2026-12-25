@@ -242,7 +242,7 @@ void runSettingsWork() {
 
 void serviceSettings(bool allowSave) {
   if(completeRecoveryInvalid){sendResult({pendingAck,pendingSequence,pendingAckEpoch},false);return;}
-  if (wifiSettingsWorkBusy() || audioReadBusy()) return;
+  if (wifiSettingsWorkBusy() || audioReadBusy() || phoneWorkBusy()) return;
   const auto phase = work.phase.load();
   if (phase == SettingsWork::Writing) return;
   if (phase != SettingsWork::Idle) {

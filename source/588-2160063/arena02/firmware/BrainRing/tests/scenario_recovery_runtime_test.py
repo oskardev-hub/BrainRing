@@ -18,6 +18,9 @@ fakes = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.A
 # carry a session epoch on the same production notifyFrame signature.
 assert fakes.count('bool notifyFrame(')==1
 fakes = fakes.replace('bool notifyFrame(', 'bool notifyAck(')
+# The adapter under test brings the real phone lane.
+assert fakes.count('bool phoneWorkBusy(){return false;}')==1
+fakes = fakes.replace('bool phoneWorkBusy(){return false;}', 'bool phoneWorkBusy();')
 adapter = (runtime / "ScenarioRuntime.cpp").read_text()
 adapter = adapter[adapter.index("uint8_t scenarioMigrateLegacyOriginal()"):]
 # Hardware-only partition adapter: no inactive slot on this simulated device.
@@ -43,6 +46,8 @@ platform = r'''
 #define BR_SCENARIO_INTEGRATION
 #include "ScenarioRuntime.h"
 #include "ScopedBle.h"
+#include "PhoneGame.h"
+#include "SettingsWork.h"
 #include "../arena/MediaShelf.h"
 #include "../arena/ScenarioHostGesture.h"
 #include <cassert>
@@ -57,6 +62,7 @@ int xSemaphoreTake(int m,unsigned){
   assert(!held[m]&&!(m==2&&held[1]));held[m]=true;return pdTRUE;
 }
 void xSemaphoreGive(int m){assert(held[m]);held[m]=false;}
+void vTaskDelay(int){}
 uint32_t esp_random(){static uint32_t n=100;return n+=2;}
 bool quizFilesystemReady(){return true;}
 int mbedtls_sha256_ret(const uint8_t *p,size_t n,uint8_t *out,int){
@@ -83,6 +89,8 @@ struct ButtonHealth {uint8_t role;bool linked,sleeping;int8_t percent;};
 ButtonHealth fakeButtons[3]={{0,true,false,80},{1,false,true,-1},{0,false,false,20}};
 unsigned buttonHealth(ButtonHealth *out,unsigned capacity,uint32_t){assert(capacity>=3);std::copy(fakeButtons,fakeButtons+3,out);return 3;}
 uint8_t inputSourceMode(){return 2;}
+bool phoneScheduled=false,phoneQueue=true;
+bool schedulePhoneWork(){if(!phoneQueue)return false;assert(!phoneScheduled);phoneScheduled=true;return true;}
 '''
 roster = r'''
 namespace BrainRingRuntime {
@@ -171,6 +179,49 @@ Scenario::Document request(const char *cmd=nullptr){
   Scenario::Document result(64*1024);assert(!deserializeJson(result,out.text()));return result;
 }
 void ok(const char *cmd){auto result=request(cmd);if(result["ok"]!=true){fprintf(stderr,"rejected %s: %s\n",cmd,result["err"]|"");abort();}}
+// The phone's lane exactly as SuiteUpdate drives it: ask, let the worker run, read.
+struct Phone {uint8_t code,state,result;uint32_t session;};
+Phone phone(uint8_t action,uint32_t session=0,uint8_t team=0,uint8_t on=0){
+  uint8_t ask[7]={action};memcpy(ask+1,&session,4);ask[5]=team;ask[6]=on;
+  uint8_t b[20]={};const uint8_t code=phoneGame(ask,7);phoneGameStatus(b);
+  if(!code&&action){
+    assert(phoneWorkBusy()&&sharedWorkBusy()&&(b[19]&PhoneGame::Working)&&phoneScheduled);
+    assert(phoneGame(ask,7)==11); // one at a time
+    serviceSettings(true);assert(!scheduled); // a save waits for the action
+    phoneScheduled=false;runPhoneWork();assert(!phoneWorkBusy());phoneGameStatus(b);
+  }
+  uint32_t now=0;memcpy(&now,b+9,4);return {code,b[19],b[8],now};
+}
+void phoneLane(){
+  const uint8_t shortAsk[3]={};assert(phoneGame(shortAsk,3)==2);
+  assert(phone(PhoneGame::Report).state==PhoneGame::None&&phone(PhoneGame::Finish,5).code==12);
+  ok(R"({"op":"session.start","scenario":"demo","epoch":9,"rehearsal":false})");commit();
+  const uint32_t id=scenarioSessionLocked();
+  auto seen=phone(PhoneGame::Report);assert(seen.state==PhoneGame::Running&&seen.session==id);
+  assert(phone(PhoneGame::Finish,id+2).code==12&&scenario->game->state==Scenario::Running);
+  // Teams change during a game, but not while the buttons are open.
+  const unsigned teams=core.teamCount;
+  assert(phone(PhoneGame::TeamActive,id,1,0).result==PhoneGame::Done&&!(core.activeMask&2));
+  assert(phone(PhoneGame::TeamActive,id,1,1).result==PhoneGame::Done&&(core.activeMask&2));
+  assert(phone(PhoneGame::TeamActive,id,31,1).result!=PhoneGame::Done);
+  assert(phone(PhoneGame::TeamAdd,id).result==PhoneGame::Done&&core.teamCount==teams+1);
+  assert(!strcmp(core.teamNames[teams],("Команда "+std::to_string(teams+1)).c_str()));
+  ok(R"({"op":"next"})");ok(R"({"op":"next"})");
+  assert(scenario->game->phase==Scenario::Open);
+  assert(phone(PhoneGame::TeamActive,id,1,0).result==PhoneGame::Refused&&(core.activeMask&2));
+  ok(R"({"op":"score.adjust","team":0,"delta":70,"q":-1})");
+  // Files busy: nothing is lost, the phone simply asks again.
+  phoneQueue=false;assert(phone(PhoneGame::Finish,id).code==11&&!phoneWorkBusy());phoneQueue=true;
+  seen=phone(PhoneGame::Finish,id);
+  assert(seen.result==PhoneGame::Done&&seen.state==PhoneGame::Saving&&core.scores[0]==70);
+  assert(phone(PhoneGame::Close,id).code==11&&scenarioSessionLocked()==id); // result not in flash yet
+  commit();assert(phone(PhoneGame::Report).state==PhoneGame::Finished);
+  busyFlash=true;assert(phone(PhoneGame::Close,id).result==PhoneGame::Failed&&scenarioSessionLocked()==id);busyFlash=false;
+  seen=phone(PhoneGame::Close,id);
+  assert(seen.result==PhoneGame::Done&&seen.state==PhoneGame::None&&!seen.session&&!scenarioActiveLocked());
+  assert(completeFiles.exists(Scenario::summaryPath(id))&&core.scores[0]==70);
+  assert(phone(PhoneGame::Close,id).code==12);commit();
+}
 int main(int argc,char **argv){
   const char source[]=R"({"format":"brainring.arena","version":1,"id":"demo","title":"Round","rules":{"answerSeconds":5},"blocks":[{"id":"main","questions":[{"id":"one","price":10}]}]})";
   assert(completeFiles.write(Scenario::packagePath("demo"),source,sizeof(source)-1));
@@ -284,6 +335,7 @@ int main(int argc,char **argv){
   ok(R"({"op":"session.finish"})");
   assert(core.live.phase==7&&core.live.scene==7&&core.live.mask==0);checkRoster(0x90);
   ok(R"({"op":"session.close"})");assert(scenarioTeamFlagsLocked()==0x80);
+  phoneLane();
   puts("PASS scenario + settings worker + BLE: restored timer/roster, one verdict, damaged log retained, transient lock recovery");
 }
 '''

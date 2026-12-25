@@ -79,6 +79,7 @@ final class ControllerEvents {
         if (kind == 0x47)
           host.ruleFieldsSeen |= 2;
         if (host.ruleFieldsSeen == 3) {
+          ControllerRulesDraft.rememberClassic(host);
           if (!host.mini.pendingChanges() && ControllerRulesDraft.observed(host)) {
             final int generation=host.mini.connectionGeneration;
             host.handler.post(()->{

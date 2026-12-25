@@ -75,6 +75,9 @@ uint8_t managedCommit(uint32_t){return 0;}
 uint8_t managedSelectButtons(const uint8_t*,uint32_t){return 0;}
 uint8_t managedUpload(uint8_t op,const uint8_t*,unsigned,uint32_t){if(op==40)return 11;++uploads;return 0;}
 uint8_t managedLocalRefusal(){return 60;}
+unsigned games=0;uint8_t gameReply=0;
+uint8_t phoneGame(const uint8_t*,unsigned n){assert(n==7);++games;return gameReply;}
+void phoneGameStatus(uint8_t*b){const uint32_t id=77;b[8]=0;memcpy(b+9,&id,4);b[19]=1;}
 uint8_t managedCommand(uint8_t op){return op==17?0:6;}
 uint8_t requestFactoryReset(){++resets;held=true;return 0;}
 }
@@ -144,7 +147,13 @@ int main(){
  assert(writeFrame(nextHello));suiteLoop(6050);readReply();
  assert(writeFrame(start));suiteLoop(6080);
  const auto busy=readReply();assert(busy[4]==11&&busy[19]==60&&uploads==1);
- const uint8_t reset[]={0xb7,30,3,0,9,8,7,6,'B','R','F','R'};
+ // The game lane reports the open session, also when the lamp asks to wait.
+ const uint8_t game[]={0xb7,42,3,0,1,77,0,0,0,0,0},beyond[]={0xb7,43,4,0};
+ assert(writeFrame(game));suiteLoop(6085);
+ auto lane=readReply();assert(!lane[4]&&lane[9]==77&&lane[19]==1&&games==1);
+ assert(writeFrame(game));suiteLoop(6086);assert(readReply()==lane&&games==1);
+ assert(writeFrame(beyond));suiteLoop(6087);assert(readReply()[4]==5&&games==1);
+ const uint8_t reset[]={0xb7,30,4,0,9,8,7,6,'B','R','F','R'};
  assert(writeFrame(reset));suiteLoop(6100);
  auto committed=readReply();assert(committed[19]==0xfa&&resets==1);
  assert(writeFrame(nextHello));assert(readReply()==committed);

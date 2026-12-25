@@ -133,7 +133,7 @@ final class RemoteConsole {
         .setMessage("Шукаємо лампу в мережі Wi‑Fi. Телефон і лампа мають бути в одній мережі.")
         .setNegativeButton("Скасувати", null).setNeutralButton("Ввести адресу вручну", (d, w) -> { finishLookup(); addressPrompt(); }).create();
     connectDialog = wait;
-    wait.setOnDismissListener(d -> { if (connectDialog == wait) { connectDialog = null; looking = false; host.handler.removeCallbacks(lookup); } });
+    wait.setOnDismissListener(d -> { if (connectDialog == wait) { connectDialog = null; looking = false; host.handler.removeCallbacks(lookup); dropEnding(); } });
     wait.show();
     lookup.run();
   }
@@ -168,11 +168,14 @@ final class RemoteConsole {
   }
 
   private void showNetworkHelp() {
+    final boolean ending = dropEnding();
     if (host.destroyed || !host.foreground) return;
     LampNetwork lan = network();
     boolean linked = host.mini != null && host.mini.connected();
     AlertDialog prompt = new ProductDialog.Builder(host, R.style.ProductDialog).setTitle(linked ? "Підключити лампу до Wi‑Fi?" : "Як підключити лампу?")
-        .setMessage(linked
+        .setMessage(linked && ending
+            ? "Щоб завершити гру з телефону, ця версія лампи має бути в тій самій мережі Wi‑Fi. Або натисніть «Завершити гру» і «Закрити гру» на ноутбуці, а потім повторіть оновлення."
+            : linked
             ? "Виберіть для лампи ту саму мережу, що й на телефоні та ноутбуці. Телефон залишиться у своїй мережі."
             : "Підключіть лампу по Bluetooth, і застосунок сам знайде її в мережі Wi‑Fi.")
         .setPositiveButton(linked ? "Налаштувати Wi‑Fi" : "Підключити лампу", (d, w) -> {
@@ -186,11 +189,52 @@ final class RemoteConsole {
     prompt.show();
   }
 
+  // ---- «Завершити гру й оновити» on lamps that end a game only over Wi‑Fi.
+  // The wish lives exactly as long as this one connection: a cancelled search,
+  // an address typed by hand or a closed remote drops it, so opening the remote
+  // later can never end somebody's game by itself.
+  private Runnable afterEnd;
+  private long endSession;
+  private int endTries;
+
+  void endForUpdate(Runnable update) {
+    if (visible()) { host.toast("Закрийте пульт і натисніть «Оновити» ще раз."); return; }
+    afterEnd = update; endSession = 0; endTries = 0;
+    show();
+  }
+
+  boolean ending() { return afterEnd != null; }
+
+  private boolean dropEnding() {
+    boolean had = afterEnd != null;
+    afterEnd = null;
+    return had;
+  }
+
+  private void continueEnding() {
+    if (afterEnd == null || dialog == null || busy || viewer() || SystemClock.elapsedRealtime() - lastOk >= STATE_FRESH_MS) return;
+    RemoteScope now = scopeNow();
+    if (now == null) return;
+    if (now.session == 0) { // the laptop closed it meanwhile
+      Runnable next = afterEnd; dropEnding();
+      dialog.dismiss(); next.run();
+      return;
+    }
+    if (endSession == 0) endSession = now.session;
+    String step = RemotePresentation.permitted(state, "session.close") ? "session.close"
+        : RemotePresentation.permitted(state, "session.finish") ? "session.finish" : "";
+    if (endSession != now.session || endTries >= 6) {
+      dropEnding();
+      host.toast("Лампа не завершила гру. Завершіть її тут і повторіть оновлення.");
+    } else if (!step.isEmpty()) { endTries++; command(now, step, null, null); }
+  }
+
   void joinSharedLamp() {
     if (!host.destroyed && host.foreground && !visible()) addressPrompt();
   }
 
   private void addressPrompt() {
+    dropEnding();
     if (host.destroyed) return;
     EditText field = new EditText(host);
     field.setSingleLine(true); field.setInputType(InputType.TYPE_CLASS_PHONE);
@@ -336,6 +380,7 @@ final class RemoteConsole {
     d.setContentView(buildScreen(), new ViewGroup.LayoutParams(-1, -1));
     d.setOnDismissListener(x -> {
       if (dialog != d) return;
+      if (dropEnding()) host.toast("Гру не закрито, тому оновлення не почалося.");
       releaseHotspot();
       dialog = null; host.handler.removeCallbacks(pollTick); host.handler.removeCallbacks(clock);
       closeConfirm(null); lamp = new Link("", "", -1);
@@ -603,6 +648,7 @@ final class RemoteConsole {
     if (!host.foreground) return;
     poll();
     renderIfChanged();
+    continueEnding();
     host.handler.postDelayed(this, 700);
   }};
 
@@ -895,9 +941,12 @@ final class RemoteConsole {
                 if (host.gameHub.scenario()) host.gameHub.checkClassicRules(true);
                 if (fresh) host.gameHub.chooseButtons();
               }
-              host.toast(fresh ? "Розпочато гру «Лише кнопки» з нульовим рахунком." :
+              final Runnable next = fresh ? null : afterEnd;
+              dropEnding();
+              if (next == null) host.toast(fresh ? "Розпочато гру «Лише кнопки» з нульовим рахунком." :
                   "Гру закрито. Рахунок залишився на лампі.");
               dialog.dismiss();
+              if (next != null) next.run();
             }
             return;
           } else if ("timer.correct".equals(op)) {

@@ -99,7 +99,7 @@ bool desktopActive() { return legacyDesktop; }
 bool originalMode=false;
 unsigned originalServiceCalls=0;
 bool originalActiveLocked(){return originalMode;}
-bool originalWorkBusy(){return false;}
+bool originalWorkBusy(){return false;}bool phoneWorkBusy(){return false;}
 void originalServiceLocked(uint32_t){++originalServiceCalls;}
 bool wifiSettingsWorkBusy() { return false; }
 bool audioReadBusy() { return false; }

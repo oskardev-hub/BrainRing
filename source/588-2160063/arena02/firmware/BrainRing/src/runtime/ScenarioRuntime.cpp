@@ -6,6 +6,7 @@
 #include "../../../WirelessCommon/OtaFlash.h"
 #include "../arena/ScenarioHostGesture.h"
 #include "SessionNvs.h"
+#include "PhoneGame.h"
 #include "SettingsNvs.h"
 #include <mbedtls/sha256.h>
 #include <unistd.h>
@@ -249,22 +250,8 @@ static Play playState() {
   }
   const uint8_t now=last;return {(now&1)!=0,(now&2)!=0};
 }
-Scenario::Response scenarioWeb(const Scenario::Request &original,const char *token,bool brHeader,OperatorWeb::Peer peer,const char *origin,const char *host) {
-  Scenario::Request request=original;
-  if(strcmp(request.method,"GET")&&(!brHeader||!sameOrigin(origin,host,peer.tls)))return Scenario::error("forbidden",403);
-  const bool hall=!strcmp(request.route,"public")&&!strcmp(request.method,"GET"); // needs no login
-
-  const bool media=!strncmp(request.route,"media",5);
-  if(!hall&&!(media&&!strcmp(request.method,"GET")&&(!strcmp(request.route,"media")||!strcmp(request.route,"media-copy")))&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
-  if(media||!strcmp(request.route,"state")){
-    const Play play=playState();const bool hot=play.open;
-    if(!relay||!relayLock||xSemaphoreTake(relayLock,media?pdMS_TO_TICKS(50):0)!=pdTRUE){if(media)return Scenario::error("busy",503);}
-    else {
-      Scenario::Response reply;
-      if(media)reply=Scenario::MediaShelf::owns(request)?shelf?shelf->handle(request,play.running):Scenario::error("memory",503):relay->handle(request,hot,play.running);else request.relayWanted=request.device&&relay->pending(request.now,hot);
-      xSemaphoreGive(relayLock);if(media)return reply;
-    }
-  }
+// A request that is already allowed: from a signed-in screen or the paired phone.
+static Scenario::Response answer(Scenario::Request &request,bool hall) {
   if(!scenario)return Scenario::error("memory",503);
   // The state of the game lives in memory under the game lock.
   if(!strcmp(request.method,"GET")&&(hall||!strcmp(request.route,"state"))){
@@ -286,5 +273,82 @@ Scenario::Response scenarioWeb(const Scenario::Request &original,const char *tok
   auto result=scenario->handle(request);
   if(request.recoveryBlocked&&result.status==200){xSemaphoreTake(lock,portMAX_DELAY);if(scenario->active()&&scenario->game->sessionId!=oldSession&&!scenario->recoveryFailed)sessionRecoveryResetLocked();xSemaphoreGive(lock);}
   return result;
+}
+Scenario::Response scenarioWeb(const Scenario::Request &original,const char *token,bool brHeader,OperatorWeb::Peer peer,const char *origin,const char *host) {
+  Scenario::Request request=original;
+  if(strcmp(request.method,"GET")&&(!brHeader||!sameOrigin(origin,host,peer.tls)))return Scenario::error("forbidden",403);
+  const bool hall=!strcmp(request.route,"public")&&!strcmp(request.method,"GET"); // needs no login
+
+  const bool media=!strncmp(request.route,"media",5);
+  if(!hall&&!(media&&!strcmp(request.method,"GET")&&(!strcmp(request.route,"media")||!strcmp(request.route,"media-copy")))&&!operatorAuthorizedDevice(token,peer,request.device))return Scenario::error("busy",503);
+  if(media||!strcmp(request.route,"state")){
+    const Play play=playState();const bool hot=play.open;
+    if(!relay||!relayLock||xSemaphoreTake(relayLock,media?pdMS_TO_TICKS(50):0)!=pdTRUE){if(media)return Scenario::error("busy",503);}
+    else {
+      Scenario::Response reply;
+      if(media)reply=Scenario::MediaShelf::owns(request)?shelf?shelf->handle(request,play.running):Scenario::error("memory",503):relay->handle(request,hot,play.running);else request.relayWanted=request.device&&relay->pending(request.now,hot);
+      xSemaphoreGive(relayLock);if(media)return reply;
+    }
+  }
+  return answer(request,hall);
+}
+
+// One phone action at a time (PhoneGame.h). Closing a game writes its history
+// to flash, so the shared worker does it and the loop only reports progress.
+static PhoneGame::Ask phoneAsk;
+static std::atomic<bool> phoneWorking{false};
+static std::atomic<uint8_t> phoneResult{PhoneGame::Done};
+bool phoneWorkBusy(){return phoneWorking.load();}
+void runPhoneWork(){
+  static uint32_t number=0;
+  static const char *const names[]={"","session.finish","session.close","team.active","team.add"};
+  uint8_t result=PhoneGame::Failed;
+  // A press may move the revision between the snapshot and the command.
+  for(unsigned attempt=0;attempt<4;++attempt){
+    uint32_t boot=0,rev=0;unsigned teams=0;bool same=false;
+    xSemaphoreTake(lock,portMAX_DELAY);
+    if(scenario&&scenarioSessionLocked()==phoneAsk.session){scenario->sync(millis());same=true;boot=scenario->boot;rev=scenario->game->rev;teams=core.teamCount;}
+    xSemaphoreGive(lock);
+    if(!same){result=phoneAsk.action==PhoneGame::Close?PhoneGame::Done:PhoneGame::Refused;break;}
+    char body[240];
+    int n=snprintf(body,sizeof body,"{\"cid\":\"ble%08lx\",\"n\":%lu,\"op\":\"%s\",\"boot\":%lu,\"session\":%lu,\"expectedRev\":%lu",
+      (unsigned long)boot,(unsigned long)++number,names[phoneAsk.action],(unsigned long)boot,(unsigned long)phoneAsk.session,(unsigned long)rev);
+    if(phoneAsk.action==PhoneGame::TeamActive)n+=snprintf(body+n,sizeof body-n,",\"team\":%u,\"on\":%s",unsigned(phoneAsk.team),phoneAsk.on?"true":"false");
+    if(phoneAsk.action==PhoneGame::TeamAdd)n+=snprintf(body+n,sizeof body-n,",\"name\":\"Команда %u\"",teams+1);
+    n+=snprintf(body+n,sizeof body-n,"}");
+    Scenario::Request request;request.method="POST";request.route="cmd";request.body=body;request.length=size_t(n);
+    request.device=0x42524c45;request.now=millis();
+    const auto reply=answer(request,false);
+    if(reply.status==200){result=PhoneGame::Done;break;}
+    result=reply.status==409&&!strstr(reply.text(),"\"storage\"")?PhoneGame::Refused:PhoneGame::Failed;
+    if(!strstr(reply.text(),"\"stale\"")&&!strstr(reply.text(),"\"busy\""))break;
+    vTaskDelay(pdMS_TO_TICKS(30));
+  }
+  phoneResult=result;phoneWorking=false;
+}
+uint8_t phoneGame(const uint8_t *payload,unsigned length){
+  PhoneGame::Ask ask;
+  if(!PhoneGame::decode(payload,length,ask))return 2;
+  if(ask.action==PhoneGame::Report)return 0;
+  if(sharedWorkBusy())return 11;
+  xSemaphoreTake(lock,portMAX_DELAY);
+  const bool same=scenarioSessionLocked()==ask.session,blocked=sessionRecoveryBlockedLocked()||originalActiveLocked();
+  // Close only a result that is already safe in flash.
+  const bool early=ask.action==PhoneGame::Close&&same&&!scenarioCurrentLocked();
+  xSemaphoreGive(lock);
+  if(!same||blocked)return 12;
+  if(early)return 11;
+  phoneAsk=ask;phoneResult=PhoneGame::Done;phoneWorking=true;
+  if(schedulePhoneWork())return 0;
+  phoneWorking=false;return 11;
+}
+void phoneGameStatus(uint8_t *b){
+  xSemaphoreTake(lock,portMAX_DELAY);
+  const uint32_t session=scenarioSessionLocked();
+  uint8_t state=PhoneGame::None;
+  if(originalActiveLocked()||sessionRecoveryBlockedLocked()||(session&&scenario->recoveryFailed))state=PhoneGame::Unavailable;
+  else if(session)state=scenario->game->state==Scenario::Running?PhoneGame::Running:scenarioCurrentLocked()?PhoneGame::Finished:PhoneGame::Saving;
+  xSemaphoreGive(lock);
+  b[8]=phoneResult.load();memcpy(b+9,&session,4);b[19]=state|(phoneWorking.load()?PhoneGame::Working:0);
 }
 } // namespace BrainRingRuntime

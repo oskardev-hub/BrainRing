@@ -1,6 +1,7 @@
 #include "RuntimeContext.h"
 #include "ButtonOtaEvidence.h"
 #include "FactoryReset.h"
+#include "PhoneGame.h"
 #include "../../../WirelessCommon/OtaProtocol.h"
 #include "../../../WirelessCommon/OtaBootHealth.h"
 namespace BrainRingRuntime {
@@ -47,6 +48,7 @@ void snapshot(uint32_t epoch,uint32_t replyNonce,uint16_t seq,uint8_t error,uint
   uint32_t staged=managedLampStageRelease();
   if(staged){memcpy(b+9,&staged,4);b[19]=0xa3;}
  }
+ if(op==PhoneGame::Operation&&(!error||error==11))phoneGameStatus(b);
  if(op==25&&!error){uint32_t cached=managedButtonCacheRelease();memcpy(b+9,&cached,4);}
  if(op==ButtonOtaEvidence::OP&&!error){
   if(length==1&&data[0]==ButtonOtaEvidence::HEADER){
@@ -71,7 +73,7 @@ void command(const BleFrame&frame){
  if(n<4||b[0]!=0xb7)return;
  const uint8_t op=b[1];const uint16_t seq=b[2]|uint16_t(b[3])<<8;
  uint32_t replyNonce=frame.epoch==ownerEpoch?nonce:0;
- if(op<16||op>41){
+ if(op<16||op>PhoneGame::Operation){
   // No unsigned legacy BLE/HTTP/MD5 installation path in approved-only builds.
   if(op==1&&n==15)memcpy(&replyNonce,b+11,4);
   snapshot(frame.epoch,replyNonce,seq,5);return;
@@ -92,7 +94,7 @@ void command(const BleFrame&frame){
  if(op==27&&evidenceCaptured){uint8_t currentRoster[BrainRadio::BUTTON_CAPACITY][6];unsigned count=suiteRoster(currentRoster);rosterChanged=!ButtonOtaEvidence::sameRoster(evidenceRoster,evidenceCount,currentRoster,count);}
  const uint8_t error=op==LampReset::Operation ?
    (LampReset::confirmed(b+4,n-4,nonce)?requestFactoryReset():2) :
-   rosterChanged?11:op==16||op==ButtonOtaEvidence::OP?0:op==24?managedCommit(token):op==26?managedSelectButtons(b+4,token):op==27?managedSelectButtons(nullptr,token):op>=32?managedUpload(op,b+4,n-4,frame.epoch):managedCommand(op);
+   rosterChanged?11:op==16||op==ButtonOtaEvidence::OP?0:op==24?managedCommit(token):op==26?managedSelectButtons(b+4,token):op==27?managedSelectButtons(nullptr,token):op==PhoneGame::Operation?phoneGame(b+4,n-4):op>=32?managedUpload(op,b+4,n-4,frame.epoch):managedCommand(op);
  if(op==27){evidenceCaptured=false;evidenceCount=0;}
  sequence=seq;lastSize=n;memcpy(lastFrame,b,n);initializedReply=true;snapshot(frame.epoch,nonce,seq,error,op,b+4,n-4);
 }

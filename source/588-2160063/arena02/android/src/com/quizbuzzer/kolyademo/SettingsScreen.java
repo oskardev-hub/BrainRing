@@ -43,23 +43,38 @@ final class SettingsScreen {
 
   void ledOptions(boolean outputFirst){if(!host.mini.connected()){host.toast("Підключіть лампу, щоб відкрити цей розділ");return;}new EffectEditor(host,false).show();}
 
+  private String baseText="";
+  private Game baseGame;
+  /** The classic rules the fields start from. While a scenario runs the lamp
+   * reports the scenario's own numbers (no classic points at all); the rules it
+   * will restore afterwards are the last classic ones this phone read from it. */
+  private Game rulesBase() {
+    if (host.localMode || host.game.points > 0) return host.game;
+    String text = ControllerRulesDraft.remembered(host);
+    if (baseGame == null || !text.equals(baseText)) {
+      baseText = text; baseGame = new Game(); GameStateJournal.readRules(baseGame, text);
+    }
+    return baseGame;
+  }
+
   void loadDraft() {
-    host.dFalseBlock = host.game.falseStartBlock;
-    host.dFalsePoint = host.game.falseStartPoint;
-    host.dFalsePenalty = host.game.falseStartPenalty;
-    host.dAuto = host.game.autoAdvance;
-    host.dWait = host.game.waitSeconds;
-    host.dAttempts = host.game.attemptLimit;
-    host.dWrongMode = host.game.wrongMode;
-    host.dTimeout = host.game.timeoutMode;
-    host.dQuestions = host.game.maxQuestions;
-    host.dTarget = host.game.targetScore;
-    host.dSeconds = host.game.seconds;
-    host.dPoints = host.game.points;
-    host.dWrong = host.game.wrongPenalty;
-    host.dBrightness = host.game.brightness;
-    host.dQueue = host.game.useQueue;
-    host.dSound = host.game.sound;
+    final Game base = rulesBase();
+    host.dFalseBlock = base.falseStartBlock;
+    host.dFalsePoint = base.falseStartPoint;
+    host.dFalsePenalty = base.falseStartPenalty;
+    host.dAuto = base.autoAdvance;
+    host.dWait = base.waitSeconds;
+    host.dAttempts = base.attemptLimit;
+    host.dWrongMode = base.wrongMode;
+    host.dTimeout = base.timeoutMode;
+    host.dQuestions = base.maxQuestions;
+    host.dTarget = base.targetScore;
+    host.dSeconds = base.seconds;
+    host.dPoints = base.points;
+    host.dWrong = base.wrongPenalty;
+    host.dBrightness = base.brightness;
+    host.dQueue = base.useQueue;
+    host.dSound = base.sound;
     SharedPreferences pr = host.getSharedPreferences(host.localMode?"rehearsal":"demo", host.MODE_PRIVATE);
     if ((host.localMode && pr.getBoolean("userRulesPending", false)) || ControllerRulesDraft.pending(host))
       try {
@@ -82,25 +97,49 @@ final class SettingsScreen {
       } catch (Exception ignored) {
       }
     host.draftLoaded = true;
+    ControllerRulesDraft.shown(host, draft());
   }
 
   boolean draftDirty() {
-    return host.draftLoaded && (host.dFalseBlock != host.game.falseStartBlock || host.dFalsePoint != host.game.falseStartPoint || host.dFalsePenalty != host.game.falseStartPenalty || host.dAuto != host.game.autoAdvance || host.dWait != host.game.waitSeconds || host.dAttempts != host.game.attemptLimit || host.dWrongMode != host.game.wrongMode || host.dTimeout != host.game.timeoutMode || host.dQuestions != host.game.maxQuestions || host.dTarget != host.game.targetScore || host.dSeconds != host.game.seconds || host.dPoints != host.game.points || host.dWrong != host.game.wrongPenalty || host.dQueue != host.game.useQueue || host.dSound != host.game.sound);
+    final Game base = rulesBase();
+    return host.draftLoaded && (host.dFalseBlock != base.falseStartBlock || host.dFalsePoint != base.falseStartPoint || host.dFalsePenalty != base.falseStartPenalty || host.dAuto != base.autoAdvance || host.dWait != base.waitSeconds || host.dAttempts != base.attemptLimit || host.dWrongMode != base.wrongMode || host.dTimeout != base.timeoutMode || host.dQuestions != base.maxQuestions || host.dTarget != base.targetScore || host.dSeconds != base.seconds || host.dPoints != base.points || host.dWrong != base.wrongPenalty || host.dQueue != base.useQueue || host.dSound != base.sound);
+  }
+
+  private long nextRules;
+  /** Rules saved during a question or a game go to the lamp as soon as it is free. */
+  void sendSavedRules() {
+    if (!ControllerRulesDraft.mayApply(host) || host.now() < nextRules) return;
+    // Fields that are being typed right now are newer than the saved wish.
+    if (host.page == 2 && host.draftLoaded && !ControllerRulesDraft.unchanged(draft())) return;
+    nextRules = host.now() + 5000;
+    loadDraft();
+    if (host.draftDirty()) applyRules(); else ControllerRulesDraft.discard(host);
+  }
+
+  boolean savedForLater() {
+    return ControllerRulesDraft.deferred(host) && ControllerRulesDraft.unchanged(draft());
+  }
+
+  /** When a lamp that is busy with a game takes the saved rules. */
+  private String laterText() {
+    return host.gameHub.scenario() ? "Правила запрацюють одразу після цієї гри." : "Правила запрацюють одразу після цього питання.";
   }
 
   void draftStatus() {
     if (host.rulesSave != null) {
       boolean dirty = host.draftDirty();
       host.rulesSave.setVisibility(dirty || host.mini.pendingChanges() || host.mini.syncing() ? View.VISIBLE : View.GONE);
-      boolean canSave=dirty && host.editable() && !host.mini.pendingChanges() && !host.mini.syncing();
+      boolean live=!host.localMode && host.mini.connected() && !host.gameHub.blocked();
+      boolean saved=dirty && savedForLater();
+      boolean canSave=dirty && !saved && (host.editable() || live) && !host.mini.pendingChanges() && !host.mini.syncing();
       host.rulesSave.setEnabled(canSave);
       if (host.saveHint != null) host.saveHint.setVisibility(dirty || host.mini.pendingChanges() || host.mini.syncing() ? View.VISIBLE : View.GONE);
       host.rulesSave.setAlpha(canSave ? 1 : .65f);
       if (host.saveHint != null)
         host.put(host.saveHint, dirty ? (ControllerRulesDraft.pending(host) ? "Чернетка на телефоні · ще не підтверджено лампою" : "Є незбережені зміни") : host.mini.connected() ? "Налаштування лампи" : host.localMode ? "Окремий тест на телефоні" : "Підключіть лампу для запису налаштувань");
-      if(host.saveHint!=null && dirty && !host.editable()) host.put(host.saveHint,"Чернетку збережено на екрані · дочекайтеся завершення питання або підключення");
+      if(host.saveHint!=null && dirty && !host.editable()) host.put(host.saveHint,!live?"Підключіть лампу, щоб зберегти правила":saved?"Збережено. "+laterText():laterText());
       if(host.saveHint!=null && (host.mini.pendingChanges() || host.mini.syncing())) host.put(host.saveHint,"Очікуємо підтвердження лампи");
-      host.put(host.rulesSave,host.mini.pendingChanges() || host.mini.syncing() ? "Зберігаємо…" : dirty ? "Зберегти зміни" : host.mini.connected() ? "Налаштування актуальні" : "Змін немає");
+      host.put(host.rulesSave,host.mini.pendingChanges() || host.mini.syncing() ? "Зберігаємо…" : saved ? "Збережено" : dirty ? "Зберегти зміни" : host.mini.connected() ? "Налаштування актуальні" : "Змін немає");
     }
   }
 
@@ -306,8 +345,9 @@ final class SettingsScreen {
     if (!host.draftLoaded)
       host.loadDraft();
     for (int i = 0; i < 8; i++) host.ruleInputs[i] = null;
-    boolean can = host.editable();
-    host.rulesEditable = can;
+    // With a lamp the fields are never locked: rules saved during a game wait for its end.
+    boolean now = host.editable(), can = now || !host.localMode && host.mini.connected() && !host.gameHub.blocked();
+    host.rulesEditable = now;
     host.settingsTabs();
     if (host.settingsSection == 1) { deviceView(); return; }
 
@@ -315,8 +355,8 @@ final class SettingsScreen {
 
     LinearLayout overview = host.card();
     overview.setBackground(new ArenaPanel(host,host.ACC,20,false,false));
-    host.heading(overview, "Правила класичної гри", can ? "" : "Зміни доступні між питаннями.");
-    if(!can)settingsCard(overview);
+    host.heading(overview, "Правила класичної гри", now ? "" : can ? "Змінюйте зараз. "+laterText() : "Зміни доступні між питаннями.");
+    if(!now)settingsCard(overview);
     LinearLayout shortcuts=host.col();
     host.body.addView(shortcuts);
     LinearLayout timing = ruleBlock("1", "Час", "Правила гри з питаннями задаються у файлі гри.");
@@ -770,27 +810,7 @@ final class SettingsScreen {
     return valid && host.dWrongMode>=0 && host.dWrongMode<=1 && host.dTimeout>=0 && host.dTimeout<=2;
   }
 
-  boolean applyRules() {
-    if(host.destroyed||!host.ownsSession())return false;
-    if (!host.requireEsp())
-      return false;
-    if (!host.draftDirty())
-      return true;
-    if(host.mini.pendingChanges() || host.mini.syncing()){host.toast("Дочекайтеся синхронізації");return false;}
-    if (!host.validRules()) {
-      if (host.settingsSection != 0) {
-        host.settingsSection = 0;
-        host.build();
-        host.validRules();
-      }
-      host.messages.warning("Виправте позначені поля");
-      return false;
-    }
-    boolean logicChanged = host.dFalseBlock != host.game.falseStartBlock || host.dFalsePoint != host.game.falseStartPoint || host.dFalsePenalty != host.game.falseStartPenalty || host.dAuto != host.game.autoAdvance || host.dWait != host.game.waitSeconds || host.dAttempts != host.game.attemptLimit || host.dWrongMode != host.game.wrongMode || host.dTimeout != host.game.timeoutMode || host.dQuestions != host.game.maxQuestions || host.dTarget != host.game.targetScore || host.dSeconds != host.game.seconds || host.dPoints != host.game.points || host.dWrong != host.game.wrongPenalty || host.dQueue != host.game.useQueue;
-    if (logicChanged && !host.editable()) {
-      host.toast("Завершіть раунд перед зміною правил");
-      return false;
-    }
+  Game draft() {
     final Game next = host.game.detachedCopy();
     next.checkpoint(host.now(), "Правила гри");
     next.falseStartBlock = host.dFalseBlock;
@@ -811,6 +831,35 @@ final class SettingsScreen {
     next.sound = host.dSound;
     next.penalty = false;
     next.log("Правила гри оновлено");
+    return next;
+  }
+
+  boolean applyRules() {
+    if(host.destroyed||!host.ownsSession())return false;
+    if (!host.requireEsp())
+      return false;
+    if (!host.draftDirty())
+      return true;
+    if(host.mini.pendingChanges() || host.mini.syncing()){host.toast("Дочекайтеся синхронізації");return false;}
+    if (!host.validRules()) {
+      if (host.settingsSection != 0) {
+        host.settingsSection = 0;
+        host.build();
+        host.validRules();
+      }
+      host.messages.warning("Виправте позначені поля");
+      return false;
+    }
+    final Game base = rulesBase();
+    boolean logicChanged = host.dFalseBlock != base.falseStartBlock || host.dFalsePoint != base.falseStartPoint || host.dFalsePenalty != base.falseStartPenalty || host.dAuto != base.autoAdvance || host.dWait != base.waitSeconds || host.dAttempts != base.attemptLimit || host.dWrongMode != base.wrongMode || host.dTimeout != base.timeoutMode || host.dQuestions != base.maxQuestions || host.dTarget != base.targetScore || host.dSeconds != base.seconds || host.dPoints != base.points || host.dWrong != base.wrongPenalty || host.dQueue != base.useQueue;
+    if (logicChanged && !host.editable()) {
+      if (host.localMode) { host.toast("Завершіть питання перед зміною правил"); return false; }
+      if (!ControllerRulesDraft.defer(host, base, draft())) { host.toast("Не вдалося зберегти правила на телефоні"); return false; }
+      host.draftStatus();
+      host.messages.done("Збережено. " + laterText());
+      return true;
+    }
+    final Game next = draft();
     if(!host.localMode){
       // Only a later authoritative 0x46/0x47 readback may update host.game.
       // NACK, disconnect and a partly accepted batch retain the requested draft.

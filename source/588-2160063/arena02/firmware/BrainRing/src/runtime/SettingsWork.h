@@ -20,7 +20,8 @@ bool settingsWorkBusy();
 bool wifiSettingsWorkBusy();
 bool audioReadBusy();
 bool originalWorkBusy();
-inline bool persistenceWorkBusy(){return settingsWorkBusy()||wifiSettingsWorkBusy()||originalWorkBusy();}
+bool phoneWorkBusy();
+inline bool persistenceWorkBusy(){return settingsWorkBusy()||wifiSettingsWorkBusy()||originalWorkBusy()||phoneWorkBusy();}
 inline bool sharedWorkBusy(){return persistenceWorkBusy()||audioReadBusy();}
 bool scheduleAudioRead();
 void runAudioRead();

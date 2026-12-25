@@ -286,14 +286,16 @@ SignedFirmwareFile file;byte[] config,token;int installed,at,cachedButtonRelease
 
  // An open (even finished) game keeps the lamp busy for OTA. Say so before
  // a hotspot is created instead of retrying a START the lamp must refuse.
- static final String GAME_OPEN="Спочатку завершіть і закрийте гру. Під час гри лампа не оновлюється.";
+ static final String GAME_OPEN="Почалася гра, тому лампа не оновилася. Натисніть «Оновити» ще раз: застосунок сам завершить гру.";
+ static final String GAME_STUCK="Спочатку відкрийте «Гра» й завершіть незакриту гру. Потім повторіть оновлення.";
+ String gameOpenText(){MainActivity h=ui();return h==null||h.gameHub.scenario()?GAME_OPEN:GAME_STUCK;}
  boolean gameOpen(){
   MainActivity h=ui();if(h==null||h.controllerLampMode)return false;
   TeamRosterState.Owner owner=h.gameHub.owner();
   return owner.scenario()||owner==TeamRosterState.Owner.TOURNAMENT||owner==TeamRosterState.Owner.RECOVERY_BLOCKED;
  }
  void hotspot(){
-  if(current()&&(gameOpen()||!idleNow())){debug("blocked_before_hotspot gameOpen="+gameOpen()+" idle="+idleNow());finish(GAME_OPEN);return;}
+  if(current()&&(gameOpen()||!idleNow())){debug("blocked_before_hotspot gameOpen="+gameOpen()+" idle="+idleNow());finish(gameOpen()?gameOpenText():GAME_OPEN);return;}
   if(!current()||(!foreground()&&!confirmed)||!idleNow()||!sameController()){finish("Лампа не готова до оновлення");return;}
   debug("hotspot_start installed="+installed+" target="+SignedFirmwareFile.word(file.envelope,12)+" bytes="+image().length);
   stage(20,"Створюємо тимчасову точку Wi-Fi…");hotspotPending=true;

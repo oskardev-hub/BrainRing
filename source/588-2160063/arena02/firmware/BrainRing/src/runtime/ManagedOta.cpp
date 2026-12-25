@@ -14,6 +14,7 @@
 #include "SettingsNvs.h"
 #endif
 #include "SettingsWork.h"
+#include "PhoneGame.h"
 #include "FactoryReset.h"
 #include "RadioCoordinator.h"
 #include "LocalOtaWire.h"
@@ -90,7 +91,7 @@ constexpr unsigned otaStackBytes=12288;
 static StackType_t otaStack[otaStackBytes/sizeof(StackType_t)];
 static StaticTask_t otaTaskStorage;
 static TaskHandle_t otaTask=nullptr;
-enum OtaJob:uint32_t {OTA_PHONE=1,OTA_BUTTON=2,OTA_SETTINGS=3,OTA_WIFI_SETTINGS=4,OTA_AUDIO_READ=5,OTA_ORIGINAL=6};
+enum OtaJob:uint32_t {OTA_PHONE=1,OTA_BUTTON=2,OTA_SETTINGS=3,OTA_WIFI_SETTINGS=4,OTA_AUDIO_READ=5,OTA_ORIGINAL=6,OTA_GAME=7};
 void fastDiagnostic(const char* reason){
   Serial.printf("BR BUTTON OTA %s heap=%u largest=%u stack_free=%u\n",reason,
     unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),
@@ -430,6 +431,7 @@ void otaTaskMain(void*){
     else if(job==OTA_BUTTON)fastNodeOnce();
     else if(job==OTA_SETTINGS)runSettingsWork();
     else if(job==OTA_WIFI_SETTINGS)runWifiSettingsWork();
+    else if(job==OTA_GAME)runPhoneWork();
     else if(job==OTA_AUDIO_READ)runAudioRead();
     else if(job==OTA_ORIGINAL)runOriginalWork();
   }
@@ -545,6 +547,13 @@ bool scheduleOriginalWork(){
 bool scheduleWifiSettingsWork(){
 #if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
  return otaTask&&!audioReadBusy()&&!settingsWorkBusy()&&settingsWorkerAvailable()&&xTaskNotify(otaTask,OTA_WIFI_SETTINGS,eSetValueWithoutOverwrite)==pdPASS;
+#else
+ return false;
+#endif
+}
+bool schedulePhoneWork(){
+#if defined(ARDUINO) && !defined(BR_NATIVE_LOCAL_FIXTURE)
+ return otaTask&&settingsWorkerAvailable()&&xTaskNotify(otaTask,OTA_GAME,eSetValueWithoutOverwrite)==pdPASS;
 #else
  return false;
 #endif

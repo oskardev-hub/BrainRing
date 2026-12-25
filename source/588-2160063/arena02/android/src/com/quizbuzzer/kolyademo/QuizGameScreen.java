@@ -600,6 +600,7 @@ final class QuizGameScreen {
       boolean problem = connectionNote.startsWith("Не ") || connectionNote.startsWith("Лампа не прийняла") || connectionNote.contains("перервано");
       host.miniStatus.setVisibility(host.localMode || host.mini.connected() && !problem || !host.mini.active() && !problem && connectionNote.equals("Лампу не підключено") ? View.GONE : View.VISIBLE);
     }
+    host.settingsScreen.sendSavedRules();
     if (host.page == 2) {
       host.draftStatus();
       if (host.editable() != host.rulesEditable) {

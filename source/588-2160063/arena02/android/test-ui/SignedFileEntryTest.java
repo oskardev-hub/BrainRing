@@ -82,7 +82,8 @@ public class SignedFileEntryTest {
   @Test public void answeringOrBusyControllerDoesNotBeginFileTransfer() {
     a.game.phase=Game.WON;a.game.winner=0;
     openLamp().getButton(AlertDialog.BUTTON_NEUTRAL).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-    assertNull(SignedFirmwareUploader.get(a));assertTrue(ShadowToast.getTextOfLatestToast().contains("Завершіть питання"));
+    assertNull("the host is asked before an open question is closed",SignedFirmwareUploader.get(a));
+    AlertDialog ask=ShadowAlertDialog.getLatestAlertDialog();assertEquals("Завершити гру?",Shadows.shadowOf(ask).getTitle().toString());ask.dismiss();
     a.game.phase=Game.READING;AlertDialog lamp=openLamp();
     SignedFirmwareUploader current=new SignedFirmwareUploader(a);assertTrue(current.register());
     lamp.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
