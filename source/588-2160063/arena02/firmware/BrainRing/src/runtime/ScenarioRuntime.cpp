@@ -6,6 +6,7 @@
 #include "../../../WirelessCommon/OtaFlash.h"
 #include "../arena/ScenarioHostGesture.h"
 #include "SessionNvs.h"
+#include "SettingsWork.h"
 #include "PhoneGame.h"
 #include "SettingsNvs.h"
 #include <mbedtls/sha256.h>

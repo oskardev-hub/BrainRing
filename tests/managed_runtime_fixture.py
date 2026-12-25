@@ -80,6 +80,8 @@ inline bool genericActive=false,genericStartsAtRecheck=false;inline unsigned gen
 inline bool scenarioActiveLocked(){if(genericStartsAtRecheck&&++genericChecks==2)genericActive=true;return genericActive;}
 // 588 «Покоління» runtime hooks (OriginalRuntime.h); no show is active in these fixtures.
 bool originalActiveLocked(){return false;}bool originalWorkBusy(){return false;}
+// PhoneGame.h (operation 42) is covered by scenario_recovery_runtime_test; nothing runs here.
+bool phoneWorkBusy(){return false;}void runPhoneWork(){}
 inline void operatorArenaCheckpointCaptureLocked(Arena::Game&out){out=managedArena;Arena::capture(out,core);}
 inline void operatorArenaCheckpointRestoreLocked(const Arena::Game&value){managedArena=value;}
 
