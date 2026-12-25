@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Перевіряє гру і збирає ZIP: python3 zibraty.py gra [назва.zip]"""
+"""Перевіряє гру і збирає ZIP: python3 zibraty.py gra [назва.zip] [--prosto]
+--prosto: людина сама просила коротку або просту гру, якість не перевіряти."""
 import json, re, shutil, subprocess, sys, zipfile
 from pathlib import Path
 
@@ -8,16 +9,16 @@ ASSET = r'''["'`]((?:[\w-]+/)+[\w.-]+\.(?:png|jpe?g|webp|gif|svg|mp3|wav|ogg|m4a
 # Усе, що справді є в BR і Scena. Вигадана назва зламала б гру вже в залі.
 KNOWN = {'BR': 'teams season newYear still team ready on buttons timer right wrong score active host keys save finish file',
          'BR.buttons': 'open close', 'BR.timer': 'start stop add'}
+SCENA = 'show teams lot press hide flash sound confetti countdown wheel onpick onteam theme photos replay stop music'
 EVENTS = 'press falseStart closed time action pause resume score key tap season'.split()
 
 def names(code, files, bad):
     known = {k: v.split() for k, v in KNOWN.items()}
-    scena = files.get('scena.js')
-    api = scena and re.search(r'const api = \{(.*?)\n?  return api', scena.read_text('utf-8', 'ignore'), re.S)
-    if api: known['Scena'] = re.findall(r'(\w+)\s*(?=[,:(}])', re.sub(r'//.*', '', api[1]))
+    scena = files.get('scena.js') and files['scena.js'].read_text('utf-8', 'ignore')
+    if scena: known['Scena'] = SCENA.split() + [x for x in set(re.findall(r'(?<![\w.$])Scena\.(\w+)', code)) if re.search(r'(?<![\w.])' + x + r'\s*[(:,]', scena)]
     for owner, have in known.items():
         for x in sorted(set(re.findall(r'(?<![\w.$])' + re.escape(owner) + r'\??\.(\w+)', code)) - set(have)):
-            bad.append(f'{owner}.{x} не існує. Є: ' + ', '.join(have if owner != 'Scena' else sorted(set(have) & set('show teams lot press hide flash sound confetti countdown wheel onpick onteam theme photos replay stop music'.split()))))
+            bad.append(f'{owner}.{x} не існує. Є: ' + ', '.join(have if owner != 'Scena' else SCENA.split()))
     heard = set(re.findall(r'''BR\.on\(\s*["'`](\w+)''', code))
     for x in sorted(heard - set(EVENTS)): bad.append(f'події «{x}» не існує. Є: ' + ', '.join(EVENTS))
     if 'BR.on(' in code and not re.search(r'''BR\.on\(\s*[^"'`\s]''', code):
@@ -76,12 +77,49 @@ def check(root):
     if 'BR.host' not in code: bad.append('гра не дає дій ведучому через BR.host')
     own = ''.join(p.read_text('utf-8', 'ignore') for n, p in files.items() if n.endswith(('.js', '.mjs', '.html')) and p.name not in ('scena.js', 'sezon.js'))
     names(re.sub(r'(^|\s)//.*', '', own), files, bad)
+    for t in meta.get('teams') or []:
+        if len(str(t.get('name'))) > 15: warn.append(f"назва команди «{t['name']}» задовга для екрана: якщо її не давала людина, скороти до 12 літер")
     if meta.get('id') == 'gra-osnova': warn.append('зміни id і title у game.json: зараз там назва заготовки')
     if re.search(r'Scena\.show\([^;]*board\s*:', own) and not re.search(r'Scena\.onpick\s*=', own): bad.append('поле є, а натиснути клітинку не можна: додай Scena.onpick і BR.host({ board })')
     if re.search(r'Scena\.show\([^;]*board\s*:', own) and not re.search(r'BR\.host\([^;]*board\s*:', own): warn.append('дай поле й на пульті: BR.host({ board }), а не список')
     if 'BR.save' not in code: warn.append('без BR.save гра почнеться спочатку після перезапуску')
     if 'BR.finish' not in code: warn.append('гра ніколи не викликає BR.finish')
     return files, meta, list(dict.fromkeys(bad)), warn
+
+def quality(files, meta):
+    """Чи гра готова для залу, а не лише запускається. Повертає, що доробити."""
+    todo = []; own = {n: p for n, p in files.items() if p.name not in ('scena.js', 'scena.css', 'sezon.js', 'pravyla.js')}
+    text = '\n'.join(p.read_text('utf-8', 'ignore') for n, p in own.items() if p.suffix in ('.js', '.mjs', '.html', '.json'))
+    css = '\n'.join(p.read_text('utf-8', 'ignore') for n, p in own.items() if p.suffix in ('.css', '.html'))
+    if meta.get('id') == 'gra-osnova' or 'Поле запитань' == meta.get('title'): todo.append('game.json: придумай грі свої id і title')
+    if any(re.fullmatch(r'Команда \d+', str(t.get('name'))) for t in meta['teams']) and 'mark' not in text: todo.append('команди без обличчя: дай кожній mark і motto (SHOW.teams)')
+    asked = re.findall(r'''\btext\s*:\s*(["'`])((?:\\.|(?!\1).)*)\1\s*,\s*answer\s*:\s*(["'`])((?:\\.|(?!\3).)*)\3''', text)
+    old = {'Скільки ніг у павука?', 'Скільки граней у куба?', 'Яка планета на малюнку?', 'Скільки буде 15 у квадраті?', 'Скільки струн у скрипки?'}
+    left = [q for _, q, _, _ in asked if q in old]
+    if len(left) > 1: todo.append('лишилися питання із заготовки: ' + '; '.join(left))
+    total = len(re.findall(r'\b(?:answer\s*:\s*["\'`\d]|list\s*:\s*\[\s*\[)', text))
+    if total < 25: todo.append(f'питань лише {total}, на вечір треба щонайменше 25')
+    seen = [q for _, q, _, _ in asked]
+    for q in sorted({q for q in seen if len(q) > 25 and seen.count(q) > 1}): todo.append(f'питання повторюється: {q}')
+    for _, q, _, a in asked:
+        if len(a) > 3 and a.lower() in q.lower(): todo.append(f'відповідь видно в самому питанні: {q}')
+    for block, a in re.findall(r'''options\s*:\s*\[([^\]]*)\][^{}]*?answer\s*:\s*["'`]([^"'`]*)''', text) + [(b, a) for a, b in re.findall(r'''answer\s*:\s*["'`]([^"'`]*)["'`][^{}]*?options\s*:\s*\[([^\]]*)\]''', text)]:
+        if "\\'" not in block and a not in [x[1] for x in re.findall(r'''(["'`])(.*?)\1''', block)] and not re.fullmatch(r'\d+', a): todo.append(f'answer «{a}» немає серед options')
+    art = {n: p for n, p in own.items() if p.suffix.lower() in ('.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm') and p.name != 'planeta.svg'}
+    if len(art) < 5: todo.append(f'своїх малюнків лише {len(art)}: намалюй заставку, фон раундів (back) і героїв, щонайменше 5 файлів')
+    for n, p in art.items():
+        if p.suffix.lower() == '.svg':
+            shapes = len(re.findall(r'<(?:path|circle|ellipse|rect|polygon|polyline|line|use|text)\b', p.read_text('utf-8', 'ignore')))
+            if shapes < 10: todo.append(f'{n}: малюнок із {shapes} фігур виглядає бідно; додай тло, тіні, деталі, світло (від 10 фігур)')
+        if p.suffix.lower() == '.svg' and re.search(r'<(?:text|tspan)[^>]*>[^<]*[^\W\d_]{3}', p.read_text('utf-8', 'ignore')): todo.append(f'{n}: слова на малюнку перекриються з текстом гри або видадуть відповідь; прибери напис')
+        if p.name not in text + css: todo.append(f'{n}: файл є, але гра його не показує')
+    backs = set(re.findall(r'''\bback\s*:\s*["'`]([^"'`]+)''', text))
+    if len(backs) < 3: todo.append(f'різних малюнків тла лише {len(backs)}: дай кожному раунду свій back')
+    if not re.search(r'data-theme=["\']?(?!studiya|teatr|neon|svitla)\w', re.sub(r'/\*.*?\*/', '', css, flags=re.S)): todo.append('немає своєї теми: кольори й шрифт у tema.css і theme у vmist.js')
+    kinds = set(re.findall(r'''\bkind\s*:\s*["'`](\w+)''', text))
+    if len(kinds) < 3: todo.append('раунди одноманітні: візьми щонайменше 3 різні kind')
+    if not re.search(r'''music\s*:\s*["'`]\w|Scena\.music\(\s*["'`]\w''', text): todo.append('немає музики: music у vmist.js')
+    return list(dict.fromkeys(todo))
 
 def pack(files, out):
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -90,14 +128,19 @@ def pack(files, out):
             z.writestr(info, p if isinstance(p, bytes) else p.read_bytes(), compresslevel=9)
 
 def main():
-    if len(sys.argv) < 2: sys.exit(__doc__)
-    root = Path(sys.argv[1])
+    argv = [a for a in sys.argv[1:] if a != '--prosto']; simple = '--prosto' in sys.argv
+    if not argv: sys.exit(__doc__)
+    root = Path(argv[0])
     if not root.is_dir(): sys.exit(f'Немає теки {root}')
     files, meta, bad, warn = check(root)
     for w in warn: print('Порада:', w)
     for b in bad: print('ПОМИЛКА:', b)
     if bad: sys.exit(1)
-    out = Path(sys.argv[2] if len(sys.argv) > 2 else meta['id'] + '.zip')
+    if not simple:
+        todo = quality(files, meta)
+        for t in todo: print('ЯКІСТЬ:', t)
+        if todo: sys.exit('ZIP ще не зібрано: доробити ' + str(len(todo)) + '. Виправ і запусти знову. Лише якщо людина сама просила коротку чи просту гру: додай --prosto')
+    out = Path(argv[1] if len(argv) > 1 else meta['id'] + '.zip')
     pack(files, out)
     print(f'Готово: {out} ({out.stat().st_size // 1024 + 1} КБ, файлів: {len(files)})')
 

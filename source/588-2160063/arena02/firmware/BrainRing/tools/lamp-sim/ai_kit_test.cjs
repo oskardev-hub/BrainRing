@@ -22,7 +22,8 @@ const { shots } = require('./web_sim.cjs');
     const open = () => p.locator('#state', { hasText: 'Кнопки відкрито' }).waitFor();
     const game = async name => { await p.locator('#list').getByRole('button', { name, exact: true }).click(); await p.locator('#title', { hasText: name }).waitFor(); };
 
-    await act('Почати гру');
+    const begin = async () => { await act('Почати гру'); await act('До першого раунду'); await act('Почати раунд'); };
+    await begin();
     // A visible lot names the choosing team; it glows in its own colour until a question is chosen.
     const picks = i => hall.locator(`.team.pick[data-team="${i}"]`).waitFor(); await hall.locator('#teams:not(.lot) .team.pick').waitFor();
     assert.equal(await hall.locator('.team.pick').evaluate(t => getComputedStyle(t).animationName), 'neon'); await shot(p, 'kit-chooser');
@@ -47,17 +48,26 @@ const { shots } = require('./web_sim.cjs');
     await act('Закінчили раніше'); await act('Не виконали'); await hall.locator('.answer', { hasText: '-300' }).waitFor();
     assert.equal(await score(1), 700); assert.equal(await score(2), 1000); await clean();
 
-    await game('Колесо і крадіжка'); await act('Крутити колесо'); await act('Відкрити кнопки'); await buzz(1); await act('Неправильно');
-    await act('Дозволити крадіжку'); await buzz(1); await buzz(3); await act('Правильно'); await hall.getByText('Дніпро').waitFor(); await shot(p, 'kit-wheel');
-    const won = await score(3); assert.ok(won > 0); assert.equal(await score(1), -won, 'stolen'); await clean();
-
-    // Several rounds: a picture under tiles, clues, a list of answers, the podium.
-    await game('Велика гра'); await act('Перший раунд'); await act('Почати'); await act('Відкрити кнопки'); await open(); for (let i = 0; i < 5; i++) await act('Відкрити ще');
-    await hall.getByText('Зараз 200').waitFor(); assert.equal(await hall.locator('.cover i:not(.gone):not(.now)').count(), 6); await hall.locator('#count').waitFor({ state: 'detached' }); await shot(p, 'kit-tiles');
-    await buzz(2); await act('Неправильно'); await open(); await buzz(1); await act('Правильно'); await hall.getByText('Соняшник').waitFor(); assert.equal(await score(1), 200);
-    await act('Наступний раунд'); await act('Почати'); await act('Відкрити кнопки'); await open(); await act('Відкрити ще'); await buzz(3); await act('Правильно'); await p.locator('#buzz b').nth(2).filter({ hasText: '300' }).waitFor();
-    await act('Наступний раунд'); await act('Почати'); await act('Відкрити кнопки'); await open(); await buzz(4); await act('Почати відповіді'); await act('Їжу 40'); await act('Немає такої'); await act('Воду 25'); await hall.locator('#count').waitFor({ state: 'detached' }); await shot(p, 'kit-top');
-    await act('Немає такої'); await act('Немає такої'); await act('До фіналу'); await hall.locator('.podium').waitFor(); assert.equal(await score(4), 65); await p.waitForTimeout(2200); await shot(p, 'kit-podium'); await clean();
+    // Every ready kind of round in gra/: a list of answers, clues, a picture under tiles, a duel, a boss, stakes, the final by places.
+    await game('Поле запитань'); await p.locator('#again').click(); await begin();
+    await hall.locator('.team').first().click(); await hall.locator('.team.pick[data-team="1"]').waitFor(); await hall.locator('.board button', { hasText: '?' }).click(); await hall.getByText('Подарунок без питання!').waitFor(); await has(1, 200); await act('Назад на поле');
+    for (let i = 0; i < 9; i++) { await hall.locator('.board button:not(.done)').first().click(); await act('Відкрити кнопки'); await open(); await act('Ніхто не відповів'); await act(i < 8 ? 'Назад на поле' : 'Завершити раунд'); }
+    const round = async () => { await act('Наступний раунд'); await act('Почати раунд'); };
+    await round(); await act('Відкрити кнопки'); await open(); await buzz(4); await act('Відкривати відповіді'); await act('Їжу 40'); await act('Немає такої'); await act('Воду 25'); await hall.locator('#splash').waitFor({ state: 'detached' }); await shot(p, 'kit-top');
+    await act('Немає такої'); await act('Немає такої'); await has(4, 65); await act('Завершити раунд');
+    // The wheel sets the stake; «Крадіжка» also takes it from the leader. The buttons are used only on the second question, so the later scores stay known.
+    await round(); await hall.locator('.wheel').waitFor(); await shot(p, 'kit-wheel'); await act('Відкрити кнопки'); await open(); await act('Ніхто не відповів'); await act('Далі'); await act('Одразу до питання'); await act('Відкрити кнопки'); await open(); await act('Ніхто не відповів'); await act('Завершити раунд');
+    await round(); await act('Відкрити кнопки'); await open(); await act('Ще підказка'); await buzz(3); await act('Правильно'); await has(3, 300); await act('Завершити раунд');
+    await round(); await act('Відкрити кнопки'); await open(); for (let i = 0; i < 3; i++) await act('Відкрити ще'); await hall.getByText('Що сховано? · 200').waitFor(); assert.equal(await hall.locator('.cover i:not(.gone):not(.now)').count(), 5); await shot(p, 'kit-tiles');
+    await buzz(2); await act('Неправильно'); await open(); await buzz(1); await act('Правильно'); await hall.getByText('Планета з кільцями').waitFor(); await has(1, 400); await act('Завершити раунд');
+    await round(); await hall.locator('.team.off').nth(1).waitFor(); assert.equal(await hall.locator('.team.off').count(), 2, 'a duel is for two'); await act('Відкрити кнопки'); await open(); await buzz(1); await buzz(2); await act('Правильно'); await has(2, 200); await has(4, -135);
+    await act('Далі'); await act('Відкрити кнопки'); await open(); await buzz(1); await act('Неправильно'); await open(); await buzz(3); await act('Неправильно'); await act('Завершити раунд');
+    await round(); await hall.locator('.boss').waitFor(); await act('Відкрити кнопки'); await open(); await buzz(1); await act('Неправильно'); await has(1, 300); await open(); await buzz(2); await act('Правильно'); await hall.locator('.boss.hit').waitFor(); await shot(p, 'kit-boss');
+    await act('Далі'); await act('Відкрити кнопки'); await open(); await buzz(2); await act('Правильно'); await has(2, 900); await hall.locator('.boss.dead').waitFor(); await act('Завершити раунд');
+    await round(); await p.locator('.ai-fields input').nth(0).fill('5000'); await p.locator('.ai-fields input').nth(1).fill('400'); await p.locator('.ai-fields input').nth(3).fill('-50'); await act('Ставки зроблено'); await hall.getByText('Яка річка найдовша в Україні?').waitFor();
+    await act('Усі відповіли'); await p.locator('.ai-fields input').nth(1).check(); await act('Порахувати'); await has(1, 0); await has(2, 1300); await has(4, -135); await shot(p, 'kit-stakes');
+    await act('До фіналу'); await hall.locator('#teams').waitFor({ state: 'hidden' }); for (let i = 0; i < 4; i++) await act('Відкрити місце'); await hall.locator('h1', { hasText: 'Блакитні' }).waitFor(); await p.waitForTimeout(2200); await shot(p, 'kit-podium');
+    await act('Нагородження'); await hall.locator('.people', { hasText: 'Кубок гри' }).waitFor(); await act('Завершити гру'); await clean();
 
     // BrainRing's own rules: introductions, dice, a card shop, the closest number, written answers, a final by places.
     await game('Арена з картками'); await act('Представити команди'); await hall.locator('.people', { hasText: 'Оля' }).waitFor(); await shot(p, 'kit-team');
@@ -84,11 +94,11 @@ const { shots } = require('./web_sim.cjs');
     const look = () => hall.locator('html').evaluate(async h => { const c = document.getElementById('scenery'), px = () => c.toDataURL(), a = c && px(); await new Promise(r => setTimeout(r, 700));
       return { season: h.dataset.season, scene: !!c && c.width === 960, moves: !!c && px() !== a, garland: document.querySelectorAll('.garland').length, flakes: document.querySelectorAll('.flake').length }; });
     for (const [value, season, garland] of [['snow newYear', 'snow', 1], ['spring', 'spring', 0], ['summer', 'summer', 0], ['autumn', 'autumn', 0]]) {
-      await game('Поле запитань'); await p.locator('#again').click(); await p.locator('#season').selectOption(value); await act('Почати гру'); await hall.locator('#scenery').waitFor({ state: 'attached' });
+      await game('Поле запитань'); await p.locator('#again').click(); await p.locator('#season').selectOption(value); await begin(); await hall.locator('#scenery').waitFor({ state: 'attached' });
       assert.deepEqual(await look(), { season, scene: true, moves: true, garland, flakes: 0 }); await shot(p, 'kit-season-' + season); await clean();
     }
     // The season follows the host's choice in the middle of the game, without a restart.
-    await game('Поле запитань'); await p.locator('#season').selectOption('snow newYear'); await p.locator('#again').click(); await act('Почати гру'); await hall.locator('.board').waitFor();
+    await game('Поле запитань'); await p.locator('#season').selectOption('snow newYear'); await p.locator('#again').click(); await begin(); await hall.locator('.board').waitFor();
     await hall.locator('body').evaluate(b => { b.dataset.same = '1'; });
     for (const [value, garland] of [['summer', 0], ['autumn', 0], ['snow newYear', 1]]) {
       await p.locator('#season').selectOption(value); await hall.locator(`html[data-season=${value.split(' ')[0]}]`).waitFor();
@@ -96,7 +106,7 @@ const { shots } = require('./web_sim.cjs');
     }
     await p.locator('#season').selectOption('snow newYear'); await game('Аукціон знань'); await hall.locator('.flake').first().waitFor(); assert.equal((await look()).scene, false); await shot(p, 'kit-season-theme');
     const now = ['snow', 'spring', 'summer', 'autumn'][Math.floor(((new Date().getMonth() + 1) % 12) / 3)];
-    await p.locator('#season').selectOption(''); await game('Велика гра'); await hall.locator('#scenery').waitFor({ state: 'attached' }); assert.equal((await look()).season, now); await clean();
+    await p.locator('#season').selectOption(''); await game('Поле запитань'); await hall.locator('#scenery').waitFor({ state: 'attached' }); assert.equal((await look()).season, now); await clean();
 
     // Photos, videos and sounds from the archive: with a question, with its answer and when a team presses.
     const media = path.join(dir, 'media'); fs.cpSync(path.join(fw, 'web/ai-kit/gra'), media, { recursive: true });
@@ -105,17 +115,17 @@ const { shots } = require('./web_sim.cjs');
     fs.writeFileSync(path.join(media, 'vmist.js'), `const SHOW={title:'Медіа',subtitle:'',theme:'svitla',introVideo:'media/clip.webm',music:'media/beep.wav',pressSeconds:20,answerSeconds:10,press:{1:{video:'media/clip.webm',text:'Наше відео'},2:{photo:'media/planeta.svg',sound:'media/beep.wav',text:'Наше фото'}}};
       const QUESTIONS=[{topic:'Т',price:100,text:'Що на відео?',answer:'Б',options:['А','Б'],video:'media/clip.webm',keep:true,answerImage:'media/planeta.svg'}];`);
     fs.writeFileSync(path.join(media, 'game.json'), fs.readFileSync(path.join(media, 'game.json'), 'utf8').replace('gra-osnova', 'media'));
-    execFileSync('python3', ['-B', path.join(fw, 'web/ai-kit/zibraty.py'), media, path.join(dir, 'media.zip')]);
+    execFileSync('python3', ['-B', path.join(fw, 'web/ai-kit/zibraty.py'), media, path.join(dir, 'media.zip'), '--prosto']);
     const plays = async where => { const v = hall.locator(where); await v.waitFor(); await p.waitForTimeout(500); return v.evaluate(x => ({ on: x.currentTime > 0.1 && x.videoWidth === 640, muted: x.muted })); };
     await p.setInputFiles('#open', path.join(dir, 'media.zip')); assert.deepEqual(await plays('#scene video'), { on: true, muted: false }, 'the opening video plays with sound');
-    await act('Почати гру'); await hall.locator('.board button').click(); await act('Медіа на весь екран'); assert.ok((await plays('.full video')).on); await shot(p, 'kit-video-full'); await act('Відтворити ще раз'); await p.waitForTimeout(1200);
+    await begin(); await hall.locator('.board button').click(); await act('Медіа на весь екран'); assert.ok((await plays('.full video')).on); await shot(p, 'kit-video-full'); await act('Відтворити ще раз'); await p.waitForTimeout(1200);
     await act('Відкрити кнопки'); await open(); await p.waitForTimeout(200); const at = await hall.locator('#scene video').evaluate(v => ({ t: v.currentTime, paused: v.paused })); assert.ok(at.t > 1.1 && !at.paused, 'the clip goes on after the buttons open: ' + JSON.stringify(at)); await p.keyboard.press('1'); await hall.getByText('Наше відео').waitFor(); assert.ok((await plays('#splash video')).on); await shot(p, 'kit-press-video');
     await act('Неправильно'); await open(); await p.keyboard.press('2'); await hall.getByText('Наше фото').waitFor(); await shot(p, 'kit-press-photo'); await act('Правильно');
     await hall.locator('.option.right', { hasText: 'Б' }).waitFor(); await hall.locator('#scene img').waitFor(); await hall.locator('#splash').waitFor({ state: 'detached' }); await shot(p, 'kit-answer');
-    await act('До фіналу'); await hall.getByText('Перемога').waitFor(); await shot(p, 'kit-final'); await clean();
+    await act('До фіналу'); for (let i = 0; i < 4; i++) await act('Відкрити місце'); await hall.getByText('Перемога').waitFor(); await shot(p, 'kit-final'); await clean();
 
     // Random hosts and players: every sample survives them.
-    for (const name of ['Поле запитань', 'Велика гра', 'Арена з картками', 'Аукціон знань', 'Колесо і крадіжка']) {
+    for (const name of ['Поле запитань', 'Арена з картками', 'Аукціон знань']) {
       await game(name); await p.locator('#again').click(); await p.locator('#probe').click();
       await p.getByText(/^Автопроба: .*помилок: 0$/).waitFor({ timeout: 40000 }); console.log(name + ': ' + await p.locator('#status').textContent());
     }
@@ -169,7 +179,7 @@ const { shots } = require('./web_sim.cjs');
     const kit = fs.readFileSync(path.join(fw, 'web/arena/ai-kit.zip'));
     await p.setInputFiles('#open', { name: 'kit.zip', mimeType: 'application/zip', buffer: kit }); await p.getByText('Це набір для ШІ').waitFor();
     const names = (await zip.read(new Blob([kit]))).map(e => e.name);
-    for (const n of ['AGENTS.md', 'LAMPA.md', 'DYZAIN.md', 'MOZHLYVOSTI.md', 'gra/scena.js', 'gra/pravyla.js', 'pryklady/arena/gra.js', 'proba.html', 'zibraty.py', 'gra/game.json', 'pryklady/koleso/gra.js', '00-START.md']) assert.ok(names.includes(n), n);
+    for (const n of ['AGENTS.md', 'LAMPA.md', 'DYZAIN.md', 'MOZHLYVOSTI.md', 'gra/scena.js', 'gra/pravyla.js', 'pryklady/arena/gra.js', 'proba.html', 'zibraty.py', 'gra/game.json', '00-START.md']) assert.ok(names.includes(n), n);
     await p.setViewportSize({ width: 390, height: 844 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'phone width'); await shot(p, 'kit-phone');
     assert.deepEqual(errors, ['пізня помилка']); console.log('ai kit: ok');

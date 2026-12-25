@@ -22,6 +22,12 @@ const Scena = (() => {
     } catch (e) { /* немає звукової карти */ }
   }
 
+  // Малюнок позаду всього екрана, приглушений, щоб текст читався.
+  function backdrop(path = '') {
+    let b = $('back'); if (!path) return b?.remove(); if (b?.dataset.path === path) return;
+    b?.remove(); b = document.createElement('div'); b.id = 'back'; b.dataset.path = path; b.innerHTML = `<img src="${esc(path)}" alt="">`; document.body.prepend(b);
+  }
+
   // Довгий текст, багато підказок чи велика картинка: екран сам зменшується, щоб нічого не вилізло за край.
   function fit() {
     const s = $('scene').firstElementChild; if (!s || !s.matches('.s:not(.full)')) return;
@@ -33,6 +39,17 @@ const Scena = (() => {
   }
   $('scene').addEventListener('load', fit, true); $('scene').addEventListener('loadedmetadata', fit, true); addEventListener('resize', fit); document.fonts?.ready.then(fit);
 
+  // Вбудована музика без файлів: svyato, tayna, bij. Поводиться як Audio.
+  const TUNES = { svyato: [.24, 'triangle', [0, 4, 7, 12, 7, 4, 5, 9, 12, 17, 12, 9, 7, 11, 14, 19, 14, 11, 0, 7, 4, 12, 7, 4]], tayna: [.42, 'sine', [0, 7, 3, 12, 8, 3, -2, 5, 2, 10, 7, 2, -4, 3, 8, 7]], bij: [.19, 'sawtooth', [0, 0, 12, 0, 3, 0, 5, 7, 0, 0, 12, 0, 8, 7, 5, 3]] };
+  function melody([pace, type, notes]) {
+    let timer = 0, i = 0; const m = { volume: .3, get paused() { return !timer; }, pause() { clearInterval(timer); timer = 0; },
+      play() { ctx = ctx || new AudioContext(); ctx.resume(); m.pause(); timer = setInterval(() => {
+        const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime, low = i % 4 === 0; o.type = type; o.frequency.value = 220 * 2 ** ((notes[i++ % notes.length] - (low ? 12 : 0)) / 12);
+        g.gain.setValueAtTime(m.volume * (type === 'sawtooth' ? .12 : .3), t); g.gain.exponentialRampToValueAtTime(.0005, t + pace * (low ? 3 : 1.6)); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + pace * 3);
+      }, pace * 1000); return Promise.resolve(); } };
+    return m;
+  }
+
   // Той самий опис двічі не перемальовується, тож відео й відлік не починаються спочатку.
   function show(o, extra = {}) {
     o = o || {}; const say = x => esc(x && typeof x === 'object' ? x.text ?? x.label ?? x.name : x); // рядок або { text }
@@ -40,18 +57,23 @@ const Scena = (() => {
     const size = t => { const n = String(t).length; return n > 160 ? 3.8 : n > 90 ? 5 : n > 45 ? 6.2 : n > 18 ? 8 : 11; };
     const prev = last, reveal = o.image && o.reveal; last = o;
     const order = reveal && [...Array(reveal.of).keys()].sort((a, b) => (a * 7919 + 13) % 101 - (b * 7919 + 13) % 101); // той самий порядок плиток щоразу
-    const media = reveal ? `<div class="media cover"><img src="${esc(o.image)}" alt=""><div style="--n:${Math.ceil(Math.sqrt(reveal.of * 1.4))}">${order.map((_, i) => { const at = order.indexOf(i); return `<i class="${at < reveal.open ? at === reveal.open - 1 ? 'now' : 'gone' : ''}"></i>`; }).join('')}</div></div>` : o.video ? `<video class="media" src="${esc(o.video)}" playsinline ${o.loop ? 'loop' : ''}></video>` : o.image ? `<img class="media" src="${esc(o.image)}" alt="">` : '';
+    // Бос: малюнок або mark, ім'я та шкала здоров'я. hit: число, що змінюється з кожним ударом.
+    const foe = o.boss && `<div class="media boss${o.boss.hit ? ' hit' : ''}${o.boss.hp <= 0 ? ' dead' : ''}">${o.boss.image ? `<img src="${esc(o.boss.image)}" alt="">` : `<b>${esc(o.boss.mark || '👾')}</b>`}<strong>${esc(o.boss.name || 'Бос')}</strong><div class="hp"><i style="width:${100 * Math.max(0, o.boss.hp) / o.boss.max}%"></i></div></div>`;
+    const media = foe || reveal ? foe || `<div class="media cover"><img src="${esc(o.image)}" alt=""><div style="--n:${Math.ceil(Math.sqrt(reveal.of * 1.4))}">${order.map((_, i) => { const at = order.indexOf(i); return `<i class="${at < reveal.open ? at === reveal.open - 1 ? 'now' : 'gone' : ''}"></i>`; }).join('')}</div></div>` : o.video ? `<video class="media" src="${esc(o.video)}" playsinline ${o.loop ? 'loop' : ''}></video>` : o.image ? `<img class="media" src="${esc(o.image)}" alt="">` : '';
     const words = (o.kicker ? `<p class="kicker">${esc(o.kicker)}</p>` : '') + (o.title ? `<h1 class="title" style="--size:${o.size || size(o.title) * (media || extra.left ? .8 : 1)}">${esc(o.title)}</h1>` : '') + (o.text ? `<p class="note">${esc(o.text)}</p>` : '') +
       (o.options ? `<div class="options">${o.options.map((x, i) => `<div class="option${o.right === i ? ' right' : ''}">${say(x)}</div>`).join('')}</div>` : '') +
       (o.list ? `<ol class="list">${o.list.map((x, i) => `<li class="${x.open ? prev.list?.[i] && !prev.list[i].open ? 'open now' : 'open' : ''}"><span>${x.open ? esc(x.text) : i + 1}</span><b>${x.open ? esc(x.note) : ''}</b></li>`).join('')}</ol>` : '') +
       (o.podium ? `<div class="podium">${[...o.podium].sort((a, b) => b.score - a.score).slice(0, 8).map((t, i, all) => { const seen = o.shown === undefined || i >= all.length - o.shown; // shown: скільки місць уже відкрито, з останнього
         return `<div class="${o.shown !== undefined && i !== all.length - o.shown ? 'was' : ''}" style="--c:${seen ? t.color : '#8886'};--h:${seen ? 20 + 80 * Math.max(0, t.score) / Math.max(1, all[0].score) : 20}%;--d:${o.shown === undefined ? (all.length - i) * .35 : 0}s"><em>${seen ? t.score : ''}</em><i>${seen ? all.findIndex(x => x.score === t.score) + 1 : '?'}</i><span>${seen ? esc(t.name) : '&nbsp;'}</span></div>`; }).join('')}</div>` : '') +
+      (o.path ? `<div class="path" style="--n:${o.path.steps || 12}">${o.path.teams.map(t => `<p style="--c:${t.color};--at:${Math.min(o.path.steps || 12, o.path.at[t.id] || 0)}"><i>${esc(t.mark || String(t.name).trim()[0])}</i></p>`).join('')}<b>${esc(o.path.end || '🏁')}</b></div>` : '') + // шлях: фігурки команд ідуть до фінішу
       (o.people ? `<div class="people">${o.people.map(p => `<figure style="--c:${esc(p.color || 'var(--main)')}">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : `<b>${esc(p.mark || String(p.name).trim().slice(0, 1).toUpperCase())}</b>`}<figcaption>${p.caption ? `<small>${esc(p.caption)}</small>` : ''}${esc(p.name)}</figcaption></figure>`).join('')}</div>` : '') +
       (o.dice ? `<div class="dice">${o.dice.map((n, i) => `<b style="animation-delay:${i * .12}s">${n >= 1 && n <= 6 ? '⚀⚁⚂⚃⚄⚅'[n - 1] : esc(n)}</b>`).join('')}</div>` : '') +
       (o.chips ? `<div class="chips">${o.chips.map(c => `<span class="${c.ok === undefined ? '' : c.ok ? 'ok' : 'no'}" style="--c:${esc(c.color)}">${say(c)}${c.ok === undefined ? '' : c.ok ? ' ✓' : ' ✗'}</span>`).join('')}</div>` : '') +
       (o.answer !== undefined ? `<p class="answer">${esc(o.answer)}</p>` : '') + (o.timer ? `<div class="bar"><i style="animation-duration:${Number(o.timer)}s"></i></div>` : '');
-    const board = o.board && `<div class="board" style="grid-template-rows:auto repeat(${Math.max(...o.board.map(c => c.cells.length))},1fr)">` +
-      o.board.map(c => `<b>${esc(c.title)}</b>` + c.cells.map(x => `<button data-id="${esc(x.id)}" class="${x.done ? 'done' : x.locked ? 'locked' : ''}">${esc(x.label)}</button>`).join('')).join('') + '</div>';
+    const rows = o.board && Math.max(...o.board.map(c => c.cells.length)); // коротший стовпчик доповнюють порожні місця
+    const board = o.board && `<div class="board${o.cell ? ' pictured' : ''}" style="grid-template-rows:auto repeat(${rows},1fr)">` +
+      o.board.map(c => `<b>${esc(c.title)}</b>` + c.cells.map(x => `<button data-id="${esc(x.id)}" class="${x.done ? 'done' : x.locked ? 'locked' : ''}">${o.cell ? `<img src="${esc(o.cell)}" alt="">` : ''}<span>${esc(x.label)}</span></button>`).join('') + '<i></i>'.repeat(rows - c.cells.length)).join('') + '</div>';
+    backdrop(o.back);
     const old = player, same = old && source && source === (o.video || o.audio), was = same && !old.paused;
     $('scene').innerHTML = board || `<div class="s ${prev.title === o.title ? 'still ' : ''}${o.full && media ? 'full' : media || extra.left ? 'has-media' : ''}">${media}<div class="words">${words}</div>${o.html || ''}</div>`;
     if (extra.left) $('scene').firstChild.prepend(extra.left);
@@ -88,9 +110,9 @@ const Scena = (() => {
   }
 
   // Заставка, коли команда натиснула: photo, video, sound, text, ms.
-  function press(team, { photo = photos[team.id], video, sound: noise = 'press', text = 'натиснули першими', ms = 1800 } = {}) {
+  function press(team, { photo = photos[team.id], video, mark, sound: noise = 'press', text = 'натиснули першими', ms = 1800 } = {}) {
     hide(); $('count')?.remove(); const box = splash = document.createElement('div'); box.id = 'splash'; box.style.setProperty('--c', team.color);
-    box.innerHTML = (video ? `<video src="${esc(video)}" playsinline></video>` : photo ? `<img src="${esc(photo)}" alt="">` : '') + `<strong>${esc(team.name)}</strong><span>${esc(text)}</span>`;
+    box.innerHTML = (video ? `<video src="${esc(video)}" playsinline></video>` : photo ? `<img src="${esc(photo)}" alt="">` : mark ? `<b>${esc(mark)}</b>` : '') + `<strong>${esc(team.name)}</strong><span>${esc(text)}</span>`;
     document.body.append(box); if (player) player.pause();
     const v = box.querySelector('video');
     if (v) { start(v); v.onended = hide; ms = Math.max(ms, 8000); } else sound(noise);
@@ -144,6 +166,6 @@ const Scena = (() => {
     photos: map => { photos = map; },                                         // { 1: 'media/a.jpg' }
     replay: () => { if (player) { player.currentTime = 0; start(player); } }, // відео або звук ще раз
     stop: () => player?.pause(),
-    music(path, volume = .3) { if (music && path === tune) { music.volume = volume; return; } tune = path; music?.pause(); music = path ? new Audio(path) : null; if (music) { music.loop = true; music.volume = volume; music.play().catch(() => {}); } } };
+    music(path, volume = .3) { if (music && path === tune) { music.volume = volume; return; } tune = path; music?.pause(); music = TUNES[path] ? melody(TUNES[path]) : path ? new Audio(path) : null; if (music) { music.loop = true; music.volume = volume; music.play().catch(() => {}); } } };
   return api;
 })();

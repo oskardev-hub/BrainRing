@@ -3,7 +3,7 @@
 Це телестудія, яка вже працює: екрани, команди, заставки, звуки. Бери її за основу, обери тему під гру й міняй лише потрібне. `gra/` уже зібрана на ній. У новій грі сторінка має `<main id="scene">`, `<footer id="teams">` і підключає `scena.css`, `scena.js` і `sezon.js`.
 
 ## Пора року
-Ведучий обирає на пульті «Сніжна», «Весняна», «Літня» чи «Осіння», навіть посеред гри, і гра **одразу** стає такою. Це обов'язково для кожної гри, без нагадування людини.
+Ведучий обирає на пульті «Сніжна», «Весняна», «Літня» чи «Осіння», навіть посеред гри, і гра **одразу** стає такою. Шоу в `gra/` і `Scena.theme` роблять це самі, окремі малюнки на кожну пору не потрібні. Власний `gra.js` має робити так само.
 - `Scena.theme(...)` перемальовується сама. Усе своє сезонне (фон, фігурки, написи, музика) перемалюй у події й викличи ту саму функцію на старті:
 ```js
 function season() { hero.src = { snow: 'media/zyma.svg', spring: 'media/vesna.svg', summer: 'media/lito.svg', autumn: 'media/osin.svg' }[BR.season] || 'media/hero.svg'; }
@@ -16,7 +16,18 @@ BR.on('season', season); season();
 - Без `Scena` постав `document.documentElement.dataset.season = BR.season` (і так само в події `season`) і підключи `sezon.js` після `<main id="scene">`: сцена з'явиться сама.
 
 ## Тема
-`Scena.theme('studiya')`: синя студія; `teatr`: бордо й золото; `neon`: темна з зеленим світлом; `svitla`: дитяча. Своя: у `scena.css` скопіюй блок `:root[data-theme=...]` і зміни кольори, шрифт, округлість. Розміри став через `calc(5 * var(--u))`: 100 одиниць дорівнюють висоті екрана.
+`Scena.theme('studiya')`: синя студія; `teatr`: бордо й золото; `neon`: темна з зеленим світлом; `svitla`: дитяча. Своя: у `tema.css` розкоментуй блок `:root[data-theme=moya]`, зміни кольори, шрифт, округлість і постав `theme: 'moya'`. Текст `--ink` має бути контрастним до `--bg` і `--panel`, `--main` яскравим. До світлої теми малюй світле тло, до темної темне. Розміри став через `calc(5 * var(--u))`: 100 одиниць дорівнюють висоті екрана.
+
+## Як намалювати
+Малюнок на пів екрана з п'яти фігур виглядає як заготовка. Роби шарами, 15-60 фігур: небо або стіна з градієнтом, далекі силуети, середній план, герой, передній план, світло. Тло раунду 1920x1080, найяскравіше по краях, бо по центру буде текст. Герой чи бос на прозорому тлі.
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice"><defs>
+<linearGradient id="n" x2="0" y2="1"><stop stop-color="#0b1a3c"/><stop offset="1" stop-color="#e0713a"/></linearGradient>
+<radialGradient id="s"><stop stop-color="#fff3c4"/><stop offset="1" stop-color="#fff3c400"/></radialGradient></defs>
+<rect width="1920" height="1080" fill="url(#n)"/><circle cx="1500" cy="560" r="420" fill="url(#s)"/>
+<path d="M0 700Q400 520 800 690T1920 620V1080H0Z" fill="#27234d"/><!-- далі ближчі пагорби темніші, хвилі, дерева, корабель, зорі, птахи --></svg>
+```
+Ти не бачиш свого малюнка, тож складні предмети (м'яч, тварина, їжа, транспорт) надійніше ставити готовим емодзі: `<text x="960" y="700" font-size="600" text-anchor="middle">⚽</text>` на намальованому тлі зі світлом. Кілька однакових деталей пиши через `<use>` або генеруй кодом Python. Слів на малюнку не пиши: назву й питання гра покаже сама. Рух дає `<style>` з `@keyframes` усередині SVG.
 
 ## Екран
 ```js
@@ -32,9 +43,12 @@ Scena.show({
   people: [{ name: 'Оля', caption: 'Капітан', photo: 'media/olya.jpg', color: '#ffcf3f' }],   // учасники, призи; без photo літера або mark
   dice: [3, 5],                            // кубики
   chips: [{ text: 'Жовті 360', color: '#ffcf3f', ok: true }],   // ставки й відповіді команд, ok: true, false або без нього
+  back: 'media/more.svg',                  // приглушений малюнок позаду всього екрана
+  boss: { name: 'Кракен', image: 'media/kraken.svg', hp: 3, max: 5, hit: 2 },   // ліворуч; hit: номер удару, від нього бос здригається
+  path: { steps: 12, at: { 1: 4, 2: 6 }, teams: BR.teams, end: '💎' },           // команди йдуть до фінішу
   html: '<div>свій блок</div>'
 }, { left: елемент, ended: () => {} });     // свій елемент ліворуч; кінець відео чи звуку
-Scena.show({ board: [{ title: 'Тема', cells: [{ id: 0, label: 100, done: false, locked: false }] }] });   // locked: ще закрито
+Scena.show({ board: [{ title: 'Тема', cells: [{ id: 0, label: 100, done: false, locked: false }] }], cell: 'media/dveri.svg' });   // locked: ще закрито; cell: малюнок кожної клітинки, 500x260, предмет на всю висоту, знизу стане ціна
 Scena.teams(BR.teams, { pick: 2 }); // хто обирає: неонова обводка кольором команди 2. Лише поки обирають питання: обрали, і pick більше немає
 Scena.lot([1, 2, 3]);        // жереб: вогник перебігає командами й стає на pick
 Scena.onteam = id => {};     // клацнули команду: наприклад, ведучий вказав, хто обирає
@@ -52,13 +66,13 @@ Scena.photos({ 1: 'media/zhovti.jpg' });                                  // ф�
 ## Коли команда натиснула
 ```js
 BR.on('press', ({ team }) => Scena.press(BR.team(team), {
-  photo: 'media/zhovti.jpg', video: 'media/zhovti.mp4', sound: 'media/zhovti.mp3', text: 'Ми знаємо!', ms: 1800 }));
+  photo: 'media/zhovti.jpg', mark: '🦁', video: 'media/zhovti.mp4', sound: 'media/zhovti.mp3', text: 'Ми знаємо!', ms: 1800 }));
 Scena.hide();   // прибрати раніше
 ```
-Усі поля необов'язкові. Без них колір команди заливає екран із її назвою. Відео грає до кінця, але не довше 8 секунд або `ms`. У `gra/` це заповнюють у `vmist.js`, поле `press`.
+Усі поля необов'язкові. Без них колір команди заливає екран із її назвою. Відео грає до кінця, але не довше 8 секунд або `ms`. У `gra/` це заповнюють у `vmist.js`, поле `teams`.
 
 ## Звук і свято
-`Scena.sound('press' | 'ok' | 'bad' | 'open' | 'win')` грає без файлів; можна дати шлях до свого. `Scena.music('media/fon.mp3', 0.3)` повторює музику, `Scena.music('')` вимикає. `Scena.confetti()`. `Scena.flash(true)` спалахує зеленим по краях, `Scena.flash(false)` червоним. `Scena.countdown(3)` показує 3, 2, 1.
+`Scena.sound('press' | 'ok' | 'bad' | 'open' | 'win')` грає без файлів; можна дати шлях до свого. `Scena.music('svyato')`, `'tayna'`, `'bij'` це вбудована музика без файлів; `Scena.music('media/fon.mp3', 0.3)` повторює твою, `Scena.music('')` вимикає. `Scena.confetti()`. `Scena.flash(true)` спалахує зеленим по краях, `Scena.flash(false)` червоним. `Scena.countdown(3)` показує 3, 2, 1.
 
 ## Колесо
 ```js

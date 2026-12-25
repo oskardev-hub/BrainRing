@@ -62,7 +62,7 @@ def build_kit(samples=False):
         if p.is_file() and p.name != "proba.src.html" and "__pycache__" not in p.parts:
             kit[p.relative_to(root).as_posix()] = p.read_bytes()
     games = []
-    for name in ("gra", "pryklady/velyka", "pryklady/arena", "pryklady/koleso", "pryklady/aukcion"):
+    for name in ("gra", "pryklady/arena", "pryklady/aukcion"):
         files, meta, bad, _ = pack.check(root / name)
         if bad:
             raise RuntimeError("ai-kit/%s: %s" % (name, "; ".join(bad)))
@@ -77,12 +77,14 @@ def build_kit(samples=False):
     kit["proba.html"] = minify(page.encode("utf-8"), ".html")
     if samples:  # a complete kit; the pult adds this file itself, see aigame.js
         kit["gra/sezon.js"] = minify(Path(WEB, "scenery.js").read_bytes(), ".js")
+    for name in ("gra/scena.js", "gra/scena.css"):  # nobody edits these two: DYZAIN.md describes them
+        kit[name] = minify(kit[name], os.path.splitext(name)[1])
     out = io.BytesIO()
     if samples:
         pack.pack(kit, out)
     else:  # stored: the asset itself is gzip, and one stream over similar files is much smaller
         with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
-            for name in sorted(kit):
+            for name in sorted(kit, key=lambda n: (not n.endswith(".md"), not n.endswith(".js"), n)):  # alike files side by side
                 z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), kit[name])
     return out.getvalue(), kit["proba.html"]
 
