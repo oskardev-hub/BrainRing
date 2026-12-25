@@ -208,10 +208,15 @@ const { shots } = require('./web_sim.cjs');
     await hit(2); await base.getByText('Фальстарт!').waitFor(); await base.getByText('Два').waitFor(); await p.locator('.ai-note').getByText('Фальстарт: Два').waitFor(); await shot(p, 'kit-base');
     await go(); await hit(2); assert.equal(await hall.locator('h1').textContent(), 'готово', 'misses this question'); await hit(1); await hall.getByText('перша 1').waitFor(); await base.getByText('Відповідають').waitFor(); await base.getByText('+10').waitFor();
     assert.ok(await p.locator('.ai-note').isHidden()); await go(); await hit(2); await hall.getByText('перша 2').waitFor(); await go(); await base.getByText('Тисніть!').waitFor(); await base.getByText('3', { exact: true }).waitFor(); await p.locator('#pause').click(); await base.getByText('Пауза').waitFor(); await p.locator('#pause').click(); await base.getByText('Час вийшов').waitFor({ timeout: 9000 });
+    // The shipped kit holds a minified list: its own builder must still read every name there.
+    const shipped = path.join(dir, 'shipped'); fs.mkdirSync(shipped);
+    for (const e of await zip.read(new Blob([fs.readFileSync(path.join(fw, 'web/arena/ai-kit.zip'))]))) if (!e.dir) { const to = path.join(shipped, e.name); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, Buffer.from(await (await e.blob()).arrayBuffer())); }
+    const read = JSON.parse(require('node:child_process').execFileSync('python3', ['-B', '-c', "import json,sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]);import zibraty as z;h=z.ready({'zahotovky.js':Path(sys.argv[1])/'gra/zahotovky.js'});print(json.dumps({k:sorted(v) for k,v in h.items()}))", shipped], { encoding: 'utf8' }));
+    assert.deepEqual(read, { worlds: all.worlds, fx: all.fx, kartky: all.kartky, rukh: all.rukh });
     // A made-up name is caught before the ZIP exists.
-    const made = path.join(dir, 'made'); fs.cpSync(path.join(fw, 'web/ai-kit/gra'), made, { recursive: true });
+    const made = path.join(dir, 'made'); fs.cpSync(path.join(shipped, 'gra'), made, { recursive: true });
     fs.writeFileSync(path.join(made, 'vmist.js'), fs.readFileSync(path.join(made, 'vmist.js'), 'utf8').replace("back: 'kosmos'", "back: 'space', fx: 'iskry stars'"));
-    const refused = require('node:child_process').spawnSync('python3', ['-B', path.join(fw, 'web/ai-kit/zibraty.py'), made, path.join(dir, 'made.zip'), '--prosto'], { encoding: 'utf8' });
+    const refused = require('node:child_process').spawnSync('python3', ['-B', path.join(shipped, 'zibraty.py'), made, path.join(dir, 'made.zip'), '--prosto'], { encoding: 'utf8' });
     assert.ok(refused.status && /«space» немає/.test(refused.stdout + refused.stderr) && /«stars» немає/.test(refused.stdout + refused.stderr), refused.stdout + refused.stderr);
     const kit = fs.readFileSync(path.join(fw, 'web/arena/ai-kit.zip'));
     await p.setInputFiles('#open', { name: 'kit.zip', mimeType: 'application/zip', buffer: kit }); await p.getByText('Це набір для ШІ').waitFor();

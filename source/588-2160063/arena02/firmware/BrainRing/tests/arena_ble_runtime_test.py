@@ -53,6 +53,7 @@ template<class... T> void quizDiag(T...) {}
 namespace BrDiag { const int CommandResult=0; }
 void eventForSession(uint8_t,bool,uint8_t,uint8_t,uint32_t) { ++cues; }
 uint32_t millis() { return 8000; }
+void wirelessTouched() {}
 '''
 cases = r'''
 int main() {

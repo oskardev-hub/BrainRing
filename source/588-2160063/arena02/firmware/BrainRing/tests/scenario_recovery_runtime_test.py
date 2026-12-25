@@ -85,6 +85,7 @@ bool canStartScenarioRoster(unsigned){return true;}
 bool canResizeTeams(unsigned){return true;}
 bool accessBusy=false;
 bool operatorAuthorizedDevice(const char *,OperatorWeb::Peer,uint32_t &device){device=accessBusy?0:11;return !accessBusy;}
+void wirelessTouched(){}
 struct ButtonHealth {uint8_t role;bool linked,sleeping;int8_t percent;};
 ButtonHealth fakeButtons[3]={{0,true,false,80},{1,false,true,-1},{0,false,false,20}};
 unsigned buttonHealth(ButtonHealth *out,unsigned capacity,uint32_t){assert(capacity>=3);std::copy(fakeButtons,fakeButtons+3,out);return 3;}

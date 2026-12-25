@@ -30,7 +30,11 @@ def names(code, files, bad):
 def ready(files, code=''):
     """Назви готових заготовок: світи, ефекти, картки, рухи."""
     p = files.get('zahotovky.js'); text = p.read_text('utf-8', 'ignore') if p else ''
-    have = {k: set(re.findall(r'''(\w+)\s*:\s*['"`][^'"`]*\|''', (re.search(r'\b' + k + r'\s*=\s*\{(.*?)\}', text, re.S) or [0, ''])[1])) | set(re.findall(r'Zahotovky\.' + k + r'\.(\w+)\s*=', code)) for k in ('worlds', 'fx')}
+    have = {}
+    for k in ('worlds', 'fx'):  # у наборі файл стиснуто: список може зватись a, а назовні йде worlds:a
+        names = {k, *re.findall(r'\b' + k + r'\s*:\s*([\w$]+)', text)}
+        lists = [set(re.findall(r"""([\w$]+)\s*:\s*['"`][^'"`]*\|""", x)) for n in names for x in re.findall(r'(?<![\w$])' + re.escape(n) + r'\s*=\s*\{(.*?)\}', text, re.S)]
+        have[k] = max(lists, key=len, default=set()) | set(re.findall(r'Zahotovky\.' + k + r'\.(\w+)\s*=', code))
     have['kartky'] = set('sklo papir neon ekran zoloto kamin derevo metal lid komiks doshka'.split()); have['rukh'] = set('zoom slide flip drop swing blur rise'.split())
     return have
 
