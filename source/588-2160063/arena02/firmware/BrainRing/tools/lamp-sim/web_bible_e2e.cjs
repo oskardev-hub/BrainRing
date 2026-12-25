@@ -96,6 +96,28 @@ const errors = [];
     await pult.getByRole('button', { name: 'Відповідь показано', exact: true }).click();
     await hall.locator('.answer').waitFor({ state: 'detached', timeout: 3000 });
 
+    // An answer shown to the hall ends the question. Replay the cell for the rest.
+    const cell = pult.getByRole('button', { name: /^Пророки · 100/ });
+    await pult.locator('#dock button', { hasText: 'Назад на поле' }).click(); await cell.click();
+    await pult.getByRole('dialog').getByRole('button', { name: 'Зіграти повторно' }).click(); await pult.waitForFunction(() => App.state.arena.phase === 'ready');
+
+    // A card with clues: nobody answered, so the dock offers the next clue and
+    // the board instead of the same buttons alone; one press goes back.
+    const at = phase => pult.waitForFunction(x => App.state.arena.phase === x && !App.busy, phase);
+    const dock = name => pult.locator('#dock button', { hasText: name });
+    assert.equal(await pult.getByRole('button', { name: 'Назад на поле' }).count(), 1, 'one way back, in the dock');
+    await dock('Назад на поле').click();
+    if (await pult.getByRole('dialog').count()) await pult.getByRole('dialog').getByRole('button', { name: 'На поле' }).click();
+    await at('idle');
+    await pult.getByRole('button', { name: /^Хто я\? · \? · питання 1/ }).click(); await at('ready');
+    await dock('Відкрити кнопки').click(); await at('open');
+    await dock('Ніхто не відповів').click(); await at('ready');
+    await pult.locator('#dock button.primary', { hasText: 'Наступна підказка' }).waitFor({ timeout: 3000 });
+    assert.equal(await dock('Відкрити кнопки ще раз').count(), 1);
+    await dock('Назад на поле').click(); await at('idle');
+    assert.equal(await pult.getByRole('dialog').count(), 0, 'nothing to confirm after nobody answered');
+    await pult.getByRole('button', { name: /^Притчі · 100/ }).click(); await at('ready');
+
     const cards = pult.locator('div.panel', { has: pult.locator('h2', { hasText: 'Карти' }) });
     await cards.locator('select').first().selectOption({ index: 1 });
     const shield = cards.locator('.card-item', { hasText: 'Щит' });

@@ -58,7 +58,8 @@ async function main() {
     };
     const show = async () => {
       await button(p,'Показати відповідь').click();
-      await button(p.getByRole('dialog'),'Показати в залі').click();
+      // Once shown, the question is over and showing it again needs no warning.
+      if (await p.evaluate(() => App.state.arena.phase !== 'resolved')) await button(p.getByRole('dialog'),'Показати в залі').click();
       await wait(p,false); await screen('question',true);
     };
     const confirm = p.getByRole('dialog',{name:'Продовжити з відповіддю в залі?'});

@@ -181,7 +181,8 @@ int main(int argc,char **argv){
   // Moving on in the game ends the scene by itself.
   h.ok("{\"op\":\"next\"}");assert(h.g().block==1&&h.g().view==AutoView);
   h.ok("{\"op\":\"view\",\"view\":\"dice\"}");h.pick(0);assert(h.g().view==AutoView);h.ok("{\"op\":\"unselect\"}");
-  h.ok("{\"op\":\"view\",\"view\":\"scores\"}");h.pick(0);assert(h.g().view==ScoresView);h.ok("{\"op\":\"unselect\"}"); // ordinary views stay
+  h.ok("{\"op\":\"view\",\"view\":\"scores\"}");h.pick(0);assert(h.g().view==AutoView);h.ok("{\"op\":\"unselect\"}"); // a score table gives way to the new question
+  h.ok("{\"op\":\"view\",\"view\":\"logo\"}");h.pick(0);assert(h.g().view==LogoView);h.ok("{\"op\":\"unselect\"}"); // a deliberate splash stays
   h.ok("{\"op\":\"view\",\"view\":\"auto\"}");
   // Page 2 and the auction stay closed until enough questions are played.
   h.refused("{\"op\":\"select\",\"q\":20}","locked");h.refused("{\"op\":\"block\",\"block\":2}","locked");

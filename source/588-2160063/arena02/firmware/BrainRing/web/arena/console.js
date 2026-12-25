@@ -749,6 +749,11 @@ function rememberSelect(input, key) {
   input.addEventListener('change', () => App.selections.set(key, input.value));
   return input;
 }
+// «Недостатньо балів» does not say whose bid is too high.
+function bidRefused(r, team) {
+  const t = (App.state?.teams || [])[team];
+  if (r.err === 'funds' && t) toast(`${t.name}: ставка більша за рахунок. Можна поставити не більше ${Math.max(0, t.score)}.`, 6000, 'bad');
+}
 async function saveEntry(action, op, args, key, input) {
   if (input) {
     const value = entryNumber(op === 'mark' ? 'points' : op, input.value);
@@ -759,6 +764,7 @@ async function saveEntry(action, op, args, key, input) {
   // edit (even to the same value) made while the lamp was acknowledging it.
   const submitted = App.drafts.get(key);
   const r = await action(op, args);
+  if (op === 'bid') bidRefused(r, args.team);
   if (r.ok && clearDraft(key, submitted)) render();
 }
 // The commit buttons save what the host typed but did not save row by row:
@@ -784,7 +790,7 @@ async function flushDrafts(action, s, q, kind) {
     if (App.drafts.get(key) !== draft) { toast(ERR.stale, 3500, 'bad'); return null; }
     const r = kind === 'points' ? await action('mark', { q, team: i, mark: 'points', points: value }) :
       await action(kind, { q, team: i, value });
-    if (!r.ok) return null;
+    if (!r.ok) { if (kind === 'bid') bidRefused(r, i); return null; }
     if (!clearDraft(key, draft) && App.drafts.has(key)) { toast('Значення змінилося. Перевірте його й підтвердьте ще раз.', 3500, 'bad'); return null; }
     const now = App.state;
     if (!now || r.rev !== undefined && now.rev !== r.rev || now.boot !== s.boot || now.arena?.session !== s.arena.session || now.arena?.q !== q || now.arena.play !== s.arena.play) { toast(ERR.stale, 3500, 'bad'); return null; }
@@ -1514,7 +1520,7 @@ function renderArena(s) {
   if (!finished && !a.paused && a.abilities?.length) extra.append(abilitiesPanel(s));
   extra.append(journalPanel(s));
   const step = board && a.q < 0 ? block.rows?.[0] || 1 :
-    board && questionPresentation(s,a.q).hidePoints ? 1 : a.price || 1;
+    board && a.type !== 'cascade' && questionPresentation(s,a.q).hidePoints ? 1 : a.price || 1;
   const ceremony = inCeremony(a);
   // On a phone the stage manager must reach the next announcement before
   // the *private* standings. Keep a single action, not a second dock copy.
@@ -1582,7 +1588,7 @@ function boardStage(s, block) {
     correctAward(s),
     a.paused ? null : el('button', { class:'small', onclick:App.keys.pause, title:'Клавіша P' }, 'Пауза'));
   return el('div', { class:'live-main arena-stage ' + (grid ? 'is-board' : 'is-question') },
-    head, !a.technical ? questionSignal(s) : null,
+    head, !a.technical ? hallSignal() : null,
     !a.technical && a.phase === 'resolved' ? scoreStrip(s,App.receipt?.team) : null,
     grid ? boardPanel(s, block) : questionPanel(s),
     !grid && !a.paused ? boardQuestionControls(s) : null);
@@ -1598,6 +1604,12 @@ function scorePanel(s, step) {
     teamCards(s, a.paused ? {} : { floor: a.phase === 'answer' ? a.player : -1, adjust: (t, d) => act('score.adjust', { team: t, delta: d, q: a.q }), step: () => stepValue(step) }));
 }
 // What is happening now, in words a host reads at a glance.
+// Whether the buttons were already open for this question and clue.
+function triedNow(s) {
+  const a = s.arena, spot = `${scopeKey(s)}:${a.q}:${a.clue}`;
+  if (a.phase === 'open' || a.phase === 'answer') App.triedAt = spot;
+  return !a.paused && a.phase === 'ready' && App.triedAt === spot;
+}
 function phaseLine(s) {
   const a = s.arena, q = a.q;
   if (a.state === 'finished') return { text: 'Гру завершено' };
@@ -1605,7 +1617,8 @@ function phaseLine(s) {
   if (q < 0) { const b = a.header.blocks[a.block] || {}; return { text: b.kind === 'info' ? b.title || 'Заставка' : (a.status || []).some(x => x & 3) ? 'Готові до наступного питання' : 'Гра готова: почніть перше питання' }; }
   const team = s.teams[a.player];
   switch (a.phase) {
-    case 'ready': return { text: { written: 'Прочитайте завдання', numeric: 'Прочитайте завдання', auction: 'Аукціон: прочитайте тему', manual: 'Оцініть команди', info: 'Інформація для залу' }[a.type] || 'Читайте питання' };
+    case 'ready': if (triedNow(s)) return { text: 'Правильної відповіді немає' };
+      return { text: { written: 'Прочитайте завдання', numeric: 'Прочитайте завдання', auction: 'Аукціон: прочитайте тему', manual: 'Прочитайте завдання', info: 'Інформація для залу' }[a.type] || 'Читайте питання' };
     case 'open': return { text: a.rules && a.rules.buzzer === false ? 'Хто відповідає?' : 'Тисніть кнопки!', live: true };
     case 'answer': return { text: a.answerExpired ? `Час вийшов · ${team?.name || 'команда'}` : `Відповідає ${team ? team.name : 'команда'}`, color: team && team.color, live: true };
     case 'writing': return { text: 'Команди пишуть відповіді', live: true };
@@ -1649,7 +1662,7 @@ function stageCard(s, block, finished) {
   if (!a.technical && !quick) {
     const outcome = a.phase === 'resolved';
     const awarded = outcome && App.receipt && s.teams[App.receipt.team];
-    card.append(el('div',{class:'row stage-summary'}, questionSignal(s),
+    card.append(el('div',{class:'row stage-summary'}, hallSignal(),
       awarded ? el('strong',{class:'total-now'},'Рахунок: ' + plural(awarded.score,'бал','бали','балів')) : null));
     // A resumed or reloaded game may have no fresh award receipt.
     // Report the committed standings without guessing who just scored.
@@ -1756,9 +1769,20 @@ function dock(s) {
       if (target >= 0) {
         const title = a.header.blocks[target].title || 'Раунд ' + (target + 1);
         setDock([el('button', { class: 'primary big', 'data-focus': scopeKey(s) + ':round:' + target,
-          onclick: () => goToBoard(s, target) }, (target > a.block ? 'Далі: ' : 'Залишились питання: ') + title)]);
+          onclick: () => goToBoard(s, target) }, (target > a.block ? 'Далі: ' : 'Залишились питання: ') + title),
+          answerButton(s, true), boardResolved ? el('button', { class: 'big', onclick: () => goToBoard(s, a.block) }, 'Назад на поле') : null].filter(Boolean));
         return;
       }
+    }
+    // Nobody (or nobody right) after the buttons were open: go forward, do not
+    // offer the same buttons as the only way. The lamp says "ready" either way.
+    const spot = `${scopeKey(s)}:${q}`, tried = triedNow(s);
+    const moreClues = a.type === 'cascade' && a.clue + 1 < a.clues;
+    if (tried && moreClues) {
+      App.keys.explicit = false; App.keys.primary = () => act('clue.next');
+      setDock([el('button', { class: 'primary big', 'data-focus': spot + ':clue', onclick: App.keys.primary }, key('Наступна підказка', 'Пробіл')),
+        s.teams.some(t => t.active && t.eligible !== false) ? el('button', { class: 'big', onclick: () => act('next') }, 'Відкрити кнопки ще раз') : null, endQuestion(s)].filter(Boolean));
+      return;
     }
     const canFinish = !a.paused && lastBlock && !nextQuestion && ['idle', 'resolved'].includes(a.phase);
     const label = a.paused ? 'Продовжити' : boardResolved ? 'Назад на поле' : canFinish ? 'Завершити гру' : boardGrid ? null : block.kind === 'info' && q < 0 ? (a.block === 0 ? 'Почати гру' : 'Далі') : { idle: 'Наступне питання', ready: { buzzer: 'Відкрити кнопки', cascade: 'Відкрити кнопки', written: 'Почати відлік', numeric: 'Почати відлік', auction: 'Почати ставки', info: 'Далі', manual: 'Оцінити команди' }[a.type] || 'Далі', resolved: 'Наступне питання', writing: 'Зупинити час' }[a.phase];
@@ -1775,13 +1799,27 @@ function dock(s) {
       items.push(el('button', { class: 'primary big', 'data-focus': `${scopeKey(s)}:${q}:primary:${label}`,
         disabled: a.paused && !!clockPersistence(s), onclick: proceed }, key(label, App.keys.explicit ? null : 'Пробіл')));
     }
+    const reveal = answerButton(s, true);
+    if (reveal) { reveal.classList.add('big'); items.push(reveal); }
+    // A score table, prizes or a blackout stay in the hall until sent away.
+    if (q < 0 && !a.paused && a.view && !['auto', 'final'].includes(a.view) && !openingBlock(a))
+      items.push(el('button', { class: 'big', 'data-focus': scopeKey(s) + ':stage', onclick: () => returnToGame(s) }, boardGrid ? 'Повернути поле в зал' : 'Повернути гру в зал'));
     if (boardGrid && !a.paused && !canFinish) items.push(el('span', { class: 'muted board-instruction' }, nextQuestion ? 'Оберіть питання на полі' : 'Поле зіграно. Оберіть інше поле.'));
     if (!a.paused && a.phase === 'open') items.push(el('button', { class: 'big', onclick: () => act('capture.close') }, 'Ніхто не відповів'));
+    if (!a.paused && q >= 0 && a.phase !== 'resolved' && (block.kind === 'board' || tried)) items.push(endQuestion(s));
     items.push(el('span', { class: 'grow' }));
   }
   if (!a.paused && q >= 0 && a.type === 'cascade' && a.clues && a.clue + 1 < a.clues && ['ready', 'open', 'answer'].includes(a.phase)) items.push(el('button', { class:'advance-clue', 'data-focus': `${scopeKey(s)}:${q}:clue`, onclick: () => act('clue.next') }, 'Наступна підказка'));
   if (!a.paused && ((a.timer && a.timer.running && a.timer.left > 0) || (a.consult && a.consult.left > 0))) items.push(el('button', { class:'extend-time', 'data-focus': `${scopeKey(s)}:${q}:extend`, onclick: () => act('timer.add', { seconds: 10 }), title: 'Додати 10 секунд до поточного таймера' }, '+10 с'));
   setDock(items.some(item => item && (item.tagName === 'BUTTON' || item.querySelector && item.querySelector('button'))) ? items : null);
+}
+// Closes the question without points; the answer and the way back to the board follow.
+function endQuestion(s) {
+  const a = s.arena, board = a.header.blocks[a.block]?.kind === 'board', args = { q: a.q }, tried = triedNow(s);
+  if (board) args.board = a.block;
+  // Before the buttons were open an untouched card simply goes back unplayed.
+  return el('button', { class: 'big', 'data-focus': `${scopeKey(s)}:${a.q}:end`,
+    onclick: () => board && !tried ? goToBoard(s, a.block) : actionFor(s)('question.close', args) }, board ? 'Назад на поле' : 'Завершити питання');
 }
 function gameControls(s, block) {
   const act = actionFor(s);
@@ -1796,7 +1834,7 @@ function gameControls(s, block) {
   }
   row.append(el('span', { class: 'grow' }));
   const boardTabsOnly = block.kind === 'board' && h.blocks.every(b => b.kind === 'board');
-  if (h.blocks.length > 1 && !boardTabsOnly && (block.kind === 'board' || ['idle', 'resolved'].includes(a.phase))) row.append(el('label', { class: 'inline' }, 'Раунд', el('select', { 'data-focus': `${scopeKey(s)}:block`, onchange: async e => {
+  if (h.blocks.length > 1 && !boardTabsOnly && (block.kind === 'board' ? q < 0 : ['idle', 'resolved'].includes(a.phase))) row.append(el('label', { class: 'inline' }, 'Раунд', el('select', { 'data-focus': `${scopeKey(s)}:block`, onchange: async e => {
     const select = e.target, target = Number(select.value);
     if (block.kind === 'board') { await goToBoard(s, target); if (select.isConnected && App.state.arena) select.value = String(App.state.arena.block); }
     else act('block', { block: target });
@@ -1836,14 +1874,8 @@ function revealControls(s) {
   if (answer) controls.push(answer);
   return controls;
 }
-// Once judged, the host can show the answer or advance. Put the one reveal
-// next to the confirmed hall signal, not underneath a variable-length question.
-// Before judgement keep it below the private hint, with its confirmation.
-function questionSignal(s) {
-  const answer = answerButton(s, true);
-  return answer ? el('div', {class:'result-output', role:'group', 'aria-label':'Екран залу'},
-    hallSignal(), answer) : hallSignal();
-}
+// Once judged, the host can show the answer or advance: both sit in the dock.
+// Before judgement the reveal stays below the private hint, with its confirmation.
 function answerButton(s, atResult) {
   const a = s.arena;
   const resolved = a.phase === 'resolved' && a.scenario !== QUICK_ID;
@@ -1874,13 +1906,11 @@ function nextUnplayedBlock(a) {
 }
 function boardQuestionControls(s) {
   const a = s.arena;
-  // Usually the dock returns to this board. Once it leads to a new round,
-  // retain a secondary way to inspect or replay the current board.
-  const transfer = !a.paused && a.phase === 'resolved' &&
-    !a.questions.some((row, i) => row[1] === a.block && !a.status[i]) && nextUnplayedBlock(a) >= 0;
+  // The way back to the board has one place, the dock. While a team is being
+  // judged (or the game is paused) the dock holds the verdict: keep it here.
   return el('div', { class:'panel row question-tools' },
     questionOutput(s),
-    (a.phase !== 'resolved' || transfer) ? el('button', {class:'ghost', 'data-focus':`${scopeKey(s)}:${a.q}:back`,
+    a.phase !== 'resolved' && (a.paused || a.phase === 'answer' || a.phase === 'open' && a.rules?.buzzer === false) ? el('button', {class:'ghost', 'data-focus':`${scopeKey(s)}:${a.q}:back`,
       onclick:() => goToBoard(s, a.block)}, 'Назад на поле') : null);
 }
 // The lamp, not a local counter, owns the cue. Reading a saved stage is
@@ -2063,7 +2093,7 @@ function publicPanel(s, opening) {
   const hint = cur !== 'final' && awardsPending(a) ?
     '«Повернути оголошення» покаже лише вже відкриті місця.' : cur === 'final' && finished ? (a.stage?.final?.shown < a.stage?.final?.total ?
     'У залі видно лише відкриті місця. «Підсумки» покаже всю таблицю.' : 'Усі місця відкрито.') : cur === 'auto' ? (finished ? '«Підсумки» відкривають повний рахунок.' : a.paused ? 'Гра залишається на паузі.' : 'У режимі «Гра» сигнал для залу змінюється разом із грою.') :
-    !finished && SCENES.includes(a.view) ? 'Сцена зникне, коли оберете наступне питання.' : `Щоб повернутися, натисніть «${names.auto}».`;
+    !finished && [...SCENES, 'scores', 'board'].includes(a.view) && a.q < 0 ? 'Сцена зникне, коли оберете наступне питання.' : `Щоб повернутися, натисніть «${names.auto}».`;
   return el('div', { class: 'panel' + (ceremony ? '' : ' hall-panel') + (finished ? ' awards' : '') },
     el('h2', {}, 'Екран залу'),
     finished ? finalRow : null, output,
@@ -2417,7 +2447,7 @@ function abilitiesPanel(s) {
     const target = blockCard && ab.target === 'chosen' ? rememberSelect(el('select', { 'aria-label': 'Кого блокує карта' }, el('option', { value: -1 }, 'Кого блокуємо?'), s.teams.map((t, i) => el('option', { value: i }, t.name))), `abilityTarget.${ab.id}`) : null;
     const held = holder ? ((holder.cards || []).find(c => c[0] === index) || [index, 0, 0])[1] : null;
     const when = abilityWhen(a, ab, chosen);
-    const notNow = !!when || held === 0;
+    const notNow = !!when || !held, poor = !holder || holder.score < ab.cost;
     const use = () => {
       if (target && Number(target.value) < 0) { toast('Оберіть команду, яку блокує карта.'); return; }
       if (target && Number(target.value) === Number(team.value)) { toast('Команда не може заблокувати сама себе.'); return; }
@@ -2429,8 +2459,8 @@ function abilitiesPanel(s) {
         held !== null ? el('div', { class: 'small-text ' + (held ? '' : 'muted') }, held ? `У команди: ${held}` : 'У команди немає цієї карти') : null),
       el('div', { class: 'row' }, target,
         el('button', { class: 'small primary', disabled: notNow, onclick: use }, 'Зіграти'),
-        ab.cost ? el('button', { class: 'small', onclick: () => cardAction('ability.buy', ab) }, `Купити`) : null,
-        el('button', { class: 'small ghost', onclick: () => cardAction('ability.grant', ab, { count: 1 }), title: 'Дати карту безкоштовно' }, 'Видати'))));
+        ab.cost ? el('button', { class: 'small', disabled: poor, title: holder && poor ? 'У команди не вистачає балів' : null, onclick: () => cardAction('ability.buy', ab) }, `Купити`) : null,
+        el('button', { class: 'small ghost', disabled: !holder, onclick: () => cardAction('ability.grant', ab, { count: 1 }), title: 'Дати карту безкоштовно' }, 'Видати'))));
   }
   return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, 'Карти'), el('label', { class: 'inline' }, 'Грає', team)), list);
 }
@@ -2786,7 +2816,7 @@ async function importGameFile(file) {
   }
   if (missing.length && !await ask('Не всі медіа доступні', `Гра імпортується без цих файлів: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}. Продовжити?`, 'Імпортувати без файлів')) return false;
   const saved = await saveGameToLamp(pkg);
-  if (saved) { App.program = null; Shelf.wanted = pkg.id; toast(`Гру «${pkg.title || pkg.id}» додано на лампу`, 3500, 'library-added'); await loadLibrary(true); if (App.tab === 'library') renderLibrary(); else showTab('game'); }
+  if (saved) { App.program = null; Shelf.wanted = pkg.id; toast(`Гру «${pkg.title || pkg.id}» додано на лампу`, 3500, 'library-added'); await loadLibrary(true); if (App.tab === 'library') renderLibrary(); else { showTab('game'); document.querySelector('#tab-game .game-card button.primary')?.scrollIntoView({ block: 'center' }); } }
   return saved;
 }
 // Pictures and videos of an original game sit next to its game.json; keep them

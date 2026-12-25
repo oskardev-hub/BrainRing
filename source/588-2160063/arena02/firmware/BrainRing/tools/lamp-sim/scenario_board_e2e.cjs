@@ -74,7 +74,7 @@ async function main() {
     assert.equal(await p.locator('details.host-answer .answer').isVisible(), false);
     assert.equal((await hall.locator('body').innerText()).includes('SECRET_'), false);
     const beforeUntouchedBack = commands.length;
-    await p.locator('.question-tools').getByRole('button', { name: 'Назад на поле', exact: true }).click();
+    await p.locator('#dock').getByRole('button', { name: 'Назад на поле', exact: true }).click();
     await p.waitForFunction(() => App.state.arena.q === -1 && !App.busy);
     assert.equal(await p.evaluate(() => App.state.arena.status[0] & 3), 0);
     assert.deepEqual(commands.slice(beforeUntouchedBack).map(c => c.op), ['unselect']);
@@ -85,10 +85,10 @@ async function main() {
     await p.waitForFunction(() => App.state.arena.q === 1 && !App.busy);
     await p.locator('#dock button.primary').click();
     await p.waitForFunction(() => App.state.arena.phase === 'open' && !App.busy);
-    await p.locator('.question-tools').getByRole('button', { name: 'Назад на поле', exact: true }).click();
+    await p.locator('#dock').getByRole('button', { name: 'Назад на поле', exact: true }).click();
     await p.locator('.modal').getByRole('button', { name: 'Скасувати', exact: true }).click();
     assert.equal(await p.evaluate(() => App.state.arena.phase), 'open');
-    await p.locator('.question-tools').getByRole('button', { name: 'Назад на поле', exact: true }).click();
+    await p.locator('#dock').getByRole('button', { name: 'Назад на поле', exact: true }).click();
     await fetch(base + '/sim/press', { method: 'POST', body: 'team=1' });
     await p.waitForFunction(() => App.state.arena.phase === 'answer');
     await p.locator('.modal').getByRole('button', { name: 'На поле', exact: true }).click();
@@ -174,7 +174,7 @@ async function main() {
     await p.locator('details.host-answer > summary').click();
     await shot(p, 'board-phone-notes');
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'expanded host notes must wrap on phone');
-    await p.locator('.question-tools').getByRole('button', { name: 'Назад на поле', exact: true }).click();
+    await p.locator('#dock').getByRole('button', { name: 'Назад на поле', exact: true }).click();
     await p.waitForFunction(() => App.state.arena.q === -1 && !App.busy);
     // A successful save alone must not replace controls or lose keyboard focus.
     await p.evaluate(async () => {

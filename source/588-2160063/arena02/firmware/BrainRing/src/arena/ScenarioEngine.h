@@ -347,6 +347,9 @@ inline Result select(Game &g,ControllerCore &c,const Package &p,int q,bool repla
   for(unsigned t=0;t<MaxTeams;++t)if(net[t]<-netLimit||net[t]>netLimit)return BadArg;
   retirePreviousPlay(g,p,q);
   const auto &ref=p.questions[q];g.q=int16_t(q);enterBlock(g,ref.block);g.phase=Ready;
+  // A score table shown between questions must not hide the new one. A logo
+  // or a blackout is deliberate and stays until the host lifts it.
+  if(g.view==ScoresView||g.view==BoardView)g.view=AutoView;
   // Each newly selected question consumes one pending Block turn per team.
   g.show.sitOut=g.show.carried=g.show.consumed=0;
   for(unsigned t=0;t<g.teams;++t)if(g.show.blockLeft[t]){--g.show.blockLeft[t];g.show.carried|=1u<<t;}

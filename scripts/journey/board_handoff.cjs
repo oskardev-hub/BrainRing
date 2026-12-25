@@ -70,7 +70,7 @@ async function transfers(p,sim) {
   await shot(p,'next-auction');
   // Returning to a completed page intentionally should still offer the
   // remaining section, but not until after a deliberately selected replay.
-  await button(p.locator('.question-tools'),'Назад на поле').click();
+  await button(p.locator('#dock'),'Назад на поле').click();
   await phase(p,-1,'idle',1);
   await p.locator('.board-page').first().click(); await phase(p,-1,'idle',0);
   assert.match(await primary(p).innerText(),/Далі: Аукціон/);

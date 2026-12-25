@@ -614,6 +614,23 @@ public class LiveStageFlowTest {
     return entries;
   }
 
+  @Test public void clueCardAfterSilenceMovesOnAndReturnsToTheBoard() throws Exception {
+    form("cascade","open",null);
+    arena.put("block",0).put("clue",0).put("clues",4).put("circle",1).put("status",new JSONArray().put(0));
+    arena.put("header",new JSONObject().put("blocks",new JSONArray().put(new JSONObject().put("kind","board").put("title","Поле 1"))));
+    render();
+    assertTrue(shown("Ніхто не відповів").isEnabled());
+    // The lamp waits with the same phase as before the buttons were open.
+    arena.put("phase","ready"); render();
+    shown("Правильної відповіді немає");
+    assertTrue(shown("Кнопки ще раз").isEnabled());
+    assertTrue(((TextView)getField(app.remote,"primary")).getText().toString().equals("Наступна підказка"));
+    shown("Назад на поле").performClick();
+    JSONObject cmd=posted();
+    assertEquals("question.close",cmd.getString("op"));
+    assertEquals(0,cmd.getInt("q")); assertEquals(0,cmd.getInt("board"));
+  }
+
   private JSONObject auction(boolean each) throws Exception {
     return new JSONObject().put("stake","points").put("win","bid").put("step",each?1:50).put("judge",each?"each":"best");
   }

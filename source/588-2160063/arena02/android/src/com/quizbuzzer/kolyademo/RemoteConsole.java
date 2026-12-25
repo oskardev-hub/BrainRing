@@ -1128,8 +1128,37 @@ final class RemoteConsole {
         .setNegativeButton("Скасувати", null));
   }
 
+  /** Whether the buttons were already open for this question and clue: the lamp says "ready" either way. */
+  private String triedAt = "";
+  private boolean tried(JSONObject a) {
+    String spot = state.optLong("boot") + ":" + a.optLong("session") + ":" + a.optInt("q") + ":" + a.optInt("clue");
+    if ("open".equals(a.optString("phase")) || "answer".equals(a.optString("phase"))) triedAt = spot;
+    return "ready".equals(a.optString("phase")) && !a.optBoolean("paused") && spot.equals(triedAt);
+  }
+
+  /** Leaves an unfinished question: an untouched card goes back unplayed, any other counts as played. */
+  private void endQuestion() {
+    JSONObject a = arena(); final RemoteScope decided = scopeNow();
+    if (a == null || decided == null) return;
+    JSONObject block = RemotePresentation.block(a);
+    boolean board = block != null && "board".equals(block.optString("kind"));
+    JSONArray status = a.optJSONArray("status");
+    int q = a.optInt("q", -1), played = status == null ? 0 : status.optInt(q) & 3;
+    if (board && "ready".equals(a.optString("phase")) && !tried(a) && played == 0 && a.optInt("clue") == 0 && a.optInt("circle", 1) <= 1) {
+      command(decided, "unselect", null, null); return;
+    }
+    final JSONObject args = new JSONObject();
+    try { args.put("q", q); if (board) args.put("board", a.optInt("block")); } catch (org.json.JSONException ignored) {}
+    if (tried(a)) { command(decided, "question.close", args, null); return; }
+    confirm(decided, new ProductDialog.Builder(host, R.style.ProductDialog).setTitle("Завершити питання?")
+        .setMessage("Питання буде позначено як зігране. Уже нараховані бали залишаться.")
+        .setPositiveButton("Завершити", (d, w) -> command(decided, "question.close", args, null))
+        .setNegativeButton("Скасувати", null));
+  }
+
   private void primaryAction() {
     JSONObject a = arena(); if (a == null) return;
+    if (tried(a) && RemotePresentation.nextClue(a)) { command("clue.next", null, null); return; }
     RemotePresentation.Action action = RemotePresentation.action(a);
     if (entries!=null) {
       editor.submit(scopeNow(),entries);
@@ -1671,6 +1700,7 @@ final class RemoteConsole {
     } else if ("open".equals(phase)) setPhase("Відповіді відкрито", "",
         RemotePresentation.action(a) == RemotePresentation.Action.MANUAL ?
             "Без кнопок · оберіть команду вручну" : "Команди тиснуть кнопки", UiPalette.SUCCESS_SOFT, UiPalette.SUCCESS);
+    else if (tried(a)) setPhase("Правильної відповіді немає", "", RemotePresentation.nextClue(a) ? "Відкрийте наступну підказку або завершіть питання." : "Відкрийте кнопки ще раз або завершіть питання.", host.SOFT, host.INK);
     else if ("ready".equals(phase)) setPhase(questionSealed ? "Почніть ставки" : "Прочитайте питання", "",
         questionSealed ? "Спочатку зберіть ставки команд." : "Прийом відповідей ще закритий", host.SOFT, host.INK);
     else if (entries!=null) setPhase(entries.title(),"",questionSealed ?
@@ -1757,6 +1787,8 @@ final class RemoteConsole {
       label=entries.commitLabel()+" · "+entries.filled+" з "+entries.rows.size();
       ready=ready && entries.canCommit();
     }
+    boolean again = !reconnect && !finished && tried(a), onward = again && RemotePresentation.nextClue(a);
+    if (onward) { label = "Наступна підказка"; nextClue.setVisibility(View.GONE); }
     primary.setVisibility(!answering && !label.isEmpty() ? View.VISIBLE : View.GONE);
     primary.setText(label);
     primary.setEnabled(ready && !unconfirmedClockSave); primary.setAlpha(primary.isEnabled() ? 1f : .5f);
@@ -1770,6 +1802,9 @@ final class RemoteConsole {
       else secondary("Завершити гру",ready,this::confirmFinish);
     }
     if (!finished && !paused && !reconnect) {
+      if (onward) secondary("Кнопки ще раз", ready, () -> command("next", null, null));
+      if (board && q >= 0 && !answering && !"resolved".equals(phase)) secondary("Назад на поле", ready, this::endQuestion);
+      else if (again) secondary("Завершити питання", ready, this::endQuestion);
       if ("open".equals(phase)) secondary("Ніхто не відповів", ready, () -> command("capture.close", null, null));
       if (running && !inHand) secondary("+10 с",ready,this::extendClock);
     }
