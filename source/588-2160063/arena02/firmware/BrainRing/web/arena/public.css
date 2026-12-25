@@ -594,3 +594,5 @@ body[data-pulse=no] #screen:after{--live:#ff4054}
 
 @keyframes overtimeGlow{0%,100%{opacity:.85}50%{opacity:.24}}
 @media(prefers-reduced-motion:no-preference){body.expired[data-lamp=team] #screen:after{animation:overtimeGlow 1.8s ease-in-out infinite}}
+/* Two teams on one place is a draw, not a mistake in the numbers. */
+.final-row .tie{display:inline-block;margin-left:.7em;padding:.15em .6em;border:1px solid currentColor;border-radius:99px;font:700 .5em/1.3 var(--text);opacity:.75;vertical-align:middle}

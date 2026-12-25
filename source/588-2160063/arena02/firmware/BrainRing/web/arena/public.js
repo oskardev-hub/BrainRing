@@ -1115,7 +1115,7 @@
       h('div', { class: 'final-list' + (f.total > 4 ? ' compact' : ''), style: { '--cols': f.total > 18 ? 4 : f.total > 10 ? 3 : 2 } },
         hiddenCount ? Array.from({ length: Math.min(hiddenCount, 3) }, (_, i) => h('div', { class: 'final-row hidden' }, h('span', { class: 'place' }, '?'), h('b', {}, '· · ·'))).reverse() : null,
         rows.map((r, i) => { const t = s.teams[r.team]; return h('div', { class: 'final-row p' + Math.min(r.place, 4) + (r.place === 1 && !hiddenCount ? ' first' : '') + (i === 0 ? ' fresh' : ''), style: { '--c': t.color } },
-          h('span', { class: 'place' }, String(r.place)), h('b', {}, t.name), r.prize ? h('em', {}, r.prize) : h('span'), points(r.score, 'pts')); }))), confetti];
+          h('span', { class: 'place' }, String(r.place)), h('b', {}, t.name, rows.some((x, k) => k !== i && x.place === r.place) ? h('small', { class: 'tie' }, 'нічия') : null), r.prize ? h('em', {}, r.prize) : h('span'), points(r.score, 'pts')); }))), confetti];
   }
   function prizeScene(s) {
     const list = (s.stage && s.stage.prizes) || [];
