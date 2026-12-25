@@ -54,10 +54,9 @@ int main(){using namespace BrainRadio;
  assert(charge.render(530,pixels,4,50)&&pixels[0]==0&&pixels[1]==batteryColor(50));
  assert(charge.render(890,pixels,4,-1)&&pixels[3]==ChargeIndicator::unknownChargeColor);
  assert(charge.render(1070,pixels,4,20)&&pixels[2]==batteryColor(20)&&pixels[3]==0);
- // Charging during a game: always without a game, briefly between questions, never over a press.
- assert(charge.covers(350,false,false)&&charge.covers(400,true,false)&&!charge.covers(400,true,true));
- assert(!charge.covers(350+ChargeIndicator::shareMs,true,false)&&charge.covers(350+ChargeIndicator::sharePeriodMs,true,false));
- assert(!ChargeIndicator().covers(400,false,false));
+ // Charging: always without a game; in a game only after a minute when nothing happens at all.
+ assert(charge.covers(false,false,0)&&!charge.covers(true,false,0)&&!charge.covers(true,false,59999)&&charge.covers(true,false,60000));
+ assert(!charge.covers(true,true,90000)&&!ChargeIndicator().covers(false,false,90000));
  assert(!charge.poll(1100,ChargeState::Full));
  assert(charge.poll(1350,ChargeState::Full));
  assert(charge.render(1350,pixels,4,50)&&pixels[0]==0x000c00&&pixels[3]==pixels[0]);

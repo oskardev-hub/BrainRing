@@ -22,9 +22,10 @@ const HtmlGame = (() => {
     const crash = e => problem(e && e.message || e, e && e.stack);
     // A handler that returns false asks the base to stay silent about this event.
     const emit = (name, data) => { let loud = true; for (const fn of handlers[name] || []) try { if (fn(data) === false) loud = false; } catch (e) { crash(e); } return loud; };
-    // What every game shows even when its author forgot: false start, who answers, time is up.
-    let plaque = null, gone = 0;
-    const show = (title, team, ms) => {
+    // What every game shows even when its author forgot: open buttons, false start, who
+    // answers, right or wrong with the points, the last seconds, time is up, pause.
+    let plaque = null, gone = 0, count = 0, left = 0, halted = false;
+    const show = (title, team, ms, color, more) => {
       if (!plaque || !plaque.isConnected) {
         plaque = document.createElement('div'); plaque.id = 'br-base'; plaque.setAttribute('role', 'status');
         plaque.style.cssText = 'all:initial;position:fixed;z-index:2147483647;left:0;right:0;top:4vh;display:flex;justify-content:center;pointer-events:none';
@@ -32,15 +33,31 @@ const HtmlGame = (() => {
         document.documentElement.append(plaque);
       }
       const box = plaque.shadowRoot.querySelector('div'), next = box.cloneNode(true); box.replaceWith(next); // the animation starts again
-      next.style.setProperty('--c', title === 'Фальстарт!' ? '#ff3b4e' : team ? team.color : '#ffd23f');
-      next.querySelector('b').textContent = title; next.querySelector('span').textContent = team ? team.name : '';
-      clearTimeout(gone); gone = setTimeout(() => plaque.remove(), ms);
+      next.style.setProperty('--c', color || (team ? team.color : '#ffd23f'));
+      next.querySelector('b').textContent = title; next.querySelector('span').textContent = [team && team.name, more].filter(Boolean).join(' · ');
+      clearTimeout(gone); if (ms) gone = setTimeout(() => plaque.remove(), ms);
+    };
+    // The ready show has its own press, clock and verdict.
+    const bare = () => !window.Scena, points = n => (n > 0 ? '+' : '−') + Math.abs(n);
+    const clock = seconds => {
+      clearInterval(count); left = Number(seconds) || 0;
+      if (left && bare()) count = setInterval(() => { if (halted) return; if (--left < 1) clearInterval(count); else if (left < 6) show(String(left), null, 1100); }, 1000);
+    };
+    const tell = (op, o) => { send(op, o); said(op, o); }, said = (op, o) => {
+      if (!bare()) return;
+      const team = teams.find(t => t.id === o.team);
+      if (op === 'open') { clock(o.seconds); show('Тисніть!', null, 1500, '#5be08a'); }
+      else if (op === 'verdict' && team) { clock(0); show(o.ok ? 'Правильно!' : 'Неправильно', team, 2600, o.ok ? '#5be08a' : '#ff3b4e', o.delta ? points(o.delta) : ''); }
+      else if (op === 'score' && team && o.delta) show(points(o.delta), team, 2200);
+      else if (op === 'active' && team && !o.on) show('Вибуває', team, 2600, '#ff3b4e');
     };
     const base = (op, data) => {
-      const loud = emit(op, data), team = data && teams.find(t => t.id === data.team), own = window.Scena; // the ready show has its own big press and clock
-      if (op === 'falseStart' && loud) { show('Фальстарт!', team, 2600); send('early', { team: data.team, handled: !!(handlers.falseStart || []).length }); }
-      else if (op === 'press' && loud && !own) show(data.place > 1 ? data.place + '-ті натиснули' : 'Відповідають', team, 2600);
-      else if (op === 'closed' && loud && !own && data.reason === 'time') show('Час вийшов', null, 2000);
+      const loud = emit(op, data), team = data && teams.find(t => t.id === data.team);
+      if (op === 'falseStart' && loud) { show('Фальстарт!', team, 2600, '#ff3b4e'); send('early', { team: data.team, handled: !!(handlers.falseStart || []).length }); }
+      else if (op === 'pause') { halted = true; show('Пауза', null, 0); }
+      else if (op === 'resume') { halted = false; if (plaque) plaque.remove(); }
+      else if (op === 'press') { clock(0); if (loud && bare()) show(data.place > 1 ? data.place + '-ті натиснули' : 'Відповідають', team, 2600); }
+      else if (op === 'closed' || op === 'time') { clock(0); if (loud && bare() && data.reason !== 'all') show('Час вийшов', null, 2000); }
     };
     // One name for every way to write an address: ./a, /a, x/../a, a?v=2, a full
     // address of this page, %20, another letter case or another Unicode form.
@@ -81,12 +98,12 @@ const HtmlGame = (() => {
       team: id => plain(teams.find(t => t.id === id)),
       ready(fn) { ready = fn; if (started) begin(); },
       on(name, fn) { if (name === 'key' || name === 'tap') send('listen'); if (!EVENTS.includes(name)) problem('Невідома подія «' + name + '». Є: ' + EVENTS.join(', '), 'BR.on'); (handlers[name] = handlers[name] || []).push(fn); },
-      buttons: { open: o => send('open', o || {}), close: () => send('close') },
-      timer: { start: seconds => send('timer', { seconds }), stop: () => send('timer', { seconds: 0 }), add: seconds => send('more', { seconds }) },
-      right: (team, points, reason) => send('verdict', { team, delta: points || 0, reason, ok: true }),
-      wrong: (team, points, reason) => send('verdict', { team, delta: -(points || 0), reason, ok: false }),
-      score: (team, delta, reason) => send('score', { team, delta, reason }),
-      active: (team, on) => send('active', { team, on: !!on }),
+      buttons: { open: o => { send('open', o || {}); said('open', o || {}); }, close: () => { clock(0); send('close'); } },
+      timer: { start: seconds => { send('timer', { seconds }); clock(seconds); }, stop: () => { send('timer', { seconds: 0 }); clock(0); }, add: seconds => { send('more', { seconds }); if (left > 0) left += Number(seconds) || 0; } },
+      right: (team, points, reason) => tell('verdict', { team, delta: points || 0, reason, ok: true }),
+      wrong: (team, points, reason) => tell('verdict', { team, delta: -(points || 0), reason, ok: false }),
+      score: (team, delta, reason) => tell('score', { team, delta, reason }),
+      active: (team, on) => tell('active', { team, on: !!on }),
       host: panel => send('host', panel), keys: list => send('keys', list || []), save: data => send('save', data), finish: () => send('finish'), file
     };
     window.BR = new Proxy(BR, { get(t, k) {

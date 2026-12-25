@@ -14,7 +14,7 @@ static constexpr uint32_t NAP_RELEASE=2160082; // first button release that naps
 // Lamp side: when is "rest" allowed. `quiet` = time since the last press,
 // command or opened pult; `game` = a game is on the screen, even a paused one.
 struct RestPolicy {
- static constexpr uint32_t IDLE_MS=600000,GAME_MS=1800000;
+ static constexpr uint32_t IDLE_MS=300000,GAME_MS=1800000;
  static bool allowed(bool busy,bool game,uint32_t quiet){return !busy&&quiet>=(game?GAME_MS:IDLE_MS);}
 };
 

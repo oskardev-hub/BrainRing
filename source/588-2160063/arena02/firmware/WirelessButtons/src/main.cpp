@@ -367,7 +367,7 @@ void updateLed(uint32_t now){
  const bool game=!chargeOnly&&(gestures||(assignedLink()&&(stateFresh?stage!=Standby&&stage!=Results:quiz)));
  const bool moment=gestures||(stateFresh?(stage!=Reading&&stage!=Between)||
    (oneShot(indicatorState.cue)&&uint32_t(now-indicatorState.eventAt)<indicatorCueDuration(indicatorState.cue)):activeQuestion());
- const bool chargingFrame=chargeIndicator.covers(now,game,moment)&&chargeIndicator.render(now,pixels,buttonLedCount,batteryPercent(batteryTelemetry.value()));
+ const bool chargingFrame=chargeIndicator.covers(game,moment,stateFresh?now-(oneShot(indicatorState.cue)&&indicatorState.eventAt-indicatorState.stageAt<0x80000000u?indicatorState.eventAt:indicatorState.stageAt):0)&&chargeIndicator.render(now,pixels,buttonLedCount,batteryPercent(batteryTelemetry.value()));
  bool lit=false,changed=first||ledOverride;
  for(unsigned i=0;i<buttonLedCount;i++){
    if(effectFrame&&!chargingFrame)pixels[i]=ButtonGamma::render(pixels[i],effectBrightness);
