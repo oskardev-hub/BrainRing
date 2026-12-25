@@ -2,7 +2,7 @@
 
 ## Гра від ШІ · 24.12.2026
 
-`ai_kit_test`: три приклади до фіналу, випадкове проходження, ізоляція, звіт про помилки, фото, відео зі звуком і заставка натискання, модулі, Worker, WebAssembly, 32 команди. `web_ai_game_e2e`: перше натискання, повтор без команди, фальстарт, пауза, виправлення рахунку, вікно залу, перезапуск пульта й лампи, другий пульт, вибування, порядок усіх. Лише симулятор. Не перевірено: лампа, радіокнопки, проєктор, Android WebView, відповідь справжнього ChatGPT.
+`ai_kit_test`: чотири приклади до фіналу, випадкове проходження, ізоляція, звіт про помилки, фото, відео зі звуком і заставка натискання, модулі, Worker, WebAssembly, 32 команди. `web_ai_game_e2e`: перше натискання, повтор без команди, фальстарт, пауза, виправлення рахунку, вікно залу, перезапуск пульта й лампи, другий пульт, вибування, порядок усіх. Лише симулятор. Не перевірено: лампа, радіокнопки, проєктор, Android WebView, відповідь справжнього ChatGPT.
 
 ## Android 630 · 2026-12-24
 Show the signed firmware catalogue while disconnected without enabling installation. Read mutable pointers from OTA with GitHub fallback. Acknowledge the release card on app entry and on opening Updates. Keep the ordinary Bluetooth foreground service for background use and retain transfer leases. SoftwareUpdateUiTest and AccessNotificationsIsolationTest cover offline display and selective cancellation. Physical device testing pending.

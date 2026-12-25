@@ -61,7 +61,7 @@ def build_kit(samples=False):
         if p.is_file() and p.name != "proba.src.html" and "__pycache__" not in p.parts:
             kit[p.relative_to(root).as_posix()] = p.read_bytes()
     games = []
-    for name in ("gra", "pryklady/koleso", "pryklady/aukcion"):
+    for name in ("gra", "pryklady/velyka", "pryklady/koleso", "pryklady/aukcion"):
         files, meta, bad, _ = pack.check(root / name)
         if bad:
             raise RuntimeError("ai-kit/%s: %s" % (name, "; ".join(bad)))

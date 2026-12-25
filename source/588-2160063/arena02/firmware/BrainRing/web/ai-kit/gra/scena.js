@@ -3,7 +3,7 @@
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const Scena = (() => {
   const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let shown = '', player = null, scores = {}, photos = {}, splash = null, ctx = null, music = null;
+  let shown = '', last = {}, source = '', player = null, scores = {}, photos = {}, splash = null, ctx = null, music = null;
   const start = m => m.play().catch(e => { if (e.name !== 'NotAllowedError') return; m.muted = true; m.play().catch(() => {}); }); // звук ще заборонено: граємо без нього
 
   // Вбудовані звуки без файлів: press, ok, bad, open, win. Або шлях до файлу.
@@ -26,15 +26,24 @@ const Scena = (() => {
   function show(o, extra = {}) {
     const key = JSON.stringify(o); if (key === shown) return; shown = key;
     const size = t => { const n = String(t).length; return n > 160 ? 3.8 : n > 90 ? 5 : n > 45 ? 6.2 : n > 18 ? 8 : 11; };
-    const media = o.video ? `<video class="media" src="${esc(o.video)}" playsinline ${o.loop ? 'loop' : ''}></video>` : o.image ? `<img class="media" src="${esc(o.image)}" alt="">` : '';
+    const prev = last, reveal = o.reveal; last = o;
+    const order = reveal && [...Array(reveal.of).keys()].sort((a, b) => (a * 7919 + 13) % 101 - (b * 7919 + 13) % 101); // той самий порядок плиток щоразу
+    const media = reveal ? `<div class="media cover"><img src="${esc(o.image)}" alt=""><div style="--n:${Math.ceil(Math.sqrt(reveal.of * 1.4))}">${order.map((_, i) => { const at = order.indexOf(i); return `<i class="${at < reveal.open ? at === reveal.open - 1 ? 'now' : 'gone' : ''}"></i>`; }).join('')}</div></div>` : o.video ? `<video class="media" src="${esc(o.video)}" playsinline ${o.loop ? 'loop' : ''}></video>` : o.image ? `<img class="media" src="${esc(o.image)}" alt="">` : '';
     const words = (o.kicker ? `<p class="kicker">${esc(o.kicker)}</p>` : '') + (o.title ? `<h1 class="title" style="--size:${o.size || size(o.title) * (media || extra.left ? .8 : 1)}">${esc(o.title)}</h1>` : '') + (o.text ? `<p class="note">${esc(o.text)}</p>` : '') +
       (o.options ? `<div class="options">${o.options.map((x, i) => `<div class="option${o.right === i ? ' right' : ''}">${esc(x)}</div>`).join('')}</div>` : '') +
+      (o.list ? `<ol class="list">${o.list.map((x, i) => `<li class="${x.open ? prev.list?.[i] && !prev.list[i].open ? 'open now' : 'open' : ''}"><span>${x.open ? esc(x.text) : i + 1}</span><b>${x.open ? esc(x.note) : ''}</b></li>`).join('')}</ol>` : '') +
+      (o.podium ? `<div class="podium">${[...o.podium].sort((a, b) => b.score - a.score).slice(0, 8).map((t, i, all) => `<div style="--c:${t.color};--h:${20 + 80 * Math.max(0, t.score) / Math.max(1, all[0].score)}%;--d:${(all.length - i) * .35}s"><em>${t.score}</em><i>${all.findIndex(x => x.score === t.score) + 1}</i><span>${esc(t.name)}</span></div>`).join('')}</div>` : '') +
       (o.answer !== undefined ? `<p class="answer">${esc(o.answer)}</p>` : '') + (o.timer ? `<div class="bar"><i style="animation-duration:${Number(o.timer)}s"></i></div>` : '');
     const board = o.board && `<div class="board" style="grid-template-rows:auto repeat(${Math.max(...o.board.map(c => c.cells.length))},1fr)">` +
       o.board.map(c => `<b>${esc(c.title)}</b>` + c.cells.map(x => `<button data-id="${esc(x.id)}" class="${x.done ? 'done' : ''}">${esc(x.label)}</button>`).join('')).join('') + '</div>';
-    const old = player;
-    $('scene').innerHTML = board || `<div class="s ${o.full && media ? 'full' : media || extra.left ? 'has-media' : ''}">${media}<div class="words">${words}</div>${o.html || ''}</div>`;
+    const old = player, same = old && source && source === (o.video || o.audio), was = same && !old.paused;
+    $('scene').innerHTML = board || `<div class="s ${prev.title === o.title ? 'still ' : ''}${o.full && media ? 'full' : media || extra.left ? 'has-media' : ''}">${media}<div class="words">${words}</div>${o.html || ''}</div>`;
     if (extra.left) $('scene').firstChild.prepend(extra.left);
+    source = o.video || o.audio || '';
+    if (same) { // той самий файл грає далі, навіть якщо змінився текст чи відлік
+      if (o.video) $('scene').querySelector('video').replaceWith(old);
+      if (was) start(old); return;
+    }
     if (old) old.pause();
     player = $('scene').querySelector('video') || (o.audio ? new Audio(o.audio) : null);
     if (player) { if (extra.ended) player.onended = extra.ended; start(player); }
@@ -52,7 +61,7 @@ const Scena = (() => {
 
   // Заставка, коли команда натиснула: photo, video, sound, text, ms.
   function press(team, { photo = photos[team.id], video, sound: noise = 'press', text = 'натиснули першими', ms = 1800 } = {}) {
-    hide(); const box = splash = document.createElement('div'); box.id = 'splash'; box.style.setProperty('--c', team.color);
+    hide(); $('count')?.remove(); const box = splash = document.createElement('div'); box.id = 'splash'; box.style.setProperty('--c', team.color);
     box.innerHTML = (video ? `<video src="${esc(video)}" playsinline></video>` : photo ? `<img src="${esc(photo)}" alt="">` : '') + `<strong>${esc(team.name)}</strong><span>${esc(text)}</span>`;
     document.body.append(box); if (player) player.pause();
     const v = box.querySelector('video');
@@ -60,6 +69,18 @@ const Scena = (() => {
     setTimeout(() => { if (splash === box) hide(); }, ms);
   }
   function hide() { if (!splash) return; const s = splash; splash = null; s.querySelector('video')?.pause(); s.classList.add('bye'); setTimeout(() => s.remove(), 300); }
+  // Великі цифри 3, 2, 1 поверх екрана. Лише вигляд: рішення приймай за BR.timer.
+  function countdown(from = 3) {
+    $('count')?.remove(); const box = document.createElement('div'); box.id = 'count'; document.body.append(box);
+    const step = () => { if (!box.isConnected) return; if (!from) return box.remove(); box.innerHTML = `<b>${from--}</b>`; sound('open'); setTimeout(step, 1000); }; step();
+  }
+  // Колесо: Scena.show(опис, { left: колесо.el }); turn = колесо.to(сектор, turn), 3 секунди.
+  function wheel(labels, colors = ['#ffcf3f', '#ff8a5c', '#7fd6c2', '#ffe9b0', '#f07f9a', '#8fc7ff']) {
+    const el = document.createElement('div'), a = 360 / labels.length; el.className = 'wheelbox';
+    el.innerHTML = `<u></u><div class="wheel" style="background:conic-gradient(from ${-a / 2}deg,${labels.map((_, i) => `${colors[i % colors.length]} ${i * a}deg ${(i + 1) * a}deg`)})">${labels.map((v, i) => `<b style="transform:rotate(${i * a}deg)">${esc(v)}</b>`).join('')}</div>`;
+    const set = deg => { el.lastChild.style.transform = `rotate(${deg}deg)`; return deg; };
+    return { el, set, to: (i, from = 0) => set(Math.ceil(from / 360) * 360 + 1440 - i * a) };
+  }
   function confetti(colors = ['#ffd23f', '#ff5a7a', '#4fc3f7', '#7ed957', '#fff']) {
     if (!calm) for (let i = 0; i < 90; i++) { const c = document.createElement('i'); c.className = 'confetti';
       c.style.cssText = `left:${Math.random() * 100}%;background:${colors[i % colors.length]};--x:${Math.random() * 30 - 15}vw;--r:${Math.random() * 1400 - 700}deg;animation-duration:${2.5 + Math.random() * 2.5}s;animation-delay:${Math.random()}s`;
@@ -68,7 +89,7 @@ const Scena = (() => {
   BR.on('pause', () => { document.body.classList.add('paused'); player?.pause(); music?.pause(); splash?.querySelector('video')?.pause(); });
   BR.on('resume', () => { document.body.classList.remove('paused'); if (music) start(music); });
 
-  const api = { show, teams, press, hide, sound, confetti, onpick: null,
+  const api = { show, teams, press, hide, sound, confetti, countdown, wheel, onpick: null,
     theme: name => { document.documentElement.dataset.theme = name; },
     photos: map => { photos = map; },                                         // { 1: 'media/a.jpg' }
     replay: () => { if (player) { player.currentTime = 0; start(player); } }, // відео або звук ще раз

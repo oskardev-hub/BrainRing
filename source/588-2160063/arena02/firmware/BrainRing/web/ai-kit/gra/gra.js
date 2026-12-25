@@ -70,16 +70,17 @@ function draw() {
     BR.host({ title: 'Обирає: ' + name(S.chooser), text: 'Натисніть питання тут або на екрані гри.', actions: QUESTIONS.map((x, i) => ({ id: 'q' + i, label: x.topic + ' ' + x.price, disabled: S.done.includes(i) })) });
   } else if (S.step === 'final') {
     const top = Math.max(...teams.map(t => t.score)), best = teams.filter(t => t.score === top);
-    Scena.show({ kicker: best.length > 1 ? 'Нічия' : 'Перемога', title: best.map(t => t.name).join(' та '), answer: top });
+    Scena.show({ kicker: best.length > 1 ? 'Нічия' : 'Перемога', title: best.map(t => t.name).join(' та '), podium: teams });
     BR.host({ title: 'Фінал', text: 'Рахунок ще можна виправити.', actions: [{ id: 'end', label: 'Завершити гру', style: 'main' }] });
   } else {
     const answer = S.step === 'answer', wait = S.step === 'open' ? SHOW.pressSeconds : replies && !late ? SHOW.answerSeconds : 0;
     const own = answer && (q.answerImage || q.answerVideo); // медіа відповіді замінює медіа питання
     const image = own ? q.answerImage : q.image, video = own ? q.answerVideo : answer ? '' : q.video;
-    // Відео питання грає, доки ведучий не відкриє кнопки. Далі на екрані текст і відлік.
-    Scena.show({ kicker: q.topic + ' за ' + q.price, title: q.text, image: image || '', video: S.step === 'question' || own ? video || '' : '', audio: S.step === 'question' ? q.audio : undefined, full: S.full,
+    // Відео й звук питання грають до відкриття кнопок, а з keep до першого натискання.
+    const plays = S.step === 'question' || S.step === 'open' && q.keep;
+    Scena.show({ kicker: q.topic + ' за ' + q.price, title: q.text, image: image || '', video: plays || own ? video || '' : '', audio: plays ? q.audio : undefined, full: S.full,
       options: q.options, right: answer && q.options ? q.options.indexOf(q.answer) : -1, answer: answer && !q.options ? q.answer : undefined, timer: wait });
-    const extra = [...(image || video ? [{ id: 'full', label: S.full ? 'Зменшити' : 'Медіа на весь екран' }] : []), ...((S.step === 'question' && (q.video || q.audio)) || own && q.answerVideo ? [{ id: 'replay', label: 'Відтворити ще раз' }] : [])];
+    const extra = [...(image || video ? [{ id: 'full', label: S.full ? 'Зменшити' : 'Медіа на весь екран' }] : []), ...((plays && (q.video || q.audio)) || own && q.answerVideo ? [{ id: 'replay', label: 'Відтворити ще раз' }] : [])];
     BR.host({ title: q.topic + ' за ' + q.price, answer: q.answer,
       text: { question: 'Прочитайте питання й відкрийте кнопки.', open: 'Чекаємо натискання.', reply: name(S.player) + ' відповідає.' + (late ? ' Час вийшов.' : ''), answer: S.player ? name(S.player) + ': правильно!' : 'Ніхто не відповів правильно.' }[S.step],
       actions: [...{ question: [{ id: 'open', label: 'Відкрити кнопки', style: 'main' }], open: [{ id: 'nobody', label: 'Ніхто не відповів' }],

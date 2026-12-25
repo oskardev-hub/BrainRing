@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Перевіряє гру і збирає ZIP: python3 zibraty.py gra [назва.zip]"""
-import json, re, sys, zipfile
+import json, re, shutil, subprocess, sys, zipfile
 from pathlib import Path
 
 ASSET = r'''["'`]((?:[\w-]+/)+[\w.-]+\.(?:png|jpe?g|webp|gif|svg|mp3|wav|ogg|m4a|mp4|webm|json|woff2?|ttf))["'`]'''
@@ -45,6 +45,11 @@ def check(root):
         if kind == '.html': refs += re.findall(r'''<(?:img|script|link|audio|video|source)\b[^>]*?\s(?:src|href)\s*=\s*["']([^"'$]+)["']''', text)
         for u in refs:
             if not re.match(r'[a-z]+:|#', u) and re.sub(r'^(\./|/)+|[?#].*$', '', u) not in files: bad.append(f'{name}: немає файлу {u}')
+    if shutil.which('node'):  # синтаксис звичайних скриптів
+        for name, p in files.items():
+            if name.endswith('.js') and not re.search(r'^\s*(import|export)\b', p.read_text('utf-8', 'ignore'), re.M):
+                r = subprocess.run(['node', '--check', str(p)], capture_output=True, text=True)
+                if r.returncode: bad.append(f'{name}: ' + ' '.join(r.stderr.split('\n')[:5]))
     if 'BR.ready' not in code: bad.append('гра не викликає BR.ready')
     if 'BR.host' not in code: bad.append('гра не дає дій ведучому через BR.host')
     if 'BR.save' not in code: warn.append('без BR.save гра почнеться спочатку після перезапуску')

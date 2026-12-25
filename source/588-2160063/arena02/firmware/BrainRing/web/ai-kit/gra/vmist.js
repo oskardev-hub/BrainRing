@@ -15,6 +15,7 @@ const SHOW = {
 // Обов'язкові: topic, price, text, answer. Додатково:
 //   image, video, audio               разом із питанням
 //   answerImage, answerVideo          разом із відповіддю
+//   keep: true                        відео чи звук грає, доки хтось не натисне («Вгадай мелодію»)
 //   options: ['А', 'Б', 'В', 'Г']     варіанти; answer має збігатися з одним із них
 const QUESTIONS = [
   { topic: 'Природа', price: 100, text: 'Скільки ніг у павука?', answer: '8', options: ['6', '8', '10', '12'] },

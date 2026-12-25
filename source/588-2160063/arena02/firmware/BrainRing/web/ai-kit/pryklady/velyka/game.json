@@ -1,0 +1,2 @@
+{ "format": "brainring.html", "version": 1, "id": "velyka", "title": "Велика гра", "entry": "index.html",
+  "teams": [{ "name": "Жовті", "color": "#ffcf3f" }, { "name": "Блакитні", "color": "#4fc3f7" }, { "name": "Червоні", "color": "#ff6b6b" }, { "name": "Помаранчеві", "color": "#ff9f43" }] }
