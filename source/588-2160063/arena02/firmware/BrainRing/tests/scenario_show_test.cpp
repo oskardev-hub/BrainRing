@@ -154,6 +154,14 @@ static void finalLight(const std::string &pkg){
   h.ok("{\"op\":\"final.prev\"}");assert(c.resultTeams()==4);
   h.ok("{\"op\":\"view\",\"view\":\"auto\",\"publishFinal\":true}");assert(c.resultTeams()==6);
   h.ok("{\"op\":\"session.close\"}");
+  // The winner may take several prizes; both are named and shown.
+  Document two(256*1024);assert(!deserializeJson(two,pkg));auto prizes=two["final"]["prizes"].as<JsonArray>();
+  prizes[1]["place"]=1;prizes[1]["title"]="Толстовка";std::string doubled;serializeJson(two,doubled);
+  Harness gifts(doubled);gifts.ok("{\"op\":\"session.start\",\"scenario\":\"bible-arena\",\"epoch\":1,\"rehearsal\":false}");
+  gifts.ok("{\"op\":\"view\",\"view\":\"final\"}");gifts.ok("{\"op\":\"session.finish\"}");for(unsigned i=0;i<4;++i)gifts.ok("{\"op\":\"final.next\"}");
+  {auto pub=gifts.get("public");assert(!strcmp(pub.json["stage"]["final"]["ranking"][0]["prize"],"Головний приз + Толстовка"));}
+  gifts.ok("{\"op\":\"view\",\"view\":\"prize\",\"place\":1}");
+  {auto pub=gifts.get("public");assert(pub.json["stage"]["prizes"].size()==2);}
   // Without a staged final the winner lights at once, as before.
   Harness plain(pkg);plain.svc.bindClassicHall();plain.ok("{\"op\":\"session.start\",\"scenario\":\"bible-arena\",\"epoch\":1,\"rehearsal\":false}");plain.ok("{\"op\":\"score.adjust\",\"team\":3,\"delta\":100,\"q\":-1}");
   plain.ok("{\"op\":\"session.finish\"}");assert(plain.core.resultTeams()==8&&plain.core.live.team==4);

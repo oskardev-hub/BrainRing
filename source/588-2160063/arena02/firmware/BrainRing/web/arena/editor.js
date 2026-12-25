@@ -517,21 +517,34 @@ const Editor = {
       if (Object.keys(f).length) p.final = f; else delete p.final;
     };
     const list = el('div', { class: 'cards-list' });
-    prizes.forEach((prize, i) => list.append(el('div', { class: 'card-item' }, el('b', { class: 'place-badge' }, `${prize.place} місце`),
+    // One place may win several things (a Bible and a hoodie), so the host picks the place.
+    const add = place => {
+      const next = prizes.findIndex(p => p.place > place);
+      prizes.splice(next < 0 ? prizes.length : next, 0, { place, title: '' });
+      commit(); this.changed(); this.renderForm();
+    };
+    const top = Math.min(32, Math.max(4, ...prizes.map(p => p.place || 0)) + 1);
+    const move = (prize, place) => {
+      prize.place = place; prizes.sort((a, b) => a.place - b.place);
+      commit(); this.changed(); this.renderForm();
+    };
+    prizes.forEach((prize, i) => list.append(el('div', { class: 'card-item' },
+      el('select', { class: 'place-badge', 'aria-label': 'За яке місце', onchange: e => move(prize, Number(e.target.value)) },
+        Array.from({ length: top }, (_, k) => el('option', { value: k + 1, selected: prize.place === k + 1 }, `${k + 1} місце`))),
       el('div', { class: 'grow' }, this.text(prize, 'title', 'Приз', { after: commit })), this.picture(prize, 'image', 'Фото призу'),
       el('button', { class: 'small ghost', 'aria-label': 'Видалити приз ' + prize.place, onclick: async () => {
-        if (!await ask('Видалити приз?', 'Приз за ' + prize.place + ' місце зникне. Інші призи залишаться на своїх місцях.', 'Видалити', { danger: true })) return;
+        if (!await ask('Видалити приз?', (prize.title ? '«' + prize.title + '»' : 'Приз') + ' за ' + prize.place + ' місце зникне. Інші призи залишаться на своїх місцях.', 'Видалити', { danger: true })) return;
         if (this.pkg !== p || p.final !== f || prizes[i] !== prize) return;
         prizes.splice(i, 1); commit(); this.changed(); this.renderForm();
       } }, '×'))));
-    return el('div', {}, el('h2', {}, 'Фінал і призи'), el('p', { class: 'muted' }, 'Наприкінці гри ведучий відкриває місця по одному, від останнього до першого, і показує призи.'),
+    return el('div', {}, el('h2', {}, 'Фінал і призи'), el('p', { class: 'muted' }, 'Наприкінці гри ведучий відкриває місця по одному, від останнього до першого, і показує призи. За одне місце можна дати кілька призів.'),
       this.text(f, 'title', 'Заголовок фіналу', { placeholder: 'Переможці', after: commit }), list,
-      el('button', { class: 'small', disabled: prizes.length >= 32, onclick: () => {
-        let place = 1; while (prizes.some(p => p.place === place)) place++;
-        const next = prizes.findIndex(p => p.place > place);
-        prizes.splice(next < 0 ? prizes.length : next, 0, { place, title: '' });
-        commit(); this.changed(); this.renderForm();
-       } }, '+ Приз'));
+      el('div', { class: 'row' },
+        el('button', { class: 'small primary', disabled: prizes.length >= 32, onclick: () => add(1) }, prizes.some(p => p.place === 1) ? '+ Ще приз за 1 місце' : '+ Приз за 1 місце'),
+        prizes.length ? el('button', { class: 'small', disabled: prizes.length >= 32, onclick: () => {
+          let place = 2; while (prizes.some(p => p.place === place)) place++;
+          add(place);
+        } }, '+ Приз за інше місце') : null));
   },
   blockForm(bi) {
     const b = this.pkg.blocks[bi], kind = b.kind || 'sequence';

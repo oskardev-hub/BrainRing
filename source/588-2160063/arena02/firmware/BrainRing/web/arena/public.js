@@ -1119,9 +1119,10 @@
   }
   function prizeScene(s) {
     const list = (s.stage && s.stage.prizes) || [];
-    return [top(s, h('b', {}, 'Призи')), center('prize-scene', ...heading('Нагородження', list.length === 1 ? `${list[0].place} місце` : 'Призи'),
+    const same = list.length > 0 && list.every(p => p.place === list[0].place);
+    return [top(s, h('b', {}, 'Призи')), center('prize-scene', ...heading('Нагородження', same ? `${list[0].place} місце` : 'Призи'),
       h('div', { class: 'prizes' + (list.length === 1 ? ' one' : '') }, list.map(p => h('div', { class: 'prize' },
-        pic(p.image, 'prize-img', h('span', { class: 'initials' }, '🏆')), h('small', {}, `${p.place} місце`), p.title ? h('b', {}, p.title) : null))))];
+        pic(p.image, 'prize-img', h('span', { class: 'initials' }, '🏆')), same ? null : h('small', {}, `${p.place} місце`), p.title ? h('b', {}, p.title) : null))))];
   }
   function confettiLayer(base) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement?.hasAttribute('data-still')) return null;

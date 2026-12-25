@@ -84,9 +84,13 @@ inline unsigned projectionRanking(const ControllerCore &core,uint8_t *order,uint
   for(unsigned i=0;i<count;++i)place[i]=uint8_t(i&&core.scores[order[i]]==core.scores[order[i-1]]?place[i-1]:i+1);
   return count;
 }
-inline JsonObjectConst projectionPrize(const Package &p,unsigned place) {
-  for(JsonObjectConst prize:p.root()["final"]["prizes"].as<JsonArrayConst>())if((prize["place"]|0)==int(place))return prize;
-  return JsonObjectConst();
+// A place may win several prizes: the ranking names them all in one line.
+inline std::string projectionPrize(const Package &p,unsigned place) {
+  std::string all;
+  for(JsonObjectConst prize:p.root()["final"]["prizes"].as<JsonArrayConst>()){
+    const char *title=prize["title"]|"";if((prize["place"]|0)!=int(place)||!*title)continue;
+    if(!all.empty())all+=" + ";all+=title;}
+  return all;
 }
 inline void projectionTimer(JsonObject out,const Timer &timer,uint32_t now,bool paused) {
   out["left"]=timerLeft(timer,now);out["total"]=timer.total;out["running"]=timer.running&&!paused;
@@ -166,7 +170,7 @@ inline void projectionStage(JsonObject out,const Game &g,const Package &p,const 
   // The hall reveals places from last to first; hidden places are omitted.
   for(unsigned i=0;i<count;++i){if(audience&&(!showFinal||i+g.show.finalShown<count))continue;
     auto row=ranking.createNestedObject();row["team"]=order[i];row["place"]=place[i];row["score"]=core.scores[order[i]];
-    auto prize=projectionPrize(p,place[i]);if(prize["title"].is<const char*>())projectionText(row,"prize",prize["title"].as<const char*>(),240);
+    const auto prize=projectionPrize(p,place[i]);if(!prize.empty())projectionText(row,"prize",prize.c_str(),240);
   }
   if(g.view==PrizeView){auto prizes=out.createNestedArray("prizes");
     for(JsonObjectConst prize:p.root()["final"]["prizes"].as<JsonArrayConst>()){

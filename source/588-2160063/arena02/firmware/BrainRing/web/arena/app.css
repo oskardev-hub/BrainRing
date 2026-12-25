@@ -506,7 +506,7 @@ button.tiny{min-height:22px;padding:0 6px;font-size:.8em}
 .advanced[open]{display:grid;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px}
 .mono{font-family:ui-monospace,Consolas,monospace;font-size:.85em}
 .editor-card{align-items:flex-start}.editor-card .grid2{flex:1 1 100%}.editor-card .wide{flex:1 1 100%}
-.place-badge{color:var(--accent);min-width:80px}
+.place-badge{color:var(--accent);min-width:110px;font-weight:700}
 .q-nav{padding:2px 0}
 .clue-list{display:grid;gap:6px}.clue-list .row{align-items:flex-end}
 .media-list{display:grid;gap:8px}

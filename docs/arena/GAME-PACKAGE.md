@@ -39,7 +39,7 @@ media/<имя файла>  картинки, звук, видео, на кото
 | корень | `subtitle` | подзаголовок на заставке |
 | корень | `logo`, `intro` | логотип; интро-видео (сцена `intro`) |
 | `teams[]` | `photo`, `video`, `captain`, `members[{name, photo}]` (≤16), `mentor{name, photo}` | представление команды (сцена `team`) |
-| корень | `final: {title, prizes:[{place, title, image}]}` | финал с призами |
+| корень | `final: {title, prizes:[{place, title, image}]}` | финал с призами; на одно место можно несколько записей `prizes` |
 | `abilities[]` | `effect:"block"`, `target:"others"\|"chosen"`, `questions:1..9` | карта-блокировка: соперники (или один выбранный) не отвечают на текущий вопрос и ещё `questions-1` следующих |
 | `abilities[]` | `icon`, `description` | оформление карты (лампа хранит, не интерпретирует) |
 | `blocks[]` | `requires: N` | блок открывается, когда сыграно (или аннулировано) N вопросов |
