@@ -7,15 +7,22 @@ const QUESTIONS = [
   ['Скільки кольорів у веселці за звичним поділом?', '7'], ['Який океан найбільший?', 'Тихий'], ['Хто написав «Кобзар»?', 'Тарас Шевченко']
 ];
 const ROUND = 3, PRESS = 20, STEAL = 10;
-const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+Scena.theme('neon');
+// Власна деталь поверх готового дизайну: Scena.show(опис, { left: елемент }).
+const box = document.createElement('div'); box.className = 'wheelbox';
+box.innerHTML = `<style>.wheelbox{position:relative;width:calc(62*var(--u));height:calc(62*var(--u))}
+.wheel{position:absolute;inset:0;border-radius:50%;border:calc(1.2*var(--u)) solid var(--main);transition:transform 3s cubic-bezier(.12,.7,.1,1)}
+.wheel b{position:absolute;inset:0;text-align:center;padding-top:calc(4*var(--u));font:700 calc(5*var(--u)) var(--display);color:#10202a}
+.wheelbox u{position:absolute;z-index:1;left:50%;top:calc(-2*var(--u));border:calc(3*var(--u)) solid transparent;border-top:calc(6*var(--u)) solid var(--ink);border-bottom:0;transform:translateX(-50%)}</style><u></u><div class="wheel"></div>`;
+const wheel = box.querySelector('.wheel');
 let S = { step: 'intro', q: 0, turn: 0, price: 0, player: 0, victim: 0, lastOut: 0 };
 const go = change => { Object.assign(S, change); BR.save(S); draw(); };
 const active = () => BR.teams.filter(t => t.active);
 const angle = 360 / SECTORS.length;
 
-$('wheel').style.background = `conic-gradient(from ${-angle / 2}deg, ${SECTORS.map((_, i) => `${COLORS[i]} ${i * angle}deg ${(i + 1) * angle}deg`).join(',')})`;
-$('wheel').innerHTML = SECTORS.map((v, i) => `<b style="transform:rotate(${i * angle}deg)">${v}</b>`).join('');
-const turn = () => { $('wheel').style.transform = `rotate(${S.turn}deg)`; };
+wheel.style.background = `conic-gradient(from ${-angle / 2}deg, ${SECTORS.map((_, i) => `${COLORS[i]} ${i * angle}deg ${(i + 1) * angle}deg`).join(',')})`;
+wheel.innerHTML = SECTORS.map((v, i) => `<b style="transform:rotate(${i * angle}deg)">${v}</b>`).join('');
+const turn = () => { wheel.style.transform = `rotate(${S.turn}deg)`; };
 
 BR.ready(saved => {
   if (saved) S = saved;
@@ -25,12 +32,10 @@ BR.ready(saved => {
   turn(); draw();
 });
 BR.on('score', () => draw());
-BR.on('pause', () => document.body.classList.add('paused'));
-BR.on('resume', () => document.body.classList.remove('paused'));
 BR.on('time', () => { if (S.step === 'spin') go({ step: 'ask' }); });
-BR.on('press', ({ team }) => go(S.step === 'stealOpen' ? { step: 'stealReply', player: team } : { step: 'reply', player: team }));
+BR.on('press', ({ team }) => { Scena.press(BR.team(team), { text: S.step === 'stealOpen' ? 'крадуть бали' : 'натиснули першими' }); go(S.step === 'stealOpen' ? { step: 'stealReply', player: team } : { step: 'reply', player: team }); });
 BR.on('closed', () => { if (['open', 'stealOpen'].includes(S.step)) reveal(); });
-const reveal = () => { BR.buttons.close(); go({ step: 'answer' }); };
+const reveal = () => { BR.buttons.close(); Scena.hide(); go({ step: 'answer' }); };
 
 BR.on('action', ({ id, values }) => {
   if (id === 'spin') {
@@ -52,24 +57,25 @@ BR.on('action', ({ id, values }) => {
 });
 
 function draw() {
-  const teams = BR.teams, name = id => esc((teams.find(t => t.id === id) || {}).name || ''), plain = id => (teams.find(t => t.id === id) || {}).name || '';
+  const teams = BR.teams, plain = id => (teams.find(t => t.id === id) || {}).name || '';
   const [text, answer] = QUESTIONS[S.q] || ['', ''];
-  $('teams').innerHTML = teams.map(t => `<div style="--c:${t.color}" class="${!t.active ? 'off' : S.player === t.id ? 'hot' : ''}"><span>${esc(t.name)}</span><em>${t.score}</em><small>${!t.active ? 'Вибули' : S.player === t.id ? 'Відповідає' : S.victim === t.id ? 'Можуть обікрасти' : ''}</small></div>`).join('');
-  const show = html => { $('card').innerHTML = html; }, main = (id, label) => [{ id, label, style: 'main' }];
+  const notes = { [S.victim]: 'Можуть обікрасти', [S.player]: 'Відповідає' }; for (const t of teams) if (!t.active) notes[t.id] = 'Вибули';
+  Scena.teams(teams, { hot: S.player, notes });
+  const show = o => Scena.show(o, { left: box }), main = (id, label) => [{ id, label, style: 'main' }];
   const verdict = [{ id: 'yes', label: 'Правильно', style: 'ok' }, { id: 'no', label: 'Неправильно', style: 'bad' }];
-  if (S.step === 'intro' || S.step === 'wheel') { show(S.step === 'intro' ? '<h1>Колесо і крадіжка</h1>' : `<h1>Питання ${S.q + 1}</h1>`); BR.host({ title: 'Питання ' + (S.q + 1), actions: main('spin', 'Крутити колесо') }); }
-  else if (S.step === 'spin') { show('<h1>Крутимо!</h1>'); BR.host({ title: 'Колесо крутиться', text: 'За три секунди відкриється питання.', actions: [{ id: 'wait', label: 'Зачекайте', disabled: true }] }); }
+  if (S.step === 'intro' || S.step === 'wheel') { show({ title: S.step === 'intro' ? 'Колесо і крадіжка' : 'Питання ' + (S.q + 1) }); BR.host({ title: 'Питання ' + (S.q + 1), actions: main('spin', 'Крутити колесо') }); }
+  else if (S.step === 'spin') { show({ title: 'Крутимо!' }); BR.host({ title: 'Колесо крутиться', text: 'За три секунди відкриється питання.', actions: [{ id: 'wait', label: 'Зачекайте', disabled: true }] }); }
   else if (S.step === 'cut') {
     const low = Math.min(...active().map(t => t.score)), weak = active().filter(t => t.score === low);
-    show(`<p>Кінець раунду</p><h1>Хто вибуває?</h1>`);
+    show({ kicker: 'Кінець раунду', title: 'Хто вибуває?' });
     BR.host({ title: 'Вибуває найслабша команда', text: weak.length > 1 ? 'Порівну балів. Проведіть жеребкування й оберіть.' : 'Найменше балів має ' + weak[0].name + '.', fields: [{ id: 'who', label: 'Вибуває', type: 'select', options: weak.map(t => ({ value: t.id, label: t.name })) }], actions: [{ id: 'cut', label: 'Оголосити', style: 'bad' }] });
-  } else if (S.step === 'cutDone') { show(`<p>Прощаємось</p><h1>${name(S.lastOut)}</h1>`); BR.host({ title: plain(S.lastOut) + ' вибуває', actions: main('go', 'Далі') }); }
+  } else if (S.step === 'cutDone') { show({ kicker: 'Прощаємось', title: plain(S.lastOut) }); BR.host({ title: plain(S.lastOut) + ' вибуває', actions: main('go', 'Далі') }); }
   else if (S.step === 'final') {
     const top = Math.max(...active().map(t => t.score)), best = active().filter(t => t.score === top);
-    show(`<p>${best.length > 1 ? 'Нічия' : 'Перемога'}</p><h1 class="gold">${best.map(t => esc(t.name)).join(' та ')}</h1>`); BR.host({ title: 'Фінал', actions: main('end', 'Завершити гру') });
+    Scena.show({ kicker: best.length > 1 ? 'Нічия' : 'Перемога', title: best.map(t => t.name).join(' та '), answer: top }); BR.host({ title: 'Фінал', actions: main('end', 'Завершити гру') });
   } else {
     const wait = { open: PRESS, stealOpen: STEAL }[S.step];
-    show(`<p>${S.step.startsWith('steal') ? 'Крадіжка: ' + S.price : 'На кону ' + S.price}</p><h1 class="${text.length > 40 ? 'long' : ''}">${esc(text)}</h1>` + (S.step === 'answer' ? `<h1 class="gold">${esc(answer)}</h1>` : wait ? `<div class="bar" style="width:36vw"><i style="animation-duration:${wait}s"></i></div>` : ''));
+    show({ kicker: (S.step.startsWith('steal') ? 'Крадіжка: ' : 'На кону ') + S.price, title: text, answer: S.step === 'answer' ? answer : undefined, timer: wait });
     BR.host({ title: 'Питання на ' + S.price, answer,
       text: { ask: 'Прочитайте питання.', open: 'Чекаємо натискання.', reply: plain(S.player) + ' відповідає.', steal: 'Помилка! Інші можуть вкрасти бали.', stealOpen: 'Хто краде?', stealReply: plain(S.player) + ' краде.', answer: 'Відповідь на екрані.' }[S.step],
       actions: { ask: main('open', 'Відкрити кнопки'), open: [{ id: 'nobody', label: 'Ніхто не відповів' }], reply: verdict, steal: [{ id: 'steal', label: 'Дозволити крадіжку', style: 'main' }, { id: 'nobody', label: 'Без крадіжки' }], stealOpen: [{ id: 'nobody', label: 'Ніхто не ризикнув' }], stealReply: verdict, answer: main('next', 'Далі') }[S.step] });

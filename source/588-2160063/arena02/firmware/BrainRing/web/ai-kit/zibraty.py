@@ -9,6 +9,11 @@ def check(root):
     bad, warn = [], []
     files = {p.relative_to(root).as_posix(): p for p in sorted(root.rglob('*')) if p.is_file()
              and not any(x.startswith('.') or x == '__pycache__' for x in p.relative_to(root).parts)}
+    # Готовий дизайн один на всі ігри: якщо сторінка його бере, а файлів немає, додаємо з gra/.
+    pages = ''.join(p.read_text('utf-8', 'ignore') for n, p in files.items() if n.endswith('.html'))
+    for name in ('scena.css', 'scena.js'):
+        shared = Path(__file__).resolve().parent / 'gra' / name
+        if name in pages and name not in files and shared.is_file(): files[name] = shared
     if 'game.json' not in files: return files, {}, ['немає game.json'], warn
     try: meta = json.loads(files['game.json'].read_text('utf-8-sig'))
     except ValueError as e: return files, {}, [f'game.json не читається: {e}'], warn
@@ -35,6 +40,7 @@ def check(root):
         code += text
         for a, b in re.findall(r'''(?:src|href)\s*=\s*["'](https?://[^"']+)|url\(\s*["']?(https?://[^"')]+)''', text): bad.append(f'{name}: файл з інтернету {a or b}')
         if re.search(r'(?<![\w.])(alert|confirm|prompt)\s*\(', text): bad.append(f'{name}: alert, confirm і prompt не працюють, питай ведучого через BR.host')
+        text = re.sub(r'(^|\s)//.*', '', text)  # приклади в коментарях не рахуються
         refs = re.findall(ASSET, text) if kind != '.css' else []
         if kind == '.html': refs += re.findall(r'''<(?:img|script|link|audio|video|source)\b[^>]*?\s(?:src|href)\s*=\s*["']([^"'$]+)["']''', text)
         for u in refs:

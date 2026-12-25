@@ -10,7 +10,7 @@ const { shots } = require('./web_sim.cjs');
   const zip = require(path.resolve(fw, 'web/arena/zip.js')), page = path.join(dir, 'proba.html');
   execFileSync('python3', [path.join(fw, 'tools/arena_web_build.py'), '--proba', page]);
   // proba.html is the page people open from disk, so test it from disk.
-  const browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM });
+  const browser = await chromium.launch({ executablePath: process.env.BR_CHROMIUM, args: ['--autoplay-policy=document-user-activation-required'] });
   try {
     const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }), errors = [];
     p.setDefaultTimeout(6000); p.on('pageerror', e => errors.push(e.message));
@@ -18,6 +18,7 @@ const { shots } = require('./web_sim.cjs');
     const hall = p.frameLocator('#hall iframe'), act = name => p.locator('.ai-actions').getByRole('button', { name, exact: true }).click();
     const buzz = n => p.locator('#buzz button').nth(n - 1).click(), score = async n => Number(await p.locator('#buzz b').nth(n - 1).textContent());
     const clean = async () => assert.equal(await p.locator('.ai-errors pre').textContent(), '');
+    const open = () => p.locator('#state', { hasText: 'Кнопки відкрито' }).waitFor();
     const game = name => p.locator('#list').getByRole('button', { name, exact: true }).click();
 
     await act('Почати гру'); await act('Космос 200');
@@ -25,7 +26,7 @@ const { shots } = require('./web_sim.cjs');
     assert.ok(await hall.locator('img').evaluate(async i => { await i.decode(); return i.naturalWidth > 0; }), 'picture from the archive');
     await buzz(4); await hall.locator('.off', { hasText: 'Помаранчеві' }).waitFor();
     await act('Відкрити кнопки'); await buzz(2); await buzz(1); // only the first counts
-    await hall.locator('.hot', { hasText: 'Блакитні' }).waitFor(); await shot(p, 'kit-base');
+    await hall.locator('#splash', { hasText: 'Блакитні' }).waitFor(); await hall.locator('#splash').waitFor({ state: 'detached' }); await hall.locator('.hot', { hasText: 'Блакитні' }).waitFor(); await shot(p, 'kit-base');
     await act('Неправильно'); await buzz(1); await act('Правильно');
     await hall.getByText('Сатурн').waitFor(); assert.equal(await score(1), 200);
     await p.locator('#add').click(); await hall.locator('em', { hasText: '300' }).waitFor(); // the host's correction reaches the page
@@ -36,12 +37,28 @@ const { shots } = require('./web_sim.cjs');
     await p.locator('.ai-fields input').first().fill('1050'); await act('Зафіксувати ставки');
     await p.getByText('Жовті: ставка від 50 до 1000').waitFor();
     await p.locator('.ai-fields input').first().fill('300'); await act('Зафіксувати ставки'); await act('Продано'); await act('Почати 30 секунд');
-    await act('Закінчили раніше'); await act('Не виконали'); await hall.getByText('-300').waitFor();
+    await act('Закінчили раніше'); await act('Не виконали'); await hall.locator('.answer', { hasText: '-300' }).waitFor();
     assert.equal(await score(1), 700); assert.equal(await score(2), 1000); await clean();
 
     await game('Колесо і крадіжка'); await act('Крутити колесо'); await act('Відкрити кнопки'); await buzz(1); await act('Неправильно');
     await act('Дозволити крадіжку'); await buzz(1); await buzz(3); await act('Правильно'); await hall.getByText('Дніпро').waitFor(); await shot(p, 'kit-wheel');
     const won = await score(3); assert.ok(won > 0); assert.equal(await score(1), -won, 'stolen'); await clean();
+
+    // Photos, videos and sounds from the archive: with a question, with its answer and when a team presses.
+    const media = path.join(dir, 'media'); fs.cpSync(path.join(fw, 'web/ai-kit/gra'), media, { recursive: true });
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=15:duration=4', '-f', 'lavfi', '-i', 'sine=duration=4', '-c:v', 'libvpx', '-c:a', 'libvorbis', path.join(media, 'media/clip.webm')]);
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=duration=1', path.join(media, 'media/beep.wav')]);
+    fs.writeFileSync(path.join(media, 'vmist.js'), `const SHOW={title:'Медіа',subtitle:'',theme:'svitla',introVideo:'media/clip.webm',music:'media/beep.wav',pressSeconds:20,answerSeconds:10,press:{1:{video:'media/clip.webm',text:'Наше відео'},2:{photo:'media/planeta.svg',sound:'media/beep.wav',text:'Наше фото'}}};
+      const QUESTIONS=[{topic:'Т',price:100,text:'Що на відео?',answer:'Б',options:['А','Б'],video:'media/clip.webm',answerImage:'media/planeta.svg'}];`);
+    fs.writeFileSync(path.join(media, 'game.json'), fs.readFileSync(path.join(media, 'game.json'), 'utf8').replace('gra-osnova', 'media'));
+    execFileSync('python3', ['-B', path.join(fw, 'web/ai-kit/zibraty.py'), media, path.join(dir, 'media.zip')]);
+    const plays = async where => { const v = hall.locator(where); await v.waitFor(); await p.waitForTimeout(500); return v.evaluate(x => ({ on: x.currentTime > 0.1 && x.videoWidth === 640, muted: x.muted })); };
+    await p.setInputFiles('#open', path.join(dir, 'media.zip')); assert.deepEqual(await plays('#scene video'), { on: true, muted: false }, 'the opening video plays with sound');
+    await act('Почати гру'); await hall.locator('.board button').click(); await act('Медіа на весь екран'); assert.ok((await plays('.full video')).on); await shot(p, 'kit-video-full'); await act('Відтворити ще раз');
+    await act('Відкрити кнопки'); await open(); await p.keyboard.press('1'); await hall.getByText('Наше відео').waitFor(); assert.ok((await plays('#splash video')).on); await shot(p, 'kit-press-video');
+    await act('Неправильно'); await open(); await p.keyboard.press('2'); await hall.getByText('Наше фото').waitFor(); await shot(p, 'kit-press-photo'); await act('Правильно');
+    await hall.locator('.option.right', { hasText: 'Б' }).waitFor(); await hall.locator('#scene img').waitFor(); await hall.locator('#splash').waitFor({ state: 'detached' }); await shot(p, 'kit-answer');
+    await act('До фіналу'); await hall.getByText('Перемога').waitFor(); await shot(p, 'kit-final'); await clean();
 
     // Random hosts and players: every sample survives them.
     for (const name of ['Поле запитань', 'Аукціон знань', 'Колесо і крадіжка']) {
@@ -60,7 +77,7 @@ const { shots } = require('./web_sim.cjs');
     await p.locator('.ai-errors', { hasText: 'пізня помилка' }).waitFor();
     const report = await p.locator('.ai-errors pre').textContent();
     for (const text of ['nema.png', 'немає команди 9', 'цілим числом', 'немає «lamp»', 'власного текстового id', 'example.com']) assert.ok(report.includes(text), text + ' in ' + report);
-    assert.equal(await score(1), 0); assert.equal(await p.locator('.ai-host h2').textContent(), '<i>T</i>'); assert.equal(await p.locator('#buzz button').textContent(), '<b>A</b>0');
+    assert.equal(await score(1), 0); assert.equal(await p.locator('.ai-host h2').textContent(), '<i>T</i>'); assert.equal(await p.locator('#buzz button').textContent(), '1<b>A</b>0');
     // Anything a browser game may need: modules in a cycle, a library through an import map, eval, storage, worker, WebGL.
     const rich = await zip.write([{ name: 'game.json', data: JSON.stringify({ format: 'brainring.html', version: 1, id: 'rich', title: 'Багата', teams: Array.from({ length: 32 }, (_, i) => ({ name: 'К' + (i + 1), color: '#22aa66' })) }) },
       { name: 'index.html', data: `<head><script type="importmap">{"imports":{"lib":"./vendor/lib.js","add/":"./vendor/"}}</script></head><body><h1></h1><script type="module" src="./src/main.js"></script></body>` },
@@ -76,7 +93,7 @@ const { shots } = require('./web_sim.cjs');
     const kit = fs.readFileSync(path.join(fw, 'web/arena/ai-kit.zip'));
     await p.setInputFiles('#open', { name: 'kit.zip', mimeType: 'application/zip', buffer: kit }); await p.getByText('Це набір для ШІ').waitFor();
     const names = (await zip.read(new Blob([kit]))).map(e => e.name);
-    for (const n of ['AGENTS.md', 'LAMPA.md', 'proba.html', 'zibraty.py', 'gra/game.json', 'pryklady/koleso/gra.js', 'ПОЧНИ-ТУТ.txt']) assert.ok(names.includes(n), n);
+    for (const n of ['AGENTS.md', 'LAMPA.md', 'DYZAIN.md', 'gra/scena.js', 'proba.html', 'zibraty.py', 'gra/game.json', 'pryklady/koleso/gra.js', 'ПОЧНИ-ТУТ.txt']) assert.ok(names.includes(n), n);
     await p.setViewportSize({ width: 390, height: 844 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'phone width'); await shot(p, 'kit-phone');
     assert.deepEqual(errors, ['пізня помилка']); console.log('ai kit: ok');

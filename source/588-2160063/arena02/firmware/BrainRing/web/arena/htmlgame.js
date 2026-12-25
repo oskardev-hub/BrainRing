@@ -76,6 +76,9 @@ const HtmlGame = (() => {
       const d = Object.getOwnPropertyDescriptor(C.prototype, 'src');
       Object.defineProperty(C.prototype, 'src', { configurable: true, enumerable: true, get: d.get, set(v) { d.set.call(this, local(v) ? file(v) : v); } });
     }
+    // innerHTML followed by play(): the observer has not replaced the path yet.
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { patch(this); [...this.children].forEach(patch); return play.call(this); };
     function build(list, entry) {
       // ES modules: relative imports become names in one import map, so
       // modules may import each other in any order.
@@ -268,7 +271,7 @@ const HtmlGame = (() => {
       if (frame) { try { frame.remove(); } catch (e) { /* window closed */ } driver.close(); }
       timer = 0; host = null; booted = false; key = 'g' + Math.random().toString(36).slice(2) + Date.now(); draw();
       win = place.ownerDocument.defaultView; win.addEventListener('message', message);
-      frame = place.ownerDocument.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock'); frame.allow = 'autoplay; fullscreen; gamepad'; frame.title = 'Екран гри'; frame.srcdoc = PAGE;
+      frame = place.ownerDocument.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock'); frame.allow = 'autoplay *; fullscreen *; gamepad *'; frame.title = 'Екран гри'; frame.srcdoc = PAGE;
       place.replaceChildren(frame);
     };
     run.input = post;

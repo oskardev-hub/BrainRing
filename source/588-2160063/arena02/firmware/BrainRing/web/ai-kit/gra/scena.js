@@ -1,0 +1,78 @@
+// Готові екрани, медіа та звуки. Гра каже, ЩО показати, вигляд робить scena.css.
+// Опис для ШІ: DYZAIN.md. Можна змінювати й доповнювати.
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const Scena = (() => {
+  const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let shown = '', player = null, scores = {}, photos = {}, splash = null, ctx = null, music = null;
+  const start = m => m.play().catch(e => { if (e.name !== 'NotAllowedError') return; m.muted = true; m.play().catch(() => {}); }); // звук ще заборонено: граємо без нього
+
+  // Вбудовані звуки без файлів: press, ok, bad, open, win. Або шлях до файлу.
+  const NOTES = { press: [[660, 0], [990, .08]], ok: [[523, 0], [659, .1], [784, .2]], bad: [[196, 0], [147, .18]], open: [[440, 0]], win: [[523, 0], [659, .14], [784, .28], [1047, .42]] };
+  function sound(name) {
+    if (!name) return;
+    if (!NOTES[name]) { const a = new Audio(name); a.play().catch(() => {}); return a; }
+    try {
+      ctx = ctx || new AudioContext(); if (ctx.state !== 'running') ctx.resume();
+      for (const [hz, at] of NOTES[name]) {
+        const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + at;
+        o.type = name === 'bad' ? 'sawtooth' : 'triangle'; o.frequency.value = hz;
+        g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .35);
+        o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + .36);
+      }
+    } catch (e) { /* немає звукової карти */ }
+  }
+
+  // Той самий опис двічі не перемальовується, тож відео й відлік не починаються спочатку.
+  function show(o, extra = {}) {
+    const key = JSON.stringify(o); if (key === shown) return; shown = key;
+    const size = t => { const n = String(t).length; return n > 160 ? 3.8 : n > 90 ? 5 : n > 45 ? 6.2 : n > 18 ? 8 : 11; };
+    const media = o.video ? `<video class="media" src="${esc(o.video)}" playsinline ${o.loop ? 'loop' : ''}></video>` : o.image ? `<img class="media" src="${esc(o.image)}" alt="">` : '';
+    const words = (o.kicker ? `<p class="kicker">${esc(o.kicker)}</p>` : '') + (o.title ? `<h1 class="title" style="--size:${o.size || size(o.title) * (media || extra.left ? .8 : 1)}">${esc(o.title)}</h1>` : '') + (o.text ? `<p class="note">${esc(o.text)}</p>` : '') +
+      (o.options ? `<div class="options">${o.options.map((x, i) => `<div class="option${o.right === i ? ' right' : ''}">${esc(x)}</div>`).join('')}</div>` : '') +
+      (o.answer !== undefined ? `<p class="answer">${esc(o.answer)}</p>` : '') + (o.timer ? `<div class="bar"><i style="animation-duration:${Number(o.timer)}s"></i></div>` : '');
+    const board = o.board && `<div class="board" style="grid-template-rows:auto repeat(${Math.max(...o.board.map(c => c.cells.length))},1fr)">` +
+      o.board.map(c => `<b>${esc(c.title)}</b>` + c.cells.map(x => `<button data-id="${esc(x.id)}" class="${x.done ? 'done' : ''}">${esc(x.label)}</button>`).join('')).join('') + '</div>';
+    const old = player;
+    $('scene').innerHTML = board || `<div class="s ${o.full && media ? 'full' : media || extra.left ? 'has-media' : ''}">${media}<div class="words">${words}</div>${o.html || ''}</div>`;
+    if (extra.left) $('scene').firstChild.prepend(extra.left);
+    if (old) old.pause();
+    player = $('scene').querySelector('video') || (o.audio ? new Audio(o.audio) : null);
+    if (player) { if (extra.ended) player.onended = extra.ended; start(player); }
+  }
+  // Клацання по клітинці поля в пульті: Scena.onpick = id => ...
+  $('scene').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b && !b.classList.contains('done') && api.onpick) api.onpick(b.dataset.id); });
+
+  // Рядок команд. hot: id активної, off: масив id, notes: { id: 'підпис' }.
+  function teams(list, { hot = 0, off = [], notes = {} } = {}) {
+    const box = $('teams'); box.style.setProperty('--cols', list.length > 6 ? Math.ceil(list.length / 2) : list.length);
+    box.innerHTML = list.map(t => { const d = t.score - (scores[t.id] ?? t.score);
+      return `<div class="team${hot === t.id ? ' hot' : ''}${off.includes(t.id) || !t.active ? ' off' : ''}" style="--c:${t.color}">${photos[t.id] ? `<img src="${esc(photos[t.id])}" alt="">` : ''}<span>${esc(t.name)}</span><em>${t.score}</em><small>${esc(notes[t.id])}</small>${d ? `<b class="delta">${d > 0 ? '+' : ''}${d}</b>` : ''}</div>`; }).join('');
+    for (const t of list) scores[t.id] = t.score;
+  }
+
+  // Заставка, коли команда натиснула: photo, video, sound, text, ms.
+  function press(team, { photo = photos[team.id], video, sound: noise = 'press', text = 'натиснули першими', ms = 1800 } = {}) {
+    hide(); const box = splash = document.createElement('div'); box.id = 'splash'; box.style.setProperty('--c', team.color);
+    box.innerHTML = (video ? `<video src="${esc(video)}" playsinline></video>` : photo ? `<img src="${esc(photo)}" alt="">` : '') + `<strong>${esc(team.name)}</strong><span>${esc(text)}</span>`;
+    document.body.append(box); if (player) player.pause();
+    const v = box.querySelector('video');
+    if (v) { start(v); v.onended = hide; ms = Math.max(ms, 8000); } else sound(noise);
+    setTimeout(() => { if (splash === box) hide(); }, ms);
+  }
+  function hide() { if (!splash) return; const s = splash; splash = null; s.querySelector('video')?.pause(); s.classList.add('bye'); setTimeout(() => s.remove(), 300); }
+  function confetti(colors = ['#ffd23f', '#ff5a7a', '#4fc3f7', '#7ed957', '#fff']) {
+    if (!calm) for (let i = 0; i < 90; i++) { const c = document.createElement('i'); c.className = 'confetti';
+      c.style.cssText = `left:${Math.random() * 100}%;background:${colors[i % colors.length]};--x:${Math.random() * 30 - 15}vw;--r:${Math.random() * 1400 - 700}deg;animation-duration:${2.5 + Math.random() * 2.5}s;animation-delay:${Math.random()}s`;
+      c.onanimationend = () => c.remove(); document.body.append(c); }
+  }
+  BR.on('pause', () => { document.body.classList.add('paused'); player?.pause(); music?.pause(); splash?.querySelector('video')?.pause(); });
+  BR.on('resume', () => { document.body.classList.remove('paused'); if (music) start(music); });
+
+  const api = { show, teams, press, hide, sound, confetti, onpick: null,
+    theme: name => { document.documentElement.dataset.theme = name; },
+    photos: map => { photos = map; },                                         // { 1: 'media/a.jpg' }
+    replay: () => { if (player) { player.currentTime = 0; start(player); } }, // відео або звук ще раз
+    stop: () => player?.pause(),
+    music(path, volume = .3) { music?.pause(); music = path ? new Audio(path) : null; if (music) { music.loop = true; music.volume = volume; music.play().catch(() => {}); } } };
+  return api;
+})();
