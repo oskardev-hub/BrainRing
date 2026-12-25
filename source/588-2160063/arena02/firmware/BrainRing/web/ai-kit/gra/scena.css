@@ -54,6 +54,7 @@ body:has(.garland) { padding-top: calc(6 * var(--u)); }
 .board button:not(.done):hover { transform: scale(1.03); filter: brightness(1.25); }
 .board .done { color: transparent; background: color-mix(in srgb, var(--panel) 25%, transparent); border-color: transparent; box-shadow: none; text-shadow: none; cursor: default; }
 .options { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: calc(1.6 * var(--u)); }
+.option, .list span { min-width: 0; overflow-wrap: anywhere; }
 .option { font-size: calc(4 * var(--u)); line-height: 1.15; color: var(--ink); padding: calc(2 * var(--u)) calc(3 * var(--u)); text-align: left; }
 .option.right { background: var(--main); color: var(--on-main); }
 .bar { width: min(100%, calc(100 * var(--u))); height: calc(2.2 * var(--u)); border-radius: 9em; background: #8886; overflow: hidden; }

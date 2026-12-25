@@ -144,6 +144,28 @@ const { shots } = require('./web_sim.cjs');
     const richFile = { name: 'rich.zip', mimeType: 'application/zip', buffer: Buffer.from(await rich.arrayBuffer()) };
     await p.setInputFiles('#open', richFile); await hall.getByText(/^lib lib lib ab! 42 42 1 32 function/).waitFor(); await clean();
     await p.setInputFiles('#open', richFile); await hall.getByText(/ 42 42 2 32 /).waitFor(); assert.equal(await p.locator('#buzz button').count(), 32); await clean();
+    // Every way to show a picture, a clip, a sound, a font or a style from the archive, and a page that reloads itself.
+    const ways = path.join(dir, 'ways'); fs.mkdirSync(path.join(ways, 'media'), { recursive: true });
+    const svg = fs.readFileSync(path.join(fw, 'web/ai-kit/gra/media/planeta.svg')), put = (name, data) => fs.writeFileSync(path.join(ways, name), data);
+    put('media/a.svg', svg); put('media/мій файл.svg', svg); fs.copyFileSync(path.join(fw, 'backends/wled/data/icons-ui/fonts/wled122.woff2'), path.join(ways, 'media/f.woff2'));
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=160x90:d=2', '-c:v', 'libvpx', path.join(ways, 'media/v.webm')]);
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=d=2', path.join(ways, 'media/s.wav')]); execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=16x16', '-frames:v', '1', path.join(ways, 'media/p.png')]);
+    put('game.json', '{"format":"brainring.html","version":1,"id":"ways","title":"Способи","teams":[{"name":"A","color":"#22aa66"}]}');
+    put('index.html', '<!doctype html><link rel="icon" href="media/a.svg"><link rel="stylesheet" href="one.css"><style>@font-face{font-family:F;src:url(media/f.woff2)}</style><div id="z"></div><p id="out"></p><script src="g.js"></script>');
+    put('one.css', '@import "two.css";'); put('two.css', '.q6{background-image:url("media/a.svg")}'); put('late.css', '.q5{background-image:url(media/a.svg)}');
+    put('mod.js', 'export const x=5'); put('late.js', 'window.LATE=7'); put('inner.html', '<b>i</b><script>parent.postMessage("inner","*")</script>'); fs.copyFileSync(path.join(__dirname, 'ways_game.js'), path.join(ways, 'g.js'));
+    execFileSync('python3', ['-I', '-c', 'import shutil,sys;shutil.make_archive(sys.argv[1],"zip",sys.argv[1])', ways]);
+    await p.setInputFiles('#open', ways + '.zip'); const out = hall.locator('#out', { hasText: '{' }); await out.waitFor({ timeout: 15000 });
+    const probes = JSON.parse(await out.textContent()); assert.ok(Object.keys(probes).length > 60); assert.deepEqual(Object.entries(probes).filter(x => x[1] !== true), []); await clean();
+    await act('Знову'); await hall.getByText('reloaded').waitFor(); await clean();
+    // Whatever a game puts on the ready screen stays between its edges, above the teams.
+    await game('Поле запитань'); await hall.locator('#teams .team').first().waitFor();
+    for (const o of [{ title: 'Що зашифровано?', text: 'Дуже довге пояснення правил. '.repeat(9), image: 'media/planeta.svg', list: ['Перша підказка про предмет', 'Друга підказка, значно довша за першу, щоб зайняти два рядки', 'Третя'].map(text => ({ text, note: '300 балів', open: true })) },
+      { title: 'Слово '.repeat(40), options: ['а', 'б', 'в', 'г'].map(x => x.repeat(60)) }, { title: 'Команда', image: 'media/planeta.svg', html: '<div style="height:40vh">Своя деталь</div>' }]) {
+      await hall.locator('body').evaluate((b, o) => Scena.show(o), o); await p.waitForTimeout(700);
+      const box = await hall.locator('#scene').evaluate(e => { const r = e.getBoundingClientRect(), k = [...e.firstChild.children].map(x => x.getBoundingClientRect()); return { wide: Math.max(...[...e.querySelectorAll('.option')].map(x => x.scrollWidth - x.clientWidth), 0), over: Math.max(...k.map(x => x.bottom)) - r.bottom, above: r.top - Math.min(...k.map(x => x.top)) }; });
+      assert.ok(box.wide < 2 && box.over < 4 && box.above < 4, JSON.stringify(box)); await shot(p, 'kit-fit-' + String(o.title).slice(0, 5).trim());
+    }
     const kit = fs.readFileSync(path.join(fw, 'web/arena/ai-kit.zip'));
     await p.setInputFiles('#open', { name: 'kit.zip', mimeType: 'application/zip', buffer: kit }); await p.getByText('Це набір для ШІ').waitFor();
     const names = (await zip.read(new Blob([kit]))).map(e => e.name);

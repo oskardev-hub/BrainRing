@@ -5,6 +5,27 @@ from pathlib import Path
 
 ASSET = r'''["'`]((?:[\w-]+/)+[\w.-]+\.(?:png|jpe?g|webp|gif|svg|mp3|wav|ogg|m4a|mp4|webm|json|woff2?|ttf))["'`]'''
 
+# Усе, що справді є в BR і Scena. Вигадана назва зламала б гру вже в залі.
+KNOWN = {'BR': 'teams season newYear still team ready on buttons timer right wrong score active host keys save finish file',
+         'BR.buttons': 'open close', 'BR.timer': 'start stop add'}
+EVENTS = 'press falseStart closed time action pause resume score key tap season'.split()
+
+def names(code, files, bad):
+    known = {k: v.split() for k, v in KNOWN.items()}
+    scena = files.get('scena.js')
+    api = scena and re.search(r'const api = \{(.*?)\n?  return api', scena.read_text('utf-8', 'ignore'), re.S)
+    if api: known['Scena'] = re.findall(r'(\w+)\s*(?=[,:(}])', re.sub(r'//.*', '', api[1]))
+    for owner, have in known.items():
+        for x in sorted(set(re.findall(r'(?<![\w.$])' + re.escape(owner) + r'\??\.(\w+)', code)) - set(have)):
+            bad.append(f'{owner}.{x} не існує. Є: ' + ', '.join(have if owner != 'Scena' else sorted(set(have) & set('show teams lot press hide flash sound confetti countdown wheel onpick onteam theme photos replay stop music'.split()))))
+    heard = set(re.findall(r'''BR\.on\(\s*["'`](\w+)''', code))
+    for x in sorted(heard - set(EVENTS)): bad.append(f'події «{x}» не існує. Є: ' + ', '.join(EVENTS))
+    if 'BR.on(' in code and not re.search(r'''BR\.on\(\s*[^"'`\s]''', code):
+        if 'BR.buttons.open' in code and 'press' not in heard: bad.append('кнопки відкриваються, але немає BR.on(\'press\'): гра не побачить, хто натиснув')
+        if 'BR.host' in code and 'action' not in heard: bad.append('немає BR.on(\'action\'): кнопки ведучого нічого не роблять')
+        if re.search(r'BR\.buttons\.open\([^)]*seconds', code) and 'closed' not in heard: bad.append('немає BR.on(\'closed\'): якщо ніхто не натисне, гра зависне')
+        if 'BR.timer.start' in code and 'time' not in heard: bad.append('немає BR.on(\'time\'): відлік скінчиться, а гра не помітить')
+
 def check(root):
     bad, warn = [], []
     files = {p.relative_to(root).as_posix(): p for p in sorted(root.rglob('*')) if p.is_file()
@@ -54,6 +75,8 @@ def check(root):
     if 'BR.ready' not in code: bad.append('гра не викликає BR.ready')
     if 'BR.host' not in code: bad.append('гра не дає дій ведучому через BR.host')
     own = ''.join(p.read_text('utf-8', 'ignore') for n, p in files.items() if n.endswith(('.js', '.mjs', '.html')) and p.name not in ('scena.js', 'sezon.js'))
+    names(re.sub(r'(^|\s)//.*', '', own), files, bad)
+    if meta.get('id') == 'gra-osnova': warn.append('зміни id і title у game.json: зараз там назва заготовки')
     if re.search(r'Scena\.show\([^;]*board\s*:', own) and not re.search(r'Scena\.onpick\s*=', own): bad.append('поле є, а натиснути клітинку не можна: додай Scena.onpick і BR.host({ board })')
     if re.search(r'Scena\.show\([^;]*board\s*:', own) and not re.search(r'BR\.host\([^;]*board\s*:', own): warn.append('дай поле й на пульті: BR.host({ board }), а не список')
     if 'BR.save' not in code: warn.append('без BR.save гра почнеться спочатку після перезапуску')

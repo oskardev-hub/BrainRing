@@ -21,17 +21,39 @@ const HtmlGame = (() => {
     const problem = (message, where) => send('error', { message: String(message).slice(0, 1500), where: String(where || '').slice(0, 600) });
     const crash = e => problem(e && e.message || e, e && e.stack);
     const emit = (name, data) => { for (const fn of handlers[name] || []) try { fn(data); } catch (e) { crash(e); } };
-    const clean = p => { p = String(p).split(/[?#]/)[0].replace(/^(\.?\/)+/, ''); try { return decodeURIComponent(p); } catch (e) { return p; } };
+    // One name for every way to write an address: ./a, /a, x/../a, a?v=2, a full
+    // address of this page, %20, another letter case or another Unicode form.
+    const BASE = new URL('.', document.baseURI).href, names = new Map();
+    const clean = p => {
+      p = String(p).trim().replace(/\\/g, '/'); if (p.startsWith(BASE)) p = p.slice(BASE.length);
+      p = p.split(/[?#]/)[0]; try { p = decodeURIComponent(p); } catch (e) { /* a plain % in the name */ }
+      const out = []; for (const x of p.split('/')) if (x === '..') out.pop(); else if (x && x !== '.') out.push(x);
+      p = out.join('/').normalize('NFC'); return files.has(p) ? p : names.get(p.toLowerCase()) || p;
+    };
     const find = p => files.get(clean(p));
     const absent = (p, where) => problem('Немає файлу «' + p + '» в архіві гри', where);
     const file = p => { const f = find(p); if (!f) absent(p, 'BR.file'); return f ? f.url : ''; };
-    const local = v => !!v && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(v);
-    const css = (text, base) => text.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (all, q, p) => {
+    const local = v => { v = String(v === undefined || v === null ? '' : v).trim(); return !!v && (v.startsWith(BASE) || !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(v)); };
+    const near = (p, base) => local(p) && (find(p.startsWith('/') || p.startsWith(BASE) ? p : (base || '').replace(/[^/]*$/, '') + p) || find(p));
+    const css = (text, base) => String(text).replace(/@import\s+(["'])([^"']+)\1/g, '@import url("$2")').replace(/url\(\s*("|'|&quot;|&#39;|&#34;|)(.*?)\1\s*\)/g, (all, q, p) => {
       if (!local(p)) return all;
-      const f = find(new URL(p, 'http://x/' + (base || '')).pathname) || find(p);
-      if (!f) absent(p, base || 'CSS');
-      return f ? 'url("' + f.url + '")' : all;
+      const f = near(p, base); if (!f) absent(p, base || 'CSS');
+      return f ? 'url(' + f.url + ')' : all;
     });
+    // What an attribute must hold so that the browser takes the archive's file.
+    const LINKS = ['src', 'srcset', 'poster', 'href', 'xlink:href', 'style', 'data'];
+    const swap = (tag, a, v, base) => {
+      a = a.toLowerCase(); if (a === 'style') return css(v, base);
+      if (a === 'srcset') return v.split(/,\s+|,(?=[^,]*\s)/).map(x => { const [p, ...size] = x.trim().split(/\s+/), f = near(p, base); return [f ? f.url : p, ...size].join(' '); }).join(', ');
+      if (!LINKS.includes(a) || a === 'href' && /^a$/i.test(tag) || a === 'data' && !/^object$/i.test(tag)) return v;
+      const f = near(v, base); return f ? f.url : v;
+    };
+    const markup = (text, base) => typeof text !== 'string' ? text : text.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style)/gi, (all, a, t, b) => a + css(t, base) + b)
+      .replace(/<([a-z][\w:-]*)(\s(?:"[^"]*"|'[^']*'|[^'">])*)>/gi, (all, tag, list) => '<' + tag + list.replace(/(\s)([a-z:]+)(\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/gi, (one, gap, a, eq, v) => {
+        if (!LINKS.includes(a.toLowerCase())) return one;
+        const q = /^["']/.test(v) ? v[0] : '', raw = q ? v.slice(1, -1) : v, next = swap(tag, a, raw.replace(/&amp;/g, '&'), base);
+        return next === raw.replace(/&amp;/g, '&') ? one : gap + a + eq + (q || '"') + next + (q || '"');
+      }) + '>');
     const BR = {
       get teams() { return plain(teams); },
       get season() { return look.season || ''; }, get newYear() { return !!look.newYear; }, get still() { return !!look.still; },
@@ -54,13 +76,18 @@ const HtmlGame = (() => {
     // Relative paths work in the page, and in markup the game creates later.
     function patch(n) {
       if (n.nodeType !== 1 || n.tagName === 'SCRIPT') return;
-      for (const a of ['src', 'poster', 'href', 'xlink:href']) {
-        const v = n.getAttribute(a);
-        if (!local(v) || a === 'href' && n.tagName === 'A') continue;
-        const f = find(v); if (f) n.setAttribute(a, f.url); else { n.removeAttribute(a); absent(v, '<' + n.tagName.toLowerCase() + '>'); }
+      if (n.tagName === 'STYLE') { const next = css(n.textContent); if (next !== n.textContent) n.textContent = next; }
+      for (const a of LINKS) {
+        const v = n.getAttribute(a); if (!v) continue;
+        const next = swap(n.tagName, a, v); if (next !== v) nativeSet.call(n, a, next);
+        else if (a !== 'style' && a !== 'srcset' && local(v) && !(a === 'href' && n.tagName === 'A') && !(a === 'data' && n.tagName !== 'OBJECT')) { n.removeAttribute(a); absent(v, '<' + n.tagName.toLowerCase() + '>'); }
       }
-      const s = n.getAttribute('style'); if (s && s.includes('url(')) { const next = css(s); if (next !== s) n.setAttribute('style', next); }
+      if (n.shadowRoot) watch(n.shadowRoot);
     }
+    const watched = new WeakSet();
+    const watch = root => { if (watched.has(root)) return; watched.add(root); root.querySelectorAll('*').forEach(patch);
+      new MutationObserver(changes => { for (const c of changes) if (c.type === 'attributes' || c.target.tagName === 'STYLE') patch(c.target); else c.addedNodes.forEach(n => { patch(n); if (n.querySelectorAll) n.querySelectorAll('*').forEach(patch); }); })
+        .observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: LINKS }); };
     // Works like the browser's own storage and is saved together with the game.
     const storage = initial => {
       const m = new Map(Object.entries(initial || {})), changed = () => { if (initial) send('storage', Object.fromEntries(m)); };
@@ -73,12 +100,48 @@ const HtmlGame = (() => {
     const NativeWorker = window.Worker;
     window.Worker = function (src, o) { return new NativeWorker(local(src) ? file(src) : src, o); };
     const NativeAudio = window.Audio;
-    window.Audio = function (src) { return new NativeAudio(local(src) ? file(src) : src || ''); };
-    window.fetch = async p => { p = p && p.url || p; if (!local(p)) { const f = [...files.values()].find(x => x.url === String(p)); if (f) p = [...files.keys()].find(k => files.get(k) === f); } const f = find(p); if (!f) { absent(p, 'fetch'); throw Error('Немає файлу ' + p); } return new Response(new Blob([f.data], { type: f.type })); };
-    for (const C of [HTMLImageElement, HTMLMediaElement]) {
-      const d = Object.getOwnPropertyDescriptor(C.prototype, 'src');
-      Object.defineProperty(C.prototype, 'src', { configurable: true, enumerable: true, get: d.get, set(v) { d.set.call(this, local(v) ? file(v) : v); } });
-    }
+    window.Audio = function (src) { return src === undefined ? new NativeAudio() : new NativeAudio(local(src) ? file(src) : src); };
+    window.Audio.prototype = NativeAudio.prototype;
+    const nativeFetch = window.fetch;
+    window.fetch = async (p, o) => {
+      p = p && p.url || p; let f = local(p) ? find(p) : [...files.values()].find(x => x.link === String(p));
+      if (!f && !local(p)) return nativeFetch(p, o);
+      if (!f) { absent(p, 'fetch'); throw Error('Немає файлу ' + p); }
+      return new Response(new Blob([f.data], { type: f.type }), { headers: { 'Content-Type': f.type } });
+    };
+    const xhrOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method, p, ...more) { const f = local(p) && find(p); if (local(p) && !f) absent(p, 'XMLHttpRequest'); return xhrOpen.call(this, 'GET', f ? URL.createObjectURL(new Blob([f.data], { type: f.type })) : p, ...more); };
+    // The page itself is about:srcdoc: relative addresses count from the archive.
+    window.URL = class extends URL { constructor(p, base) { super(p, base !== undefined && /^(about|blob):/.test(base) ? BASE : base); } };
+    const wrap = (proto, name, fn) => { const own = proto && proto[name]; if (own) proto[name] = function (...a) { return own.apply(this, fn.call(this, a)); }; };
+    // The browser asks for a file as soon as it meets the address, before the
+    // observer runs, so every door puts the archive's file in by itself.
+    const door = (proto, name, change) => { const d = proto && Object.getOwnPropertyDescriptor(proto, name); if (d && d.set) Object.defineProperty(proto, name, { ...d, set(v) { d.set.call(this, change(v, this)); } }); };
+    for (const C of [Element, window.ShadowRoot]) for (const k of ['innerHTML', 'outerHTML']) door(C && C.prototype, k, v => markup(v));
+    for (const [C, k] of [[HTMLImageElement, 'src'], [HTMLImageElement, 'srcset'], [HTMLMediaElement, 'src'], [HTMLSourceElement, 'src'], [HTMLSourceElement, 'srcset'], [HTMLVideoElement, 'poster'], [HTMLScriptElement, 'src'],
+      [HTMLLinkElement, 'href'], [HTMLIFrameElement, 'src'], [HTMLTrackElement, 'src'], [HTMLObjectElement, 'data']]) door(C.prototype, k, (v, e) => {
+      const next = swap(e.tagName, k, String(v)); if (next === String(v) && k !== 'srcset' && local(v)) absent(v, '<' + e.tagName.toLowerCase() + '>'); return next;
+    });
+    const nativeSet = Element.prototype.setAttribute;
+    wrap(Element.prototype, 'setAttribute', function ([a, v]) { return [a, LINKS.includes(String(a).toLowerCase()) ? swap(this.tagName, String(a), String(v)) : v]; });
+    wrap(Element.prototype, 'insertAdjacentHTML', ([where, v]) => [where, markup(v)]);
+    wrap(Range.prototype, 'createContextualFragment', ([v]) => [markup(v)]);
+    wrap(DOMParser.prototype, 'parseFromString', ([v, type]) => [started && type === 'text/html' ? markup(v) : v, type]);
+    wrap(Document.prototype, 'write', a => started ? a.map(v => markup(String(v))) : a);
+    wrap(CSSStyleSheet.prototype, 'insertRule', ([v, i]) => [css(v), i]);
+    wrap(CSSStyleSheet.prototype, 'replaceSync', ([v]) => [css(v)]); wrap(CSSStyleSheet.prototype, 'replace', ([v]) => [css(v)]);
+    wrap(CSSStyleDeclaration.prototype, 'setProperty', ([k, v, i]) => [k, typeof v === 'string' ? css(v) : v, i || '']);
+    const frames = v => typeof v === 'string' ? css(v) : Array.isArray(v) ? v.map(frames) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, frames(x)])) : v;
+    wrap(Element.prototype, 'animate', ([list, o]) => [frames(list), o]);
+    const attach = Element.prototype.attachShadow; Element.prototype.attachShadow = function (o) { const root = attach.call(this, o); watch(root); return root; };
+    window.FontFace = class extends FontFace { constructor(name, src, o) { super(name, typeof src === 'string' ? css(src) : src, o); } };
+    // A sandboxed page has no cookies and may not even look: keep them in memory.
+    // indexedDB throws there: without it, libraries fall back to localStorage.
+    Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined });
+    const jar = new Map(); Object.defineProperty(document, 'cookie', { configurable: true, get: () => [...jar].map(x => x.join('=')).join('; '), set(v) { const [k, ...x] = String(v).split(';')[0].split('='); jar.set(k.trim(), x.join('=')); } });
+    // Whatever still asked too early is not an error of the game when its
+    // archive has that file: the observer replaces the address right after.
+    const early = uri => local(uri) && !!find(uri);
     // innerHTML followed by play(): the observer has not replaced the path yet.
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () { patch(this); [...this.children].forEach(patch); return play.call(this); };
@@ -86,12 +149,20 @@ const HtmlGame = (() => {
       // ES modules: relative imports become names in one import map, so
       // modules may import each other in any order.
       const map = { imports: {} }, js = /\.m?js$/i, decode = d => new TextDecoder().decode(d);
-      const modules = (code, base) => code.replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{0,2}\/[^"']+)\2/g, (all, lead, q, p) => {
-        const n = clean(new URL(p, 'http://x/' + base).pathname); if (!files.has(n)) { absent(p, base); return all; }
+      // An ordinary script may still say import('./x.js') or importScripts('x.js').
+      const classic = (code, base) => code.replace(/(\bimport\s*\(\s*)(["'])(\.{0,2}\/[^"']+)\2/g, (all, lead, q, p) => { const f = near(p, base); return f ? lead + q + 'br-game/' + clean(p.startsWith('/') ? p : base.replace(/[^/]*$/, '') + p) + q : all; })
+        .replace(/\bimportScripts\(([^)]*)\)/g, (all, args) => 'importScripts(' + args.replace(/(["'])([^"']+)\1/g, (one, q, p) => { const f = near(p, base); return f ? q + f.url + q : one; }) + ')');
+      const modules = (code, base) => code.replace(/\bimport\.meta\.url\b/g, JSON.stringify(BASE + base)).replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{0,2}\/[^"']+)\2/g, (all, lead, q, p) => {
+        const n = clean(p.startsWith('/') ? p : base.replace(/[^/]*$/, '') + p); if (!files.has(n)) { absent(p, base); return all; }
         return lead + q + 'br-game/' + n + q;
       });
-      for (const f of list) files.set(f.name, { data: f.data, type: f.type, url: URL.createObjectURL(new Blob([f.data], { type: f.type })) });
-      for (const f of list) if (js.test(f.name)) {
+      // Styles and inner pages point at other files, so theirs are rewritten on first use.
+      for (const f of list) {
+        const name = f.name.normalize('NFC'), way = { 'text/css': css, 'text/html': markup, 'text/javascript': classic }[f.type];
+        files.set(name, { data: f.data, type: f.type, get url() { if (this.link === undefined) { this.link = ''; this.link = URL.createObjectURL(new Blob([way ? way(decode(f.data), name) : f.data], { type: f.type })); } return this.link; } });
+        names.set(name.toLowerCase(), name);
+      }
+      for (const f of list) if (js.test(f.name) && (f.name = f.name.normalize('NFC'))) {
         const code = decode(f.data); if (!/\b(import|export)\b/.test(code)) { map.imports['br-game/' + f.name] = files.get(f.name).url; continue; }
         map.imports['br-game/' + f.name] = URL.createObjectURL(new Blob([modules(code, f.name) + '\n//# sourceURL=' + f.name], { type: 'text/javascript' }));
       }
@@ -99,13 +170,13 @@ const HtmlGame = (() => {
       const doc = new DOMParser().parseFromString(text(entry), 'text/html');
       for (const l of [...doc.querySelectorAll('link[rel~=stylesheet][href]')]) {
         const n = clean(l.getAttribute('href')), s = doc.createElement('style');
-        if (files.has(n)) { s.textContent = css(text(n), n); l.replaceWith(s); } else { l.remove(); absent(n, entry); }
+        if (files.has(n)) { s.textContent = css(text(n), n); if (l.media) s.media = l.media; l.replaceWith(s); } else { l.remove(); absent(n, entry); }
       }
       for (const s of doc.querySelectorAll('style')) s.textContent = css(s.textContent);
       for (const s of [...doc.querySelectorAll('script[type=importmap]')]) {
         const own = JSON.parse(s.textContent).imports || {}; s.remove();
         for (const k in own) {
-          const n = clean(own[k]); if (!local(own[k])) continue;
+          const n = clean(own[k]) + (k.endsWith('/') && clean(own[k]) ? '/' : ''); if (!local(own[k])) continue;
           if (k.endsWith('/')) { for (const f of files.keys()) if (f.startsWith(n) && js.test(f)) map.imports[k + f.slice(n.length)] = map.imports['br-game/' + f]; }
           else if (files.has(n)) map.imports[k] = map.imports['br-game/' + n]; else absent(own[k], 'importmap');
         }
@@ -116,19 +187,18 @@ const HtmlGame = (() => {
         if (src) { s.removeAttribute('src'); if (files.has(clean(src))) s.textContent = 'import "br-game/' + clean(src) + '";'; else absent(src, entry); }
         else s.textContent = modules(s.textContent, entry);
       }
-      if (module) { const s = doc.createElement('script'); s.type = 'importmap'; s.textContent = JSON.stringify(map); doc.head.prepend(s); }
+      if (module || Object.keys(map.imports).length) { const s = doc.createElement('script'); s.type = 'importmap'; s.textContent = JSON.stringify(map); doc.head.prepend(s); }
       for (const s of [...doc.querySelectorAll('script[src]')]) {
         const n = clean(s.getAttribute('src')), late = s.hasAttribute('defer') || s.hasAttribute('async');
         for (const a of ['src', 'defer', 'async']) s.removeAttribute(a);
         if (!files.has(n)) { s.remove(); absent(n, entry); continue; }
-        s.textContent = text(n).replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--') + '\n//# sourceURL=' + n;
+        s.textContent = classic(text(n), n).replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--') + '\n//# sourceURL=' + n;
         if (late) doc.body.append(s);
       }
       doc.querySelectorAll('*').forEach(patch);
       document.open(); listen(); // open() drops every listener of the old document
       document.write('<!doctype html>' + doc.documentElement.outerHTML); document.close();
-      new MutationObserver(changes => { for (const c of changes) if (c.type === 'attributes') patch(c.target); else c.addedNodes.forEach(n => { patch(n); if (n.querySelectorAll) n.querySelectorAll('*').forEach(patch); }); })
-        .observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'poster', 'href', 'style'] });
+      watch(document);
       started = true; begin();
       setTimeout(() => { if (!ready) problem('Гра не викликала BR.ready(...)', entry); }, 3000);
     }
@@ -156,12 +226,12 @@ const HtmlGame = (() => {
       addEventListener('message', message);
       addEventListener('error', e => { if (e.message) problem(e.message, (e.filename || '') + ':' + e.lineno + ' ' + (e.error && e.error.stack || '')); });
       addEventListener('unhandledrejection', e => crash(e.reason));
-      addEventListener('securitypolicyviolation', e => problem('Заблоковано звернення поза архів: ' + e.blockedURI, e.violatedDirective));
+      addEventListener('securitypolicyviolation', e => /^(img|media|font)-src/.test(e.violatedDirective) && early(e.blockedURI) || problem('Заблоковано звернення поза архів: ' + e.blockedURI, e.violatedDirective));
     }
     const log = console.error; console.error = function (...a) { problem(a.map(x => x && x.message || String(x)).join(' '), 'console.error'); log.apply(console, a); };
     listen(); parent.postMessage({ op: 'hello' }, '*');
   }
-  const PAGE = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\' blob:; worker-src blob:; style-src \'unsafe-inline\'; img-src blob: data:; media-src blob: data:; font-src blob: data:"><script>(' +
+  const PAGE = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\' blob:; worker-src blob:; style-src \'unsafe-inline\' blob:; frame-src blob:; object-src blob:; connect-src blob: data:; img-src blob: data:; media-src blob: data:; font-src blob: data:"><script>(' +
     String(sdk).replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--') + ')(' + JSON.stringify(EVENTS) + ')<\/script>';
 
   const isGame = meta => !!meta && typeof meta === 'object' && meta.format === FORMAT;
@@ -302,7 +372,9 @@ const HtmlGame = (() => {
     function message(e) {
       const m = e.data;
       if (!frame || e.source !== frame.contentWindow || !m) return;
-      if (m.op === 'hello' && !booted) {
+      if (m.op === 'hello') {
+        // Again after location.reload(): the page starts over from the last save.
+        if (booted) { driver.close(); timer = 0; host = null; run.own = []; run.listens = false; draw(); }
         booted = true; pong = performance.now(); post('boot', { files: def.files, entry: def.entry, teams: list, state: run.state, storage: run.storage, look: look || season() });
       } else if (m.br === key && Object.hasOwn(ops, m.op)) {
         try { ops[m.op](m.data); } catch (x) { fail('Пульт не зрозумів команду ' + m.op + ': ' + x.message); }
